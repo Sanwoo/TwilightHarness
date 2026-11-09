@@ -1,0 +1,13 @@
+@import '@workspace/ui/globals.css';
+@import './base.css';
+@import '../app/workbench.css';
+@import '../conversation/conversation.css';
+@import '../markdown/markdown.css';
+@import '../app/workbench-layout.css';
+@import '../sessions/session-navigation.css';
+@import '../resources/resource-workspace.css';
+@import '../conversation/editor/composer.css';
+@import '../speech/speech-input.css';
+@import '../conversation/subagent-conversation.css';
+@import '../execution/operation-approvals.css';
+@source '../**/*.{ts,tsx}';

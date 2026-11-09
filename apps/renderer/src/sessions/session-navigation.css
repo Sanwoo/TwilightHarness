@@ -1,0 +1,36 @@
+/* Session rows retain a separate, always focusable management button. */
+.session-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+[data-slot='sidebar-menu-sub-button'].session-nav-button {
+  min-width: 0;
+  flex: 1;
+  height: auto;
+  min-height: 48px;
+  padding-block: 6px;
+}
+.session-nav-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.session-nav-text small {
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--muted-foreground);
+}
+.session-nav-text .session-snippet {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.session-menu-trigger {
+  width: 26px;
+  height: 30px;
+  flex-shrink: 0;
+}

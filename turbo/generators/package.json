@@ -1,0 +1,15 @@
+{
+  "name": "@repo/generators",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "gen": "turbo gen --config ./config.ts",
+    "lint": "eslint . --max-warnings 0",
+    "check-types": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@turbo/gen": "catalog:",
+    "@types/node": "catalog:"
+  },
+  "type": "module"
+}

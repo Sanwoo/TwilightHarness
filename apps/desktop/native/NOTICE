@@ -1,0 +1,5 @@
+Native AX, application identity, capture and input implementation adapted from deepseek-ai/deepseek-harness 0.2.2-alpha.2, commit f3803c96974ad4a94195fb97e5c637e9c2a3afe3 (MIT). Cua Driver portions retain LICENSE.cua-driver. Twilight supplies a B12-managed stdio entry instead of the upstream detached shared server; protocol tables are generated from the shared TypeBox schema.
+
+Requires Swift 6 to build and macOS 14+ to run. Accessibility and Screen Recording are separate OS permissions; application consent never grants either. The OS may attribute permission to the launching app (including Terminal); permissionStatus reports the responsible application. Never edit the TCC database.
+
+Development builds and the existing unsigned desktop package use ad-hoc signatures. They are not a Developer ID signed or notarized distribution. Formal release delivery requires a stable signing identity, nested-helper signing, hardened-runtime entitlements, notarization, and verification of macOS permission attribution on the actual signed installer. Changing the signature/path may require granting OS permission again.

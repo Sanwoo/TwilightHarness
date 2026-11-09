@@ -1,0 +1,34 @@
+import type { ModelSelection, TaskState } from '@workspace/shared'
+import type { ProfileResources } from '../../app/profile-services.ts'
+import { createContextCompactor, modelTranscript } from './context-compaction.ts'
+import { projectPiActor } from './pi-actor.ts'
+import { verifyPiInputs } from './pi-verifier.ts'
+import { verifyConversationHistory } from '../control/conversation-execution.ts'
+import { piModelRoute } from '../model/pi-model.ts'
+
+/** Maintenance borrows the controller's execution slot, with no new Turn, Step or Inbox claim. */
+export const compactTaskContext = async (resources: ProfileResources, task: TaskState, signal: AbortSignal, admit: () => Promise<void>, selection?: ModelSelection): Promise<void> => {
+  const state = (): ReturnType<typeof projectPiActor> => projectPiActor(resources.readTask(task.taskId), { kind: 'main' })
+  const boundary = async (): Promise<void> => {
+    signal.throwIfAborted()
+    await admit()
+    const current = state()
+    verifyPiInputs(resources.registry, current, current.agent, resources.projectSnapshot(task.projectId))
+    verifyConversationHistory(resources, current)
+    signal.throwIfAborted()
+  }
+  await boundary()
+  const target = state().agent.mode === 'real' ? (await resources.models.prepare(selection ?? state().agent.model)).model : piModelRoute
+  const compactor = createContextCompactor({
+    resources,
+    state,
+    signal,
+    boundary,
+    sessionId: task.conversation?.id ?? task.agent!.sessionId,
+    turnId: task.agent!.execution?.turnId ?? task.conversation?.turnId ?? task.taskId,
+    actorId: task.taskId,
+    save: async (update, beforeCommit) =>
+      projectPiActor(await resources.updateTask(task.taskId, (root) => ({ ...root, ...update(projectPiActor(root, { kind: 'main' })) }), beforeCommit), { kind: 'main' }),
+  })
+  await compactor.compact(modelTranscript(resources, state()), target, selection ? 'model-switch' : 'manual')
+}

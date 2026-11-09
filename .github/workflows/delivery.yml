@@ -1,0 +1,68 @@
+name: Reproducible unsigned delivery
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+env:
+  TURBO_CACHE: 'local:'
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+  NODE_USE_ENV_PROXY: '1'
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm --filter @workspace/desktop exec playwright install-deps chromium
+      # Hosted Ubuntu's AppArmor user-namespace restriction prevents Chromium's sandbox.
+      # Keep chromiumSandbox:true; this adjustment applies only to the disposable CI host.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: xvfb-run -a pnpm test:storage
+      - run: xvfb-run -a pnpm test:workbench
+  packages:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @workspace/desktop exec playwright install chromium
+      - run: pnpm --filter @workspace/desktop runtime:prepare
+      - if: runner.os == 'Linux'
+        run: |
+          pnpm --filter @workspace/desktop exec playwright install-deps chromium
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - if: runner.os != 'Linux'
+        run: pnpm package:installer
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a pnpm package:installer
+      - if: runner.os == 'Windows'
+        run: pnpm --filter @workspace/desktop exec node --test test/windows-sandbox.test.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-${{ matrix.os }}
+          path: |
+            release/*.dmg
+            release/*.exe
+            release/*.AppImage
+          retention-days: 7

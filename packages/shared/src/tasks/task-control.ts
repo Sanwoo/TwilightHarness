@@ -1,0 +1,200 @@
+import { CreateWorktreeSchema } from '../sessions/worktree.js'
+import { ModelSelectionSchema } from '../capabilities/models.js'
+import { ConversationActionSchema, ConversationViewSchema, isConversationAction } from '../sessions/conversation.js'
+import { CompactionEventSchema } from './compaction.js'
+import type { IpcBridge } from '../common/ipc-contract.js'
+import { Type, type Static } from 'typebox'
+import { FormSubmissionSchema } from '../common/forms.js'
+import { ChildProjectionSchema } from './delegation.js'
+import { PiCreateSchema, PiModeSchema } from './pi.js'
+import { LocalId, Revision, ScopeInput } from '../common/local.js'
+import { CapabilityUsageSchema, SkillSummarySchema } from '../capabilities/capabilities.js'
+import { canonicalJson } from '../common/json.js'
+import { TurnExecutionSchema } from './lifecycle.js'
+
+const exact = { additionalProperties: false }
+const positive = Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })
+export const TaskPhaseSchema = Type.Union([
+  Type.Literal('ready'),
+  Type.Literal('running'),
+  Type.Literal('paused'),
+  Type.Literal('waiting'),
+  Type.Literal('completed'),
+  Type.Literal('cancelled'),
+  Type.Literal('requires_review'),
+])
+export const TaskActionSchema = Type.Union([
+  ConversationActionSchema,
+  FormSubmissionSchema,
+  Type.Object({ kind: Type.Literal('continue'), project_version: positive }, exact),
+  Type.Object({ kind: Type.Literal('stop') }, exact),
+  Type.Object(
+    {
+      kind: Type.Literal('continue_child'),
+      childId: LocalId,
+      childAttempt: Revision,
+      parentAttempt: Revision,
+      project_version: positive,
+
+      requestId: LocalId,
+      delivery: Type.Union([Type.Literal('queue'), Type.Literal('steer')]),
+      text: Type.String({ minLength: 1, maxLength: 2000 }),
+    },
+    exact,
+  ),
+  Type.Object(
+    { kind: Type.Union([Type.Literal('cancel_child'), Type.Literal('retry_child')]), childId: LocalId, childAttempt: Type.Optional(Revision), parentAttempt: Type.Optional(Revision) },
+    exact,
+  ),
+])
+export const TaskCommandSchema = Type.Object(
+  {
+    command_id: LocalId,
+    // Transport retry metadata never creates a new Inbox delivery.
+    delivery: Type.Optional(positive),
+    task_id: LocalId,
+    task_version: positive,
+    expected_revision: Revision,
+    expected_state: TaskPhaseSchema,
+    expires_at: positive,
+    action: TaskActionSchema,
+  },
+  exact,
+)
+export const TaskAckSchema = Type.Object(
+  {
+    command_id: LocalId,
+    delivery: Type.Optional(positive),
+    messageId: Type.Optional(LocalId),
+    status: Type.Union([Type.Literal('applied'), Type.Literal('rejected')]),
+    reason: Type.Union([Type.String({ maxLength: 120 }), Type.Null()]),
+    applied_at: positive,
+    revision: Revision,
+    phase: TaskPhaseSchema,
+  },
+  exact,
+)
+export const TaskReceiptSchema = Type.Object(
+  {
+    command: TaskCommandSchema,
+    result: TaskAckSchema,
+  },
+  exact,
+)
+export const TaskViewStateSchema = Type.Object(
+  {
+    conversation: Type.Optional(ConversationViewSchema),
+    mode: Type.Optional(PiModeSchema),
+    model: Type.Optional(ModelSelectionSchema),
+    capabilities: Type.Optional(CapabilityUsageSchema),
+    children: Type.Optional(Type.Array(ChildProjectionSchema)),
+    compaction: Type.Optional(CompactionEventSchema),
+    agent_status: Type.Optional(Type.String({ maxLength: 30 })),
+    execution: Type.Optional(TurnExecutionSchema),
+    task_id: LocalId,
+    project_id: LocalId,
+    owner_device_id: LocalId,
+    task_version: positive,
+    revision: Revision,
+    attempt: positive,
+    phase: TaskPhaseSchema,
+    question_id: Type.Union([LocalId, Type.Null()]),
+
+    project_version: positive,
+  },
+  exact,
+)
+export const TaskViewSchema = Type.Object(
+  {
+    localSkills: Type.Optional(Type.Array(SkillSummarySchema, { maxItems: 1024 })),
+    tasks: Type.Array(
+      Type.Object(
+        {
+          task: TaskViewStateSchema,
+          current_project_version: Revision,
+        },
+        exact,
+      ),
+    ),
+    commands: Type.Array(TaskReceiptSchema, { maxItems: 100 }),
+  },
+  exact,
+)
+export const TaskControlStateSchema = Type.Object(
+  {
+    project_version: positive,
+    question_id: Type.Union([LocalId, Type.Null()]),
+    in_flight: Type.Boolean(),
+    receipts: Type.Array(TaskReceiptSchema),
+  },
+  exact,
+)
+export const taskInputs = {
+  getTaskView: Type.Object({ ...ScopeInput.properties, taskId: Type.Optional(LocalId) }, exact),
+  createLocalTask: Type.Object(
+    {
+      ...ScopeInput.properties,
+      projectId: LocalId,
+      confirmLocalInputs: Type.Literal(true),
+      agent: PiCreateSchema,
+      forkId: Type.Optional(LocalId),
+      sessionId: Type.Optional(LocalId),
+      worktree: Type.Optional(CreateWorktreeSchema),
+    },
+    exact,
+  ),
+  sendTaskCommand: Type.Object({ ...ScopeInput.properties, command: TaskCommandSchema }, exact),
+  confirmTaskSubmission: Type.Object({ ...ScopeInput.properties, commandId: LocalId, rejected: Type.Boolean() }, exact),
+} as const
+export const taskChannels = {
+  getTaskView: 'control:view',
+  createLocalTask: 'control:create',
+  sendTaskCommand: 'control:submit',
+  confirmTaskSubmission: 'control:confirm-submission',
+} as const
+export const CreatedTaskSchema = Type.Object({ taskId: LocalId, projectId: LocalId }, exact)
+export const taskOutputs = {
+  getTaskView: TaskViewSchema,
+  createLocalTask: CreatedTaskSchema,
+  sendTaskCommand: TaskReceiptSchema,
+  confirmTaskSubmission: Type.Null(),
+} as const
+export type CreatedTask = Static<typeof CreatedTaskSchema>
+export type TaskCommand = Static<typeof TaskCommandSchema>
+export type TaskAck = Static<typeof TaskAckSchema>
+export type TaskViewState = Static<typeof TaskViewStateSchema>
+export type TaskReceipt = Static<typeof TaskReceiptSchema>
+export type TaskView = Static<typeof TaskViewSchema>
+export type TaskControlState = Static<typeof TaskControlStateSchema>
+export type TaskInput<K extends keyof typeof taskInputs> = Static<(typeof taskInputs)[K]>
+export type TaskOutput<K extends keyof typeof taskInputs> = Static<(typeof taskOutputs)[K]>
+export type TaskBridge = IpcBridge<typeof taskInputs, typeof taskOutputs>
+/** Match immutable input intent; transport retries never replace its body or create another wakeup. */
+export const isTaskCommandRetry = (saved: TaskCommand, incoming: TaskCommand): boolean =>
+  (saved.action.kind === 'submit_turn' &&
+    incoming.action.kind === 'submit_turn' &&
+    saved.command_id === incoming.command_id &&
+    saved.task_id === incoming.task_id &&
+    canonicalJson(saved.action) === canonicalJson(incoming.action)) ||
+  canonicalJson(saved) === canonicalJson(incoming)
+
+/** Identify states that cannot accept new local execution work. */
+export const taskTerminal = (phase: TaskViewState['phase']): boolean => phase === 'completed' || phase === 'cancelled' || phase === 'requires_review'
+
+/** Check the common command boundary against a fresh projection; each host separately verifies live authority and effects. */
+export const commandBoundaryRejection = (state: Pick<TaskViewState, 'task_version' | 'revision' | 'phase'>, command: TaskCommand, now: number): string | null => {
+  if (command.expires_at <= now) return 'expired'
+  const conversation = isConversationAction(command.action)
+  const continuation = command.action.kind === 'continue_child' || command.action.kind === 'cancel_child' || command.action.kind === 'retry_child'
+  const stop = command.action.kind === 'stop'
+  const answer = command.action.kind === 'submit_form'
+  if (
+    command.task_version !== state.task_version ||
+    (!conversation && !continuation && !stop && !answer && command.expected_revision !== state.revision) ||
+    ((conversation || continuation || answer) && command.expected_revision > state.revision)
+  )
+    return 'version_changed'
+  if (!conversation && !continuation && !stop && !answer && taskTerminal(state.phase)) return 'terminal'
+  if (!conversation && !continuation && !stop && !answer && command.expected_state !== state.phase) return 'state_changed'
+  return null
+}

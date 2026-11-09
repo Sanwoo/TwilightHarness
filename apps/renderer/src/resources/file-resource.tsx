@@ -1,0 +1,280 @@
+import { lazy, Suspense, useEffect, useLayoutEffect, useId, useRef, useState, type ReactElement } from 'react'
+import { type ResourceScope, type Resource, type ResourceContent, type PreviewFormat, filePreviewFormats, previewLanguage, resourceKey } from '@workspace/contracts'
+import { Button } from '@workspace/ui/components/button'
+import { Alert, AlertDescription } from '@workspace/ui/components/alert'
+import { Field, FieldLabel } from '@workspace/ui/components/field'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
+import { useResourceAccess } from './resource-catalog.ts'
+import { PluginResource } from '../plugins/plugin-runtime.tsx'
+import { PresentedFileActions } from './presented-files.tsx'
+import { resourceFailureMessage, useRetainedResource } from './resource-state.ts'
+import { SafeMarkdown } from '../markdown/safe-markdown.tsx'
+import { MarkdownCode } from '../markdown/markdown-code.tsx'
+import { MarkdownFileContext } from '../markdown/markdown-file-context.ts'
+import { HtmlPreview } from './html-preview.tsx'
+import { WorkspaceChangesView, WorkspaceDiffView } from './turn-workspace-changes.tsx'
+
+const SpreadsheetFilePreview = lazy(() => import('./spreadsheet-preview.tsx').then((module) => ({ default: module.SpreadsheetFilePreview })))
+const formatNames: Record<PreviewFormat, string> = { auto: '自动', markdown: 'Markdown', code: '代码 / 源码', text: '纯文本', html: 'HTML', spreadsheet: '电子表格' }
+
+/** Read bounded files; stale replies cannot repopulate revoked resource views. */
+export const FileResource = ({ scope, resource, sourcePath, visible }: { scope: ResourceScope; resource: Resource; sourcePath?: string; visible: boolean }): ReactElement => {
+  const [retained, retain] = useRetainedResource(scope, resource)
+  const body = useRef<HTMLDivElement>(null)
+  const formatId = useId()
+  const access = useResourceAccess(scope.projectId)
+  const [content, setContent] = useState<ResourceContent | null>(null)
+  const [loaded, setLoaded] = useState('')
+  const [failure, setFailure] = useState({ query: '', message: '' })
+  const [retry, setRetry] = useState(0)
+  const { offsets, format } = retained
+  const setOffsets = (offsets: number[]): void => retain({ offsets })
+  const setFormat = (format: PreviewFormat): void => retain({ format })
+  const cancel = useRef<(() => void) | null>(null)
+  const offset = offsets.at(-1) ?? 0
+  const query = JSON.stringify([scope, resourceKey(resource), access, retry, offset, format])
+  const valid = loaded === query
+  const error = failure.query === query ? failure.message : ''
+  const busy = !valid && !error
+  useEffect((): (() => void) | undefined => {
+    if (!visible) return
+    let active = true
+    const requestId = crypto.randomUUID()
+    const stop = (): void => {
+      active = false
+      void window.harness!.cancelResourceRead({ ...scope, requestId }).catch((): void => {})
+    }
+    cancel.current = stop
+    void window
+      .harness!.readResource({ ...scope, resource, offset, requestId, format })
+      .then((next): void => {
+        if (active) {
+          setContent(next)
+          setLoaded(query)
+        }
+      })
+      .catch((error: unknown): void => {
+        if (active) {
+          setLoaded('')
+          setFailure({ query, message: resourceFailureMessage(error) })
+        }
+      })
+    return (): void => {
+      stop()
+      cancel.current = null
+    }
+  }, [scope, resource, offset, query, format, visible])
+  useLayoutEffect(() => {
+    const container = body.current?.closest<HTMLElement>('.resource-body')
+    if (visible && valid && container) container.scrollTop = retained.scroll
+  }, [visible, valid]) // eslint-disable-line react-hooks/exhaustive-deps
+  const pathResource = resource.kind === 'presented-file' || resource.kind === 'workspace-file'
+  const path = sourcePath ?? (pathResource && valid && content && 'path' in content ? content.path : valid && content?.kind === 'workspace-file' ? content.target.path : undefined)
+  const formats = content?.kind === 'unsupported' || content?.kind === 'image' ? ['auto' as const] : filePreviewFormats(path ?? (content && 'name' in content ? content.name : ''))
+  const selectFormat = (next: PreviewFormat): void => {
+    setOffsets([0])
+    setFormat(next)
+  }
+  return (
+    <div ref={body} className="flex min-w-0 flex-col gap-3">
+      {path ? (
+        <div className="grid gap-2">
+          <p className="text-muted-foreground text-xs break-all">{path}</p>
+          <PresentedFileActions scope={scope} resource={resource} path={path} />
+        </div>
+      ) : null}
+      <div className="flex gap-2">
+        {pathResource ? (
+          <Field orientation="horizontal" className="w-auto">
+            <FieldLabel htmlFor={formatId}>格式</FieldLabel>
+            <Select value={format} onValueChange={(value): void => selectFormat(value as PreviewFormat)}>
+              <SelectTrigger id={formatId} aria-label="预览格式" className="w-auto">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="auto">自动</SelectItem>
+                  {formats
+                    .filter((item) => item !== 'auto')
+                    .map((item): ReactElement => (
+                      <SelectItem key={item} value={item}>
+                        {formatNames[item]}
+                      </SelectItem>
+                    ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </Field>
+        ) : null}
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={(): void => {
+            setOffsets([0])
+            setRetry(retry + 1)
+          }}
+        >
+          重新加载
+        </Button>
+        {busy ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={(): void => {
+              cancel.current?.()
+              setLoaded('')
+              setContent(null)
+              setFailure({ query, message: '预览已取消，可重新加载。' })
+            }}
+          >
+            取消预览
+          </Button>
+        ) : null}
+      </div>
+      {error ? (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : !valid ? (
+        <p role="status">正在渲染文档…</p>
+      ) : null}
+      {valid && content ? <LoadedResource scope={scope} resource={resource} sourcePath={sourcePath} content={content} offsets={offsets} setOffsets={setOffsets} selectFormat={selectFormat} /> : null}
+    </div>
+  )
+}
+
+/** Only the current authorized response reaches the kind-specific renderers. */
+const LoadedResource = ({
+  scope,
+  resource,
+  sourcePath,
+  content,
+  offsets,
+  setOffsets,
+  selectFormat,
+}: {
+  scope: ResourceScope
+  resource: Resource
+  sourcePath?: string
+  content: ResourceContent
+  offsets: number[]
+  setOffsets: (offsets: number[]) => void
+  selectFormat: (format: PreviewFormat) => void
+}): ReactElement => {
+  switch (content.kind) {
+    case 'image':
+      return <PreviewImage content={content} />
+    case 'html':
+      return <HtmlPreview scope={scope} resource={resource} content={content} onSource={(): void => selectFormat('code')} />
+    case 'spreadsheet':
+      return (
+        <Suspense fallback={<p role="status">正在渲染文档…</p>}>
+          <SpreadsheetFilePreview workbook={content.workbook} />
+        </Suspense>
+      )
+    case 'pdf':
+      return (
+        <>
+          {content.missingFonts.length ? (
+            <details className="text-sm">
+              <summary>缺少 {content.missingFonts.length} 种字体，排版可能变化</summary>
+              <ul>
+                {content.missingFonts.map((font): ReactElement => (
+                  <li key={font}>{font}</li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+          <iframe title={`PDF 预览：${content.name}`} src={content.url} className="h-[70vh] w-full rounded border" />
+        </>
+      )
+    case 'unsupported':
+      return (
+        <p role="status">
+          {content.fileType} · {content.bytes.toLocaleString()} 字节。此格式暂不支持只读预览，请用系统应用打开。
+        </p>
+      )
+    case 'plugin':
+      return <PluginResource pluginId={content.pluginId} id={content.id} value={content.value} />
+    case 'turn-changes':
+      return <WorkspaceChangesView scope={scope} summary={content.summary} />
+    case 'turn-diff':
+      return <WorkspaceDiffView comparison={content.comparison} />
+    case 'turn-changes-unavailable':
+      return (
+        <p role="status" className="text-sm">
+          {content.reason}
+        </p>
+      )
+    case 'workspace-file':
+      return (
+        <>
+          {!sourcePath ? <p className="text-muted-foreground text-xs">{content.target.path} · 本机当前文件</p> : null}
+          <MarkdownFileContext.Provider value={{ scope, path: content.target.path }}>
+            {content.format === 'markdown' ? (
+              <SafeMarkdown text={content.lines.map((line) => line.text).join('\n')} />
+            ) : content.format === 'code' ? (
+              <MarkdownCode source={content.lines.map((line) => line.text).join('\n')} language={previewLanguage(content.name)} />
+            ) : (
+              <pre className="text-sm break-words whitespace-pre-wrap">{content.lines.map((line) => `${line.number}: ${line.text}`).join('\n') || '（空文件）'}</pre>
+            )}
+          </MarkdownFileContext.Provider>
+          <p className="text-muted-foreground text-xs">
+            共 {content.totalLines} 行{content.truncatedByBytes ? ' · 输出达到字节上限' : ''}
+            {content.truncatedLines ? ' · 长行已截断' : ''}
+          </p>
+          <FilePagination offsets={offsets} next={content.next} onChange={setOffsets} />
+        </>
+      )
+    case 'file-change':
+      return (
+        <>
+          <p className="text-muted-foreground text-xs">
+            {content.path} · {content.operation === 'create' ? '创建' : content.operation === 'edit' ? '编辑' : '替换'}回执 · 工具执行时的内容
+          </p>
+          <p className="text-sm font-medium">修改前</p>
+          <pre className="text-sm break-words whitespace-pre-wrap">{!content.beforeText ? '（二进制原内容已保存）' : content.before === null ? '（文件不存在）' : content.before || '（空文件）'}</pre>
+          <p className="text-sm font-medium">修改后</p>
+          <pre className="text-sm break-words whitespace-pre-wrap">{content.after || '（空文件）'}</pre>
+          {content.truncated ? <p className="text-muted-foreground text-xs">回执预览已截断。</p> : null}
+        </>
+      )
+    case 'file':
+      return (
+        <>
+          <p className="text-muted-foreground text-xs">
+            {content.name} · 已授权的本机导入快照 · 字符 {content.offset + 1}–{content.offset + content.text.length} / {content.total}
+          </p>
+          {/\.(md|markdown)$/iu.test(content.name) ? <SafeMarkdown text={content.text} /> : <MarkdownCode source={content.text} language={previewLanguage(content.name)} />}
+          <FilePagination offsets={offsets} next={content.next} onChange={setOffsets} />
+        </>
+      )
+  }
+}
+
+const FilePagination = ({ offsets, next, onChange }: { offsets: number[]; next: number | null; onChange: (offsets: number[]) => void }): ReactElement => (
+  <div className="flex gap-2">
+    <Button variant="outline" disabled={offsets.length === 1} onClick={(): void => onChange(offsets.slice(0, -1))}>
+      上一段
+    </Button>
+    <Button
+      variant="outline"
+      disabled={next === null}
+      onClick={(): void => {
+        if (next !== null) onChange([...offsets, next])
+      }}
+    >
+      下一段
+    </Button>
+  </div>
+)
+
+/** SVG stays in an image context, where document scripts and external resource loads are disabled. */
+const PreviewImage = ({ content }: { content: Extract<ResourceContent, { kind: 'image' }> }): ReactElement => {
+  const [failed, setFailed] = useState(false)
+  return failed ? (
+    <p role="alert">图片无法解码，请用系统应用检查文件。</p>
+  ) : (
+    <img className="max-h-[70vh] max-w-full object-contain" src={`data:${content.mediaType};base64,${content.data}`} alt={content.name} onError={(): void => setFailed(true)} />
+  )
+}

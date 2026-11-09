@@ -1,0 +1,59 @@
+{
+  "name": "@workspace/desktop",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Twilight Harness desktop shell",
+  "main": "dist/main.js",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "dev": "node scripts/dev.ts",
+    "check-types": "tsc --noEmit && tsc -p tsconfig.tools.json",
+    "lint": "eslint . --max-warnings 0",
+    "test": "node --test test/*.test.ts",
+    "package": "node scripts/package.ts",
+    "runtime:prepare": "node scripts/prepare-primary-runtime.ts",
+    "browser:fixtures": "node scripts/browser-fixtures.ts",
+    "installer": "node scripts/package.ts --installer",
+    "storage-smoke": "node scripts/storage-smoke.ts",
+    "test:workbench": "node scripts/workbench.ts",
+    "native:build": "node scripts/build-native.ts"
+  },
+  "dependencies": {
+    "@deepseek-ai/node-addon-system": "catalog:",
+    "@earendil-works/pi-agent-core": "catalog:",
+    "@earendil-works/pi-ai": "catalog:",
+    "@modelcontextprotocol/client": "catalog:",
+    "@workspace/contracts": "workspace:*",
+    "@workspace/shared": "workspace:*",
+    "acorn": "catalog:",
+    "acorn-walk": "catalog:",
+    "chokidar": "catalog:",
+    "electron-store": "catalog:",
+    "koffi": "catalog:",
+    "node-pty": "catalog:",
+    "papaparse": "catalog:",
+    "playwright-core": "catalog:",
+    "sharp": "catalog:",
+    "sherpa-onnx-node": "catalog:",
+    "typebox": "catalog:",
+    "undici": "catalog:",
+    "yaml": "catalog:",
+    "lru-cache": "catalog:"
+  },
+  "devDependencies": {
+    "@playwright/test": "catalog:",
+    "@types/node": "catalog:",
+    "@types/papaparse": "catalog:",
+    "@workspace/eslint-config": "workspace:*",
+    "@workspace/typescript-config": "workspace:*",
+    "electron": "catalog:",
+    "electron-builder": "catalog:",
+    "esbuild": "catalog:",
+    "typescript": "catalog:",
+    "execa": "catalog:"
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "appId": "dev.twilight.harness",
+  "productName": "Twilight Harness",
+  "directories": {
+    "app": ".desktop-stage",
+    "output": "release"
+  },
+  "files": ["dist/**", "renderer/**", "package.json"],
+  "asar": true,
+  "asarUnpack": [
+    "node_modules/@koromix/koffi-*/**",
+    "node_modules/koffi/**",
+    "node_modules/node-pty/**",
+    "node_modules/@deepseek-ai/node-addon-system-*/**",
+    "node_modules/sharp/**",
+    "node_modules/@img/sharp-*/**",
+    "node_modules/sherpa-onnx-node/**",
+    "node_modules/sherpa-onnx-*/**"
+  ],
+  "npmRebuild": false,
+  "extraResources": [
+    {
+      "from": ".desktop-stage/browser",
+      "to": "browser"
+    },
+    {
+      "from": ".desktop-stage/primary-runtime",
+      "to": "primary-runtime"
+    }
+  ],
+  "publish": null,
+  "artifactName": "Twilight-Harness-${version}-${os}-${arch}-unsigned.${ext}",
+  "mac": {
+    "target": ["dmg"],
+    "identity": null,
+    "hardenedRuntime": false,
+    "category": "public.app-category.developer-tools",
+    "extendInfo": {
+      "NSMicrophoneUsageDescription": "录制语音并在此电脑上转写到草稿。录音不会上传。",
+      "NSAccessibilityUsageDescription": "仅在应用许可下读取原生窗口与控件，并派发用户授权的操作。",
+      "NSScreenCaptureUsageDescription": "仅在应用许可下截取所选原生窗口，作为会话观察结果。"
+    }
+  },
+  "win": {
+    "target": ["nsis"],
+    "signAndEditExecutable": false
+  },
+  "linux": {
+    "target": ["AppImage"],
+    "executableName": "twilight-harness",
+    "category": "Development"
+  }
+}

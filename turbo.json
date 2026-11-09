@@ -1,0 +1,128 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "ui": "tui",
+  "tasks": {
+    "build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*"
+      ],
+      "outputs": [
+        "dist/**"
+      ],
+      "env": [
+        "VITE_*"
+      ]
+    },
+    "lint": {
+      "dependsOn": [
+        "^build",
+        "^lint"
+      ]
+    },
+    "check-types": {
+      "dependsOn": [
+        "^build",
+        "^check-types"
+      ]
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": [
+        "TWILIGHT_RENDERER_URL"
+      ],
+      "dependsOn": [
+        "^build"
+      ]
+    },
+    "clean": {
+      "cache": false,
+      "dependsOn": []
+    },
+    "test": {
+      "cache": false,
+      "dependsOn": [
+        "^build"
+      ],
+      "outputs": []
+    },
+    "@workspace/desktop#dev": {
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": [
+        "TWILIGHT_RENDERER_URL",
+        "TWILIGHT_BROWSER_FIXTURES",
+        "TWILIGHT_PRIMARY_RUNTIME"
+      ],
+      "dependsOn": [
+        "^build"
+      ]
+    },
+    "storage-smoke": {
+      "cache": false,
+      "dependsOn": [
+        "build"
+      ]
+    },
+    "package": {
+      "cache": false,
+      "dependsOn": [
+        "build",
+        "react-template#build"
+      ]
+    },
+    "test:server": {
+      "cache": false,
+      "dependsOn": [
+        "build"
+      ]
+    },
+    "@workspace/server#check-types": {
+      "dependsOn": [
+        "build",
+        "^check-types"
+      ]
+    },
+    "test:workbench": {
+      "cache": false,
+      "dependsOn": [
+        "build",
+        "react-template#build"
+      ]
+    },
+    "installer": {
+      "cache": false,
+      "dependsOn": [
+        "build",
+        "react-template#build"
+      ]
+    },
+    "@workspace/server#dev:server": {
+      "dependsOn": [
+        "build"
+      ],
+      "cache": false,
+      "persistent": true,
+      "interruptible": true
+    }
+  },
+  "globalPassThroughEnv": [
+    "SERVER_HOST",
+    "SERVER_PORT",
+    "TWILIGHT_OTLP_*",
+    "NODE_USE_ENV_PROXY",
+    "HTTPS_PROXY",
+    "HTTP_PROXY",
+    "NO_PROXY",
+    "SystemRoot",
+    "ProgramFiles",
+    "PATH",
+    "GH_CONFIG_DIR",
+    "APPDATA",
+    "XDG_CONFIG_HOME"
+  ]
+}
