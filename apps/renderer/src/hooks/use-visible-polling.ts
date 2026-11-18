@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef } from 'react'
-import { usePageVisible } from './background-activity.ts'
+import { usePageVisible } from './use-page-visible.ts'
 
 /** One read at a time; a scope change or hidden window cannot publish a late response. */
 export const useVisiblePolling = <T>(key: string, interval: number | null, read: () => Promise<T>, accept: (value: T) => void, fail: (error: unknown) => void, enabled = true): void => {

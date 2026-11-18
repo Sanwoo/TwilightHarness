@@ -1,8 +1,9 @@
+import { containsPath } from '../../storage/path-containment.ts'
 import { execFile } from 'node:child_process'
 import { copyFile, lstat, mkdir, mkdtemp, open, rm } from 'node:fs/promises'
 import { delimiter, join, relative, resolve } from 'node:path'
-import { executablePath, systemPath } from '../../sandbox/sandbox.ts'
-import { containsWorkspacePath, missingFile } from './workspace-fs.ts'
+import { executablePath, systemPath } from '../../platform/sandbox/sandbox.ts'
+import { missingFile } from './workspace-fs.ts'
 
 const maxOutputBytes = 8 * 1024 * 1024
 export const changeFileBytes = 2 * 1024 * 1024
@@ -88,7 +89,7 @@ export const openWorkspaceChangesGit = async (cwd: string, scratch: string, sign
         await copyFile(repositoryIndex, index).catch((error: unknown): void => {
           if (!missingFile(error)) throw error
         })
-        const excludes = containsWorkspacePath(root, excludeRoot) ? ['--', '.', `:(exclude)${relative(root, excludeRoot).split('\\').join('/')}`] : []
+        const excludes = containsPath(root, excludeRoot) ? ['--', '.', `:(exclude)${relative(root, excludeRoot).split('\\').join('/')}`] : []
         const added = await run(['add', '--all', '--ignore-errors', ...excludes], root, { GIT_INDEX_FILE: index }, [0, 1])
         const issues = new Map<string, string>()
         if (added.code !== 0) {

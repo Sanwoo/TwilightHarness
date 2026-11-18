@@ -1,16 +1,20 @@
-import { InboxSourceSchema } from '../sessions/inbox.js'
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision, ScopeInput, ReadingAnchorSchema, type ReadingAnchor } from '../common/local.js'
-import { TaskCommandSchema, TaskViewSchema, TaskPhaseSchema } from '../tasks/task-control.js'
-import { PiViewSchema } from '../tasks/pi.js'
+import { Sha256Schema } from '../common/hash.js'
+import { LocalId, Revision } from '../common/identity.js'
+import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
+import { ScopeInput } from '../common/ipc-contract.js'
+import { InboxSourceSchema } from '../sessions/inbox.js'
+import { ReadingAnchorSchema } from '../shell/local.js'
 import { PiMetricsSchema } from '../tasks/observability.js'
+import { PiViewSchema } from '../tasks/pi-agent-contract.js'
+import { TaskCommandSchema, TaskPhaseSchema, TaskViewSchema } from '../tasks/task-control.js'
 
-import { SessionDirectorySchema, type SessionBridge } from '../sessions/session-manager.js'
-import { ChildAddressSchema, AgentRoleSchema } from '../tasks/delegation.js'
+import { SessionDirectorySchema, type SessionBridge } from '../sessions/session-api.js'
+import { AgentRoleSchema, ChildAddressSchema } from '../tasks/delegation.js'
 import { TurnExecutionSchema } from '../tasks/lifecycle.js'
+import { ApprovalPolicyFactSchema, OperationApprovalSchema } from '../tasks/operation-approval.js'
 import { TodosSchema } from '../tasks/todo.js'
 import { WorkspaceChangesIndexSchema } from './workspace-changes.js'
-import { OperationApprovalSchema, ApprovalPolicyFactSchema } from '../tasks/operation-approval.js'
 
 const exact = { additionalProperties: false }
 export const WorkbenchSnapshotInput = Type.Object({ ...ScopeInput.properties, projectId: Type.Optional(LocalId), taskId: Type.Optional(LocalId) }, exact)
@@ -20,7 +24,7 @@ export const WorkbenchSnapshotSchema = Type.Object(
     revision: Revision,
     sessions: SessionDirectorySchema,
     projects: Type.Array(Type.Object({ id: LocalId, name: Type.String() }, exact)),
-    projectAccess: Type.Record(LocalId, Type.String({ pattern: '^[a-f0-9]{64}$' }), { maxProperties: 100 }),
+    projectAccess: Type.Record(LocalId, Sha256Schema, { maxProperties: 100 }),
     control: Type.Union([TaskViewSchema, Type.Null()]),
     localTasks: Type.Array(
       Type.Object(
@@ -83,7 +87,7 @@ export const TaskConversationSchema = Type.Object(
           interrupted: Type.Optional(Type.Boolean()),
           truncated: Type.Optional(Type.Boolean()),
           contentBytes: Type.Optional(Revision),
-          contentVersion: Type.Optional(Type.String({ pattern: '^[a-f0-9]{64}$' })),
+          contentVersion: Type.Optional(Sha256Schema),
           contentCursor: Type.Optional(Type.String({ maxLength: 2048 })),
           forkAtSeq: Type.Optional(Revision),
         },
@@ -221,19 +225,22 @@ export const SubagentDirectorySchema = Type.Array(
 )
 export type SubagentDirectory = Static<typeof SubagentDirectorySchema>
 export const subagentDirectoryChannel = 'workbench:subagents'
-export interface WorkbenchBridge extends SessionBridge {
-  getSubagents: (input: SubagentDirectoryRequest) => Promise<SubagentDirectory>
-  getReadingAnchor: (input: ConversationHistoryRequest) => Promise<ReadingAnchor | null>
-  saveReadingAnchor: (input: Static<typeof ReadingAnchorInput>) => Promise<void>
-  getConversationHistory: (input: ConversationHistoryRequest) => Promise<TaskConversationView>
-  getConversationContent: (input: ConversationContentRequest) => Promise<ConversationContent>
-  copyMessage: (input: Static<typeof CopyMessageInput>) => Promise<void>
-  getTaskStream: (input: Static<typeof TaskStreamInput>) => Promise<TaskStream>
+export interface WorkbenchBridge extends SessionBridge, IpcMethodsBridge<typeof workbenchMethods> {
   onTaskStream: (input: Static<typeof TaskStreamInput>, listener: (notice: TaskStreamNotice) => void) => () => void
-  getTaskTools: (input: Static<typeof TaskToolsInput>) => Promise<TaskTools>
-  getWorkbenchDetails: (input: WorkbenchSelection) => Promise<WorkbenchDetails>
-  getWorkbenchSnapshot: (input: Static<typeof WorkbenchSnapshotInput>) => Promise<WorkbenchSnapshot>
 }
 export const workbenchChannel = 'workbench:snapshot'
 export const workbenchDetailsChannel = 'workbench:details'
 export const taskToolsChannel = 'workbench:task-tools'
+
+export const workbenchMethods = {
+  getSubagents: { channel: subagentDirectoryChannel, input: SubagentDirectoryInput, output: SubagentDirectorySchema },
+  getReadingAnchor: { channel: readingAnchorChannel, input: ConversationHistoryInput, output: ReadingAnchorResult },
+  saveReadingAnchor: { channel: saveReadingAnchorChannel, input: ReadingAnchorInput, output: Type.Void(), voidOutput: true },
+  getConversationHistory: { channel: conversationHistoryChannel, input: ConversationHistoryInput, output: TaskConversationSchema },
+  getConversationContent: { channel: conversationContentChannel, input: ConversationContentInput, output: ConversationContentSchema },
+  copyMessage: { channel: copyMessageChannel, input: CopyMessageInput, output: Type.Void(), voidOutput: true },
+  getTaskStream: { channel: taskStreamChannel, input: TaskStreamInput, output: TaskStreamSchema },
+  getTaskTools: { channel: taskToolsChannel, input: TaskToolsInput, output: TaskToolsSchema },
+  getWorkbenchDetails: { channel: workbenchDetailsChannel, input: WorkbenchDetailsInput, output: WorkbenchDetailsSchema },
+  getWorkbenchSnapshot: { channel: workbenchChannel, input: WorkbenchSnapshotInput, output: WorkbenchSnapshotSchema },
+} as const satisfies Record<string, IpcMethod>

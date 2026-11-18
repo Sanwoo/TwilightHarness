@@ -1,28 +1,31 @@
-import { teamPolicy, parseDto, CapabilityStateSchema, ToolDeclarationsSchema, type ModelFailure, goalPolicy } from '@workspace/shared'
-import { PiCredentialSchema, PiLoadSchema, type PiOperation, type PiResponse } from './runtime-protocol.ts'
+import { Agent, type AgentMessage, type AgentOptions, type AgentRequestUpdate, type AgentTool, type AgentTurnDecision, type BeforeToolCallResult, type StreamFn } from '@earendil-works/pi-agent-core'
+import { CapabilityStateSchema, ToolDeclarationsSchema } from '@workspace/shared/capabilities'
+import { parseDto } from '@workspace/shared/common'
+
+import { goalPolicy, teamPolicy, type ModelFailure } from '@workspace/shared/tasks'
 import { createHash, randomUUID } from 'node:crypto'
-import { Agent, type AgentOptions, type AgentMessage, type AgentTool, type BeforeToolCallResult, type AgentTurnDecision, type StreamFn, type AgentRequestUpdate } from '@earendil-works/pi-agent-core'
 import type { TSchema } from 'typebox'
+import { PiCredentialSchema, PiLoadSchema, type PiOperation, type PiResponse } from './runtime-protocol.ts'
 
 import {
+  createAssistantMessageEventStream,
   createInitialSystemMessage,
-  toToolDeclaration,
   getCurrentSystemMessage,
   getCurrentTools,
   getToolStateChanges,
-  createAssistantMessageEventStream,
+  toToolDeclaration,
   type AssistantMessage,
   type AssistantMessageEventStream,
   type SystemMessage,
 } from '@earendil-works/pi-ai'
 
-import { planPolicy } from '../control/plan-policy.ts'
+import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy'
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy'
 import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.lazy'
-import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy'
-import { demoFakeModel, childFakeModel, piModel, piModelRoute, runtimeModel } from '../model/pi-model.ts'
 import { parsePiTranscript, pendingPiCalls } from '../agent/pi-recovery.ts'
-import { providerFailure, providerRetryAfter } from '../model/pi-provider-failure.ts'
+import { planPrompt } from '../control/plan-prompt.ts'
+import { childFakeModel, demoFakeModel, piModel, piModelRoute, runtimeModel } from '../models/pi-model.ts'
+import { providerFailure, providerRetryAfter } from '../models/pi-provider-failure.ts'
 
 const residentAgents = new Map<string, Agent>()
 /** Called only after an actor's activation and owned resources have drained. */
@@ -125,7 +128,7 @@ export const createPiRuntimeHost = (options: PiRuntimeOptions): PiRuntimeHost =>
         declarations = parseDto(ToolDeclarationsSchema, 'declarations' in result ? result.declarations : [])
         const tools = definitions(activeTools)
         const changes = getToolStateChanges(getCurrentTools(context.messages), tools.map(toToolDeclaration))
-        const section = 'planActive' in result && result.planActive ? planPolicy : null
+        const section = 'planActive' in result && result.planActive ? planPrompt : null
         const changed = (getCurrentSystemMessage(context.messages)?.sections?.['plan:policy'] ?? null) !== section
         const update: SystemMessage = { role: 'system', content: '', timestamp: Date.now(), ...changes, ...(changed ? { sections: { 'plan:policy': section } } : {}) }
         if (changed || changes.toolsAdded.length || changes.toolsRemoved.length) {

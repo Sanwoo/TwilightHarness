@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { basename } from 'node:path'
-import { resourceKey, type PresentedEvent, type PresentedFile, type Resource, type ResourceList } from '@workspace/shared'
+import type { PresentedEvent, PresentedFile, Resource, ResourceList } from '@workspace/shared'
+import { resourceKey } from '@workspace/shared/resources'
 
 /** Identity follows the owning Session and complete source path, independently of repeated declarations. */
 export const presentedResource = (sessionId: string, path: string): Extract<Resource, { kind: 'presented-file' }> => ({

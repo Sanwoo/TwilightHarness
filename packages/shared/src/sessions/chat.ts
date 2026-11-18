@@ -1,11 +1,14 @@
 import { Type, type Static } from 'typebox'
-import { LocalId, LocalName, Revision, ScopeInput } from '../common/local.js'
 import { Value } from 'typebox/value'
-import { ImageAttachmentRefSchema } from '../common/tools.js'
+import { Sha256Schema } from '../common/hash.js'
+import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
+import { LocalId, LocalName, Revision } from '../common/identity.js'
+import { ScopeInput } from '../common/ipc-contract.js'
+import { ImageAttachmentRefSchema } from '../capabilities/tools.js'
 import { ImageMediaTypeSchema, imageAdmissionLimits } from '../resources/images.js'
 
 const exact = { additionalProperties: false }
-export const ChatImageSourceSchema = Type.Object({ id: LocalId, hash: Type.String({ pattern: '^[a-f0-9]{64}$' }), bytes: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }) }, exact)
+export const ChatImageSourceSchema = Type.Object({ id: LocalId, hash: Sha256Schema, bytes: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }) }, exact)
 export type ChatImageSource = Static<typeof ChatImageSourceSchema>
 export const ChatFileSchema = Type.Object(
   {
@@ -13,7 +16,7 @@ export const ChatFileSchema = Type.Object(
     id: LocalId,
     label: LocalName,
     version: Revision,
-    hash: Type.String({ pattern: '^[a-f0-9]{64}$' }),
+    hash: Sha256Schema,
     bytes: Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })),
     mediaType: Type.Optional(ImageMediaTypeSchema),
     image: Type.Optional(ImageAttachmentRefSchema),
@@ -39,23 +42,26 @@ export const ChatAttachmentSchema = Type.Object(
   exact,
 )
 export type ChatAttachment = Static<typeof ChatAttachmentSchema>
+export const chatInputItemLimit = 128
 export const ChatDocumentSchema = Type.Object(
   {
     version: Type.Literal(1),
     submissionId: Type.Optional(LocalId),
     mode: Type.Optional(Type.Union([Type.Literal('fake'), Type.Literal('real')])),
-    parts: Type.Array(Type.Union([Type.Object({ kind: Type.Literal('text'), text: Type.String({ maxLength: 8000 }) }, exact), ChatReferenceSchema]), { maxItems: 128 }),
+    parts: Type.Array(Type.Union([Type.Object({ kind: Type.Literal('text'), text: Type.String({ maxLength: 8000 }) }, exact), ChatReferenceSchema]), { maxItems: chatInputItemLimit }),
     // Keep the serialization bound stable when new-upload admission limits tighten.
     attachments: Type.Array(ChatAttachmentSchema, { maxItems: 20 }),
   },
   exact,
 )
 export type ChatDocument = Static<typeof ChatDocumentSchema>
+/** Inbox identity and model context retain each occurrence, with attachments following the editor parts. */
+export const chatInputContent = (document: ChatDocument): ChatDocument['parts'] => [...document.parts, ...document.attachments.flatMap((item) => (item.file ? [item.file] : []))]
 /** Include every image occurrence in the current message, including folder references. */
 export const chatImageFiles = (document: ChatDocument): ChatFile[] =>
-  [...document.parts.flatMap((part) => (part.kind === 'file' ? [part] : part.kind === 'folder' ? part.files : [])), ...document.attachments.flatMap((item) => (item.file ? [item.file] : []))].filter(
-    (file) => !!file.mediaType,
-  )
+  chatInputContent(document)
+    .flatMap((part) => (part.kind === 'file' ? [part] : part.kind === 'folder' ? part.files : []))
+    .filter((file) => !!file.mediaType)
 /** Create an independent, versioned draft from ordinary text. */
 export const chatDocument = (text = ''): ChatDocument => ({ version: 1, parts: text ? [{ kind: 'text', text }] : [], attachments: [] })
 /** Keep display text separate from the stable reference identities sent to main. */
@@ -109,14 +115,17 @@ export const chatChannels = {
   image: 'chat:image',
   readImage: 'chat:read-image',
 } as const
-export interface ChatBridge {
-  loadChatDraft: (input: ChatScope) => Promise<ChatDraft>
-  saveChatDraft: (input: Static<typeof ChatSaveInput>) => Promise<ChatDraft>
-  queryChatReferences: (input: Static<typeof ChatQueryInput>) => Promise<ChatReference[]>
-  prepareChatInput: (input: Static<typeof ChatPrepareInput>) => Promise<Static<typeof ChatPreparedSchema>>
-  restoreChatInput: (input: Static<typeof ChatRestoreInput>) => Promise<ChatDocument | null>
-  readChatInput: (input: Static<typeof ChatReadInput>) => Promise<ChatDocument | null>
-  chooseChatFiles: (input: ChatScope) => Promise<ChatAttachment[]>
+export interface ChatBridge extends IpcMethodsBridge<typeof chatMethods> {
   importChatFiles: (input: ChatScope, files: File[]) => Promise<ChatAttachment[]>
-  readChatImage: (input: Static<typeof ChatImageReadInput>) => Promise<Static<typeof ChatImageReadSchema>>
 }
+
+export const chatMethods = {
+  loadChatDraft: { channel: chatChannels.load, input: ChatScopeSchema, output: ChatDraftSchema },
+  saveChatDraft: { channel: chatChannels.save, input: ChatSaveInput, output: ChatDraftSchema },
+  queryChatReferences: { channel: chatChannels.query, input: ChatQueryInput, output: ChatCandidatesSchema },
+  prepareChatInput: { channel: chatChannels.prepare, input: ChatPrepareInput, output: ChatPreparedSchema },
+  restoreChatInput: { channel: chatChannels.restore, input: ChatRestoreInput, output: ChatReadSchema },
+  readChatInput: { channel: chatChannels.read, input: ChatReadInput, output: ChatReadSchema },
+  chooseChatFiles: { channel: chatChannels.choose, input: ChatScopeSchema, output: ChatImportsSchema },
+  readChatImage: { channel: chatChannels.readImage, input: ChatImageReadInput, output: ChatImageReadSchema },
+} as const satisfies Record<string, IpcMethod>

@@ -1,19 +1,8 @@
 import { Type, type Static } from 'typebox'
-import {
-  ForgeStateSchema,
-  WorktreeBindingSchema,
-  CreateWorktreeSchema,
-  ConversationViewSchema,
-  TaskReceiptSchema,
-  LocalId,
-  Revision,
-  BlobRefSchema,
-  OperationApprovalSchema,
-  ApprovalPolicyFactSchema,
-  PlanStateSchema,
-  GoalStateSchema,
-  TeamStateSchema,
-} from '@workspace/shared'
+import { ForgeStateSchema } from '@workspace/shared/capabilities'
+import { WorktreeBindingSchema, CreateWorktreeSchema, ConversationViewSchema } from '@workspace/shared/sessions'
+import { TaskReceiptSchema, OperationApprovalSchema, ApprovalPolicyFactSchema, PlanStateSchema, GoalStateSchema, TeamStateSchema } from '@workspace/shared/tasks'
+import { LocalId, Revision, BlobRefSchema } from '@workspace/shared/common'
 const exact = { additionalProperties: false }
 export const ConversationStateSchema = Type.Object(
   {

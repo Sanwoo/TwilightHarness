@@ -1,18 +1,20 @@
-import { goalHost } from '../../goals/goal-host.ts'
+import type { BlobRef, ChildState, TaskState } from '@workspace/shared'
+import { defaultExecutionSettings, emptyDependencies, mergeDependencies, taskTerminal } from '@workspace/shared/tasks'
+import { inboxDelivery } from '@workspace/shared/sessions'
 import { createHash, randomUUID } from 'node:crypto'
-import { defaultExecutionSettings, mergeDependencies, emptyDependencies, inboxDelivery, type TaskState, type ChildState } from '@workspace/shared'
-import type { PiRun, PiOperation, PiResponse } from '../runtime/runtime-protocol.ts'
+import { browserAutomationPaused } from '../../capabilities/browser/browser-handoff.ts'
+import { goalHost } from '../../automation/goals/goal-host.ts'
 import { piExporter } from '../runtime/otlp-exporter.ts'
+import type { PiOperation, PiResponse, PiRun } from '../runtime/runtime-protocol.ts'
 import { actorActivations } from './actor-activations.ts'
-import { browserAutomationPaused } from '../../browser/browser-handoff.ts'
+import { applyPiActorChange, projectPiActor, type PiActor } from './pi-actor.ts'
 import { createPiBroker, type PiBroker, type PiEvaluationPolicy } from './pi-broker.ts'
+import { hasUnknownPiEffects } from './pi-recovery.ts'
 import type { PiResources } from './pi-resources.ts'
 import { verifyPiInputs } from './pi-verifier.ts'
-import { projectPiActor, applyPiActorChange, type PiActor } from './pi-actor.ts'
 import { subagentHost } from './subagent-host.ts'
-import { hasUnknownPiEffects } from './pi-recovery.ts'
-import type { BlobRef } from '../../storage/local-schema.ts'
-import type { BrowserSession } from '../../browser/browser-session.ts'
+
+import type { BrowserSession } from '../../capabilities/browser/browser-session.ts'
 
 interface PiSchedulerOptions {
   releasePiAgent?: (sessionId: string) => void
@@ -29,7 +31,7 @@ interface PiSchedulerOptions {
   admit: () => Promise<void>
   runPi: (run: PiRun, handle: (operation: PiOperation) => Promise<PiResponse>, signal: AbortSignal) => Promise<void>
 }
-const terminal = (child: Pick<ChildState, 'phase'>): boolean => ['completed', 'cancelled', 'requires_review'].includes(child.phase)
+const terminal = (child: Pick<ChildState, 'phase'>): boolean => taskTerminal(child.phase)
 
 /** One root owns independent actor drivers; sibling roots never share an execution mutex. */
 export const runPiScheduler = async (options: PiSchedulerOptions): Promise<void> => {
@@ -172,7 +174,7 @@ export const runPiScheduler = async (options: PiSchedulerOptions): Promise<void>
     )
     if (!batch) return false
     const children = root.children.filter((row) => batch.children.includes(row.id) && !batch.delivered?.includes(row.id) && terminal(row))
-    const inbox = !child && resources.taskControl && resources.conversations?.find(task.taskId)
+    const inbox = !child && resources.taskControl && resources.conversations.find(task.taskId)
     for (const item of children.filter((row) => row.phase === 'completed')) {
       if (!item.work?.agent.draft || !resources.readArtifact(task.projectId, item.work.agent.draft).trim()) throw new Error('Successful child has no reply')
       verifyPiInputs(resources.registry, root, item.work.agent, resources.projectSnapshot(task.projectId))
@@ -256,7 +258,7 @@ export const runPiScheduler = async (options: PiSchedulerOptions): Promise<void>
         children: [{ id: child.id, attempt: child.attempt, role: child.work.role, phase: child.phase, summary: child.work.summary }],
       }),
     )
-    const inbox = !parent && resources.taskControl && resources.conversations?.find(task.taskId)
+    const inbox = !parent && resources.taskControl && resources.conversations.find(task.taskId)
     if (inbox) {
       for (const input of inputs) {
         const id = createHash('sha256').update(`${task.taskId}/${child.id}/${child.attempt}/${input.messageId}`).digest('hex')
@@ -365,60 +367,64 @@ export const runPiScheduler = async (options: PiSchedulerOptions): Promise<void>
         if (options.evaluation?.concurrency && [...running.keys()].filter((id) => id !== root.taskId).length >= options.evaluation.concurrency) continue
         if (child.work!.dependencies.some((id) => root.children.some((row) => row.id === id && !terminal(row)))) continue
         const failedDependency = child.work!.dependencies.some((id) => root.children.some((row) => row.id === id && row.phase !== 'completed'))
-        const reserved = activations.has(root, child.id)
-        const rejection = failedDependency
-          ? 'DEPENDENCY_NOT_ADMITTED'
-          : !reserved && child.work!.depth > settings().maxDepth
-            ? 'DEPTH_LIMIT_REACHED'
-            : !reserved && !activations.reserve(root, child.id, child.work!.parentId, child.attempt, settings().maxActiveSubagents)
-              ? 'ACTIVATION_LIMIT_REACHED'
-              : null
-        if (rejection) {
-          await resources.updateTask(task.taskId, (saved) => ({
-            ...saved,
-            children: saved.children.map((row) => (row.id === child.id ? { ...row, phase: 'cancelled', work: { ...row.work!, startRejection: rejection, summary: rejection } } : row)),
-          }))
+        const started = await activations.admit(root, async (reserve) => {
+          const resident = activations.has(root, child.id)
+          const rejection = failedDependency
+            ? 'DEPENDENCY_NOT_ADMITTED'
+            : !resident && child.work!.depth > settings().maxDepth
+              ? 'DEPTH_LIMIT_REACHED'
+              : !resident && !reserve(child.id, child.work!.parentId, child.attempt, settings().maxActiveSubagents)
+                ? 'ACTIVATION_LIMIT_REACHED'
+                : null
+          const state = await resources.updateTask(task.taskId, (saved) => {
+            if (rejection)
+              return {
+                ...saved,
+                children: saved.children.map((row) => (row.id === child.id ? { ...row, phase: 'cancelled', work: { ...row.work!, startRejection: rejection, summary: rejection } } : row)),
+              }
+            const value = saved.children.find((row) => row.id === child.id)!
+            const dependencies = value.work!.dependencies.map((id) => saved.children.find((row) => row.id === id)!)
+            const pendingInputs =
+              value.phase === 'ready' && dependencies.length
+                ? [
+                    blob(
+                      `${resources.readArtifact(task.projectId, value.work!.agent.prompt)}\nDependency results: ${JSON.stringify(dependencies.map((row) => ({ id: row.id, summary: row.work!.summary })))}`,
+                    ),
+                    ...value.work!.agent.pendingInputs,
+                  ]
+                : value.work!.agent.pendingInputs
+            return {
+              ...saved,
+              children: saved.children.map((row) =>
+                row.id === child.id
+                  ? {
+                      ...row,
+                      phase: 'running',
+                      work: {
+                        ...row.work!,
+                        agent: {
+                          ...row.work!.agent,
+                          ...(parked && pendingInputs.length ? { status: 'idle' as const, draft: null } : {}),
+                          inputs: mergeDependencies(
+                            row.work!.agent.inputs ?? emptyDependencies(),
+                            ...dependencies.map((dependency) => dependency.work!.agent.inputs ?? { ...emptyDependencies(), complete: false }),
+                          ),
+                          sources: [...new Set([...row.work!.agent.sources, ...dependencies.flatMap((row) => row.work!.agent.sources)])],
+                          pendingInputs,
+                          inputIds: [...new Set([...row.work!.agent.inputIds, ...dependencies.filter((row) => row.work?.role === 'browser').flatMap((row) => row.work!.agent.sources)])],
+                        },
+                      },
+                    }
+                  : row,
+              ),
+            }
+          })
+          return { state, accepted: rejection ? [] : [child.id] }
+        })
+        if (started.children.find((row) => row.id === child.id)!.phase === 'cancelled') {
           refused = true
           continue
         }
-        const started = await resources.updateTask(task.taskId, (saved) => {
-          const value = saved.children.find((row) => row.id === child.id)!
-          const dependencies = value.work!.dependencies.map((id) => saved.children.find((row) => row.id === id)!)
-          const pendingInputs =
-            value.phase === 'ready' && dependencies.length
-              ? [
-                  blob(
-                    `${resources.readArtifact(task.projectId, value.work!.agent.prompt)}\nDependency results: ${JSON.stringify(dependencies.map((row) => ({ id: row.id, summary: row.work!.summary })))}`,
-                  ),
-                  ...value.work!.agent.pendingInputs,
-                ]
-              : value.work!.agent.pendingInputs
-          return {
-            ...saved,
-            children: saved.children.map((row) =>
-              row.id === child.id
-                ? {
-                    ...row,
-                    phase: 'running',
-                    work: {
-                      ...row.work!,
-                      agent: {
-                        ...row.work!.agent,
-                        ...(parked && pendingInputs.length ? { status: 'idle' as const, draft: null } : {}),
-                        inputs: mergeDependencies(
-                          row.work!.agent.inputs ?? emptyDependencies(),
-                          ...dependencies.map((dependency) => dependency.work!.agent.inputs ?? { ...emptyDependencies(), complete: false }),
-                        ),
-                        sources: [...new Set([...row.work!.agent.sources, ...dependencies.flatMap((row) => row.work!.agent.sources)])],
-                        pendingInputs,
-                        inputIds: [...new Set([...row.work!.agent.inputIds, ...dependencies.filter((row) => row.work?.role === 'browser').flatMap((row) => row.work!.agent.sources)])],
-                      },
-                    },
-                  }
-                : row,
-            ),
-          }
-        })
         start(
           started,
           started.children.find((row) => row.id === child.id),

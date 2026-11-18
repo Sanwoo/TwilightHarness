@@ -1,4 +1,7 @@
-import { toolRecoveryText, TOOL_NOT_STARTED, ToolResultSchema, parseDto, type ToolResult, type PiView, type TaskState } from '@workspace/shared'
+import type { ToolResult, PiView, TaskState } from '@workspace/shared'
+import { toolRecoveryText, TOOL_NOT_STARTED } from '@workspace/shared/tasks'
+import { ToolResultSchema } from '@workspace/shared/capabilities'
+import { parseDto } from '@workspace/shared/common'
 import type { PiResources } from './pi-resources.ts'
 
 type Metrics = NonNullable<PiView[number]['metrics']>

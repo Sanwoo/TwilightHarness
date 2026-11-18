@@ -1,7 +1,9 @@
-import { projectTurnExecution, type LifecycleEvent, type TaskAck, type TaskCommand, type TaskState } from '@workspace/shared'
-import type { BlobRef } from '../../storage/local-schema.ts'
+import type { BlobRef, LifecycleEvent, TaskAck, TaskCommand, TaskState } from '@workspace/shared'
+import { projectTurnExecution, safeCommandText } from '@workspace/shared/tasks'
+import { hasUnknownPiEffects } from '../agent/pi-recovery.ts'
+
 import { retryChild, stopChildren } from '../agent/pi-delegation.ts'
-import { continueSubagent } from '../agent/subagent-host.ts'
+import { continueSubagent } from '../agent/managed-subagent-continuation.ts'
 
 interface CommandContext {
   rejected: TaskAck['reason']
@@ -123,3 +125,28 @@ export const applyTaskCommand = (saved: TaskState, command: TaskCommand, context
 
 const resetChildDelivery = (delegation: TaskState['delegation'], childId: string): TaskState['delegation'] =>
   delegation && { ...delegation, batches: delegation.batches.map((batch) => (batch.join ? batch : { ...batch, delivered: batch.delivered?.filter((id) => id !== childId) })) }
+
+/** Pure action rejection runs after ownership and conversation checks, before live authority checks. */
+export const taskCommandRejection = (state: TaskState, command: TaskCommand): string | null => {
+  if ('text' in command.action && !safeCommandText(command.action.text)) return 'sensitive_input'
+  if (command.action.kind === 'cancel_child' || command.action.kind === 'retry_child') {
+    const childId = command.action.childId
+    const child = state.children.find((row): boolean => row.id === childId)
+    if ((command.action.childAttempt !== undefined && command.action.childAttempt !== child?.attempt) || (command.action.parentAttempt !== undefined && command.action.parentAttempt !== state.attempt))
+      return 'child_attempt_changed'
+    if (!child?.work) return 'child_unavailable'
+    if (command.action.kind === 'retry_child' && child.work.subagent) return 'use_child_followup'
+    if (command.action.kind === 'retry_child' && child.work.role === 'browser') return 'local_browser_review_required'
+    if (command.action.kind === 'retry_child' && state.tools.some((tool): boolean => !tool.result && (!tool.actorId || tool.actorId === childId))) return 'unknown_effect_requires_review'
+    if (command.action.kind === 'retry_child' && !['requires_review', 'cancelled', 'paused'].includes(child.phase)) return 'child_not_retryable'
+    if (command.action.kind === 'cancel_child' && ['completed', 'cancelled'].includes(child.phase)) return 'child_terminal'
+  }
+  return null
+}
+
+/** Continuation state checks follow child authorization and precede the project revision comparison. */
+export const taskContinuationRejection = (state: TaskState, command: TaskCommand): string | null => {
+  if (command.action.kind === 'continue' && hasUnknownPiEffects(state)) return 'unknown_effect_requires_review'
+  if (command.action.kind === 'continue' && state.phase !== 'paused' && state.phase !== 'ready') return 'state_changed'
+  return null
+}

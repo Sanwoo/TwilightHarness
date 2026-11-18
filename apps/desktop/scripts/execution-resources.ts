@@ -1,9 +1,9 @@
-import { executionEntries, executionAssets, executionModules, redundantExecutionFiles } from './execution-manifest.ts'
-import { chmod, copyFile, mkdir, readdir, writeFile, rm } from 'node:fs/promises'
+import { build, context, type BuildOptions } from 'esbuild'
+import { chmod, copyFile, cp, mkdir, readdir, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { build, context, type BuildOptions } from 'esbuild'
+import { executionAssets, executionEntries, executionModules } from './execution-manifest.ts'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const options: BuildOptions = {
@@ -13,7 +13,7 @@ const options: BuildOptions = {
   external: ['node-pty', 'koffi'],
 }
 await Promise.all(
-  executionEntries.map(async ([source, output, format]): Promise<void> => {
+  executionEntries.map(async ({ source, output, format }): Promise<void> => {
     const entry: BuildOptions = {
       ...options,
       format,
@@ -28,11 +28,12 @@ await Promise.all(
   }),
 )
 await Promise.all(
-  executionAssets.map(async ([source, output]): Promise<void> => {
+  executionAssets.map(async ({ source, output }): Promise<void> => {
     await mkdir(dirname(join(root, output)), { recursive: true })
     await copyFile(join(root, source), join(root, output))
   }),
 )
+await cp(join(root, 'public'), join(root, 'dist/public'), { recursive: true })
 // The upstream pinned archive ships this helper without its executable bit.
 const pty = join(dirname(createRequire(import.meta.url).resolve('node-pty/package.json')), 'prebuilds')
 for (const target of await readdir(pty)) {
@@ -41,11 +42,10 @@ for (const target of await readdir(pty)) {
 
 // Preserve installed Runtime and plugin entrypoints after source-only renames.
 await Promise.all(
-  executionModules.map(async ([source, output]): Promise<void> => {
+  executionModules.map(async ({ source, output }): Promise<void> => {
     const module = source.replace(/^src\//u, 'dist/').replace(/\.ts$/u, '.js')
     if (module === output) return
+    await mkdir(dirname(join(root, output)), { recursive: true })
     await writeFile(join(root, output), `export * from ${JSON.stringify('./' + relative(dirname(output), module).replaceAll('\\', '/'))}\n`)
   }),
 )
-
-await Promise.all(redundantExecutionFiles.map((file) => rm(join(root, file), { force: true })))

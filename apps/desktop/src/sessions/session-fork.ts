@@ -1,21 +1,29 @@
-import { buildChatContext } from './chat-service.ts'
+import type { BlobRef, ForkSessionRequest, HistoryPin, PiCreate, SessionEvent, TaskState } from '@workspace/shared'
+import { parseDto } from '@workspace/shared/common'
+import { projectTurnExecution } from '@workspace/shared/tasks'
 import { randomUUID } from 'node:crypto'
-import { parseDto, projectTurnExecution, type PiCreate, type TaskState, type HistoryPin, type BlobRef, type ForkSessionRequest, type SessionEvent } from '@workspace/shared'
-import type { ProfileResources } from '../app/profile-services.ts'
+import type { ProfileResources } from '../app/profile-resources.ts'
+import { captureInputs } from '../execution/agent/input-dependencies.ts'
+import { projectPiActor } from '../execution/agent/pi-actor.ts'
+import { initialCapabilities } from '../execution/agent/pi-capabilities.ts'
+import { committedPiTranscript, pendingPiCalls, piTranscriptSegments, restorePiTranscript } from '../execution/agent/pi-recovery.ts'
+import { materializePiTailResults, planPiTailRepair } from '../execution/agent/pi-tail-plan.ts'
+import { verifyPiInputs } from '../execution/agent/pi-verifier.ts'
 import { verifyConversationHistory } from '../execution/control/conversation-execution.ts'
 import { ForkSeedSchema, readHistoryPin } from './history-pin.ts'
 import { readForkPrefix } from './session-fork-prefix.ts'
-import { planPiTailRepair, materializePiTailResults } from '../execution/agent/pi-tail-plan.ts'
-import { projectPiActor } from '../execution/agent/pi-actor.ts'
-import { committedPiTranscript, restorePiTranscript, pendingPiCalls, piTranscriptSegments } from '../execution/agent/pi-recovery.ts'
-import { verifyPiInputs } from '../execution/agent/pi-verifier.ts'
-import { captureInputs } from '../execution/agent/input-dependencies.ts'
-import { initialCapabilities } from '../execution/agent/pi-capabilities.ts'
 
 /** Materialize an explicitly submitted branch with fresh authority and usage counters; no old executor state is copied. */
-export const createForkTask = async (resources: ProfileResources, projectId: string, id: string, agent: PiCreate, projectVersion: number): Promise<TaskState> => {
+export const createForkTask = async (
+  resources: ProfileResources,
+  projectId: string,
+  id: string,
+  agent: PiCreate,
+  projectVersion: number,
+  chat: ReturnType<ProfileResources['buildChatContext']> | undefined,
+): Promise<TaskState> => {
   const entry = resources.conversations.catalog().entries.find((row): boolean => row.id === id && row.projectId === projectId)
-  const conversation = entry && resources.conversations.find(entry.rootTaskId)
+  const conversation = entry && resources.conversations.findById(entry.id)
   if (!entry?.source || !conversation || entry.archived) throw new Error('分支不可用，请先取消归档。')
   if (!entry.source.seed) throw new Error('分支缺少已确认的持久种子，请重新创建分支。')
   const seed = parseDto(ForkSeedSchema, JSON.parse(resources.readArtifact(projectId, entry.source.seed)) as unknown)
@@ -69,7 +77,6 @@ export const createForkTask = async (resources: ProfileResources, projectId: str
   const contextText = JSON.stringify(messages)
   if (Buffer.byteLength(contextText) > 128000) throw new Error('分支历史超过上下文额度。')
   const context = piTranscriptSegments(contextText, (text) => resources.writeArtifact({ ...resources.scope, projectId }, Buffer.from(text)))
-  const chat = agent.chatInputId ? buildChatContext(resources, projectId, agent.chatInputId, agent.mode, agent.model) : undefined
   const prompt = resources.writeArtifact({ ...resources.scope, projectId }, Buffer.from(agent.prompt))
   const inputIds = project.files
     .filter((file): boolean => file.readable && (!file.mediaType || source.agent!.inputIds.includes(file.id) || !!chat?.inputIds.includes(file.id)))

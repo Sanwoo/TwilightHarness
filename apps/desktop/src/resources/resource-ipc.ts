@@ -1,46 +1,19 @@
+import { normalizeResourceLayout, resourceMethods, webLinkUrl } from '@workspace/shared/resources'
 import { ipcMain, shell, type BrowserWindow } from 'electron'
-import {
-  resourceChannels,
-  ResourceScopeSchema,
-  ResourceReadInput,
-  SaveResourceLayoutInput,
-  ResourceListSchema,
-  ResourceContentSchema,
-  ResourceLayoutViewSchema,
-  normalizeResourceLayout,
-  parseDto,
-  OpenWebLinkInput,
-  webLinkUrl,
-  PresentedFilesInput,
-  OpenSourceFileInput,
-  ResourceCancelInput,
-  PrepareHtmlPreviewInput,
-  PreviewLocationSchema,
-} from '@workspace/shared'
-import { createIpcRegistration } from '../ipc/ipc-registration.ts'
 import type { ProfileController } from '../app/profile-controller.ts'
-import type { ProfileResources } from '../app/profile-services.ts'
-import { listResources, readResource, resourceTaskIds, checkedResourceLayout, listPresentedFiles, resourceFileTarget, authorizeTurnChanges } from './workspace/resource-workspace.ts'
-import { workspaceChangesExpired } from './workspace/workspace-changes.ts'
-import { ToolExecutionError } from '../tools/tool-registry.ts'
-import { createFilePreviewRuntime } from './preview/file-preview-runtime.ts'
+import type { ProfileResources } from '../app/profile-resources.ts'
+import { createIpcRegistration } from '../app/ipc/ipc-registration.ts'
+import type { RuntimeResolver } from '../platform/primary-runtime/runtime-resolver.ts'
+import { ToolExecutionError } from '../execution/tools/tool-registry.ts'
 import { FilePreviewError } from './preview/file-preview-error.ts'
-import { createPreviewDocuments, previewRequestKey } from './preview/preview-documents.ts'
-import { probeWorkspaceFile, workspaceVersion } from './workspace/workspace-fs.ts'
-import type { RuntimeResolver } from '../primary-runtime/runtime-resolver.ts'
+import { createResourceReader } from './resource-reader.ts'
+import { checkedResourceLayout, listPresentedFiles, listPresentedTurns, listResources, resourceFileTarget, resourceTaskIds } from './resource-service.ts'
 
 /** Register a small resource service, retaining existing sender, account and serialized main boundaries. */
 export const registerResourceIpc = (controller: ProfileController, window: BrowserWindow, url: string, runtime: Pick<RuntimeResolver, 'resolve'>): (() => Promise<void>) => {
   const registration = createIpcRegistration(ipcMain, window, url)
-  const reads = new Map<string, AbortController>()
-  const conversions = createFilePreviewRuntime(runtime)
-  const documents = createPreviewDocuments(window, (input, version) =>
-    controller.use((resources): void => {
-      const target = resourceFileTarget(resources, input, input.resource)
-      const current = probeWorkspaceFile(target.path)
-      if (!current || workspaceVersion(current) !== version) throw new FilePreviewError('源文件已变化，请重新加载预览。')
-    }),
-  )
+  const contents = window.webContents
+  const reader = createResourceReader({ use: controller.use, runtime, protocol: contents.session.protocol })
   /** Keep filesystem paths and backend errors out of the resource bridge. */
   const checked = async <T>(operation: () => T | Promise<T>): Promise<T> => {
     try {
@@ -64,7 +37,7 @@ export const registerResourceIpc = (controller: ProfileController, window: Brows
   }
   const use = <T>(operation: (resources: ProfileResources) => T | Promise<T>): Promise<T> => checked(() => controller.use(operation))
 
-  registration.input(resourceChannels.openWeb, OpenWebLinkInput, (input) =>
+  registration.method(resourceMethods.openWebLink, (input) =>
     use(async (resources): Promise<{ opened: true }> => {
       resourceTaskIds(resources, input)
       const destination = webLinkUrl(input.url)
@@ -73,9 +46,10 @@ export const registerResourceIpc = (controller: ProfileController, window: Brows
       return { opened: true }
     }),
   )
-  registration.input(resourceChannels.list, ResourceScopeSchema, (input) => use((resources) => parseDto(ResourceListSchema, listResources(resources, input))))
-  registration.input(resourceChannels.presented, PresentedFilesInput, (input) => use((resources) => parseDto(ResourceListSchema, listPresentedFiles(resources, input))))
-  registration.input(resourceChannels.openSource, OpenSourceFileInput, (input) =>
+  registration.method(resourceMethods.listResources, (input) => use((resources) => listResources(resources, input)))
+  registration.method(resourceMethods.listPresentedTurns, (input) => use((resources) => listPresentedTurns(resources, input)))
+  registration.method(resourceMethods.listPresentedFiles, (input) => use((resources) => listPresentedFiles(resources, input)))
+  registration.method(resourceMethods.openSourceFile, (input) =>
     use(async (resources): Promise<{ opened: true }> => {
       const target = resourceFileTarget(resources, input, input.resource)
       const error = await shell.openPath(target.path)
@@ -83,59 +57,18 @@ export const registerResourceIpc = (controller: ProfileController, window: Brows
       return { opened: true }
     }),
   )
-  registration.input(resourceChannels.cancel, ResourceCancelInput, (input) => {
-    const key = previewRequestKey(input)
-    const read = reads.get(key)
-    read?.abort()
-    const released = documents.release(key)
-    return { cancelled: !!read || released }
-  })
-  registration.input(resourceChannels.html, PrepareHtmlPreviewInput, async (input) => {
-    const key = previewRequestKey(input)
-    const abort = new AbortController()
-    if (reads.has(key)) throw new Error('Duplicate resource request')
-    reads.set(key, abort)
-    try {
-      return await use((resources) => parseDto(PreviewLocationSchema, { url: documents.html(resources, input, abort.signal) }))
-    } finally {
-      if (reads.get(key) === abort) reads.delete(key)
-    }
-  })
-  registration.input(resourceChannels.read, ResourceReadInput, async (input) => {
-    const key = previewRequestKey(input)
-    const abort = new AbortController()
-    if (input.requestId && reads.has(key)) throw new Error('Duplicate resource request')
-    if (input.requestId) reads.set(key, abort)
-    try {
-      // A conversion must not occupy the application's mutation queue. Rejoin it to authorize publication.
-      const resources = await use((resources) => resources)
-      return await checked(async () => {
-        const content = await readResource(resources, input, abort.signal, { runtime: conversions, publishPdf: (bytes, version) => documents.pdf(input, version, bytes) })
-        return use((current) => {
-          abort.signal.throwIfAborted()
-          if (current !== resources || current.scope.scopeId !== input.scopeId || current.scope.generation !== input.generation) throw new Error('Resource scope expired')
-          if (input.resource.kind === 'presented-file' || input.resource.kind === 'workspace-file') resourceFileTarget(current, input, input.resource)
-          if (input.resource.kind === 'turn-changes' && !authorizeTurnChanges(current, input, input.resource))
-            return parseDto(ResourceContentSchema, { kind: 'turn-changes-unavailable', reason: workspaceChangesExpired })
-          return parseDto(ResourceContentSchema, content)
-        })
-      })
-    } catch (error) {
-      documents.release(key)
-      throw error
-    } finally {
-      if (reads.get(key) === abort) reads.delete(key)
-    }
-  })
-  registration.input(resourceChannels.load, ResourceScopeSchema, (input) =>
+  registration.method(resourceMethods.cancelResourceRead, (input) => reader.cancel(input))
+  registration.method(resourceMethods.prepareHtmlPreview, (input) => checked(() => reader.prepareHtml(input)))
+  registration.method(resourceMethods.readResource, (input) => checked(() => reader.read(input)))
+  registration.method(resourceMethods.loadResourceLayout, (input) =>
     use((resources) => {
       resourceTaskIds(resources, input)
       const stored = resources.loadPreferences(input).preferences.resources?.find((entry): boolean => entry.projectId === input.projectId && entry.conversationId === input.conversationId)?.layout
       const layout = stored ? normalizeResourceLayout(stored) : null
-      return parseDto(ResourceLayoutViewSchema, { layout, repaired: !!stored && JSON.stringify(stored) !== JSON.stringify(layout) })
+      return { layout, repaired: !!stored && JSON.stringify(stored) !== JSON.stringify(layout) }
     }),
   )
-  registration.input(resourceChannels.save, SaveResourceLayoutInput, (input) =>
+  registration.method(resourceMethods.saveResourceLayout, (input) =>
     use(async (resources) => {
       const layout = checkedResourceLayout(resources, input, input.layout)
       const preferences = resources.loadPreferences(input)
@@ -144,16 +77,19 @@ export const registerResourceIpc = (controller: ProfileController, window: Brows
         conversationId: input.conversationId,
         layout,
       })
-      return parseDto(ResourceLayoutViewSchema, { layout, repaired: false })
+      return { layout, repaired: false }
     }),
   )
   let disposal: Promise<void> | undefined
-  return (): Promise<void> => {
+  const dispose = (): Promise<void> => {
     if (disposal) return disposal
     registration.dispose()
-    reads.forEach((read) => read.abort())
-    reads.clear()
-    documents.close()
-    return (disposal = conversions.close())
+    contents.removeListener('destroyed', destroyed)
+    return (disposal = reader.close())
   }
+  const destroyed = (): void => {
+    void dispose().catch((error: unknown): void => console.error('Resource preview cleanup failed:', error))
+  }
+  contents.once('destroyed', destroyed)
+  return dispose
 }

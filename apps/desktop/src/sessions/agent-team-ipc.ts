@@ -1,11 +1,11 @@
+import { TeamError, teamChannels, teamMethods } from '@workspace/shared/tasks'
 import { ipcMain, type BrowserWindow } from 'electron'
-import { TeamError, teamChannels, TeamAddressSchema, TeamActionInput, TeamViewSchema, TeamReceiptSchema, parseDto } from '@workspace/shared'
-import { createIpcRegistration } from '../ipc/ipc-registration.ts'
-import type { ProfileController } from '../app/profile-controller.ts'
-import { teamHost, type TeamHost } from './agent-team.ts'
-import { SubagentError } from '../execution/agent/subagent-host.ts'
-import { localErrorMessage } from '../storage/local-error.ts'
 import { isTrustedDocument } from '../app/policy.ts'
+import type { ProfileController } from '../app/profile-controller.ts'
+import { SubagentError } from '../execution/agent/subagent-host.ts'
+import { createIpcRegistration } from '../app/ipc/ipc-registration.ts'
+import { localErrorMessage } from '../storage/local-error.ts'
+import { teamHost, type TeamHost } from './agent-team.ts'
 
 export const registerTeamIpc = (controller: ProfileController, window: BrowserWindow, url: string): (() => void) => {
   const registration = createIpcRegistration(ipcMain, window, url)
@@ -23,10 +23,10 @@ export const registerTeamIpc = (controller: ProfileController, window: BrowserWi
       throw new Error(message, { cause: error })
     }
   }
-  registration.input(teamChannels.read, TeamAddressSchema, (input) =>
+  registration.method(teamMethods.getTeam, (input) =>
     checked(() =>
       controller.use(async (resources) => {
-        resources.loadPreferences(input)
+        resources.assertScope(input)
         const identity = resources.conversations.identities().find((entry) => entry.id === input.conversationId && entry.projectId === input.projectId)
         if (!identity) throw new Error('团队 Session 不存在或不属于此项目。')
         const host = teamHost(resources)
@@ -35,17 +35,17 @@ export const registerTeamIpc = (controller: ProfileController, window: BrowserWi
           current = host
           unsubscribe = host.subscribe(publish)
         }
-        return parseDto(TeamViewSchema, await host.read(resources.readTask(identity.latestTaskId)))
+        return host.read(resources.readTask(identity.latestTaskId))
       }),
     ),
   )
-  registration.input(teamChannels.act, TeamActionInput, (input) =>
+  registration.method(teamMethods.actOnTeam, (input) =>
     checked(() =>
       controller.use(async (resources) => {
-        resources.loadPreferences(input)
+        resources.assertScope(input)
         const identity = resources.conversations.identities().find((entry) => entry.id === input.conversationId && entry.projectId === input.projectId)
         if (!identity) throw new Error('团队 Session 不存在或不属于此项目。')
-        return parseDto(TeamReceiptSchema, await teamHost(resources).act(resources.readTask(identity.latestTaskId), input.action))
+        return teamHost(resources).act(resources.readTask(identity.latestTaskId), input.action)
       }),
     ),
   )

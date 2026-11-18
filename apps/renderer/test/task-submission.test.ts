@@ -1,7 +1,7 @@
+import { type TaskInput, type TaskReceipt } from '@workspace/shared'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { TaskInput, TaskReceipt } from '@workspace/contracts'
-import { createTaskSubmission, submissionFeedback } from '../src/execution/task-submission.ts'
+import { createTaskSubmission, submissionFeedback } from '../src/workbench/execution/task-submission.ts'
 
 test('uncertain submissions retry the original command without acknowledging changed input', async (): Promise<void> => {
   const first = {

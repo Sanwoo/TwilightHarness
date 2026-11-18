@@ -1,6 +1,8 @@
-import { teamMessageLimit } from './team-message.js'
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision, ScopeInput } from '../common/local.js'
+import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
+import { LocalId, Revision } from '../common/identity.js'
+import { ScopeInput } from '../common/ipc-contract.js'
+import { teamMessageLimit } from './team-message.js'
 
 const exact = { additionalProperties: false }
 const text = (maxLength: number): ReturnType<typeof Type.String> => Type.String({ minLength: 1, maxLength })
@@ -146,9 +148,7 @@ export const TeamReceiptSchema = Type.Object(
 )
 export type TeamReceipt = Static<typeof TeamReceiptSchema>
 export const teamChannels = { read: 'team:read', act: 'team:act', changed: 'team:changed' } as const
-export interface TeamBridge {
-  getTeam: (input: TeamAddress) => Promise<TeamView>
-  actOnTeam: (input: TeamActionRequest) => Promise<TeamReceipt>
+export interface TeamBridge extends IpcMethodsBridge<typeof teamMethods> {
   onTeamChanged: (listener: () => void) => () => void
 }
 
@@ -281,3 +281,8 @@ export const updateTeamTask = (team: TeamState, callerId: string, input: TeamUpd
 }
 
 export const teamPolicy = `Agent Teams uses the existing child Host and Lead Session. The Lead and named teammates share the same workspace. writeScopes only warn about overlaps; they grant no permission or file lock. Task revisions guard board records only, never filesystem effects. Use list_agents and team_task_list/get, then claim with the current task revision before working and complete explicitly. Failed, inactive or interrupted workers retain task ownership. Only the Lead may reassign. Reassign changes the board only: it never stops the old worker or starts the new owner. Coordinate explicitly with interrupt_agent (childId from list_agents), send_message or the basic child controls. spawn_teammate and team_task_create require expectedRevision from list_agents/team_task_list's teamRevision. Member provisioning/active/failed describes creation; running/inactive describes execution, independently of task status. send_message frames the actual sender and uses the target's basic Inbox. Accepted does not mean processed. Sending to an inactive teammate explicitly resumes it under the basic child rules. team_wait observes future changes only and never starts work; re-list after wake or timeout. No active peers returns noProgress. wait_agent retains its basic direct-child result-wait contract. Required teammate work must settle before the Lead's final response.`
+
+export const teamMethods = {
+  getTeam: { channel: teamChannels.read, input: TeamAddressSchema, output: TeamViewSchema },
+  actOnTeam: { channel: teamChannels.act, input: TeamActionInput, output: TeamReceiptSchema },
+} as const satisfies Record<string, IpcMethod>

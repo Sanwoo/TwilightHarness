@@ -1,24 +1,46 @@
-import { useSetting } from './use-setting.ts'
-import type { BuiltinPluginBridge } from '../plugins/builtin-plugin-types.ts'
-import { Label } from '@workspace/ui/components/label'
-import { useState, type ReactElement } from 'react'
-import { defaultExecutionSettings, permissionPresets, type LocalSnapshot, type PermissionPreset, type ApprovalPolicy } from '@workspace/contracts'
+import { type LocalSnapshot } from '@workspace/shared/shell'
+import { defaultExecutionSettings, isValidExecutionSettings, permissionPresets, type ApprovalPolicy, type PermissionPreset } from '@workspace/shared/tasks'
 import { Button } from '@workspace/ui/components/button'
-import { Input } from '@workspace/ui/components/input'
 import { Checkbox } from '@workspace/ui/components/checkbox'
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectGroup, SelectItem } from '@workspace/ui/components/select'
-import { Field, FieldGroup, FieldLabel, FieldDescription, FieldSet, FieldLegend } from '@workspace/ui/components/field'
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@workspace/ui/components/field'
+import { Input } from '@workspace/ui/components/input'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
+import { useState, type ReactElement } from 'react'
 import { refreshLocalView, useLocalView } from '../app/local-state.ts'
+import { createSessionDraft } from '../app/session-draft.ts'
+import { DraftConflict } from '../app/draft-conflict.tsx'
+
+interface ExecutionDraft {
+  revision: number
+  values: { maxActiveSubagents: string; maxDepth: string }
+  allowParallelInProgress: boolean
+  questionMode: 'legacy' | 'timed'
+  timeout: string
+  permissionPreset: PermissionPreset
+  approvalPolicy: ApprovalPolicy
+}
+const executionDrafts = createSessionDraft<ExecutionDraft>()
 
 export const ExecutionSettings = ({ snapshot, busy }: { snapshot: LocalSnapshot; busy: boolean }): ReactElement => {
-  const [values, setValues] = useState({ maxActiveSubagents: String(snapshot.executionSettings.settings.maxActiveSubagents), maxDepth: String(snapshot.executionSettings.settings.maxDepth) })
+  const draft = executionDrafts.useDraft(snapshot, 'execution', {
+    revision: snapshot.executionSettings.revision,
+    values: { maxActiveSubagents: String(snapshot.executionSettings.settings.maxActiveSubagents), maxDepth: String(snapshot.executionSettings.settings.maxDepth) },
+    allowParallelInProgress: snapshot.executionSettings.settings.allowParallelInProgress ?? true,
+    questionMode: snapshot.executionSettings.settings.userQuestions?.mode ?? 'legacy',
+    timeout: String(snapshot.executionSettings.settings.userQuestions?.timeout ?? 120),
+    permissionPreset: snapshot.executionSettings.settings.permissionPreset ?? 'workspace-write',
+    approvalPolicy: snapshot.executionSettings.settings.approvalPolicy ?? permissionPresets[snapshot.executionSettings.settings.permissionPreset ?? 'workspace-write'].approval,
+  })
+  const { values, allowParallelInProgress, questionMode, timeout, permissionPreset, approvalPolicy } = draft.value
+  const conflict = draft.edited && draft.value.revision !== snapshot.executionSettings.revision
+  const setValues = (update: (values: ExecutionDraft['values']) => ExecutionDraft['values']): void => draft.change((current) => ({ values: update(current.values) }))
+  const setAllowParallelInProgress = (allowParallelInProgress: boolean): void => draft.change({ allowParallelInProgress })
+  const setQuestionMode = (questionMode: ExecutionDraft['questionMode']): void => draft.change({ questionMode })
+  const setTimeoutValue = (timeout: string): void => draft.change({ timeout })
+  const setPermissionPreset = (permissionPreset: PermissionPreset): void => draft.change({ permissionPreset })
+  const setApprovalPolicy = (approvalPolicy: ApprovalPolicy): void => draft.change({ approvalPolicy })
   const [saving, setSaving] = useState(false)
-  const [allowParallelInProgress, setAllowParallelInProgress] = useState(snapshot.executionSettings.settings.allowParallelInProgress ?? true)
-  const [questionMode, setQuestionMode] = useState(snapshot.executionSettings.settings.userQuestions?.mode ?? 'legacy')
-  const [timeout, setTimeoutValue] = useState(String(snapshot.executionSettings.settings.userQuestions?.timeout ?? 120))
   const [message, setMessage] = useState('')
-  const [permissionPreset, setPermissionPreset] = useState<PermissionPreset>(snapshot.executionSettings.settings.permissionPreset ?? 'workspace-write')
-  const [approvalPolicy, setApprovalPolicy] = useState<ApprovalPolicy>(snapshot.executionSettings.settings.approvalPolicy ?? permissionPresets[permissionPreset].approval)
   const settings = {
     ...snapshot.executionSettings.settings,
     maxActiveSubagents: Number(values.maxActiveSubagents),
@@ -28,22 +50,15 @@ export const ExecutionSettings = ({ snapshot, busy }: { snapshot: LocalSnapshot;
     approvalPolicy,
     allowParallelInProgress,
   }
-  const valid =
-    values.maxActiveSubagents.trim() !== '' &&
-    values.maxDepth.trim() !== '' &&
-    Number.isSafeInteger(settings.maxActiveSubagents) &&
-    settings.maxActiveSubagents >= 1 &&
-    Number.isSafeInteger(settings.maxDepth) &&
-    settings.maxDepth >= 0 &&
-    Number.isInteger(Number(timeout)) &&
-    (Number(timeout) === -1 || (Number(timeout) >= 1 && Number(timeout) <= 2_147_483))
+  const valid = values.maxActiveSubagents.trim() !== '' && values.maxDepth.trim() !== '' && isValidExecutionSettings(settings)
   const save = async (): Promise<void> => {
     setSaving(true)
     setMessage('')
     try {
-      await window.harness!.saveExecutionSettings({ scopeId: snapshot.scopeId, generation: snapshot.generation, expectedRevision: snapshot.executionSettings.revision, settings })
+      await window.harness!.saveExecutionSettings({ scopeId: snapshot.scopeId, generation: snapshot.generation, expectedRevision: draft.value.revision, settings })
       if (useLocalView.getState().snapshot?.scopeId !== snapshot.scopeId || useLocalView.getState().snapshot?.generation !== snapshot.generation) return
       await refreshLocalView()
+      draft.reset(draft.value)
       setMessage('已保存；用于后续启动，不中断正在执行的代理。')
     } catch {
       setMessage('保存未确认，请重新读取设置后重试。')
@@ -54,14 +69,21 @@ export const ExecutionSettings = ({ snapshot, busy }: { snapshot: LocalSnapshot;
   return (
     <FieldSet>
       <FieldLegend>执行设置</FieldLegend>
+      {conflict ? <DraftConflict disabled={busy || saving} reload={() => draft.reset()} rebase={() => draft.change({ revision: snapshot.executionSettings.revision })} /> : null}
       <FieldDescription>每个根任务独立使用活跃名额，嵌套后代共享。任务历史数量不受此设置限制。</FieldDescription>
       <FieldGroup>
         <Field orientation="horizontal">
-          <Checkbox id="todo-parallel" checked={allowParallelInProgress} disabled={busy || saving} onCheckedChange={(checked): void => setAllowParallelInProgress(checked === true)} />
-          <div>
+          <Checkbox
+            id="todo-parallel"
+            aria-describedby="todo-parallel-description"
+            checked={allowParallelInProgress}
+            disabled={busy || saving}
+            onCheckedChange={(checked): void => setAllowParallelInProgress(checked === true)}
+          />
+          <FieldContent>
             <FieldLabel htmlFor="todo-parallel">允许多项待办同时进行</FieldLabel>
-            <FieldDescription>关闭后，执行清单最多一项处于进行中。后续启动生效。</FieldDescription>
-          </div>
+            <FieldDescription id="todo-parallel-description">关闭后，执行清单最多一项处于进行中。后续启动生效。</FieldDescription>
+          </FieldContent>
         </Field>
         <Field>
           <FieldLabel htmlFor="permission-preset">新会话权限预设</FieldLabel>
@@ -148,7 +170,7 @@ export const ExecutionSettings = ({ snapshot, busy }: { snapshot: LocalSnapshot;
         ) : null}
         <Button
           type="button"
-          disabled={busy || saving || !valid}
+          disabled={busy || saving || conflict || !valid}
           onClick={(): void => {
             void save()
           }}
@@ -158,51 +180,5 @@ export const ExecutionSettings = ({ snapshot, busy }: { snapshot: LocalSnapshot;
         {message ? <p role="status">{message}</p> : null}
       </FieldGroup>
     </FieldSet>
-  )
-}
-
-export const ParallelSetting = ({ bridge }: { bridge: BuiltinPluginBridge }): ReactElement => {
-  const [setting, setSetting] = useState<{ revision: number; value: number } | null>(null)
-  const [value, setValue] = useState('')
-  const [message, setMessage] = useState('')
-  const [saving, setSaving] = useState(false)
-  const reading = useSetting(
-    bridge,
-    'parallel',
-    (saved: { revision: number; value: number }): void => {
-      setSetting(saved)
-      setValue(String(saved.value))
-    },
-    '工具设置读取失败。',
-  )
-  const number = Number(value)
-  const save = async (): Promise<void> => {
-    if (!setting) return
-    setSaving(true)
-    try {
-      const current = await bridge.readSetting('parallel')
-      const saved = await bridge.writeSetting('parallel', current.revision, number)
-      setSetting(saved)
-      setMessage('已保存，下一个工具批次生效。')
-    } catch {
-      setMessage('保存未确认，请重新读取设置。')
-    } finally {
-      setSaving(false)
-    }
-  }
-  return (
-    <section className="space-y-3" aria-label="工具执行设置">
-      <Label htmlFor="tool-parallel">工具并发上限</Label>
-      <Input id="tool-parallel" type="number" min={1} max={32} value={value} onChange={(event): void => setValue(event.target.value)} />
-      <Button
-        disabled={!setting || saving || !Number.isInteger(number) || number < 1 || number > 32}
-        onClick={(): void => {
-          void save()
-        }}
-      >
-        保存工具设置
-      </Button>
-      {message || reading.error ? <p role="status">{message || reading.error}</p> : null}
-    </section>
   )
 }

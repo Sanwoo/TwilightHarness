@@ -1,14 +1,14 @@
-import { canonicalJson } from '../common/json.js'
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision } from '../common/local.js'
-import { CapabilityPinSchema, ToolCapabilityPinSchema } from '../capabilities/capabilities.js'
+import { CapabilityPinSchema, ToolCapabilityPinSchema } from '../capabilities/capability-state.js'
+import { Sha256Schema } from '../common/hash.js'
+import { LocalId, Revision } from '../common/identity.js'
+import { canonicalJson } from '../common/json.js'
 
 const exact = { additionalProperties: false }
-const hash = Type.String({ pattern: '^[a-f0-9]{64}$' })
 export const InputDependenciesSchema = Type.Object(
   {
     complete: Type.Boolean(),
-    files: Type.Array(Type.Object({ fileId: LocalId, version: Revision, hash }, exact), { maxItems: 100 }),
+    files: Type.Array(Type.Object({ fileId: LocalId, version: Revision, hash: Sha256Schema }, exact), { maxItems: 100 }),
     skills: Type.Array(CapabilityPinSchema, { maxItems: 4 }),
     tools: Type.Array(ToolCapabilityPinSchema, { maxItems: 64 }),
   },
@@ -21,17 +21,29 @@ export const emptyDependencies = (): InputDependencies => ({ complete: true, fil
 
 /** Union trusted observations and supplemental claims; conflicting pins fail instead of narrowing provenance. */
 export const mergeDependencies = (...inputs: InputDependencies[]): InputDependencies => {
-  const result = emptyDependencies()
-  result.complete = inputs.every((input): boolean => input.complete)
-  for (const field of ['files', 'skills', 'tools'] as const) {
-    const values = new Map<string, unknown>()
-    for (const input of inputs)
-      for (const row of input[field]) {
-        const key = 'fileId' in row ? row.fileId : row.name
-        if (values.has(key) && canonicalJson(values.get(key)) !== canonicalJson(row)) throw new Error('Conflicting dependency version')
-        values.set(key, row)
-      }
-    Object.assign(result, { [field]: [...values.values()] })
+  return {
+    complete: inputs.every((input): boolean => input.complete),
+    files: mergePins(
+      inputs.flatMap((input) => input.files),
+      (row) => row.fileId,
+    ),
+    skills: mergePins(
+      inputs.flatMap((input) => input.skills),
+      (row) => row.name,
+    ),
+    tools: mergePins(
+      inputs.flatMap((input) => input.tools),
+      (row) => row.name,
+    ),
   }
-  return result
+}
+
+const mergePins = <T>(rows: T[], identity: (row: T) => string): T[] => {
+  const values = new Map<string, T>()
+  rows.forEach((row): void => {
+    const key = identity(row)
+    if (values.has(key) && canonicalJson(values.get(key)) !== canonicalJson(row)) throw new Error('Conflicting dependency version')
+    values.set(key, row)
+  })
+  return [...values.values()]
 }

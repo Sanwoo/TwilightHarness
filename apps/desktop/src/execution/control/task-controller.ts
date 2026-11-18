@@ -1,48 +1,29 @@
+import type { CreatedTask, CreateWorktree, InboxReceipt, InboxSend, PiCreate, TaskCommand, TaskReceipt, TaskState, TaskView } from '@workspace/shared'
+import { canonicalJson, createSerialQueue } from '@workspace/shared/common'
+import { commandBoundaryRejection, isCompactCommand, isTaskCommandRetry, parsePlanCommand, safeCommandText, selectPlanMode, taskTerminal } from '@workspace/shared/tasks'
+import { chatInputContent, isConversationAction } from '@workspace/shared/sessions'
+import { operationApprovals } from '../approvals/operation-approvals.ts'
+import { createGoalDriver } from '../../automation/goals/goal-driver.ts'
+import { goalHost } from '../../automation/goals/goal-host.ts'
+import { admitChatInput, buildChatContext, readChatSubmission } from '../../sessions/chat-service.ts'
+import { receiveInbox, startInboxTurn } from '../../sessions/inbox-execution.ts'
+import { createForkTask } from '../../sessions/session-fork.ts'
+import { LocalOperationError } from '../../storage/local-error.ts'
+import { actorActivations } from '../agent/actor-activations.ts'
+import { compactTaskContext } from '../agent/context-maintenance.ts'
+import { receiveSubagentContinuation } from '../agent/managed-subagent-continuation.ts'
+import { hasUnknownPiEffects } from '../agent/pi-recovery.ts'
+import { authorizeSubagent, childContinuationReason } from '../agent/subagent-access.ts'
+import { SubagentError, subagentHost, verifySubagentResume, type SubagentHost } from '../agent/subagent-host.ts'
+import { advanceConversation, receiveConversation } from './conversation-execution.ts'
 import { initializeTaskAgent } from './task-agent-initialization.ts'
 import { createTaskControlView } from './task-control-view.ts'
-import { createSerialQueue } from '../../storage/serial-queue.ts'
-import { goalHost } from '../../goals/goal-host.ts'
-import { createGoalDriver } from '../../goals/goal-driver.ts'
-import { compactTaskContext } from '../agent/context-maintenance.ts'
-import { operationApprovals } from '../../approvals/operation-approvals.ts'
-import { appendInbox, inboxReceipt, prepareInboxSend, prepareTeamInboxSend } from '../../sessions/inbox-execution.ts'
+import { applyTaskCommand, taskCommandRejection, taskContinuationRejection } from './task-transition.ts'
 import { userQuestions } from './user-questions.ts'
-import { LocalOperationError, ModelUnavailableError } from '../../storage/local-error.ts'
-import { actorActivations } from '../agent/actor-activations.ts'
-import { subagentHost, verifySubagentResume, SubagentError, type SubagentHost } from '../agent/subagent-host.ts'
-import { readChatSubmission, buildChatContext, admitChatImages } from '../../sessions/chat-service.ts'
-import { authorizeSubagent, childContinuationReason } from '../agent/subagent-access.ts'
-import { receiveConversation, buildConversationTask, claimConversationTurn, hasReviewWake } from './conversation-execution.ts'
-import { createForkTask } from '../../sessions/session-fork.ts'
-import {
-  isConversationAction,
-  commandBoundaryRejection,
-  canonicalJson,
-  isCompactCommand,
-  parsePlanCommand,
-  selectPlanMode,
-  parseDto,
-  InboxSendSchema,
-  TeamInboxSendSchema,
-  isTaskCommandRetry,
-  taskTerminal,
-  safeCommandText,
-  type TaskCommand,
-  type CreatedTask,
-  type CreateWorktree,
-  type TaskReceipt,
-  type TaskView,
-  type TaskState,
-  type PiCreate,
-  type InboxSend,
-  type InboxReceipt,
-} from '@workspace/shared'
-import { applyTaskCommand } from './task-transition.ts'
-import { hasUnknownPiEffects } from '../agent/pi-recovery.ts'
 
 import { stopChildren } from '../agent/pi-delegation.ts'
 
-import type { ProfileResources } from '../../app/profile-services.ts'
+import type { ProfileResources } from '../../app/profile-resources.ts'
 
 export interface TaskController {
   maintain: <T>(taskId: string, action: (task: TaskState, signal: AbortSignal, admit: () => Promise<void>) => Promise<T>, purpose?: 'workspace') => Promise<T>
@@ -56,7 +37,7 @@ export interface TaskController {
   submit: (command: TaskCommand, retain?: boolean) => Promise<TaskReceipt>
   confirmSubmission: (commandId: string, rejected: boolean) => Promise<null>
   reconnect: () => Promise<TaskView>
-  disconnect: () => Promise<void>
+  disconnect: (mode?: 'pause' | 'recover') => Promise<void>
   close: () => Promise<void>
 }
 interface Options {
@@ -70,7 +51,11 @@ export interface TurnControl {
   onIdle: () => void
 }
 
-/** Own local task commands and durable receipts in the authenticated Host. */
+/**
+ * main 内的任务控制入口：接收用户命令，保存回执，再唤醒由 ProfileController 注入的执行器。
+ * applied 仅表示命令已受理，执行进度与最终结果仍从持久状态读取。
+ * queue 串行化控制状态变更；flights 跟踪独立执行及取消，不能把整个模型/工具等待放入控制队列。
+ */
 export const createTaskController = (options: Options): TaskController => {
   const { resources } = options
   const goals = goalHost(resources.conversations)
@@ -116,7 +101,7 @@ export const createTaskController = (options: Options): TaskController => {
     }
     for (const [id, flight] of flights) if (!projectId || resources.readTask(id).projectId === projectId) flight.abort.abort()
     for (const identity of resources.conversations.identities().filter((row) => row.pending && (!projectId || row.projectId === projectId))) {
-      const conversation = resources.conversations.find(identity.rootTaskId)!
+      const conversation = resources.conversations.findById(identity.id)!
       if (!conversation.held) await resources.conversations.update(conversation.id, (saved) => ({ ...saved, held: true, reviewWake: undefined }))
     }
     for (const state of owned().filter((state): boolean => !projectId || state.projectId === projectId)) {
@@ -141,22 +126,8 @@ export const createTaskController = (options: Options): TaskController => {
     const conversation = resources.conversations.find(state.taskId)
     if (conversation?.pendingWorktree && command.action.kind !== 'stop') return 'worktree_setup_required'
     if (conversation && resources.conversations.catalog().entries.some((entry): boolean => entry.id === conversation.id && entry.archived)) return 'conversation_archived'
-    if ('text' in command.action && !safeCommandText(command.action.text)) return 'sensitive_input'
-    if (command.action.kind === 'cancel_child' || command.action.kind === 'retry_child') {
-      const childId = command.action.childId
-      const child = state.children.find((row): boolean => row.id === childId)
-      if (
-        (command.action.childAttempt !== undefined && command.action.childAttempt !== child?.attempt) ||
-        (command.action.parentAttempt !== undefined && command.action.parentAttempt !== state.attempt)
-      )
-        return 'child_attempt_changed'
-      if (!child?.work) return 'child_unavailable'
-      if (command.action.kind === 'retry_child' && child.work.subagent) return 'use_child_followup'
-      if (command.action.kind === 'retry_child' && child.work.role === 'browser') return 'local_browser_review_required'
-      if (command.action.kind === 'retry_child' && state.tools.some((tool): boolean => !tool.result && (!tool.actorId || tool.actorId === childId))) return 'unknown_effect_requires_review'
-      if (command.action.kind === 'retry_child' && !['requires_review', 'cancelled', 'paused'].includes(child.phase)) return 'child_not_retryable'
-      if (command.action.kind === 'cancel_child' && ['completed', 'cancelled'].includes(child.phase)) return 'child_terminal'
-    }
+    const rejected = taskCommandRejection(state, command)
+    if (rejected) return rejected
     if (command.action.kind === 'continue_child') {
       const action = command.action
       const child = state.children.find((row): boolean => row.id === action.childId)
@@ -177,8 +148,8 @@ export const createTaskController = (options: Options): TaskController => {
       }
     }
     if (command.action.kind === 'continue' || command.action.kind === 'continue_child') {
-      if (command.action.kind === 'continue' && hasUnknownPiEffects(state)) return 'unknown_effect_requires_review'
-      if (command.action.kind === 'continue' && state.phase !== 'paused' && state.phase !== 'ready') return 'state_changed'
+      const rejected = taskContinuationRejection(state, command)
+      if (rejected) return rejected
       const version = resources.revision()
       if (version !== command.action.project_version) return 'project_version_changed'
     }
@@ -222,7 +193,7 @@ export const createTaskController = (options: Options): TaskController => {
   }
   /** Atomically save dedupe, effect and receipt, then acknowledge only that saved result. */
   const receive = async (command: TaskCommand): Promise<void> => {
-    let state = resources.readTask(command.task_id)
+    const state = resources.readTask(command.task_id)
     if (command.action.kind === 'submit_form') {
       await options.verify()
       await userQuestions(resources).answer(state, command, () => reason(resources.readTask(state.taskId), command))
@@ -264,29 +235,29 @@ export const createTaskController = (options: Options): TaskController => {
     }
     await options.verify()
     const action = command.action
-    if (action.kind === 'continue_child') {
-      const child = state.children.find((row) => row.id === action.childId)
-      if (child?.work?.subagent && ['completed', 'cancelled', 'requires_review', 'paused'].includes(child.phase)) {
-        await actorActivations(resources.scope).drain(state, child.id)
-        state = resources.readTask(command.task_id)
-      }
+    if (action.kind === 'continue_child' && state.children.find((row) => row.id === action.childId)?.work?.subagent) {
+      await receiveSubagentContinuation(resources, {
+        task: state,
+        action,
+        reason: (saved) => reason(saved, command),
+        apply: (saved, decision) =>
+          applyTaskCommand(saved, command, {
+            ...decision,
+            unknownEffects: false,
+            settling: !!flights.get(state.taskId) && !flights.get(state.taskId)!.turnIdle,
+            childInterrupted: false,
+            now: Date.now(),
+          }),
+      })
+      return
     }
     const accepted = action.kind === 'continue_child' ? state.children.find((row) => row.id === action.childId)?.work?.inputs?.find((row) => row.requestId === action.requestId) : undefined
     const actors = actorActivations(resources.scope)
     const child = action.kind === 'continue_child' ? state.children.find((row) => row.id === action.childId) : undefined
     const cold = child?.work && !accepted && reason(state, command) === null && !actors.has(state, child.id)
-    const reserved =
-      !!cold &&
-      actors.reserve(
-        state,
-        child!.id,
-        child!.work!.parentId,
-        child!.work!.subagent && ['completed', 'cancelled', 'requires_review', 'paused'].includes(child!.phase) ? child!.attempt + 1 : child!.attempt,
-        resources.executionSettings().settings.maxActiveSubagents,
-      )
-    const capacityRejection = cold && child!.work!.depth > resources.executionSettings().settings.maxDepth ? 'depth_limit_reached' : cold && !reserved ? 'activation_limit_reached' : null
-    let applied = false
-    try {
+    const saved = await actors.admit(state, async (reserve) => {
+      const reserved = !!cold && reserve(child!.id, child!.work!.parentId, child!.attempt, resources.executionSettings().settings.maxActiveSubagents)
+      const capacityRejection = cold && child!.work!.depth > resources.executionSettings().settings.maxDepth ? 'depth_limit_reached' : cold && !reserved ? 'activation_limit_reached' : null
       const message =
         reason(state, command) === null && !capacityRejection && action.kind === 'continue_child'
           ? (accepted?.content ?? resources.writeArtifact({ ...resources.scope, projectId: state.projectId }, Buffer.from(action.text)))
@@ -310,13 +281,10 @@ export const createTaskController = (options: Options): TaskController => {
           now: Date.now(),
         })
       })
-      applied = saved.control!.receipts.at(-1)?.result.status === 'applied'
-      if (applied && action.kind === 'continue_child') actors.reactivate(saved, action.childId, saved.children.find((row) => row.id === action.childId)!.attempt)
-      const sessionId = resources.conversations.find(state.taskId)?.id
-      if (applied && action.kind === 'stop' && sessionId) await userQuestions(resources).cancel(sessionId)
-    } finally {
-      actors.settleAdmission(state, reserved ? [child!.id] : [], applied)
-    }
+      return { state: saved, accepted: saved.control!.receipts.at(-1)?.result.status === 'applied' && action.kind === 'continue_child' ? [action.childId] : [] }
+    })
+    const sessionId = resources.conversations.find(state.taskId)?.id
+    if (saved.control!.receipts.at(-1)?.result.status === 'applied' && action.kind === 'stop' && sessionId) await userQuestions(resources).cancel(sessionId)
     if (command.action.kind === 'continue' && resources.readTask(state.taskId).control!.receipts.at(-1)?.result.status === 'applied') {
       const conversation = resources.conversations.find(state.taskId)
       if (conversation) await resources.conversations.update(conversation.id, (saved) => ({ ...saved, held: false }))
@@ -324,128 +292,10 @@ export const createTaskController = (options: Options): TaskController => {
   }
   /** Reconcile durable claims and completion before admitting each independent root. */
   const advanceConversations = async (): Promise<void> => {
-    for (const root of active()) {
-      let conversation = resources.conversations.find(root.taskId)
-      if (!conversation || conversation.rootTaskId !== root.taskId) continue
-      if (
-        conversation.turns.some(
-          (turn) =>
-            !turn.taskId &&
-            !!turn.step &&
-            taskTerminal(resources.readTask(turn.step.taskId).phase) &&
-            (turn.status === 'claimed' || (turn.status === 'consumed' && resources.readTask(turn.step.taskId).phase !== 'completed')),
-        )
-      ) {
-        conversation = await resources.conversations.update(conversation.id, (saved) => ({
-          ...saved,
-          turns: saved.turns.map((turn) => {
-            if (turn.taskId || !turn.step || !['claimed', 'consumed'].includes(turn.status)) return turn
-            const target = resources.readTask(turn.step.taskId)
-            if (!taskTerminal(target.phase) || (turn.consumedAt !== undefined && target.phase === 'completed')) return turn
-            return {
-              ...turn,
-              revision: turn.revision + 1,
-              status: 'failed' as const,
-              notice:
-                turn.consumedAt === undefined
-                  ? turn.included.length
-                    ? '请求已构建，模型提交未确认；记录已保留，请核验后显式重发。'
-                    : '输入尚未进入模型请求；原文与领取记录已保留，请核验后显式重发。'
-                  : '输入已提交请求，但本轮执行失败或停止；提交记录已保留，请核验后显式重发。',
-            }
-          }),
-        }))
-      }
-      const current = conversation.turns.find((turn): boolean => turn.status === 'processing')
-      const executed = current?.taskId ? resources.findTask(current.taskId) : undefined
-      if (current && executed && taskTerminal(executed.phase) && (!flights.has(executed.taskId) || flights.get(executed.taskId)!.turnIdle)) {
-        conversation = await resources.conversations.update(conversation.id, (saved) => ({
-          ...saved,
-          held: saved.held || (executed.phase !== 'completed' && executed.phase !== 'cancelled' && executed.agent?.execution?.outcome !== 'aborted' && !hasReviewWake(saved, executed)),
-          turns: saved.turns.map((turn) =>
-            turn.id === current.id
-              ? {
-                  ...turn,
-                  revision: turn.revision + 1,
-                  status: executed.phase === 'completed' ? ('completed' as const) : ('failed' as const),
-                  notice: executed.phase === 'completed' ? '' : '执行已停止或需要核验；要求已保留。',
-                }
-              : turn,
-          ),
-        }))
-      }
-      if (
-        (flights.has(conversation.latestTaskId) && !flights.get(conversation.latestTaskId)!.turnIdle) ||
-        resources.readTask(conversation.latestTaskId).phase === 'running' ||
-        conversation.held ||
-        deleted(root.projectId)
-      )
-        continue
-      if (conversation.turns.some((turn): boolean => turn.status === 'processing')) continue
-      if (!conversation.turns.some((turn): boolean => (turn.wakeup && turn.status === 'waiting') || (!!turn.taskId && turn.status === 'claimed'))) continue
-      const latest = resources.readTask(conversation.latestTaskId)
-      if (latest.phase !== 'completed' && !hasReviewWake(conversation, latest)) continue
-      const turn = await claimConversationTurn(resources, conversation)
-      if (!turn || turn.status === 'processing') continue
-      if (turn.source.kind === 'goal' && !goals.valid(resources.conversations.find(root.taskId)!, turn)) {
-        wake()
-        continue
-      }
-      try {
-        await options.verify()
-      } catch (error) {
-        goals.fail(resources.conversations.find(root.taskId)!, turn.source)
-        await resources.conversations.update(conversation.id, (saved) => ({ ...saved, held: true, reviewWake: undefined }))
-        throw error
-      }
-      if (resources.readTask(turn.submittedTaskId).version !== turn.submittedTaskVersion || resources.revision() !== turn.projectVersion) {
-        goals.fail(resources.conversations.find(root.taskId)!, turn.source)
-        await resources.conversations.update(conversation.id, (saved) => ({
-          ...saved,
-          held: true,
-          reviewWake: undefined,
-          turns: saved.turns.map((row) => (row.id === turn.id ? { ...row, status: 'failed' as const, revision: row.revision + 1, notice: '授权或项目版本已改变；要求已保留，未启动。' } : row)),
-        }))
-        continue
-      }
-      let next = resources.findTask(turn.taskId!)
-      if (!next) {
-        let candidate: TaskState
-        try {
-          candidate = buildConversationTask(resources, conversation, turn)
-          if (candidate.agent?.mode === 'real') {
-            await resources.models.prepare(candidate.agent.model)
-            resources.runtimeKey(resources.scope, root.projectId, candidate.agent.model)
-          }
-        } catch (error: unknown) {
-          goals.fail(resources.conversations.find(root.taskId)!, turn.source)
-          await resources.conversations.update(conversation.id, (saved) => ({
-            ...saved,
-            held: true,
-            reviewWake: undefined,
-            turns: saved.turns.map((row) =>
-              row.id === turn.id
-                ? { ...row, status: 'failed' as const, revision: row.revision + 1, notice: error instanceof ModelUnavailableError ? error.message : '历史、来源权限或上下文额度无法核验；要求已保留。' }
-                : row,
-            ),
-          }))
-          continue
-        }
-        next = await resources.createTurnTask(candidate)
-      }
-      // The ready checkpoint is never runnable until its claim is durably associated with this head.
-      await resources.conversations.update(conversation.id, (saved) => ({
-        ...saved,
-        latestTaskId: next!.taskId,
-        reviewWake: undefined,
-        turns: saved.turns.map((row) => (row.id === turn.id ? { ...row, revision: row.revision + 1, status: 'processing' as const } : row)),
-      }))
-      await resources.updateTask(next.taskId, (saved): TaskState => ({ ...saved, phase: 'running' }))
-      wake()
-    }
+    for (const root of active()) await advanceConversation(resources, root, { isTurnIdle: (taskId) => !flights.has(taskId) || !!flights.get(taskId)?.turnIdle, verify: options.verify, wake })
   }
   const reconnect = async (): Promise<TaskView> => {
-    await options.verify()
+    resources.assertScope(resources.scope)
     await pause()
     connected = true
     for (const identity of resources.conversations.identities()) {
@@ -559,29 +409,15 @@ export const createTaskController = (options: Options): TaskController => {
   const send = (sessionId: string, value: InboxSend, team: boolean): Promise<InboxReceipt> =>
     serial(async (): Promise<InboxReceipt> => {
       await options.verify()
-      const identity = resources.conversations.identities().find((row) => row.id === sessionId)
-      if (!identity) throw new Error('Unknown Session')
-      const conversation = resources.conversations.find(identity.rootTaskId)!
-      const task = resources.readTask(conversation.latestTaskId)
-      const incoming = parseDto(team ? TeamInboxSendSchema : InboxSendSchema, value)
-      if (conversation.turns.some((input) => input.id === incoming.id || input.requestId === incoming.requestId))
-        return inboxReceipt(appendInbox(conversation, task, incoming, resources.revision()).message)
-      if (!connected || deleted(task.projectId) || task.owner_device_id !== options.deviceId || !task.agent) throw new Error('Session unavailable')
-      if (resources.conversations.catalog().entries.some((row) => row.id === sessionId && row.archived)) throw new Error('Session archived')
-      const input = (team ? prepareTeamInboxSend : prepareInboxSend)(resources, task, incoming)
-      if (flights.get(task.taskId)?.maintenance) throw new LocalOperationError('模型维护中，请稍后重试；输入尚未接纳。')
-      let inserted = false
-      let message: import('@workspace/shared').ConversationTurn | undefined
-      await resources.conversations.update(sessionId, (state) => {
-        const result = appendInbox(state, task, input, resources.revision())
-        message = result.message
-        inserted = result.inserted
-        if (input.source.kind === 'goal' && !goals.valid(state, result.message)) throw new Error('Goal reservation is no longer valid')
-        return state
+      const result = await receiveInbox(resources, sessionId, value, {
+        team,
+        authorize: (task): void => {
+          if (!connected || deleted(task.projectId) || task.owner_device_id !== options.deviceId || !task.agent) throw new Error('Session unavailable')
+        },
+        maintaining: (taskId) => !!flights.get(taskId)?.maintenance,
       })
-      goals.compete(resources.conversations.find(task.taskId)!)
-      if (inserted && input.wakeup) wake()
-      return inboxReceipt(message!)
+      if (result.shouldWake) wake()
+      return result.receipt
     })
   const driver = createGoalDriver(
     resources,
@@ -616,30 +452,32 @@ export const createTaskController = (options: Options): TaskController => {
         if (forkId && sessionId) throw new Error('sessionId 与 forkId 不能同时指定。')
         const id = sessionId ?? forkId
         const entry = id ? resources.conversations.catalog().entries.find((row) => row.id === id && row.projectId === projectId) : undefined
-        const session = entry ? resources.conversations.find(entry.rootTaskId) : undefined
+        const session = entry ? resources.conversations.findById(entry.id) : undefined
         if (id && (!entry || entry.archived || !session || session.ownerDeviceId !== options.deviceId)) throw new Error('会话不可用，请核对工作区和归档状态。')
         const branchId = forkId ?? (entry?.source ? entry.id : undefined)
         const head = { version: resources.revision() }
         if (agent.mode === 'real') {
           if (!agent.confirmModelSend) throw new Error('Explicit per-task model consent required')
           await resources.models.prepare(agent.model)
-          resources.runtimeKey(resources.scope, projectId, agent.model)
+          await resources.runtimeKey(resources.scope, projectId, agent.model)
         }
         const chat = agent.chatInputId ? readChatSubmission(resources, projectId, agent.chatInputId, id ?? 'new', agent.prompt) : undefined
-        const chatContext = agent.chatInputId ? buildChatContext(resources, projectId, agent.chatInputId, agent.mode, agent.model) : undefined
-        const existing = branchId ? undefined : session ? resources.findTask(session.rootTaskId) : chat ? resources.findTask(chat.saved.taskId) : undefined
-        if (session && !branchId && chat && chat.saved.taskId !== session.rootTaskId) throw new Error('Submission session identity changed')
+        const existing = branchId ? undefined : session ? resources.findTask(session.rootTaskId) : chat ? resources.findTask(chat.taskId) : undefined
+        if (session && !branchId && chat && chat.taskId !== session.rootTaskId) throw new Error('Submission session identity changed')
         if (session && !branchId && !existing && session.turns.length) throw new Error('此会话已经受理输入，请打开原会话。')
         if (existing?.agent && (existing.agent.chatInputId !== agent.chatInputId || existing.agent.mode !== agent.mode || resources.readArtifact(projectId, existing.agent.prompt) !== agent.prompt))
           throw new Error('Submission task mismatch')
-        if (existing?.agent && existing.phase !== 'ready' && !resources.conversations.find(existing.taskId)?.pendingWorktree) return { taskId: existing.taskId, projectId }
-        if (chat) admitChatImages(resources, projectId, chat.document)
+        if (existing?.agent && existing.phase !== 'ready' && !resources.conversations.find(existing.taskId)?.pendingWorktree) {
+          if (chat) buildChatContext(resources, chat, agent.mode, agent.model)
+          return { taskId: existing.taskId, projectId }
+        }
+        const chatContext = chat ? admitChatInput(resources, chat, agent.mode, agent.model) : undefined
         const planMode = parsePlanCommand(chat?.document.parts ?? agent.prompt)
         const hasAttachments = !!chat && (chat.document.attachments.length > 0 || chat.document.parts.some((part) => part.kind !== 'text'))
         if (planMode && !planMode.active && hasAttachments) throw new LocalOperationError('/plan off 不能携带附件；输入已保留。')
         const modeOnly = planMode && !planMode.message && !hasAttachments
         let state = branchId
-          ? await createForkTask(resources, projectId, branchId, agent, head.version)
+          ? await createForkTask(resources, projectId, branchId, agent, head.version, chatContext)
           : session
             ? await resources.createTurnTask({
                 taskId: session.rootTaskId,
@@ -662,7 +500,7 @@ export const createTaskController = (options: Options): TaskController => {
                 ...resources.scope,
                 expectedRevision: resources.revision(),
                 projectId,
-                ...(chat ? { taskId: chat.saved.taskId } : {}),
+                ...(chat ? { taskId: chat.taskId } : {}),
                 control: { project_version: head.version, question_id: null, in_flight: false, receipts: [] },
               })
         if (!branchId && !state.agent) {
@@ -702,25 +540,23 @@ export const createTaskController = (options: Options): TaskController => {
             await resources.updateTask(state.taskId, (saved) => ({ ...saved, phase: 'completed' }))
             return { taskId: state.taskId, projectId: state.projectId }
           }
-          if (state.phase === 'ready' && !conversation.turns.some((input) => input.taskId === state.taskId)) {
-            const input = prepareInboxSend(resources, state, {
-              id: conversation.firstTurnId,
-              requestId: agent.chatInputId ?? conversation.firstTurnId,
-              source: { kind: 'user' },
-              content: chat ? [...chat.document.parts, ...chat.document.attachments.flatMap((item) => (item.file ? [item.file] : []))] : [{ kind: 'text', text: agent.prompt }],
-              target: planMode ? 'next-step' : 'next-turn',
-              wakeup: true,
-              ...(agent.chatInputId ? { chatInputId: agent.chatInputId } : {}),
-            })
-            await resources.conversations.update(conversation.id, (saved) => {
-              const { message } = appendInbox(saved, state, input, head.version)
-              message.taskId = state.taskId
-              message.status = 'processing'
-              message.claimedAt = Date.now()
-              message.step = { taskId: state.taskId, version: state.version, attempt: state.attempt }
-              return saved
-            })
-            if (!state.conversation) state = await resources.updateTask(state.taskId, (saved) => ({ ...saved, conversation: { id: conversation.id, turnId: conversation.firstTurnId, history: [] } }))
+          if (state.phase === 'ready') {
+            const started = await startInboxTurn(
+              resources,
+              state,
+              {
+                id: conversation.firstTurnId,
+                requestId: agent.chatInputId ?? conversation.firstTurnId,
+                source: { kind: 'user' },
+                content: chat ? chatInputContent(chat.document) : [{ kind: 'text', text: agent.prompt }],
+                target: planMode ? 'next-step' : 'next-turn',
+                wakeup: true,
+                ...(agent.chatInputId ? { chatInputId: agent.chatInputId } : {}),
+              },
+              head.version,
+            )
+            if (started && !state.conversation)
+              state = await resources.updateTask(state.taskId, (saved) => ({ ...saved, conversation: { id: conversation.id, turnId: conversation.firstTurnId, history: [] } }))
           }
         }
         // A retried branch submission may outlive its first execution; never register or reconnect it again.
@@ -744,9 +580,8 @@ export const createTaskController = (options: Options): TaskController => {
         }
         if (command.action.kind === 'submit_turn' && command.action.chatInputId) {
           const task = resources.readTask(command.task_id)
-          const { document } = readChatSubmission(resources, task.projectId, command.action.chatInputId, conversation?.id, command.action.text)
-          admitChatImages(resources, task.projectId, document)
-          buildChatContext(resources, task.projectId, command.action.chatInputId, task.agent?.mode, task.agent?.model)
+          const chat = readChatSubmission(resources, task.projectId, command.action.chatInputId, conversation?.id, command.action.text)
+          admitChatInput(resources, chat, task.agent?.mode, task.agent?.model)
         }
         const pending = await resources.conversations.remember(command)
         const accepted = resources.conversations.find(pending.task_id)?.receipts.find((row) => row.command.command_id === pending.command_id)
@@ -769,11 +604,13 @@ export const createTaskController = (options: Options): TaskController => {
       }),
     reconnect: (): Promise<TaskView> => serial(reconnect),
     /** Stop admission immediately; finish/preserve an already started execution result at its boundary. */
-    disconnect: (): Promise<void> => {
+    disconnect: (mode = 'pause'): Promise<void> => {
       connected = false
       goals.disarm()
       for (const flight of flights.values()) flight.abort.abort()
       return serial(async (): Promise<void> => {
+        // Recovery reconciles frozen files after Runtime stops; it cannot persist a pause first.
+        if (mode === 'recover') return
         await userQuestions(resources).cancel()
         await pause()
       })

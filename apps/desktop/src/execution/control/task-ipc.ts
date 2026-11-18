@@ -1,12 +1,12 @@
-import { localErrorMessage } from '../../storage/local-error.ts'
-import { createIpcRegistration } from '../../ipc/ipc-registration.ts'
+import type { TaskInput, TaskOutput } from '@workspace/shared'
+import { taskMethods } from '@workspace/shared/tasks'
 import { ipcMain, type BrowserWindow } from 'electron'
-import { taskInputs, taskChannels, type TaskOutput } from '@workspace/shared'
-import type { TaskController } from './task-controller.ts'
-import type { Static } from 'typebox'
-import type { ProfileController } from '../../app/profile-controller.ts'
-import { userQuestions } from './user-questions.ts'
 import { isTrustedDocument } from '../../app/policy.ts'
+import type { ProfileController } from '../../app/profile-controller.ts'
+import { createIpcRegistration } from '../../app/ipc/ipc-registration.ts'
+import { localErrorMessage } from '../../storage/local-error.ts'
+import type { TaskController } from './task-controller.ts'
+import { userQuestions } from './user-questions.ts'
 
 /** Admit fixed commands and local opt-ins only from the authenticated main frame. */
 export const registerTaskIpc = (controller: ProfileController, window: BrowserWindow, url: string): (() => void) => {
@@ -38,8 +38,8 @@ export const registerTaskIpc = (controller: ProfileController, window: BrowserWi
   window.webContents.on('destroyed', unavailable)
   attachReview()
   /** Bind one typed action while preserving device permission and scope admission. */
-  const bind = <M extends keyof typeof taskInputs>(method: M, action: (control: TaskController, input: Static<(typeof taskInputs)[M]>) => Promise<TaskOutput<M>>): void => {
-    registration.input(taskChannels[method], taskInputs[method], async (input): Promise<TaskOutput<M>> => {
+  const bind = <M extends keyof typeof taskMethods>(method: M, action: (control: TaskController, input: TaskInput<M>) => Promise<TaskOutput<M>>): void => {
+    registration.method(taskMethods[method], async (input): Promise<TaskOutput<M>> => {
       try {
         return await controller.use((resources): Promise<TaskOutput<M>> => {
           if (input.scopeId !== resources.scope.scopeId || input.generation !== resources.scope.generation || !resources.taskControl) throw new Error('Local task scope expired')

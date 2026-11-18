@@ -1,21 +1,8 @@
-import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
+import { parseDto } from '@workspace/shared/common'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Type } from 'typebox'
-import { parseDto } from '@workspace/shared'
-
-/** Hash installer bytes in bounded memory and return the size of the same byte stream. */
-const digest = async (path: string): Promise<{ bytes: number; sha256: string }> => {
-  const hash = createHash('sha256')
-  let bytes = 0
-  for await (const chunk of createReadStream(path)) {
-    const buffer: Buffer = chunk
-    bytes += buffer.length
-    hash.update(buffer)
-  }
-  return { bytes, sha256: hash.digest('hex') }
-}
+import { fileDigestWithSize } from '../src/storage/file-digest.ts'
 
 /** Resolve one deterministic builder output from this source version and target platform. */
 const target = async (root: string): Promise<{ version: string; name: string; manifest: string }> => {
@@ -34,6 +21,7 @@ export const recordInstaller = async (root: string): Promise<void> => {
   const { name, version, manifest } = await target(root)
   const delivery: unknown = JSON.parse(await readFile(manifest, 'utf8'))
   if (!delivery || typeof delivery !== 'object') throw new Error('Missing delivery audit')
-  const installer = { name, version, ...(await digest(join(root, 'release', name))) }
+  const { bytes, digest } = await fileDigestWithSize(join(root, 'release', name))
+  const installer = { name, version, bytes, sha256: digest }
   await writeFile(manifest, JSON.stringify({ ...delivery, installer }, null, 2))
 }

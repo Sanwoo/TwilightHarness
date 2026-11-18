@@ -1,35 +1,21 @@
-import { initialAgentState, childAttempt } from './pi-actor.ts'
+import type { BlobRef, ChildState, SubagentResult, SubagentSend, SubagentSettlement, SubagentStart, TaskState, TeamMessageContent } from '@workspace/shared'
+import { canonicalJson, parseDto, snapshotJsonValue } from '@workspace/shared/common'
+import { inboxDelivery } from '@workspace/shared/sessions'
+import { subagentAttemptFinished, defaultExecutionSettings, SubagentSendSchema, SubagentStartSchema } from '@workspace/shared/tasks'
 import { randomUUID } from 'node:crypto'
-import { sameModelRoute } from '../../models/model-route-snapshot.ts'
-import { Compile } from 'typebox/compile'
-import type { TSchema } from 'typebox'
-import {
-  canonicalJson,
-  defaultExecutionSettings,
-  inboxDelivery,
-  parseDto,
-  snapshotJsonValue,
-  SubagentStartSchema,
-  SubagentSendSchema,
-  type BlobRef,
-  type ChildState,
-  type SubagentStart,
-  type SubagentSend,
-  type SubagentResult,
-  type SubagentSettlement,
-  type TaskState,
-  type TeamMessageContent,
-} from '@workspace/shared'
+import { initialAgentState } from './pi-actor.ts'
 import type { PiResources } from './pi-resources.ts'
 
-import { actorActivations } from './actor-activations.ts'
-import { initialCapabilities, verifyCapabilities } from './pi-capabilities.ts'
-import { captureInputs } from './input-dependencies.ts'
-import { committedPiTranscript, hasUnknownPiEffects, pendingPiCalls, restorePiTranscript } from './pi-recovery.ts'
-import { operationApprovals } from '../../approvals/operation-approvals.ts'
-import { verifyPiInputs } from './pi-verifier.ts'
-import { readSubagentResult, subagentSettlementText } from './subagent-settlements.ts'
+import { operationApprovals } from '../approvals/operation-approvals.ts'
 import { StorageRecoveryError } from '../../storage/local-error.ts'
+import { actorActivations } from './actor-activations.ts'
+import { captureInputs } from './input-dependencies.ts'
+import { initialCapabilities } from './pi-capabilities.ts'
+import { committedPiTranscript, pendingPiCalls, restorePiTranscript } from './pi-recovery.ts'
+import { readSubagentResult } from './subagent-settlements.ts'
+import { sendSubagentContinuation, SubagentError, validateSubagentOutputSchema, type SubagentParent, type SubagentReceipt } from './managed-subagent-continuation.ts'
+
+export { continueSubagent, SubagentError, verifySubagentResume, type SubagentParent, type SubagentReceipt } from './managed-subagent-continuation.ts'
 
 type Resources = Pick<
   PiResources,
@@ -51,16 +37,6 @@ type Resources = Pick<
   | 'writeArtifact'
 >
 
-export interface SubagentParent {
-  taskId: string
-  id: string
-  sessionId: string
-}
-export interface SubagentReceipt {
-  childId: string
-  attempt: number
-  activationId: string
-}
 interface ManagedChild {
   task: TaskState
   parent: SubagentParent
@@ -72,7 +48,6 @@ export interface SubagentHost {
   send: (parent: SubagentParent, input: SubagentSend, signal?: AbortSignal, requestId?: string) => Promise<SubagentReceipt>
   inspect: (parent: SubagentParent, childId?: string) => { childId: string; attempt: number; phase: string; resident: boolean; mode: 'spawn' | 'fork'; title: string }[]
   wait: (parent: SubagentParent, childIds: string[], signal?: AbortSignal, timeoutMs?: number) => Promise<SubagentResult[]>
-  waitForChildren: (parent: SubagentParent, signal?: AbortSignal) => Promise<boolean>
   interrupt: (parent: SubagentParent, childId: string) => Promise<void>
   dispose: (parent: SubagentParent, childId: string) => Promise<void>
   sendParent: (child: SubagentParent, text: string, requestId?: string) => Promise<void>
@@ -82,89 +57,12 @@ export interface SubagentHost {
 const fail: (code: string, message: string) => never = (code, message) => {
   throw new SubagentError(code, message)
 }
-export class SubagentError extends Error {
-  readonly code: string
-  constructor(code: string, message: string) {
-    super(message)
-    this.code = code
-  }
-}
 export const subagentParent = (task: TaskState, childId?: string): SubagentParent => ({
   taskId: task.taskId,
   id: childId ?? task.taskId,
   sessionId: childId ? task.children.find((child) => child.id === childId)!.work!.agent.sessionId : task.agent!.sessionId,
 })
-const finished = (child: ChildState): boolean => ['completed', 'cancelled', 'requires_review', 'paused'].includes(child.phase)
-
-/** A new activation retains the conversation, while sealing the previous attempt for history readers. */
-export const continueSubagent = (
-  child: ChildState,
-  content: BlobRef,
-  requestId: string,
-  input: Pick<SubagentSend, 'delivery' | 'resultDelivery' | 'outputSchema'> & { settlement?: SubagentSettlement } = {},
-): ChildState => {
-  const work = child.work!
-  const active = !finished(child)
-  return {
-    ...child,
-    attempt: active ? child.attempt : child.attempt + 1,
-    phase: active ? child.phase : 'ready',
-    work: {
-      ...work,
-      inputs: [
-        ...(work.inputs ?? []),
-        {
-          requestId,
-          messageId: requestId,
-          attempt: active ? child.attempt : child.attempt + 1,
-          delivery: input.delivery ?? 'queue',
-          content,
-          ...(input.settlement ? { settlement: input.settlement } : {}),
-        },
-      ],
-      ...(!active
-        ? {
-            activation: { id: randomUUID(), delivery: input.resultDelivery ?? work.activation!.delivery, ...(input.outputSchema ? { outputSchema: input.outputSchema } : {}) },
-            attempts: [...work.attempts, childAttempt(child)],
-            messageStart: work.messages.length,
-            summary: '',
-          }
-        : {}),
-      agent: {
-        ...work.agent,
-        ...(!active
-          ? { execution: undefined, lifecycle: undefined, status: 'idle' as const, draft: null, completion: undefined }
-          : work.agent.status === 'waiting_children'
-            ? { status: 'idle' as const, draft: null }
-            : {}),
-        pendingInputs: [...work.agent.pendingInputs, content],
-        notice: '',
-      },
-    },
-  }
-}
-
-/** Validate the persisted configuration without substituting the current parent's settings. */
-export const verifySubagentResume = (resources: Resources, task: TaskState, child: ChildState): void => {
-  const work = child.work!
-  if (actorActivations(resources.scope).isClosing(task, child.id)) fail('ACTIVATION_CLOSING', 'Child cleanup is already in progress')
-  if (!work.subagent || !work.activation || work.disposed) fail('CONTINUATION_UNAVAILABLE', 'The child has no available Pi descriptor')
-  if (finished(child) && (hasUnknownPiEffects(task, child.id) || task.reservations?.some((row) => row.actorId === child.id && row.status === 'reserved')))
-    fail('UNKNOWN_EFFECT_REQUIRES_REVIEW', 'Unresolved child operations cannot be replayed')
-  if (work.agent.mode === 'real') {
-    if (!work.agent.model || !resources.models || !work.subagent.modelRoute) fail('CONFIGURATION_UNAVAILABLE', 'The saved child model is unavailable')
-    try {
-      if (!sameModelRoute(resources.models.resolve(work.agent.model).model, work.subagent.modelRoute)) throw new Error('Model configuration changed')
-    } catch {
-      fail('CONFIGURATION_UNAVAILABLE', 'The saved child model configuration is unavailable or changed')
-    }
-  }
-  const project = resources.projectSnapshot(task.projectId)
-  if (!project || (work.agent.mode === 'real' && (!project.permissions.modelSend || !work.subagent.authorization.modelSend))) fail('PERMISSION_REVOKED', 'Child model permission is unavailable')
-  verifyPiInputs(resources.registry, task, work.agent, project)
-  if (!work.agent.capabilities) fail('CONFIGURATION_UNAVAILABLE', 'The saved child tool composition is unavailable')
-  verifyCapabilities(work.agent.capabilities, 'agent', project.permissions.fileAccess && work.subagent.authorization.fileAccess, resources.trustedSkills, false, resources.registry)
-}
+const finished = (child: ChildState): boolean => subagentAttemptFinished(child.phase)
 
 /** Local Pi service shared by Native tools and Host callers; no Workflow/Team scheduler is embedded here. */
 export const createSubagentHost = (resources: Resources): SubagentHost => {
@@ -178,10 +76,6 @@ export const createSubagentHost = (resources: Resources): SubagentHost => {
     if (child?.work?.disposed || (resources.taskControl && !resources.taskControl.confirmed()) || agent?.sessionId !== parent.sessionId || !actors.parentAvailable(task, parent.id))
       fail('PARENT_UNAVAILABLE', 'The exact parent is no longer resident')
     return task
-  }
-  const direct = (task: TaskState, parent: SubagentParent, childId: string): ChildState => {
-    const child = task.children.find((row) => row.id === childId && row.version === task.version && row.work?.parentId === parent.id && row.work.subagent?.parentSessionId === parent.sessionId)
-    return child ?? fail('CHILD_UNAVAILABLE', 'Child is not a direct member of this parent')
   }
   /** Root Turns share one Session catalog; child records stay in their original task journal. */
   const members = (parent: SubagentParent): ManagedChild[] => {
@@ -199,15 +93,6 @@ export const createSubagentHost = (resources: Resources): SubagentHost => {
   }
   const member = (rows: ManagedChild[], childId: string): ManagedChild =>
     rows.find((row) => row.child.id === childId) ?? fail('CHILD_UNAVAILABLE', 'Child is not a direct member of this parent Session')
-  const schema = (value: SubagentStart['outputSchema']): void => {
-    if (!value) return
-    if (JSON.stringify(value).length > 32768) fail('INVALID_OUTPUT_SCHEMA', 'Output schema exceeds 32 KiB')
-    try {
-      Compile(value as TSchema)
-    } catch {
-      fail('INVALID_OUTPUT_SCHEMA', 'Output schema cannot be compiled')
-    }
-  }
   const receipt = (child: ChildState): SubagentReceipt => ({ childId: child.id, attempt: child.attempt, activationId: child.work!.activation!.id })
   const change = (signal?: AbortSignal, timeoutMs = 30000): Promise<void> =>
     new Promise((resolve, reject) => {
@@ -262,52 +147,8 @@ export const createSubagentHost = (resources: Resources): SubagentHost => {
     const target = task.children.find((row) => row.id === parent.id)!
     await enqueue(subagentParent(task, target.work!.parentId === task.taskId ? undefined : target.work!.parentId), { childId: parent.id, text, delivery: 'steer' }, undefined, requestId, settlement)
   }
-  const enqueue = async (address: SubagentParent, input: SubagentSend, signal: AbortSignal | undefined, requestId: string, settlement?: SubagentSettlement): Promise<SubagentReceipt> => {
-    const { task, parent, child } = member(members(address), input.childId)
-    const accepted = child.work!.inputs?.find((row) => row.requestId === requestId)
-    if (accepted) {
-      if (resources.readArtifact(task.projectId, accepted.content) !== input.text || canonicalJson(accepted.settlement ?? null) !== canonicalJson(settlement ?? null))
-        fail('INPUT_IDENTITY_REUSED', 'Child input identity was reused')
-      return receipt(child)
-    }
-    if (!finished(child) && (input.outputSchema || (input.resultDelivery && input.resultDelivery !== child.work!.activation!.delivery)))
-      fail('ACTIVATION_BUSY', 'A running activation already owns its output schema and result delivery')
-    if (finished(child)) await actors.drain(task, child.id)
-    schema(input.outputSchema)
-    if (settlement) subagentSettlementText(resources, task, settlement, child.id)
-    const latest = owner(parent)
-    const current = direct(latest, parent, child.id)
-    if (current.attempt !== child.attempt) fail('ACTIVATION_CHANGED', 'Child activation changed during cleanup')
-    verifySubagentResume(resources, latest, current)
-    const resident = actors.has(task, child.id)
-    if (!resident && child.work!.depth > settings().maxDepth) fail('DEPTH_LIMIT_REACHED', 'Cold resume exceeds the configured depth')
-    const attempt = finished(child) ? child.attempt + 1 : child.attempt
-    if (!resident && !actors.reserve(task, child.id, parent.id, attempt, settings().maxActiveSubagents)) fail('ACTIVATION_LIMIT_REACHED', 'Cold resume capacity reached; no message was queued')
-    let applied = false
-    try {
-      const content = blob(task, input.text)
-      const saved = await resources.updateTask(task.taskId, (saved) => {
-        signal?.throwIfAborted()
-        owner(parent)
-        const current = direct(saved, parent, child.id)
-        const accepted = current.work!.inputs?.find((row) => row.requestId === requestId)
-        if (accepted) {
-          if (resources.readArtifact(task.projectId, accepted.content) !== input.text || canonicalJson(accepted.settlement ?? null) !== canonicalJson(settlement ?? null))
-            fail('INPUT_IDENTITY_REUSED', 'Child input identity was reused')
-          return saved
-        }
-        if (current.attempt !== child.attempt) fail('ACTIVATION_CHANGED', 'Child activation changed')
-        if (actors.isClosing(saved, child.id)) fail('ACTIVATION_CLOSING', 'Child cleanup is already in progress')
-        return { ...saved, children: saved.children.map((row) => (row.id === child.id ? continueSubagent(row, content, requestId, { ...input, settlement }) : row)) }
-      })
-      applied = true
-      actors.reactivate(task, child.id, saved.children.find((row) => row.id === child.id)!.attempt)
-      resources.taskControl?.wake()
-      return receipt(saved.children.find((row) => row.id === child.id)!)
-    } finally {
-      if (!resident && !applied) actors.release(task, child.id)
-    }
-  }
+  const enqueue = async (address: SubagentParent, input: SubagentSend, signal: AbortSignal | undefined, requestId: string, settlement?: SubagentSettlement): Promise<SubagentReceipt> =>
+    sendSubagentContinuation(resources, { target: member(members(address), input.childId), input, signal, requestId, settlement, readParent: owner })
   const api: SubagentHost = {
     // Only the Team host calls this after authenticating membership and validating the content budget.
     relayTeam: async (address, childId, content, signal, requestId = randomUUID()): Promise<void> => {
@@ -327,7 +168,7 @@ export const createSubagentHost = (resources: Resources): SubagentHost => {
       const task = owner(parent)
       const old = task.children.find((child) => child.work?.startRequestId === requestId && child.work.parentId === parent.id)
       if (old) return receipt(old)
-      schema(input.outputSchema)
+      validateSubagentOutputSchema(input.outputSchema)
       const parentChild = task.children.find((child) => child.id === parent.id)
       const parentAgent = parentChild?.work?.agent ?? task.agent!
       const depth = (parentChild?.work?.depth ?? 0) + 1
@@ -352,9 +193,8 @@ export const createSubagentHost = (resources: Resources): SubagentHost => {
       const grantIds = project.grants.filter((grant) => grant.active && (!parentChild?.work?.subagent || parentChild.work.subagent.grantIds.includes(grant.id))).map((grant) => grant.id)
       const id = childId
       signal?.throwIfAborted()
-      if (!actors.reserve(task, id, parent.id, 1, settings().maxActiveSubagents)) fail('ACTIVATION_LIMIT_REACHED', 'Active subagent capacity reached; no start was queued')
-      let published = false
-      try {
+      const saved = await actors.admit(task, async (reserve) => {
+        if (!reserve(id, parent.id, 1, settings().maxActiveSubagents)) fail('ACTIVATION_LIMIT_REACHED', 'Active subagent capacity reached; no start was queued')
         const seed = mode === 'fork' ? committedPiTranscript(restorePiTranscript(parentAgent, parentChild?.work?.messages ?? task.messages, (ref) => resources.readArtifact(task.projectId, ref))) : []
         // The fork tool itself is still pending in the parent's log; inherit only paired exchanges.
         const pending = new Set(pendingPiCalls(seed).map((call) => call.id))
@@ -406,18 +246,16 @@ export const createSubagentHost = (resources: Resources): SubagentHost => {
             attempts: [],
           },
         }
-        await resources.updateTask(task.taskId, (saved) => {
+        const state = await resources.updateTask(task.taskId, (saved) => {
           signal?.throwIfAborted()
           owner(parent)
           if (saved.version !== task.version || saved.attempt !== task.attempt) fail('PARENT_UNAVAILABLE', 'Parent identity changed during creation')
           return { ...saved, children: [...saved.children, child] }
         })
-        published = true
-        resources.taskControl?.wake()
-        return receipt(child)
-      } finally {
-        actors.settleAdmission(task, [id], published)
-      }
+        return { state, accepted: [id] }
+      })
+      resources.taskControl?.wake()
+      return receipt(saved.children.find((child) => child.id === id)!)
     },
     send: (address, raw, signal, requestId = randomUUID()) => enqueue(address, structuredClone(parseDto(SubagentSendSchema, snapshotJsonValue(raw))), signal, requestId),
     inspect: (parent, childId) => {
@@ -450,15 +288,6 @@ export const createSubagentHost = (resources: Resources): SubagentHost => {
         if (settled.length === children.length || Date.now() >= until) return settled.map(({ task, child }) => readSubagentResult(resources, task, child))
         await change(signal, Math.min(30000, until - Date.now()))
       }
-    },
-    waitForChildren: async (parent, signal) => {
-      let joined = false
-      signal?.throwIfAborted()
-      while (parent.id === parent.taskId ? actors.count(owner(parent)) : actors.owned(owner(parent), parent.id).length) {
-        joined = true
-        await change(signal)
-      }
-      return joined
     },
     interrupt: async (parent, childId) => {
       const { task } = member(members(parent), childId)

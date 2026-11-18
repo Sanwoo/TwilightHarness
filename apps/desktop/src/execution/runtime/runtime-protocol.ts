@@ -1,22 +1,10 @@
+import { AgentRoleSchema, ModelFailureSchema, PiModeSchema, SubagentOutputSchema } from '@workspace/shared/tasks'
+import { CapabilityStateSchema, ImageAttachmentRefSchema, ModelRouteSchema, ModelSelectionSchema, ToolDeclarationsSchema, ToolNameSchema, ToolResultSchema } from '@workspace/shared/capabilities'
+import { CheckpointSchema, RuntimeStatusSchema } from '@workspace/shared/shell'
+import { ImageMediaTypeSchema } from '@workspace/shared/resources'
+import { LocalId, Revision } from '@workspace/shared/common'
 import { Type, type Static } from 'typebox'
 import { Value } from 'typebox/value'
-import {
-  LocalId,
-  Revision,
-  ToolNameSchema,
-  ToolResultSchema,
-  ToolDeclarationsSchema,
-  PiModeSchema,
-  CapabilityStateSchema,
-  AgentRoleSchema,
-  ModelRouteSchema,
-  ModelSelectionSchema,
-  ModelFailureSchema,
-  SubagentOutputSchema,
-  ImageAttachmentRefSchema,
-  ImageMediaTypeSchema,
-} from '@workspace/shared'
-import { CheckpointSchema, RuntimeStatusSchema } from '@workspace/contracts'
 
 const exact = { additionalProperties: false }
 const text = Type.String({ maxLength: 16000000 })

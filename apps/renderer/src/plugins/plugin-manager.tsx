@@ -1,19 +1,29 @@
-import { PluginResource, PluginSettings } from './plugin-runtime.tsx'
+import { createSessionDraft } from '../app/session-draft.ts'
+import { PluginActivationError, PluginCatalogStatus, PluginResource, PluginSettings } from './plugin-runtime.tsx'
+import { usePluginClientState } from './plugin-client-state.ts'
 import { useEffect, useState, type ReactElement } from 'react'
 import { Button } from '@workspace/ui/components/button'
 import { Input } from '@workspace/ui/components/input'
-import type { PluginAction, PluginInspection, PluginManagerView, PluginReceipt, PluginRecord } from '@workspace/contracts'
+import type { PluginAction, PluginInspection, PluginManagerView, PluginReceipt, PluginRecord } from '@workspace/shared'
 import { useLocalView } from '../app/local-state.ts'
+
+const sourceDrafts = createSessionDraft<{ source: string }>()
 
 const application = { unchanged: '尚未应用', applied: '已生效', 'restart-required': '需重启应用', failed: '失败', unknown: '结果未知，请核对磁盘' } as const
 
 export const PluginManagerPanel = (): ReactElement => {
+  const clients = usePluginClientState()
   const snapshot = useLocalView((state) => state.snapshot)
   const [view, setView] = useState<PluginManagerView | null>(null)
-  const [source, setSource] = useState('')
+  const draft = sourceDrafts.useDraft(snapshot, 'source', { source: '' })
+  const { source } = draft.value
+  const setSource = (source: string): void => draft.change({ source })
+  const [logsOpen, setLogsOpen] = useState(false)
   const [inspection, setInspection] = useState<PluginInspection | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [readError, setReadError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const scopeId = snapshot?.scopeId
   const generation = snapshot?.generation
   useEffect(() => {
@@ -23,10 +33,13 @@ export const PluginManagerPanel = (): ReactElement => {
       void window
         .harness!.getPluginManager({ scopeId, generation })
         .then((value) => {
-          if (active) setView(value)
+          if (active) {
+            setView(value)
+            setReadError(null)
+          }
         })
         .catch((error: unknown) => {
-          if (active) setError(error instanceof Error ? error.message : '无法读取插件')
+          if (active) setReadError(error instanceof Error ? error.message : '无法读取插件')
         })
     }
     const unsubscribe = window.harness.onPluginManagerChanged(refresh)
@@ -37,7 +50,7 @@ export const PluginManagerPanel = (): ReactElement => {
       unsubscribe()
       unsubscribeHost()
     }
-  }, [scopeId, generation])
+  }, [scopeId, generation, attempt])
   const run = async (request: PluginAction): Promise<void> => {
     if (!scopeId || !generation || !window.harness) return
     const operationId = crypto.randomUUID()
@@ -48,6 +61,7 @@ export const PluginManagerPanel = (): ReactElement => {
       if (request.action === 'inspect') setInspection(receipt.inspection ?? null)
       if (receipt.error) setError(receipt.error.message)
       setView(await window.harness.getPluginManager({ scopeId, generation }))
+      setReadError(null)
     } catch (error: unknown) {
       setError(error instanceof Error ? error.message : '插件操作未确认，请查看操作记录后再重试')
     } finally {
@@ -121,9 +135,25 @@ export const PluginManagerPanel = (): ReactElement => {
           </Button>
         </div>
       ) : null}
-      {error ? (
+      <Button
+        variant="outline"
+        disabled={disabled || !snapshot || clients.loading}
+        onClick={(): void => {
+          setAttempt((value) => value + 1)
+          clients.refresh()
+        }}
+      >
+        刷新插件
+      </Button>
+      <PluginCatalogStatus />
+      {Object.keys(clients.activationErrors)
+        .filter((id) => !view?.plugins.some((record) => record.manifest.id === id))
+        .map((id) => (
+          <PluginActivationError key={id} pluginId={id} />
+        ))}
+      {error || readError ? (
         <p role="alert" className="text-destructive text-sm break-words">
-          {error}
+          {error || readError}
         </p>
       ) : null}
       <div className="flex flex-col gap-4">
@@ -188,6 +218,7 @@ export const PluginManagerPanel = (): ReactElement => {
                       aria-label={`批准构建 ${build}`}
                       title={build}
                       variant="outline"
+                      className="h-auto max-w-full justify-start py-2 text-left wrap-anywhere whitespace-normal"
                       disabled={disabled}
                       onClick={() => {
                         void run({ action: 'approve-builds', pluginId: record.manifest.id, builds: [build] })
@@ -204,43 +235,44 @@ export const PluginManagerPanel = (): ReactElement => {
         {view && !view.plugins.length ? <p className="text-muted-foreground text-sm">尚未安装外部插件。</p> : null}
         {view ? <p className="text-muted-foreground text-xs">受保护模块：{view.protectedIds.join('、')}</p> : null}
       </div>
-      <details>
+      <details onToggle={(event) => setLogsOpen(event.currentTarget.open)}>
         <summary className="cursor-pointer text-sm font-medium">操作记录与日志</summary>
         <div className="mt-3 flex flex-col gap-3">
-          {view?.operations
-            .slice()
-            .reverse()
-            .map((receipt: PluginReceipt) => (
-              <article key={receipt.operationId} className="rounded-md border p-3 text-sm">
-                <p>
-                  {receipt.request.action} · {receipt.phase} · {receipt.stage} · {application[receipt.application]} · {receipt.changed ? '有变更' : '无变更'}
-                </p>
-                <p className="text-muted-foreground mt-1 text-xs break-all">{receipt.operationId}</p>
-                {receipt.error ? (
-                  <p className="mt-2 break-words">
-                    {receipt.error.code}: {receipt.error.message}
+          {logsOpen &&
+            view?.operations
+              .slice()
+              .reverse()
+              .map((receipt: PluginReceipt) => (
+                <article key={receipt.operationId} className="rounded-md border p-3 text-sm">
+                  <p>
+                    {receipt.request.action} · {receipt.phase} · {receipt.stage} · {application[receipt.application]} · {receipt.changed ? '有变更' : '无变更'}
                   </p>
-                ) : null}
-                {receipt.packageResult ? (
-                  <pre className="mt-2 max-h-56 overflow-auto text-xs whitespace-pre-wrap">
-                    {receipt.packageResult.output || `进程 ${receipt.packageResult.status} · exit ${receipt.packageResult.exitCode}`}
-                    {receipt.packageResult.truncated ? '\n（日志已截断）' : ''}
-                  </pre>
-                ) : null}
-                {receipt.phase === 'settled' && receipt.error ? (
-                  <Button
-                    className="mt-2"
-                    variant="outline"
-                    disabled={disabled}
-                    onClick={() => {
-                      void run(receipt.stage === 'activate' && receipt.inspection ? { action: 'enable', pluginId: receipt.inspection.manifest.id } : receipt.request)
-                    }}
-                  >
-                    重试
-                  </Button>
-                ) : null}
-              </article>
-            ))}
+                  <p className="text-muted-foreground mt-1 text-xs break-all">{receipt.operationId}</p>
+                  {receipt.error ? (
+                    <p className="mt-2 break-words">
+                      {receipt.error.code}: {receipt.error.message}
+                    </p>
+                  ) : null}
+                  {receipt.packageResult ? (
+                    <pre className="mt-2 max-h-56 overflow-auto text-xs whitespace-pre-wrap">
+                      {receipt.packageResult.output || `进程 ${receipt.packageResult.status} · exit ${receipt.packageResult.exitCode}`}
+                      {receipt.packageResult.truncated ? '\n（日志已截断）' : ''}
+                    </pre>
+                  ) : null}
+                  {receipt.phase === 'settled' && receipt.error ? (
+                    <Button
+                      className="mt-2"
+                      variant="outline"
+                      disabled={disabled}
+                      onClick={() => {
+                        void run(receipt.stage === 'activate' && receipt.inspection ? { action: 'enable', pluginId: receipt.inspection.manifest.id } : receipt.request)
+                      }}
+                    >
+                      重试
+                    </Button>
+                  ) : null}
+                </article>
+              ))}
         </div>
       </details>
     </section>
@@ -256,10 +288,14 @@ const ResourcePreview = ({ pluginId, id }: { pluginId: string; id: string }): Re
       <Button
         variant="outline"
         onClick={() => {
+          setError('')
           if (scope)
             void window
               .harness!.readPluginSlot({ scopeId: scope.scopeId, generation: scope.generation, pluginId, slot: 'resources', id })
-              .then(setValue)
+              .then((value): void => {
+                setValue(value)
+                setError('')
+              })
               .catch((error: unknown) => setError(String(error)))
         }}
       >

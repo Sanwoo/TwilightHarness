@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 test('Windows restricted-token pipes, read-only authorization and inherited Job cleanup remain usable', { skip: process.platform !== 'win32' }, async (): Promise<void> => {
-  const { AclSandbox } = await import('../src/sandbox/windows/index.ts')
+  const { AclSandbox } = await import('../src/platform/sandbox/windows/index.ts')
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-windows-'))
   const path = join(directory, 'source.txt')
   const sandbox = new AclSandbox({ writableDirs: [directory], mode: 'read-only' })

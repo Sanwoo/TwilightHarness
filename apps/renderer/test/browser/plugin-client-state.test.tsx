@@ -1,0 +1,115 @@
+import { expect, test } from 'vitest'
+import type { LocalSnapshot, PluginCatalog, PluginRecord } from '@workspace/shared'
+import { useLocalView } from '../../src/app/local-state.ts'
+import { PluginProvider, PluginSettings } from '../../src/plugins/plugin-runtime.tsx'
+import { PluginManagerPanel } from '../../src/plugins/plugin-manager.tsx'
+import { LocalResourcesSettings } from '../../src/settings/local-resources.tsx'
+import { clickButton, mountBrowserTest, settleBrowserTest } from './fixture.tsx'
+import '../../src/styles/globals.css'
+
+const local: LocalSnapshot = {
+  scopeId: 'plugin-clients',
+  generation: 'one',
+  version: 1,
+  revision: 1,
+  sequence: 0,
+  projects: [],
+  protectedStorage: false,
+  models: { providers: [], selection: null },
+  executionSettings: { revision: 1, settings: { maxActiveSubagents: 8, maxDepth: 1 } },
+}
+const record = (id: string): PluginRecord => ({
+  packageName: id,
+  source: `/plugins/${id}`,
+  enabled: true,
+  compatible: true,
+  reason: null,
+  pendingBuilds: [],
+  manifest: { id, version: '1', manifestVersion: 1, abiVersion: 1, platforms: ['darwin'], hostEntry: 'host.js', tools: [], skills: [], settings: ['config'], resources: ['resource'] },
+})
+
+test('plugin catalog and activation failures are visible, retryable, and leave unchanged clients mounted', async () => {
+  let catalogReads = 0
+  let managerReads = 0
+  let failActivation = true
+  let resourceReads = 0
+  const settingReads: string[] = []
+  const stable = { id: 'stable', version: '1', settings: ['config'], resources: [], settingSchemas: [{ id: 'config', schema: {} }] }
+  const retry = { id: 'retry', version: '1', settings: [], resources: ['resource'] }
+  const fixture = mountBrowserTest({
+    getPlugins: async () => {
+      if (++catalogReads === 1) throw new Error('Catalog unavailable')
+      return [stable, { ...retry, ...(failActivation ? { clientEntry: 'unapproved/client.js' } : {}) }]
+    },
+    onPluginsChanged: () => () => {},
+    getPluginManager: async () => {
+      managerReads++
+      return { revision: 1, plugins: [record('stable'), record('retry')], operations: [], active: [stable, retry], protectedIds: [], restartRequired: [] }
+    },
+    onPluginManagerChanged: () => () => {},
+    readPluginSlot: async ({ pluginId, slot }) => {
+      if (slot === 'settings') {
+        settingReads.push(pluginId)
+        return { revision: 1, value: { saved: true } }
+      }
+      if (++resourceReads === 1) throw new Error('资源读取失败')
+      return { content: 'Recovered' }
+    },
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      fixture.root.render(
+        <PluginProvider>
+          <PluginManagerPanel />
+        </PluginProvider>,
+      )
+    })
+    expect(fixture.container.querySelector('[role="alert"]')?.textContent).toContain('插件目录读取失败')
+    await clickButton('刷新插件')
+    expect(catalogReads).toBe(2)
+    expect(managerReads).toBe(2)
+    expect(fixture.container.textContent).not.toContain('插件目录读取失败')
+    expect(fixture.container.querySelector('[aria-label="插件 retry"] [role="alert"]')?.textContent).toContain('客户端加载失败')
+    const editor = fixture.container.querySelector('textarea')
+    expect(editor).not.toBeNull()
+    failActivation = false
+    await clickButton('重试插件 retry')
+    expect(fixture.container.textContent).not.toContain('客户端加载失败')
+    expect(fixture.container.querySelector('textarea')).toBe(editor)
+    expect(settingReads).toEqual(['stable'])
+    await clickButton('查看资源 resource')
+    expect(fixture.container.textContent).toContain('资源读取失败')
+    await clickButton('查看资源 resource')
+    expect(resourceReads).toBe(2)
+    expect(fixture.container.textContent).not.toContain('资源读取失败')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('local settings display one catalog error and scope changes cannot publish the previous catalog', async () => {
+  const pending = Promise.withResolvers<PluginCatalog>()
+  const fixture = mountBrowserTest({
+    getPlugins: ({ generation }) => (generation === 'one' ? pending.promise : Promise.reject(new Error('Current catalog unavailable'))),
+    onPluginsChanged: () => () => {},
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      fixture.root.render(
+        <PluginProvider>
+          <LocalResourcesSettings />
+          <PluginSettings pluginId="old" />
+        </PluginProvider>,
+      )
+    })
+    await settleBrowserTest(() => useLocalView.setState({ snapshot: { ...local, generation: 'two' } }))
+    await settleBrowserTest(() => pending.resolve([{ id: 'old', version: '1', settings: ['old'], resources: [], settingSchemas: [{ id: 'old', schema: {} }] }]))
+    expect(fixture.container.querySelectorAll('[role="alert"]')).toHaveLength(1)
+    expect(fixture.container.textContent).toContain('插件目录读取失败')
+    expect(fixture.container.querySelector('textarea')).toBeNull()
+  } finally {
+    await fixture.dispose()
+  }
+})

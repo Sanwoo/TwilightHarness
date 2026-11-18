@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { fixture } from './fixtures/pi.ts'
+import { createPiFixture } from './fixtures/pi.ts'
 import { createPiBroker } from '../src/execution/agent/pi-broker.ts'
 import { createPiRuntimeHost, releasePiAgent } from '../src/execution/runtime/pi-agent-runtime.ts'
-import { createFakeModel } from '../src/execution/model/pi-model.ts'
+import { createFakeModel } from '../src/execution/models/pi-model.ts'
 import { parsePiTranscript } from '../src/execution/agent/pi-recovery.ts'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { TaskState } from '@workspace/shared'
 
 test('a fresh Agent resumes a paused Turn without submitting its user input again', async (): Promise<void> => {
-  const f = await fixture()
+  const f = await createPiFixture()
   let paused: Promise<void> | undefined
   const broker = createPiBroker({ resources: f.resources, task: f.current(), admit: async (): Promise<void> => {}, signal: f.abort.signal })
   await createPiRuntimeHost({

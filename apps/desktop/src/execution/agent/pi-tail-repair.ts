@@ -1,7 +1,8 @@
-import { projectTurnExecution, TOOL_OUTCOME_UNKNOWN, type BlobRef, type LifecycleEvent, type TaskState, type ToolRecovery } from '@workspace/shared'
-import { planPiTailRepair, materializePiTailResults } from './pi-tail-plan.ts'
+import type { BlobRef, LifecycleEvent, TaskState, ToolRecovery } from '@workspace/shared'
+import { projectTurnExecution, TOOL_OUTCOME_UNKNOWN } from '@workspace/shared/tasks'
+import type { ProfileResources } from '../../app/profile-resources.ts'
 import { applyPiActorChange, projectPiActor, type PiActor, type PiActorState } from './pi-actor.ts'
-import type { ProfileResources } from '../../app/profile-services.ts'
+import { materializePiTailResults, planPiTailRepair } from './pi-tail-plan.ts'
 
 type Resources = Pick<ProfileResources, 'scope' | 'readTask' | 'updateTask' | 'readArtifact' | 'writeArtifact'>
 

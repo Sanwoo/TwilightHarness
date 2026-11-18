@@ -12,7 +12,7 @@ export const developmentChanges = (root: string, directory: string, path: string
   const desktopPath = relative(directory, path).split(sep).join('/')
   const dependencyConfig = ['pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json'].includes(workspacePath)
   return {
-    dependencies: dependencyConfig || /^(?:packages\/(?:shared|contracts|typescript-config))(?:\/|$)/u.test(workspacePath),
+    dependencies: dependencyConfig || /^(?:packages\/(?:shared|typescript-config))(?:\/|$)/u.test(workspacePath),
     native: dependencyConfig || desktopPath.startsWith('native/') || desktopPath === 'scripts/build-native.ts' || workspacePath === 'packages/shared/src/capabilities/native.ts',
   }
 }
@@ -49,8 +49,8 @@ export const createDevelopmentBuilder = (options: {
         const dependencies = dependenciesDirty
         dependenciesDirty = false
         try {
-          if (dependencies) await options.run('pnpm', ['exec', 'turbo', 'run', 'build', '--filter=@workspace/contracts'], options.root)
-          for (const step of desktopBuildSteps(true, native)) {
+          if (dependencies) await options.run('pnpm', ['exec', 'turbo', 'run', 'build', '--filter=@workspace/shared'], options.root)
+          for (const step of desktopBuildSteps({ development: true, native })) {
             if (closing) return
             await options.run(step.command, step.args, options.directory)
           }

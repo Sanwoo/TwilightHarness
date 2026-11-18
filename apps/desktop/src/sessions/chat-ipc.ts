@@ -1,36 +1,15 @@
-import { localErrorMessage } from '../storage/local-error.ts'
+import { imageAdmissionLimits } from '@workspace/shared/resources'
+import { chatChannels, ChatImageInput, ChatImportInput, chatMethods, parseChatDocument, type ChatAttachment, type ChatScope } from '@workspace/shared/sessions'
+import { dialog, ipcMain, type BrowserWindow } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
-import { ipcMain, dialog, type BrowserWindow } from 'electron'
-import {
-  chatChannels,
-  ChatScopeSchema,
-  ChatSaveInput,
-  ChatQueryInput,
-  ChatPrepareInput,
-  ChatReadInput,
-  ChatRestoreInput,
-  ChatImportInput,
-  ChatImageInput,
-  ChatImageReadInput,
-  ChatImageReadSchema,
-  ChatDraftSchema,
-  ChatCandidatesSchema,
-  ChatImportsSchema,
-  ChatReadSchema,
-  ChatPreparedSchema,
-  parseDto,
-  parseChatDocument,
-  type ChatAttachment,
-  type ChatScope,
-  imageAdmissionLimits,
-} from '@workspace/shared'
 import type { ProfileController } from '../app/profile-controller.ts'
-import type { ProfileResources } from '../app/profile-services.ts'
-import { createIpcRegistration } from '../ipc/ipc-registration.ts'
-import { readConversationTask } from './history-pin.ts'
-import { checkChatScope, checkChatProjectScope, loadChatDraft, queryChatReferences, prepareChatInput, readChatSubmission, validateChatDraft } from './chat-service.ts'
+import type { ProfileResources } from '../app/profile-resources.ts'
+import { createIpcRegistration } from '../app/ipc/ipc-registration.ts'
 import { ImageAttachmentError } from '../resources/attachments/chat-image.ts'
+import { localErrorMessage } from '../storage/local-error.ts'
+import { checkChatProjectScope, checkChatScope, loadChatDraft, prepareChatInput, queryChatReferences, readChatSubmission, validateChatDraft } from './chat-service.ts'
+import { readConversationTask } from './history-pin.ts'
 
 /** Expose finite editor operations through the existing authenticated main queue. */
 export const registerChatIpc = (controller: ProfileController, window: BrowserWindow, url: string): (() => void) => {
@@ -54,41 +33,38 @@ export const registerChatIpc = (controller: ProfileController, window: BrowserWi
     )
     try {
       const files = await resources.importChatPaths(input, paths)
-      return parseDto(
-        ChatImportsSchema,
-        files.map((file, index) => ({ id: randomUUID(), name: names[index]!, state: 'ready', file })),
-      )
+      return files.map((file, index): ChatAttachment => ({ id: randomUUID(), name: names[index]!, state: 'ready', file }))
     } catch (error: unknown) {
       const message = localErrorMessage(error, '准备失败：请核验目录授权、有效 UTF-8 文本或 PNG/JPEG/WebP/GIF 图片后重试。')
       return names.map((name): ChatAttachment => ({ id: randomUUID(), name, state: 'failed', error: message.slice(0, 300) }))
     }
   }
 
-  registration.input(chatChannels.load, ChatScopeSchema, (input) => use((resources) => parseDto(ChatDraftSchema, loadChatDraft(resources, input))))
-  registration.input(chatChannels.query, ChatQueryInput, (input) => use((resources) => parseDto(ChatCandidatesSchema, queryChatReferences(resources, input))))
-  registration.input(chatChannels.save, ChatSaveInput, (input) =>
+  registration.method(chatMethods.loadChatDraft, (input) => use((resources) => loadChatDraft(resources, input)))
+  registration.method(chatMethods.queryChatReferences, (input) => use((resources) => queryChatReferences(resources, input)))
+  registration.method(chatMethods.saveChatDraft, (input) =>
     use(async (resources) => {
       checkChatScope(resources, input)
       const document = parseChatDocument(input.document)
       const blob = resources.writeArtifact(input, Buffer.from(JSON.stringify(document)))
       const saved = await resources.conversations.saveChatDraft({ projectId: input.projectId, conversationId: input.conversationId, revision: input.expectedRevision, blob }, input.expectedRevision)
-      return parseDto(ChatDraftSchema, { revision: saved.revision, document, issues: [] })
+      return { revision: saved.revision, document, issues: [] }
     }),
   )
-  registration.input(chatChannels.prepare, ChatPrepareInput, (input) => use(async (resources) => parseDto(ChatPreparedSchema, await prepareChatInput(resources, input))))
-  registration.input(chatChannels.restore, ChatRestoreInput, (input) =>
+  registration.method(chatMethods.prepareChatInput, (input) => use((resources) => prepareChatInput(resources, input)))
+  registration.method(chatMethods.restoreChatInput, (input) =>
     use((resources) => {
       checkChatScope(resources, input)
-      return parseDto(ChatReadSchema, validateChatDraft(resources, input.projectId, readChatSubmission(resources, input.projectId, input.id, input.conversationId).document, true).document)
+      return validateChatDraft(resources, input.projectId, readChatSubmission(resources, input.projectId, input.id, input.conversationId).document, true).document
     }),
   )
-  registration.input(chatChannels.read, ChatReadInput, (input) =>
+  registration.method(chatMethods.readChatInput, (input) =>
     use((resources) => {
       checkChatScope(resources, input)
       const task = readConversationTask(resources, input).task
       const document = task.agent?.chatInputId ? readChatSubmission(resources, input.projectId, task.agent.chatInputId).document : null
       // Historical labels remain attributable; file opening always performs a fresh resource check.
-      return parseDto(ChatReadSchema, document ? validateChatDraft(resources, input.projectId, document).document : null)
+      return document ? validateChatDraft(resources, input.projectId, document).document : null
     }),
   )
   registration.input(chatChannels.image, ChatImageInput, (input) =>
@@ -102,21 +78,18 @@ export const registerChatIpc = (controller: ProfileController, window: BrowserWi
         return { name: image.name, data, mediaType: image.mediaType }
       })
       const files = await resources.importChatImages(input, uploads)
-      return parseDto(
-        ChatImportsSchema,
-        files.map((file) => ({ id: randomUUID(), name: file.label, state: 'ready', file })),
-      )
+      return files.map((file): ChatAttachment => ({ id: randomUUID(), name: file.label, state: 'ready', file }))
     }),
   )
-  registration.input(chatChannels.readImage, ChatImageReadInput, (input) =>
+  registration.method(chatMethods.readChatImage, (input) =>
     use((resources) => {
       checkChatProjectScope(resources, input)
       const image = resources.readImageAttachment(input.projectId, input.image)
-      return parseDto(ChatImageReadSchema, { data: image.data.toString('base64'), mediaType: image.mediaType })
+      return { data: image.data.toString('base64'), mediaType: image.mediaType }
     }),
   )
   registration.input(chatChannels.import, ChatImportInput, (input) => use((resources) => importPaths(resources, input, input.paths)))
-  registration.input(chatChannels.choose, ChatScopeSchema, async (input) => {
+  registration.method(chatMethods.chooseChatFiles, async (input) => {
     const revision = await use((resources) => {
       checkChatScope(resources, input)
       return resources.revision()

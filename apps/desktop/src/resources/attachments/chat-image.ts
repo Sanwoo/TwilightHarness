@@ -1,4 +1,5 @@
-import { imageAdmissionLimits, imageDimensions, imageNormalization, requestImageDimensions, type ImageAttachmentRef, type ImageMediaType, type ImagePolicy } from '@workspace/shared'
+import type { ImageAttachmentRef, ImageMediaType, ImagePolicy } from '@workspace/shared'
+import { imageAdmissionLimits, imageDimensions, imageNormalization, requestImageDimensions } from '@workspace/shared/resources'
 import type { Metadata, Sharp } from 'sharp'
 import { LocalOperationError } from '../../storage/local-error.ts'
 
@@ -36,6 +37,8 @@ const loadSharp = async (): Promise<typeof import('sharp').default> => {
     })
   return engine
 }
+export const imageEngineVersion = async (): Promise<string> => (await loadSharp()).versions.sharp
+
 let processing = 0
 const waiting: (() => void)[] = []
 /** Share one FIFO limit between source normalization and request transformations. */
@@ -202,17 +205,17 @@ export const normalizeChatImage = async (data: Buffer, mediaType: ChatImageType,
     }
   })
 
-export const transformRequestImage = async (image: NormalizedImage, policy: ImagePolicy, verified?: DecodedImage): Promise<NormalizedImage> =>
-  withImageProcessing(async () => {
-    const detected = verified ?? (await decodeChatImage(image.data))
-    const size = requestImageDimensions(image.width, image.height, policy)
-    if (size.width === image.width && size.height === image.height && image.data.length <= policy.maxBytes) return image
-    const sharp = await loadSharp()
-    const pipeline = sharp(image.data, { failOn: 'error', limitInputPixels: false })
-      .toColourspace('srgb')
-      .resize({ ...(image.width >= image.height ? { width: size.width } : { height: size.height }), withoutEnlargement: true })
-    const output = await verifyOutput(await encode(pipeline, detected.hasAlpha, policy.maxBytes), detected.hasAlpha)
-    if (output.width * output.height > policy.maxPixels || Math.max(output.width, output.height) > policy.maxDimension || output.width > image.width || output.height > image.height)
-      throw new ImageAttachmentError('ATTACHMENT_WRITE_FAILED', '请求图片尺寸不符合模型规格，请调整图片或模型规格后重试。')
-    return output
-  })
+/** The request owner holds the shared processing slot across source reads and conversion. */
+export const transformRequestImage = async (image: NormalizedImage, policy: ImagePolicy, verified?: DecodedImage): Promise<NormalizedImage> => {
+  const detected = verified ?? (await decodeChatImage(image.data))
+  const size = requestImageDimensions(image.width, image.height, policy)
+  if (size.width === image.width && size.height === image.height && image.data.length <= policy.maxBytes) return image
+  const sharp = await loadSharp()
+  const pipeline = sharp(image.data, { failOn: 'error', limitInputPixels: false })
+    .toColourspace('srgb')
+    .resize({ ...(image.width >= image.height ? { width: size.width } : { height: size.height }), withoutEnlargement: true })
+  const output = await verifyOutput(await encode(pipeline, detected.hasAlpha, policy.maxBytes), detected.hasAlpha)
+  if (output.width * output.height > policy.maxPixels || Math.max(output.width, output.height) > policy.maxDimension || output.width > image.width || output.height > image.height)
+    throw new ImageAttachmentError('ATTACHMENT_WRITE_FAILED', '请求图片尺寸不符合模型规格，请调整图片或模型规格后重试。')
+  return output
+}

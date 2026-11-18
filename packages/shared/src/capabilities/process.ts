@@ -1,6 +1,8 @@
 import { Type, type Static } from 'typebox'
-import { PermissionPresetSchema } from '../common/execution.js'
-import { ScopeInput, LocalId, Revision } from '../common/local.js'
+import { PermissionPresetSchema } from '../tasks/execution-settings.js'
+import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
+import { LocalId, Revision } from '../common/identity.js'
+import { ScopeInput } from '../common/ipc-contract.js'
 
 const exact = { additionalProperties: false }
 const path = Type.String({ minLength: 1, maxLength: 32768 })
@@ -78,7 +80,9 @@ export type SandboxSupport = Static<typeof SandboxSupportSchema>
 export const ProcessReadInput = Type.Object({ ...ScopeInput.properties, projectId: LocalId, taskId: LocalId, taskVersion: Revision, toolId: LocalId, cursor: Revision }, exact)
 export type ProcessRead = Static<typeof ProcessReadInput>
 export const processChannels = { support: 'harness:process:support', read: 'harness:process:read' } as const
-export interface ProcessBridge {
-  getSandboxSupport: () => Promise<SandboxSupport>
-  getProcessOutput: (input: ProcessRead) => Promise<ProcessOutput | null>
-}
+export type ProcessBridge = IpcMethodsBridge<typeof processMethods>
+
+export const processMethods = {
+  getSandboxSupport: { channel: processChannels.support, input: Type.Object({}, exact), output: SandboxSupportSchema, noInput: true },
+  getProcessOutput: { channel: processChannels.read, input: ProcessReadInput, output: Type.Union([ProcessOutputSchema, Type.Null()]) },
+} as const satisfies Record<string, IpcMethod>

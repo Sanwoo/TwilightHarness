@@ -4,19 +4,21 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "test": "node --test test/*.test.ts",
+    "test": "pnpm test:unit && pnpm test:browser",
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",
     "check-types": "tsc --noEmit",
-    "clean": "node ../../scripts/clean.js --package"
+    "clean": "node ../../scripts/clean.js --package",
+    "test:unit": "node --test test/*.test.ts",
+    "test:browser": "vitest run"
   },
   "dependencies": {
     "@lexical/clipboard": "catalog:",
     "@lexical/react": "catalog:",
-    "@workspace/contracts": "workspace:*",
+    "@workspace/shared": "workspace:*",
     "@workspace/ui": "workspace:*",
     "hast-util-to-jsx-runtime": "catalog:",
     "katex": "catalog:",
@@ -48,6 +50,9 @@
     "babel-plugin-react-compiler": "catalog:",
     "tailwindcss": "catalog:",
     "typescript": "catalog:",
-    "vite": "catalog:"
+    "vite": "catalog:",
+    "vitest": "catalog:",
+    "@vitest/browser-playwright": "catalog:",
+    "playwright": "catalog:"
   }
 }

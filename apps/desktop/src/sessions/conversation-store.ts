@@ -1,14 +1,16 @@
-import { createSerialQueue } from '../storage/serial-queue.ts'
-import { Type } from 'typebox'
-import type { SessionJournal, SessionSeed } from './session-journal.ts'
+import type { SessionCatalog, SessionMetadata, TaskCommand, TaskState } from '@workspace/shared'
+import { canonicalJson, createSerialQueue, parseDto } from '@workspace/shared/common'
+import { SessionCatalogSchema } from '@workspace/shared/sessions'
+import { TaskCommandSchema, validateTeamGraph } from '@workspace/shared/tasks'
 import { randomUUID } from 'node:crypto'
-import { validateTeamGraph, canonicalJson, parseDto, SessionCatalogSchema, TaskCommandSchema, type TaskState, type TaskCommand, type SessionCatalog, type SessionMetadata } from '@workspace/shared'
+import { Type } from 'typebox'
 import type { DurableStore } from '../storage/durable-store.ts'
+import type { SessionJournal, SessionSeed } from './session-journal.ts'
 
-import { ConversationStateSchema, SavedChatDraftSchema, SavedChatInputSchema, type ConversationState, type SavedChatInput, type SavedChatDraft } from './conversation-schema.ts'
+import { ConversationStateSchema, SavedChatDraftSchema, SavedChatInputSchema, type ConversationState, type SavedChatDraft, type SavedChatInput } from './conversation-schema.ts'
 export type { ConversationState } from './conversation-schema.ts'
 
-export type { SavedChatInput, SavedChatDraft } from './conversation-schema.ts'
+export type { SavedChatDraft, SavedChatInput } from './conversation-schema.ts'
 export interface ConversationIdentity {
   id: string
   projectId: string
@@ -20,10 +22,7 @@ export interface ConversationIdentity {
   revision: number
 }
 const InputRecordSchema = Type.Object({ revision: Type.Integer(), input: SavedChatInputSchema }, { additionalProperties: false })
-const IntentSchema = Type.Object(
-  { revision: Type.Integer(), command: TaskCommandSchema, status: Type.Union([Type.Literal('pending'), Type.Literal('rejected'), Type.Literal('confirmed')]) },
-  { additionalProperties: false },
-)
+const IntentSchema = Type.Object({ revision: Type.Integer(), command: TaskCommandSchema, status: Type.Enum(['pending', 'rejected', 'confirmed']) }, { additionalProperties: false })
 export interface ConversationStore {
   flush: (id: string) => Promise<void>
   subscribe: (id: string, listener: () => void) => () => void
@@ -43,6 +42,7 @@ export interface ConversationStore {
     goal?: import('@workspace/shared').GoalState,
   ) => Promise<SessionMetadata>
   find: (taskId: string) => ConversationState | undefined
+  findById: (id: string) => ConversationState | undefined
   ensure: (task: TaskState) => Promise<ConversationState>
   /** Recheck call-specific authority at the durable commit boundary, together with the store's scope guard. */
   update: (id: string, update: (state: ConversationState) => ConversationState, beforeCommit?: () => void) => Promise<ConversationState>
@@ -76,14 +76,15 @@ export const validateConversation = (value: unknown): ConversationState => {
   }
   if (state.goal && ((state.goal.phase === 'blocked') !== !!state.goal.blockedReason || state.goal.roundsStarted > state.goal.maxGoalRounds)) throw new Error('Invalid Goal state')
   const taskIds = state.turns.flatMap((turn): string[] => (turn.taskId ? [turn.taskId] : []))
-  if (new Set(taskIds).size !== taskIds.length) throw new Error('Conversation identity conflict')
+  const tasks = new Set(taskIds)
+  if (tasks.size !== taskIds.length) throw new Error('Conversation identity conflict')
   if (new Set(state.turns.map((input) => input.requestId)).size !== state.turns.length) throw new Error('Duplicate Inbox request')
   for (const turn of state.turns) {
-    if (turn.step && turn.step.taskId !== state.rootTaskId && !state.turns.some((entry) => entry.taskId === turn.step!.taskId)) throw new Error('Invalid Inbox claim target')
+    if (turn.step && turn.step.taskId !== state.rootTaskId && !tasks.has(turn.step.taskId)) throw new Error('Invalid Inbox claim target')
     if (turn.status === 'consumed' && (!turn.included.length || turn.consumedAt === undefined)) throw new Error('Inbox consumption has no request')
     if (turn.status !== 'waiting' && turn.status !== 'withdrawn' && !turn.step && !turn.taskId) throw new Error('Inbox claim has no Turn')
   }
-  if (state.latestTaskId !== state.rootTaskId && !state.turns.some((turn): boolean => turn.taskId === state.latestTaskId)) throw new Error('Conversation head missing')
+  if (state.latestTaskId !== state.rootTaskId && !tasks.has(state.latestTaskId)) throw new Error('Conversation head missing')
   if (new Set(state.turns.map((turn): string => turn.id)).size !== state.turns.length || new Set(state.receipts.map((receipt): string => receipt.command.command_id)).size !== state.receipts.length)
     throw new Error('Duplicate conversation operation')
   if (state.turns.filter((turn): boolean => !!turn.taskId && (turn.status === 'claimed' || turn.status === 'processing')).length > 1) throw new Error('Concurrent conversation execution')
@@ -119,11 +120,10 @@ export const openConversationStore = async (journal: SessionJournal, guard: () =
     return store
   }
   const change = <T>(action: () => Promise<T>): Promise<T> => {
-    const pending = queue.run(async (): Promise<T> => {
+    return queue.run(async (): Promise<T> => {
       guard()
       return action()
     })
-    return pending
   }
   const catalog = entity(
     'catalog',
@@ -156,7 +156,7 @@ export const openConversationStore = async (journal: SessionJournal, guard: () =
     change(async () => {
       const store = conversation(id)
       return store.commit(
-        store.read().revision,
+        store.revision(),
         (): void => {
           guard()
           beforeCommit?.()
@@ -223,7 +223,7 @@ export const openConversationStore = async (journal: SessionJournal, guard: () =
       guard()
       return catalog.read()
     },
-    editCatalog: (apply) => change(async () => catalog.commit(catalog.read().revision, guard, (saved) => ({ ...apply(saved), revision: saved.revision + 1 }))),
+    editCatalog: (apply) => change(async () => catalog.commit(catalog.revision(), guard, (saved) => ({ ...apply(saved), revision: saved.revision + 1 }))),
     goalAt: (id, boundary) => {
       guard()
       const entry = journal.entry(`conversation:${id}`)
@@ -257,13 +257,17 @@ export const openConversationStore = async (journal: SessionJournal, guard: () =
           seed,
         )
         if (!identities().some((row) => row.id === entry.id)) await store.commit(0, guard, (saved) => ({ ...saved, revision: 1 }))
-        await catalog.commit(catalog.read().revision, guard, (saved) => ({ ...saved, revision: saved.revision + 1, entries: [...saved.entries, entry] }))
+        await catalog.commit(catalog.revision(), guard, (saved) => ({ ...saved, revision: saved.revision + 1, entries: [...saved.entries, entry] }))
         return entry
       }),
     find: (taskId) => {
       guard()
       const identity = identities().find((row) => row.rootTaskId === taskId || row.taskIds.includes(taskId))
       return identity ? conversation(identity.id).read() : undefined
+    },
+    findById: (id) => {
+      guard()
+      return journal.entry(`conversation:${id}`) ? conversation(id).read() : undefined
     },
     ensure: (task) =>
       change(async () => {
@@ -300,7 +304,7 @@ export const openConversationStore = async (journal: SessionJournal, guard: () =
         const store = entity(api.find(command.task_id)?.id ?? command.task_id, `intent:${command.command_id}`, { revision: 0, command, status: 'pending' } as Intent, (value) =>
           parseDto(IntentSchema, value),
         )
-        await store.commit(store.read().revision, guard, (saved) => ({ ...saved, revision: saved.revision + 1 }))
+        await store.commit(store.revision(), guard, (saved) => ({ ...saved, revision: saved.revision + 1 }))
         return command
       }),
     forget: (id, rejected = false) =>
@@ -308,7 +312,7 @@ export const openConversationStore = async (journal: SessionJournal, guard: () =
         const entry = intents().find((row) => row.command.command_id === id)
         if (!entry) return
         const store = entity(api.find(entry.command.task_id)?.id ?? entry.command.task_id, `intent:${id}`, entry, (value) => parseDto(IntentSchema, value))
-        await store.commit(store.read().revision, guard, (saved) => ({ ...saved, revision: saved.revision + 1, status: rejected ? 'rejected' : 'confirmed' }))
+        await store.commit(store.revision(), guard, (saved) => ({ ...saved, revision: saved.revision + 1, status: rejected ? 'rejected' : 'confirmed' }))
       }),
     drafts: () => {
       guard()

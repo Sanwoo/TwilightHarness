@@ -1,8 +1,10 @@
-import { parseDto, piToolSchemas, type JsonValue, type CapabilityState, type CapabilityUsage, type TaskState } from '@workspace/shared'
-import { registryToolPin, type ToolRegistry } from '../../tools/tool-registry.ts'
-import type { CapabilityRole, TrustedSkills } from '../../skills/trusted-skills.ts'
-import { recordSkillRead, type SkillProvider } from '../../skills/skill-provider.ts'
-import { todoCapabilities } from '../../tools/todo-tool.ts'
+import type { CapabilityState, CapabilityUsage, JsonValue, TaskState } from '@workspace/shared'
+import { parseDto } from '@workspace/shared/common'
+import { piToolSchemas } from '@workspace/shared/tasks'
+import { recordSkillRead, type SkillCatalog, type SkillProvider } from '../../extensions/skills/skill-provider.ts'
+import type { CapabilityRole, TrustedSkills } from '../../extensions/skills/trusted-skills.ts'
+import { todoCapabilities } from '../tools/todo-tool.ts'
+import { registryToolPin, type ToolRegistry } from '../tools/tool-registry.ts'
 
 export type ToolName = string
 const management = ['read_skill', 'discover_tools', 'enable_tools']
@@ -147,4 +149,35 @@ export const executeCapabilityTool = async (
     signal?.throwIfAborted()
     return { state: current, value: error instanceof Error ? error.message : 'Capability request rejected', isError: true }
   }
+}
+
+/** Project observed catalogs without changing historical usage pins. */
+export const refreshCapabilityCatalog = (pinned: CapabilityState, role: CapabilityRole, skills: SkillProvider, registry: ToolRegistry, observation?: SkillCatalog): CapabilityState => {
+  const admitted = { ...pinned, tools: pinned.tools.filter((pin) => !registry.isWithdrawn(pin) || (!registry.get(pin.name) && pinned.usedTools.includes(pin.name))) }
+  const current = observation
+    ? { ...admitted, skills: skills.summaries(role), skillsIncomplete: !observation.complete, skillDiagnostics: observation.diagnostics }
+    : { ...admitted, skills: activeCapabilities(pinned, registry, skills).skills }
+  return current
+}
+
+/** Activate pending and newly available tools at the accepted Step boundary. */
+export const activateStepCapabilities = (
+  current: CapabilityState,
+  role: CapabilityRole,
+  fileAccess: boolean,
+  browserAccess: boolean,
+  registry: ToolRegistry,
+  delegated: boolean,
+  planEntered: boolean,
+): CapabilityState => {
+  const added = delegated
+    ? []
+    : allowedTools(role, fileAccess, browserAccess, registry).filter((name) => (name !== 'exit_plan_mode' || planEntered) && !current.tools.some((tool) => tool.name === name))
+  const next: CapabilityState = {
+    ...current,
+    tools: [...current.tools, ...added.map((name) => toolPin(name, registry))],
+    enabled: [...new Set([...current.enabled, ...current.pending, ...added.filter((name) => registry.get(name)?.initial)])].filter((name) => !!registry.get(name)),
+    pending: [],
+  }
+  return next
 }

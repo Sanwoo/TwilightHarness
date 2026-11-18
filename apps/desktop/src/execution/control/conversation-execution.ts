@@ -1,26 +1,18 @@
-import { readChatSubmission, buildChatContext } from '../../sessions/chat-service.ts'
+import type { ConversationTurn, ConversationView, TaskAck, TaskCommand, TaskState } from '@workspace/shared'
+import { isCompactCommand, isTaskCommandRetry, parsePlanCommand, selectPlanMode, taskTerminal } from '@workspace/shared/tasks'
+import { chatInputContent, isConversationAction } from '@workspace/shared/sessions'
 import { randomUUID } from 'node:crypto'
-import {
-  isTaskCommandRetry,
-  isCompactCommand,
-  isConversationAction,
-  parsePlanCommand,
-  selectPlanMode,
-  type ConversationTurn,
-  type ConversationView,
-  type TaskCommand,
-  type TaskAck,
-  type TaskState,
-} from '@workspace/shared'
-import type { ProfileResources } from '../../app/profile-services.ts'
+import type { ProfileResources } from '../../app/profile-resources.ts'
+import { GoalError, goalHost } from '../../automation/goals/goal-host.ts'
+import { readChatSubmission } from '../../sessions/chat-service.ts'
 import type { ConversationState } from '../../sessions/conversation-store.ts'
-import { appendInbox, prepareInboxSend } from '../../sessions/inbox-execution.ts'
-import { captureInputs } from '../agent/input-dependencies.ts'
-import { verifyPiInputs } from '../agent/pi-verifier.ts'
-import { restorePiTranscript, committedPiTranscript, pendingPiCalls } from '../agent/pi-recovery.ts'
 import { readHistoryPin } from '../../sessions/history-pin.ts'
+import { appendInbox, prepareInboxSend } from '../../sessions/inbox-execution.ts'
+import { ModelUnavailableError } from '../../storage/local-error.ts'
+import { captureInputs } from '../agent/input-dependencies.ts'
 import { piLimits } from '../agent/pi-policy.ts'
-import { goalHost, GoalError } from '../../goals/goal-host.ts'
+import { committedPiTranscript, pendingPiCalls, restorePiTranscript } from '../agent/pi-recovery.ts'
+import { verifyPiInputs } from '../agent/pi-verifier.ts'
 
 /** A fresh input or explicit queue resume authorizes the next Turn after this terminal attempt. */
 export const hasReviewWake = (state: ConversationState, task: TaskState): boolean =>
@@ -51,21 +43,26 @@ export const receiveConversation = async (resources: ProfileResources, task: Tas
   }
   const action = command.action
   if (!isConversationAction(action)) throw new Error('Not a conversation command')
-  const staged = action.kind === 'submit_turn' && action.chatInputId ? readChatSubmission(resources, task.projectId, action.chatInputId, conversation.id, action.text).document : undefined
+  const staged = action.kind === 'submit_turn' && action.chatInputId ? readChatSubmission(resources, task.projectId, action.chatInputId, conversation.id, action.text) : undefined
   const compact = action.kind === 'submit_turn' && isCompactCommand(action.text)
-  const plan = action.kind === 'submit_turn' ? parsePlanCommand(staged?.parts ?? action.text) : undefined
-  const attachments = !!staged && (staged.attachments.length > 0 || staged.parts.some((part) => part.kind !== 'text'))
+  const plan = action.kind === 'submit_turn' ? parsePlanCommand(staged?.document.parts ?? action.text) : undefined
+  const attachments = !!staged && (staged.document.attachments.length > 0 || staged.document.parts.some((part) => part.kind !== 'text'))
   const input =
     action.kind === 'submit_turn' && !compact && (!plan || (plan.active && (plan.message || attachments)))
-      ? prepareInboxSend(resources, task, {
-          id: action.chatInputId ?? command.command_id,
-          requestId: action.chatInputId ?? command.command_id,
-          source: { kind: 'user' },
-          content: staged ? [...staged.parts, ...staged.attachments.flatMap((item) => (item.file ? [item.file] : []))] : [{ kind: 'text', text: action.text }],
-          target: plan || action.mode === 'steer' ? 'next-step' : 'next-turn',
-          wakeup: true,
-          ...(action.chatInputId ? { chatInputId: action.chatInputId } : {}),
-        })
+      ? prepareInboxSend(
+          resources,
+          task,
+          {
+            id: action.chatInputId ?? command.command_id,
+            requestId: action.chatInputId ?? command.command_id,
+            source: { kind: 'user' },
+            content: staged ? chatInputContent(staged.document) : [{ kind: 'text', text: action.text }],
+            target: plan || action.mode === 'steer' ? 'next-step' : 'next-turn',
+            wakeup: true,
+            ...(action.chatInputId ? { chatInputId: action.chatInputId } : {}),
+          },
+          staged,
+        )
       : undefined
   const goals = goalHost(resources.conversations)
   const epoch = goals.runtime(conversation.id).epoch
@@ -147,6 +144,126 @@ export const receiveConversation = async (resources: ProfileResources, task: Tas
   return receipt
 }
 
+/** Advance one root while the controller retains serial admission and flight ownership. */
+export const advanceConversation = async (
+  resources: ProfileResources,
+  root: TaskState,
+  { isTurnIdle, verify, wake }: { isTurnIdle: (taskId: string) => boolean; verify: () => Promise<void>; wake: () => void },
+): Promise<void> => {
+  const goals = goalHost(resources.conversations)
+  let conversation = resources.conversations.find(root.taskId)
+  if (!conversation || conversation.rootTaskId !== root.taskId) return
+  if (
+    conversation.turns.some(
+      (turn) =>
+        !turn.taskId &&
+        !!turn.step &&
+        taskTerminal(resources.readTask(turn.step.taskId).phase) &&
+        (turn.status === 'claimed' || (turn.status === 'consumed' && resources.readTask(turn.step.taskId).phase !== 'completed')),
+    )
+  ) {
+    conversation = await resources.conversations.update(conversation.id, (saved) => ({
+      ...saved,
+      turns: saved.turns.map((turn) => {
+        if (turn.taskId || !turn.step || !['claimed', 'consumed'].includes(turn.status)) return turn
+        const target = resources.readTask(turn.step.taskId)
+        if (!taskTerminal(target.phase) || (turn.consumedAt !== undefined && target.phase === 'completed')) return turn
+        return {
+          ...turn,
+          revision: turn.revision + 1,
+          status: 'failed' as const,
+          notice:
+            turn.consumedAt === undefined
+              ? turn.included.length
+                ? '请求已构建，模型提交未确认；记录已保留，请核验后显式重发。'
+                : '输入尚未进入模型请求；原文与领取记录已保留，请核验后显式重发。'
+              : '输入已提交请求，但本轮执行失败或停止；提交记录已保留，请核验后显式重发。',
+        }
+      }),
+    }))
+  }
+  const current = conversation.turns.find((turn): boolean => turn.status === 'processing')
+  const executed = current?.taskId ? resources.findTask(current.taskId) : undefined
+  if (current && executed && taskTerminal(executed.phase) && isTurnIdle(executed.taskId)) {
+    conversation = await resources.conversations.update(conversation.id, (saved) => ({
+      ...saved,
+      held: saved.held || (executed.phase !== 'completed' && executed.phase !== 'cancelled' && executed.agent?.execution?.outcome !== 'aborted' && !hasReviewWake(saved, executed)),
+      turns: saved.turns.map((turn) =>
+        turn.id === current.id
+          ? {
+              ...turn,
+              revision: turn.revision + 1,
+              status: executed.phase === 'completed' ? ('completed' as const) : ('failed' as const),
+              notice: executed.phase === 'completed' ? '' : '执行已停止或需要核验；要求已保留。',
+            }
+          : turn,
+      ),
+    }))
+  }
+  if (!isTurnIdle(conversation.latestTaskId) || resources.readTask(conversation.latestTaskId).phase === 'running' || conversation.held || !resources.projectSnapshot(root.projectId)) return
+  if (conversation.turns.some((turn): boolean => turn.status === 'processing')) return
+  if (!conversation.turns.some((turn): boolean => (turn.wakeup && turn.status === 'waiting') || (!!turn.taskId && turn.status === 'claimed'))) return
+  const latest = resources.readTask(conversation.latestTaskId)
+  if (latest.phase !== 'completed' && !hasReviewWake(conversation, latest)) return
+  const turn = await claimConversationTurn(resources, conversation)
+  if (!turn || turn.status === 'processing') return
+  if (turn.source.kind === 'goal' && !goals.valid(resources.conversations.findById(conversation.id)!, turn)) {
+    wake()
+    return
+  }
+  try {
+    await verify()
+  } catch (error) {
+    goals.fail(resources.conversations.findById(conversation.id)!, turn.source)
+    await resources.conversations.update(conversation.id, (saved) => ({ ...saved, held: true, reviewWake: undefined }))
+    throw error
+  }
+  if (resources.readTask(turn.submittedTaskId).version !== turn.submittedTaskVersion || resources.revision() !== turn.projectVersion) {
+    goals.fail(resources.conversations.findById(conversation.id)!, turn.source)
+    await resources.conversations.update(conversation.id, (saved) => ({
+      ...saved,
+      held: true,
+      reviewWake: undefined,
+      turns: saved.turns.map((row) => (row.id === turn.id ? { ...row, status: 'failed' as const, revision: row.revision + 1, notice: '授权或项目版本已改变；要求已保留，未启动。' } : row)),
+    }))
+    return
+  }
+  let next = resources.findTask(turn.taskId!)
+  if (!next) {
+    let candidate: TaskState
+    try {
+      candidate = buildConversationTask(resources, conversation, turn)
+      if (candidate.agent?.mode === 'real') {
+        await resources.models.prepare(candidate.agent.model)
+        await resources.runtimeKey(resources.scope, root.projectId, candidate.agent.model)
+      }
+    } catch (error: unknown) {
+      goals.fail(resources.conversations.findById(conversation.id)!, turn.source)
+      await resources.conversations.update(conversation.id, (saved) => ({
+        ...saved,
+        held: true,
+        reviewWake: undefined,
+        turns: saved.turns.map((row) =>
+          row.id === turn.id
+            ? { ...row, status: 'failed' as const, revision: row.revision + 1, notice: error instanceof ModelUnavailableError ? error.message : '历史、来源权限或上下文额度无法核验；要求已保留。' }
+            : row,
+        ),
+      }))
+      return
+    }
+    next = await resources.createTurnTask(candidate)
+  }
+  // The ready checkpoint is never runnable until its claim is durably associated with this head.
+  await resources.conversations.update(conversation.id, (saved) => ({
+    ...saved,
+    latestTaskId: next!.taskId,
+    reviewWake: undefined,
+    turns: saved.turns.map((row) => (row.id === turn.id ? { ...row, revision: row.revision + 1, status: 'processing' as const } : row)),
+  }))
+  await resources.updateTask(next.taskId, (saved): TaskState => ({ ...saved, phase: 'running' }))
+  wake()
+}
+
 /** Recheck pinned history before assembling context or admitting a new request. */
 export const verifyConversationHistory = (
   resources: Pick<ProfileResources, 'registry' | 'readTaskVersion' | 'projectSnapshot' | 'readArtifact' | 'scope' | 'writeArtifact' | 'readText'> & Partial<Pick<ProfileResources, 'verifyChatInput'>>,
@@ -154,7 +271,7 @@ export const verifyConversationHistory = (
 ): TaskState[] => {
   return (task.conversation?.history ?? []).map((pin): TaskState => {
     const old = readHistoryPin(resources, task.projectId, pin)
-    if (!old.agent || old.projectId !== task.projectId || old.owner_device_id !== task.owner_device_id || (!pin.snapshot && !['completed', 'requires_review', 'cancelled'].includes(old.phase)))
+    if (!old.agent || old.projectId !== task.projectId || old.owner_device_id !== task.owner_device_id || (!pin.snapshot && !taskTerminal(old.phase)))
       throw new Error('Unverified conversation history')
     if (old.agent.chatInputId) {
       if (!resources.verifyChatInput) throw new Error('Chat reference verifier unavailable')
@@ -190,7 +307,7 @@ export const buildConversationTask = (resources: ProfileResources, conversation:
     control: { project_version: turn.projectVersion, question_id: null, in_flight: false, receipts: [] },
   }
   verifyConversationHistory(resources, base)
-  const chat = turn.chatInputId ? buildChatContext(resources, base.projectId, turn.chatInputId, root.agent.mode, previous.agent.model) : undefined
+  const chat = turn.chatInputId ? resources.buildChatContext(base.projectId, turn.chatInputId, root.agent.mode, previous.agent.model) : undefined
   if (chat?.inputIds.length && !base.authorization?.fileAccess) throw new Error('Original task has no file authority')
   const inputIds = [...new Set([...previous.agent.inputIds, ...(chat?.inputIds ?? [])])]
   const context = committedPiTranscript(restorePiTranscript(previous.agent, previous.messages, (ref) => resources.readArtifact(base.projectId, ref)))
@@ -262,45 +379,4 @@ export const claimConversationTurn = async (resources: ProfileResources, convers
     return state
   })
   return claimed
-}
-
-type SteeringResources = Pick<ProfileResources, 'conversations' | 'readTask'> & Partial<Pick<ProfileResources, 'revision' | 'verifyChatInput'>>
-
-/** One transaction claims the next-Step batch in admission order; a claim never implies model use. */
-export const claimConversationStep = async (resources: SteeringResources, task: TaskState): Promise<ConversationTurn[]> => {
-  const claimed: ConversationTurn[] = []
-  const conversation = resources.conversations.find(task.taskId)
-  if (!conversation || conversation.held) return claimed
-  await resources.conversations.update(conversation.id, (state): ConversationState => {
-    const current = resources.readTask(task.taskId)
-    if (
-      state.held ||
-      current.phase !== 'running' ||
-      current.version !== task.version ||
-      current.attempt !== task.attempt ||
-      !current.agent ||
-      ['waiting_input', 'waiting_children', 'waiting_human'].includes(current.agent.status)
-    )
-      return state
-    for (const input of state.turns) {
-      if (input.target !== 'next-step' || input.taskId || input.consumedAt !== undefined) continue
-      if (input.status === 'claimed' && input.step?.taskId === task.taskId && input.step.version === task.version && input.step.attempt <= task.attempt) {
-        claimed.push(input)
-        continue
-      }
-      if (input.status !== 'waiting') continue
-      if (input.projectVersion !== (resources.revision?.() ?? task.control?.project_version ?? 0)) throw new Error('Inbox authority changed')
-      if (input.chatInputId) {
-        if (!resources.verifyChatInput) throw new Error('Inbox verifier unavailable')
-        resources.verifyChatInput(task.projectId, input.chatInputId)
-      }
-      input.step = { taskId: task.taskId, version: task.version, attempt: task.attempt }
-      input.claimedAt = Date.now()
-      input.status = 'claimed'
-      input.revision++
-      claimed.push(input)
-    }
-    return state
-  })
-  return claimed.sort((a, b) => a.queueOrder - b.queueOrder)
 }

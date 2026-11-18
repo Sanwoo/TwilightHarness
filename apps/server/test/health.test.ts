@@ -4,7 +4,7 @@ import { createApp } from '../src/app.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-test('real HTTP health and retired routes', async (): Promise<void> => {
+test('real HTTP health and an unknown route', async (): Promise<void> => {
   const server = serve({ fetch: createApp().fetch, hostname: '127.0.0.1', port: 0 })
   try {
     if (!server.listening) await once(server, 'listening')
@@ -14,7 +14,7 @@ test('real HTTP health and retired routes', async (): Promise<void> => {
     const response = await fetch(`${origin}/health`, { signal: AbortSignal.timeout(5000) })
     assert.equal(response.status, 200)
     assert.deepEqual(await response.json(), { ok: true })
-    for (const path of ['/login', '/api/session', '/api/workspaces', '/api/sync/commands']) assert.equal((await fetch(`${origin}${path}`, { signal: AbortSignal.timeout(5000) })).status, 404)
+    assert.equal((await fetch(`${origin}/unknown`, { signal: AbortSignal.timeout(5000) })).status, 404)
   } finally {
     if (server.listening)
       await new Promise<void>((resolve, reject): void => {

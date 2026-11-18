@@ -1,30 +1,14 @@
+import type { SpawnTeammate, TaskState, TeamAction, TeamCreateTask, TeamMember, TeamReceipt, TeamState, TeamTaskView, TeamUpdateTask, TeamView } from '@workspace/shared'
+import { createChangeNotifier } from '@workspace/shared/common'
+import { createTeamTask, emptyTeam, projectTeamTask, TeamError, teamMessageBytes, teamMessageContent, teamMessageLimit, updateTeamTask } from '@workspace/shared/tasks'
 import { randomUUID } from 'node:crypto'
-import {
-  TeamError,
-  teamMessageContent,
-  teamMessageBytes,
-  teamMessageLimit,
-  emptyTeam,
-  createTeamTask,
-  updateTeamTask,
-  projectTeamTask,
-  type TeamState,
-  type TeamMember,
-  type TeamView,
-  type TeamAction,
-  type TeamReceipt,
-  type TaskState,
-  type SpawnTeammate,
-  type TeamCreateTask,
-  type TeamUpdateTask,
-  type TeamTaskView,
-} from '@workspace/shared'
-import type { PiResources } from '../execution/agent/pi-resources.ts'
-import type { ConversationState } from './conversation-store.ts'
-import { subagentHost, subagentParent, verifySubagentResume, type SubagentParent } from '../execution/agent/subagent-host.ts'
 import { actorActivations } from '../execution/agent/actor-activations.ts'
 import { verifyPiInputs } from '../execution/agent/pi-verifier.ts'
+import { subagentHost, subagentParent, verifySubagentResume, type SubagentParent } from '../execution/agent/subagent-host.ts'
 import { StorageRecoveryError } from '../storage/local-error.ts'
+import type { ConversationState } from './conversation-store.ts'
+
+type Resources = Parameters<typeof subagentHost>[0]
 
 export interface TeamCaller extends SubagentParent {
   taskVersion: number
@@ -40,8 +24,8 @@ const fail: (code: string, message: string) => never = (code, message) => {
 }
 
 /** Ordinary children do not acquire Team authority just by sharing the Lead's task journal. */
-export const teamIdentity = (resources: PiResources, task: TaskState, childId?: string): { role: 'lead' | 'teammate'; name: string } | undefined => {
-  const saved = resources.conversations?.find(task.taskId)
+export const teamIdentity = (resources: Pick<Resources, 'conversations'>, task: TaskState, childId?: string): { role: 'lead' | 'teammate'; name: string } | undefined => {
+  const saved = resources.conversations.find(task.taskId)
   if (!saved) return undefined
   if (!childId) return { role: 'lead', name: 'lead' }
   const child = task.children.find((child) => child.id === childId)
@@ -61,13 +45,12 @@ export interface TeamHost {
   act: (task: TaskState, action: TeamAction) => Promise<TeamReceipt>
   subscribe: (listener: () => void) => () => void
 }
-export const createTeamHost = (resources: PiResources): TeamHost => {
+export const createTeamHost = (resources: Resources): TeamHost => {
   const conversations = resources.conversations
   const actors = actorActivations(resources.scope)
   const provisioning = new Set<string>()
-  const listeners = new Set<() => void>()
-  const notify = (): void => listeners.forEach((listener) => listener())
-  const session = (task: TaskState): ConversationState => conversations?.find(task.taskId) ?? fail('TEAM_UNAVAILABLE', '团队需要持久 Session。')
+  const changes = createChangeNotifier()
+  const session = (task: TaskState): ConversationState => conversations.find(task.taskId) ?? fail('TEAM_UNAVAILABLE', '团队需要持久 Session。')
   const facts = (saved: ConversationState): TeamState => saved.team ?? emptyTeam(saved.id)
   const authorize = (caller: TeamCaller, saved?: ConversationState): { task: TaskState; session: ConversationState; id: string; name: string; lead: boolean } => {
     const task = resources.readTask(caller.taskId)
@@ -83,7 +66,7 @@ export const createTeamHost = (resources: PiResources): TeamHost => {
       conversation.ownerDeviceId !== task.owner_device_id ||
       !resources.taskControl?.confirmed() ||
       !actors.parentAvailable(task, caller.id) ||
-      conversations?.catalog().entries.some((entry) => entry.id === conversation.id && entry.archived)
+      conversations.catalog().entries.some((entry) => entry.id === conversation.id && entry.archived)
     )
       fail('TEAM_CALLER_UNAVAILABLE', '调用者身份、执行权或 Session 已失效；请先恢复 Lead 会话。')
     verifyPiInputs(resources.registry, task, agent!, resources.projectSnapshot(task.projectId))
@@ -98,7 +81,7 @@ export const createTeamHost = (resources: PiResources): TeamHost => {
   }
   const commit = async (caller: TeamCaller, apply: (team: TeamState) => TeamState, signal?: AbortSignal): Promise<TeamState> => {
     const address = authorize(caller)
-    const saved = await conversations!.update(
+    const saved = await conversations.update(
       address.session.id,
       (saved) => {
         authorize(caller, saved)
@@ -110,7 +93,7 @@ export const createTeamHost = (resources: PiResources): TeamHost => {
         authorize(caller)
       },
     )
-    notify()
+    changes.notify()
     return facts(saved)
   }
   const childRecord = (member: TeamMember): { task: TaskState; child: TaskState['children'][number] } | undefined => {
@@ -119,7 +102,7 @@ export const createTeamHost = (resources: PiResources): TeamHost => {
     return task.version === member.taskVersion && child?.work?.subagent && child.work.startRequestId === member.requestId ? { task, child } : undefined
   }
   const settle = async (id: string, member: TeamMember, phase: 'active' | 'failed', error?: string): Promise<void> => {
-    await conversations!.update(id, (saved) => {
+    await conversations.update(id, (saved) => {
       const team = facts(saved)
       const current = team.members.find((row) => row.id === member.id)
       if (!current || current.phase !== 'provisioning' || current.revision !== member.revision) fail('TEAM_PROVISIONING_CONFLICT', '队友创建记录已变更。')
@@ -128,11 +111,11 @@ export const createTeamHost = (resources: PiResources): TeamHost => {
         team: { ...team, revision: team.revision + 1, members: team.members.map((row) => (row.id === member.id ? { ...row, phase, revision: row.revision + 1, ...(error ? { error } : {}) } : row)) },
       }
     })
-    notify()
+    changes.notify()
   }
   const recover = async (saved: ConversationState): Promise<void> => {
     for (const member of facts(saved).members.filter((member) => member.phase === 'provisioning' && !provisioning.has(member.id))) {
-      const current = conversations!.find(saved.rootTaskId)!
+      const current = conversations.findById(saved.id)!
       if (current.team?.members.find((row) => row.id === member.id)?.phase !== 'provisioning') continue
       const record = childRecord(member)
       const valid = record?.child.work?.subagent?.parentSessionId === saved.id && record.child.work.parentId === record.task.taskId
@@ -288,7 +271,7 @@ export const createTeamHost = (resources: PiResources): TeamHost => {
     const head = resources.readTask(address.session.latestTaskId)
     // The authenticated Team caller may address a sibling through the real Lead's child service.
     await subagentHost(resources).relayTeam(subagentParent(head), member.id, content, signal, requestId)
-    notify()
+    changes.notify()
   }
   const wait = (caller: TeamCaller, signal?: AbortSignal, timeoutMs = 30000): Promise<{ timedOut: boolean; noProgress?: string }> => {
     const address = authorize(caller)
@@ -326,7 +309,7 @@ export const createTeamHost = (resources: PiResources): TeamHost => {
         reject(signal?.reason ?? new Error('Aborted'))
       }
       const unsubscribe = actors.subscribe(finish)
-      const stopSession = conversations!.subscribe(address.session.id, finish)
+      const stopSession = conversations.subscribe(address.session.id, finish)
       const timer = setTimeout(() => {
         cleanup()
         resolve({ timedOut: true })
@@ -372,17 +355,17 @@ export const createTeamHost = (resources: PiResources): TeamHost => {
     wait,
     act,
     subscribe: (listener: () => void): (() => void) => {
-      listeners.add(listener)
+      const stopChanges = changes.subscribe(listener)
       const unsubscribe = actors.subscribe(listener)
       return () => {
-        listeners.delete(listener)
+        stopChanges()
         unsubscribe()
       }
     },
   }
 }
-const hosts = new WeakMap<PiResources['scope'], TeamHost>()
-export const teamHost = (resources: PiResources): TeamHost => {
+const hosts = new WeakMap<Resources['scope'], TeamHost>()
+export const teamHost = (resources: Resources): TeamHost => {
   const existing = hosts.get(resources.scope)
   if (existing) return existing
   const host = createTeamHost(resources)

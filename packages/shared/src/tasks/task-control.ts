@@ -1,14 +1,15 @@
-import { CreateWorktreeSchema } from '../sessions/worktree.js'
-import { ModelSelectionSchema } from '../capabilities/models.js'
-import { ConversationActionSchema, ConversationViewSchema, isConversationAction } from '../sessions/conversation.js'
-import { CompactionEventSchema } from './compaction.js'
-import type { IpcBridge } from '../common/ipc-contract.js'
 import { Type, type Static } from 'typebox'
-import { FormSubmissionSchema } from '../common/forms.js'
+import { ModelSelectionSchema } from '../capabilities/models.js'
+import { LocalId, Revision } from '../common/identity.js'
+import { ScopeInput, type IpcMethod, type IpcMethodsBridge } from '../common/ipc-contract.js'
+import { ConversationActionSchema, ConversationViewSchema, isConversationAction } from '../sessions/conversation.js'
+import { CreateWorktreeSchema } from '../sessions/worktree.js'
+import { CompactionEventSchema } from './compaction.js'
 import { ChildProjectionSchema } from './delegation.js'
-import { PiCreateSchema, PiModeSchema } from './pi.js'
-import { LocalId, Revision, ScopeInput } from '../common/local.js'
-import { CapabilityUsageSchema, SkillSummarySchema } from '../capabilities/capabilities.js'
+import { FormSubmissionSchema } from './forms.js'
+import { PiCreateSchema, PiModeSchema } from './pi-agent-contract.js'
+
+import { CapabilityUsageSchema, SkillSummarySchema } from '../capabilities/capability-state.js'
 import { canonicalJson } from '../common/json.js'
 import { TurnExecutionSchema } from './lifecycle.js'
 
@@ -129,46 +130,41 @@ export const TaskControlStateSchema = Type.Object(
   },
   exact,
 )
-export const taskInputs = {
-  getTaskView: Type.Object({ ...ScopeInput.properties, taskId: Type.Optional(LocalId) }, exact),
-  createLocalTask: Type.Object(
-    {
-      ...ScopeInput.properties,
-      projectId: LocalId,
-      confirmLocalInputs: Type.Literal(true),
-      agent: PiCreateSchema,
-      forkId: Type.Optional(LocalId),
-      sessionId: Type.Optional(LocalId),
-      worktree: Type.Optional(CreateWorktreeSchema),
-    },
-    exact,
-  ),
-  sendTaskCommand: Type.Object({ ...ScopeInput.properties, command: TaskCommandSchema }, exact),
-  confirmTaskSubmission: Type.Object({ ...ScopeInput.properties, commandId: LocalId, rejected: Type.Boolean() }, exact),
-} as const
-export const taskChannels = {
-  getTaskView: 'control:view',
-  createLocalTask: 'control:create',
-  sendTaskCommand: 'control:submit',
-  confirmTaskSubmission: 'control:confirm-submission',
-} as const
+
 export const CreatedTaskSchema = Type.Object({ taskId: LocalId, projectId: LocalId }, exact)
-export const taskOutputs = {
-  getTaskView: TaskViewSchema,
-  createLocalTask: CreatedTaskSchema,
-  sendTaskCommand: TaskReceiptSchema,
-  confirmTaskSubmission: Type.Null(),
-} as const
+export const taskMethods = {
+  getTaskView: { channel: 'control:view', input: Type.Object({ ...ScopeInput.properties, taskId: Type.Optional(LocalId) }, exact), output: TaskViewSchema },
+  createLocalTask: {
+    channel: 'control:create',
+    input: Type.Object(
+      {
+        ...ScopeInput.properties,
+        projectId: LocalId,
+        confirmLocalInputs: Type.Literal(true),
+        agent: PiCreateSchema,
+        forkId: Type.Optional(LocalId),
+        sessionId: Type.Optional(LocalId),
+        worktree: Type.Optional(CreateWorktreeSchema),
+      },
+      exact,
+    ),
+    output: CreatedTaskSchema,
+  },
+  sendTaskCommand: { channel: 'control:submit', input: Type.Object({ ...ScopeInput.properties, command: TaskCommandSchema }, exact), output: TaskReceiptSchema },
+  confirmTaskSubmission: { channel: 'control:confirm-submission', input: Type.Object({ ...ScopeInput.properties, commandId: LocalId, rejected: Type.Boolean() }, exact), output: Type.Null() },
+} as const satisfies Record<string, IpcMethod>
+
 export type CreatedTask = Static<typeof CreatedTaskSchema>
 export type TaskCommand = Static<typeof TaskCommandSchema>
 export type TaskAck = Static<typeof TaskAckSchema>
 export type TaskViewState = Static<typeof TaskViewStateSchema>
 export type TaskReceipt = Static<typeof TaskReceiptSchema>
 export type TaskView = Static<typeof TaskViewSchema>
+export type TaskViewRow = TaskView['tasks'][number]
 export type TaskControlState = Static<typeof TaskControlStateSchema>
-export type TaskInput<K extends keyof typeof taskInputs> = Static<(typeof taskInputs)[K]>
-export type TaskOutput<K extends keyof typeof taskInputs> = Static<(typeof taskOutputs)[K]>
-export type TaskBridge = IpcBridge<typeof taskInputs, typeof taskOutputs>
+export type TaskInput<K extends keyof typeof taskMethods> = Static<(typeof taskMethods)[K]['input']>
+export type TaskOutput<K extends keyof typeof taskMethods> = Static<(typeof taskMethods)[K]['output']>
+export type TaskBridge = IpcMethodsBridge<typeof taskMethods>
 /** Match immutable input intent; transport retries never replace its body or create another wakeup. */
 export const isTaskCommandRetry = (saved: TaskCommand, incoming: TaskCommand): boolean =>
   (saved.action.kind === 'submit_turn' &&
@@ -188,13 +184,14 @@ export const commandBoundaryRejection = (state: Pick<TaskViewState, 'task_versio
   const continuation = command.action.kind === 'continue_child' || command.action.kind === 'cancel_child' || command.action.kind === 'retry_child'
   const stop = command.action.kind === 'stop'
   const answer = command.action.kind === 'submit_form'
+  const exactState = !conversation && !continuation && !stop && !answer
   if (
     command.task_version !== state.task_version ||
-    (!conversation && !continuation && !stop && !answer && command.expected_revision !== state.revision) ||
+    (exactState && command.expected_revision !== state.revision) ||
     ((conversation || continuation || answer) && command.expected_revision > state.revision)
   )
     return 'version_changed'
-  if (!conversation && !continuation && !stop && !answer && taskTerminal(state.phase)) return 'terminal'
-  if (!conversation && !continuation && !stop && !answer && command.expected_state !== state.phase) return 'state_changed'
+  if (exactState && taskTerminal(state.phase)) return 'terminal'
+  if (exactState && command.expected_state !== state.phase) return 'state_changed'
   return null
 }

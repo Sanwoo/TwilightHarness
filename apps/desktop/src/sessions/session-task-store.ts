@@ -1,10 +1,13 @@
-import { createSerialQueue } from '../storage/serial-queue.ts'
+import type { ChildSessionRef, ChildState, TaskState, BlobRef } from '@workspace/shared'
+import { createSerialQueue, parseDto } from '@workspace/shared/common'
+import { TaskStateSchema, ChildStateSchema } from '@workspace/shared/tasks'
+import { ChildSessionRefSchema } from '@workspace/shared/sessions'
 import { Type, type Static } from 'typebox'
-import { parseDto, TaskStateSchema, ChildStateSchema, ChildSessionRefSchema, type ChildSessionRef, type ChildState, type TaskState, type BlobRef } from '@workspace/shared'
+
 import type { SessionJournal, JournalEntry } from './session-journal.ts'
 import type { DurableStore, MutableState, ReadonlyState } from '../storage/durable-store.ts'
 import { RevisionConflict } from '../storage/local-error.ts'
-import { snapshotTaskModelRoutes } from '../models/model-route-snapshot.ts'
+import { snapshotTaskModelRoutes } from '../execution/models/model-route-snapshot.ts'
 
 export const PersistedTaskSchema = Type.Object(
   {
@@ -33,7 +36,7 @@ export const ActorCheckpointSchema = Type.Object(
 )
 
 /** Hydrate a committed parent revision using only its published child revisions. */
-export const hydrateSessionTask = (journal: SessionJournal, value: Static<typeof PersistedTaskSchema>, validate: (value: unknown) => TaskState): TaskState => {
+const hydrateSessionTask = (journal: SessionJournal, value: Static<typeof PersistedTaskSchema>, validate: (value: unknown) => TaskState): TaskState => {
   const { actorOrder, ...base } = value
   const actors = value.children
     .filter((ref): ref is ChildSessionRef => 'session' in ref)

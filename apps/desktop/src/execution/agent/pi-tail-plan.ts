@@ -1,10 +1,13 @@
+import type { AgentMessage } from '@earendil-works/pi-agent-core'
+import type { BlobRef, LifecycleEvent, TaskState, ToolRecovery } from '@workspace/shared'
+import { parseDto } from '@workspace/shared/common'
+import { TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN, ToolRecoverySchema, toolRecoveryText } from '@workspace/shared/tasks'
 import { createHash } from 'node:crypto'
 import { Type } from 'typebox'
-import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import { parseDto, ToolRecoverySchema, TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN, toolRecoveryText, type BlobRef, type LifecycleEvent, type TaskState, type ToolRecovery } from '@workspace/shared'
+import { rawLogMessageId } from '../../sessions/history-message.ts'
 import { PiReplySchema, type PiReply } from '../runtime/runtime-protocol.ts'
-import { committedPiTranscript, pendingPiCalls, piTranscriptSegments, restorePiTranscript, samePiArguments } from './pi-recovery.ts'
 import type { PiActorState } from './pi-actor.ts'
+import { committedPiTranscript, pendingPiCalls, piTranscriptSegments, restorePiTranscript, samePiArguments } from './pi-recovery.ts'
 
 type Call = ReturnType<typeof pendingPiCalls>[number]
 interface TailResult {
@@ -53,7 +56,7 @@ export const planPiTailRepair = (saved: PiActorState, actorId: string, read: (re
           messageId: `repair-${createHash('sha256')
             .update(JSON.stringify([execution.sessionId, execution.turnId, call.id, cause]))
             .digest('hex')}`,
-          sourceMessageId: `assistant-${createHash('sha256').update(JSON.stringify(source)).digest('hex').slice(0, 32)}`,
+          sourceMessageId: rawLogMessageId('assistant', JSON.stringify(source)),
           sourceIndex: source.role === 'assistant' ? source.content.findIndex((part) => part.type === 'toolCall' && part.id === call.id) : 0,
         })
     const output = row?.result ? parseDto(PiReplySchema, JSON.parse(read(row.result)) as unknown) : { text: toolRecoveryText(recovery!), stop: true, isError: true }

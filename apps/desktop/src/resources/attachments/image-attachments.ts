@@ -2,22 +2,15 @@ import { createHash, randomUUID } from 'node:crypto'
 import { chmodSync, closeSync, constants, existsSync, fsyncSync, linkSync, mkdirSync, openSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, parse } from 'node:path'
 import { Type } from 'typebox'
-import {
-  ImageAttachmentRefSchema,
-  ChatImageSourceSchema,
-  parseDto,
-  canonicalJson,
-  imageAdmissionLimits,
-  imageNormalization,
-  requestImageDimensions,
-  type ChatImageSource,
-  type ImageAttachmentRef,
-  type ImagePolicy,
-  type ModelRoute,
-} from '@workspace/shared'
+import type { ChatImageSource, ImageAttachmentRef, ImagePolicy, ModelRoute } from '@workspace/shared'
+import { ImageAttachmentRefSchema } from '@workspace/shared/capabilities'
+import { ChatImageSourceSchema } from '@workspace/shared/sessions'
+import { parseDto, canonicalJson, waitWithAbort } from '@workspace/shared/common'
+import { imageAdmissionLimits, imageNormalization, requestImageDimensions } from '@workspace/shared/resources'
 import { readBounded, writeBlob } from '../../storage/local-files.ts'
 import {
   ImageAttachmentError,
+  imageEngineVersion,
   decodeChatImage,
   imageFacts,
   normalizeChatImage,
@@ -85,7 +78,7 @@ const writeComplete = (path: string, data: Buffer, immutable = true): void => {
 
 /** Profile-wide immutable objects outlive Sessions; cache files may be removed and rebuilt. */
 export const createImageAttachments = (root: string, cache: string): ImageAttachments => {
-  const inflight = new Map<string, Promise<NormalizedImage>>()
+  const inflight = new Map<string, { promise: Promise<NormalizedImage>; waiters: number; abort: AbortController }>()
   const objectPath = (ref: ImageAttachmentRef): string => {
     if (!/^[a-f0-9]{64}$/.test(ref.hash) || ref.fileId !== ref.hash || ref.version !== 1 || !Number.isSafeInteger(ref.bytes) || ref.bytes < 1)
       throw new ImageAttachmentError('INVALID_ATTACHMENT_REF', '图片引用不完整或无效。')
@@ -126,10 +119,8 @@ export const createImageAttachments = (root: string, cache: string): ImageAttach
       exportSource(ref, source)
       return source.bytes
     },
-    hostPath: (ref) => {
-      read(ref)
-      return objectPath(ref)
-    },
+    // Request projection has already verified this immutable object inside the processing queue.
+    hostPath: objectPath,
     save: async (projectId, images) => {
       if (images.length > imageAdmissionLimits.count) throw new ImageAttachmentError('TOO_MANY_IMAGES', '每条消息最多 20 张图片。')
       if (images.reduce((sum, image) => sum + image.data.length, 0) > imageAdmissionLimits.messageBytes) throw new ImageAttachmentError('MESSAGE_IMAGES_TOO_LARGE', '图片源文件合计最多 200 MiB。')
@@ -183,13 +174,13 @@ export const createImageAttachments = (root: string, cache: string): ImageAttach
     request: async (ref, route, signal) => {
       signal?.throwIfAborted()
       if (!route.input.includes('image')) throw new ImageAttachmentError('MODEL_IMAGE_UNSUPPORTED', '当前模型不支持图片，请选择支持图片的模型。')
-      const source = read(ref)
       // Routes can declare exact budgets; defaults also bound Anthropic's smaller raster tier.
       const policy: ImagePolicy = route.imagePolicy ?? (route.api === 'anthropic-messages' ? { maxPixels: 1_150_000, maxDimension: 1568, maxBytes: 4 * 1024 * 1024 } : imageNormalization)
-      const target = requestImageDimensions(source.width, source.height, policy)
+      const target = requestImageDimensions(ref.width, ref.height, policy)
       const key = digest(
         canonicalJson({
-          version: 'request-image-v3-sharp-0.35.5',
+          version: 'request-image-v3',
+          sharpVersion: await imageEngineVersion(),
           hash: ref.hash,
           route: [route.api, route.provider, route.id, route.baseURL],
           policy,
@@ -199,74 +190,80 @@ export const createImageAttachments = (root: string, cache: string): ImageAttach
           colourspace: 'srgb',
         }),
       )
-      let operation = inflight.get(key)
+      signal?.throwIfAborted()
+      const identity = canonicalJson([key, ref])
+      let operation = inflight.get(identity)
       if (!operation) {
-        operation = (async (): Promise<NormalizedImage> => {
-          const directory = join(cache, 'request-images', key.slice(0, 2))
-          const path = join(directory, key)
-          const sourceFacts = await withImageProcessing(() => decodeChatImage(source.data))
-          if (target.width === source.width && target.height === source.height && source.data.length <= policy.maxBytes) return source
-          try {
-            const record = parseDto(CacheRecordSchema, JSON.parse(readBounded(directory, `${key}.json`, 1024).toString()) as unknown)
-            // The quality target is soft; the recorded size and digest verify an exhausted ladder too.
-            const data = readBounded(directory, key, record.bytes)
-            const facts = await withImageProcessing(() => probeChatImage(data))
-            if (
-              digest(data) === record.hash &&
-              data.length === record.bytes &&
-              facts.mediaType === record.mediaType &&
-              facts.width === record.width &&
-              facts.height === record.height &&
-              facts.width <= target.width &&
-              facts.height <= target.height &&
-              facts.width * facts.height <= policy.maxPixels &&
-              Math.max(facts.width, facts.height) <= policy.maxDimension &&
-              !facts.animated &&
-              !facts.metadata &&
-              facts.depth === 'uchar' &&
-              facts.space === 'srgb' &&
-              (facts.hasAlpha === sourceFacts.hasAlpha || (sourceFacts.hasAlpha && !facts.hasAlpha && facts.mediaType === 'image/webp'))
-            )
-              return { data, mediaType: facts.mediaType, width: facts.width, height: facts.height }
-          } catch {
-            /* Cache entries are disposable; a miss or integrity failure regenerates them. */
-          }
-          const output = await transformRequestImage(source, policy, sourceFacts)
-          prepareDirectory(directory)
-          const temporary = `${path}.${randomUUID()}.partial`
-          const metadata = `${temporary}.json`
-          try {
-            writeComplete(temporary, output.data, false)
-            writeComplete(
-              metadata,
-              Buffer.from(JSON.stringify({ hash: digest(output.data), bytes: output.data.length, mediaType: output.mediaType, width: output.width, height: output.height })),
-              false,
-            )
-            renameSync(temporary, path)
-            renameSync(metadata, `${path}.json`)
-          } finally {
-            if (existsSync(temporary)) unlinkSync(temporary)
-            if (existsSync(metadata)) unlinkSync(metadata)
-          }
-          return output
-        })()
-        inflight.set(key, operation)
-        void operation
+        const abort = new AbortController()
+        const promise = Promise.resolve().then(() =>
+          withImageProcessing(async (): Promise<NormalizedImage> => {
+            abort.signal.throwIfAborted()
+            const source = read(ref)
+            const directory = join(cache, 'request-images', key.slice(0, 2))
+            const path = join(directory, key)
+            const sourceFacts = await decodeChatImage(source.data)
+            if (target.width === source.width && target.height === source.height && source.data.length <= policy.maxBytes) return source
+            try {
+              const record = parseDto(CacheRecordSchema, JSON.parse(readBounded(directory, `${key}.json`, 1024).toString()) as unknown)
+              // The quality target is soft; the recorded size and digest verify an exhausted ladder too.
+              const data = readBounded(directory, key, record.bytes)
+              const facts = await probeChatImage(data)
+              if (
+                digest(data) === record.hash &&
+                data.length === record.bytes &&
+                facts.mediaType === record.mediaType &&
+                facts.width === record.width &&
+                facts.height === record.height &&
+                facts.width <= target.width &&
+                facts.height <= target.height &&
+                facts.width * facts.height <= policy.maxPixels &&
+                Math.max(facts.width, facts.height) <= policy.maxDimension &&
+                !facts.animated &&
+                !facts.metadata &&
+                facts.depth === 'uchar' &&
+                facts.space === 'srgb' &&
+                (facts.hasAlpha === sourceFacts.hasAlpha || (sourceFacts.hasAlpha && !facts.hasAlpha && facts.mediaType === 'image/webp'))
+              )
+                return { data, mediaType: facts.mediaType, width: facts.width, height: facts.height }
+            } catch {
+              /* Cache entries are disposable; a miss or integrity failure regenerates them. */
+            }
+            const output = await transformRequestImage(source, policy, sourceFacts)
+            prepareDirectory(directory)
+            const temporary = `${path}.${randomUUID()}.partial`
+            const metadata = `${temporary}.json`
+            try {
+              writeComplete(temporary, output.data, false)
+              writeComplete(
+                metadata,
+                Buffer.from(JSON.stringify({ hash: digest(output.data), bytes: output.data.length, mediaType: output.mediaType, width: output.width, height: output.height })),
+                false,
+              )
+              renameSync(temporary, path)
+              renameSync(metadata, `${path}.json`)
+            } finally {
+              if (existsSync(temporary)) unlinkSync(temporary)
+              if (existsSync(metadata)) unlinkSync(metadata)
+            }
+            return output
+          }),
+        )
+        operation = { promise, waiters: 0, abort }
+        inflight.set(identity, operation)
+        void promise
           .finally(() => {
-            if (inflight.get(key) === operation) inflight.delete(key)
+            if (inflight.get(identity) === operation) inflight.delete(identity)
           })
           .catch((): void => {})
       }
-      // A caller cancels only its wait; other requests retain their shared conversion.
-      if (!signal) return operation
-      return new Promise<NormalizedImage>((resolve, reject) => {
-        const abort = (): void => reject(signal.reason)
-        signal.addEventListener('abort', abort, { once: true })
-        operation
-          .then(resolve, reject)
-          .finally(() => signal.removeEventListener('abort', abort))
-          .catch((): void => {})
-        if (signal.aborted) abort()
+      const shared = operation
+      shared.waiters++
+      return waitWithAbort(shared.promise, signal).finally(() => {
+        shared.waiters--
+        if (shared.waiters === 0) {
+          shared.abort.abort()
+          if (inflight.get(identity) === shared) inflight.delete(identity)
+        }
       })
     },
   }

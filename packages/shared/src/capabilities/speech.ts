@@ -1,9 +1,28 @@
 import { Type, type Static } from 'typebox'
+import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
+import { LocalId, Revision } from '../common/identity.js'
 import { ChatScopeSchema } from '../sessions/chat.js'
-import { LocalId, Revision } from '../common/local.js'
 
 const exact = { additionalProperties: false }
-export const speechLimits = { sampleRate: 16000, seconds: 60, audioBytes: 1920044, maxPending: 4, queueMs: 120000, prepareMs: 120000, inferenceMs: 120000, idleMs: 300000 } as const
+const pcm = { sampleRate: 16000, channels: 1, bitsPerSample: 16, headerBytes: 44 } as const
+export const speechFormat = {
+  ...pcm,
+  bytesPerSample: pcm.bitsPerSample / 8,
+  blockAlign: (pcm.channels * pcm.bitsPerSample) / 8,
+  bytesPerSecond: (pcm.sampleRate * pcm.channels * pcm.bitsPerSample) / 8,
+  sampleScale: 2 ** (pcm.bitsPerSample - 1),
+} as const
+const maximumSeconds = 60
+export const speechLimits = {
+  sampleRate: speechFormat.sampleRate,
+  seconds: maximumSeconds,
+  audioBytes: speechFormat.headerBytes + maximumSeconds * speechFormat.bytesPerSecond,
+  maxPending: 4,
+  queueMs: 120000,
+  prepareMs: 120000,
+  inferenceMs: 120000,
+  idleMs: 300000,
+} as const
 export const SpeechLanguageSchema = Type.Enum(['auto', 'zh', 'en', 'ja', 'ko', 'yue'])
 export type SpeechLanguage = Static<typeof SpeechLanguageSchema>
 export const SpeechConfigSchema = Type.Object({ source: Type.Enum(['huggingface', 'mirror', 'offline']), offlineDirectory: Type.String({ maxLength: 32768 }), language: SpeechLanguageSchema }, exact)
@@ -34,7 +53,7 @@ export const SpeechTranscribeInput = Type.Object(
   exact,
 )
 export type SpeechTranscribe = Static<typeof SpeechTranscribeInput>
-export const SpeechTranscriptSchema = Type.Object({ text: Type.String({ maxLength: 8000 }), audioSeconds: Type.Number({ minimum: 0, maximum: 60 }) }, exact)
+export const SpeechTranscriptSchema = Type.Object({ text: Type.String({ maxLength: 8000 }), audioSeconds: Type.Number({ minimum: 0, maximum: speechLimits.seconds }) }, exact)
 export type SpeechTranscript = Static<typeof SpeechTranscriptSchema>
 export const speechChannels = {
   status: 'harness:speech:status',
@@ -48,22 +67,24 @@ export const speechChannels = {
   cancel: 'harness:speech:cancel',
   changed: 'harness:speech:changed',
 } as const
-export interface SpeechBridge {
-  getSpeechStatus: () => Promise<SpeechStatus>
-  inspectSpeech: () => Promise<SpeechStatus>
-  configureSpeech: (input: Static<typeof SpeechConfigureInput>) => Promise<SpeechStatus>
-  chooseSpeechDirectory: () => Promise<string | null>
-  prepareSpeech: () => Promise<SpeechStatus>
-  cancelSpeechPreparation: () => Promise<SpeechStatus>
+export const speechMethods = {
+  getSpeechStatus: { channel: speechChannels.status, input: Type.Object({}, exact), output: SpeechStatusSchema, noInput: true },
+  inspectSpeech: { channel: speechChannels.inspect, input: Type.Object({}, exact), output: SpeechStatusSchema, noInput: true },
+  configureSpeech: { channel: speechChannels.configure, input: SpeechConfigureInput, output: SpeechStatusSchema },
+  chooseSpeechDirectory: { channel: speechChannels.choose, input: Type.Object({}, exact), output: Type.Union([Type.String(), Type.Null()]), noInput: true },
+  prepareSpeech: { channel: speechChannels.prepare, input: Type.Object({}, exact), output: SpeechStatusSchema, noInput: true },
+  cancelSpeechPreparation: { channel: speechChannels.cancelPreparation, input: Type.Object({}, exact), output: SpeechStatusSchema, noInput: true },
+  transcribeSpeech: { channel: speechChannels.transcribe, input: SpeechTranscribeInput, output: SpeechTranscriptSchema },
+} as const satisfies Record<string, IpcMethod>
+export type SpeechBridge = IpcMethodsBridge<typeof speechMethods> & {
   wakeSpeech: (input: SpeechTask) => Promise<void>
-  transcribeSpeech: (input: SpeechTranscribe) => Promise<SpeechTranscript>
   cancelSpeech: (input: SpeechTask) => Promise<void>
   onSpeechChanged: (listener: (status: SpeechStatus) => void) => () => void
 }
 
 /** The microphone emits canonical mono PCM16 WAV; reject other containers before native code. */
 export const validateSpeechWav = (audio: Uint8Array): number => {
-  if (audio.byteLength <= 44) throw new Error('空音频：请重新录音。')
+  if (audio.byteLength <= speechFormat.headerBytes) throw new Error('空音频：请重新录音。')
   if (audio.byteLength > speechLimits.audioBytes) throw new Error('录音最多 60 秒。')
   const view = new DataView(audio.buffer, audio.byteOffset, audio.byteLength)
   const tag = (offset: number): string => String.fromCharCode(...audio.subarray(offset, offset + 4))
@@ -75,16 +96,16 @@ export const validateSpeechWav = (audio: Uint8Array): number => {
     view.getUint32(4, true) !== audio.byteLength - 8 ||
     view.getUint32(16, true) !== 16 ||
     view.getUint16(20, true) !== 1 ||
-    view.getUint16(22, true) !== 1 ||
-    view.getUint32(24, true) !== 16000 ||
-    view.getUint32(28, true) !== 32000 ||
-    view.getUint16(32, true) !== 2 ||
-    view.getUint16(34, true) !== 16 ||
-    view.getUint32(40, true) !== audio.byteLength - 44 ||
-    audio.byteLength % 2
+    view.getUint16(22, true) !== speechFormat.channels ||
+    view.getUint32(24, true) !== speechFormat.sampleRate ||
+    view.getUint32(28, true) !== speechFormat.bytesPerSecond ||
+    view.getUint16(32, true) !== speechFormat.blockAlign ||
+    view.getUint16(34, true) !== speechFormat.bitsPerSample ||
+    view.getUint32(40, true) !== audio.byteLength - speechFormat.headerBytes ||
+    audio.byteLength % speechFormat.blockAlign
   )
     throw new Error('音频格式无效：需要 16 kHz、单声道 PCM16 WAV。')
-  const seconds = (audio.byteLength - 44) / 32000
+  const seconds = (audio.byteLength - speechFormat.headerBytes) / speechFormat.bytesPerSecond
   if (seconds < 0.25) throw new Error('空音频：录音不足 0.25 秒，请重新录音。')
   return seconds
 }

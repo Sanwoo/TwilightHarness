@@ -1,11 +1,14 @@
-import { userQuestions } from './user-questions.ts'
-import { ExitPlanModeSchema, ExitPlanModeResultSchema, selectPlanMode, type TaskState } from '@workspace/shared'
-import { defineTool, ToolExecutionError, type ToolRegistry } from '../../tools/tool-registry.ts'
+import type { PlanState, TaskState } from '@workspace/shared'
+import { ExitPlanModeResultSchema, ExitPlanModeSchema, selectPlanMode } from '@workspace/shared/tasks'
+import { defineTool, ToolExecutionError, type ToolRegistry } from '../tools/tool-registry.ts'
 import type { PiResources } from '../agent/pi-resources.ts'
+import { userQuestions } from './user-questions.ts'
+
+type Resources = Pick<PiResources, 'conversations' | 'taskControl' | 'readTask' | 'revision' | 'scope' | 'updateTask'>
 
 /** Review through B08; only the next accepted pre-step may commit the approved exit. */
 export const reviewPlan = async (
-  resources: PiResources,
+  resources: Resources,
   task: TaskState,
   callId: string,
   plan: string,
@@ -13,7 +16,7 @@ export const reviewPlan = async (
   guard: () => Promise<void>,
   conclude: () => void,
 ): Promise<{ approved: boolean }> => {
-  const session = resources.conversations?.find(task.taskId)
+  const session = resources.conversations.find(task.taskId)
   if (!session?.plan?.active) throw new ToolExecutionError('PLAN_INACTIVE', 'exit_plan_mode is only available in active plan mode.')
   if (!/^#\s+\S/.test(plan.trim())) throw new ToolExecutionError('INVALID_PLAN', 'The Markdown plan must start with a # heading.')
   if (!resources.taskControl?.confirmed()) throw new ToolExecutionError('NO_PROVIDER', 'No interactive review channel is available; the user can leave with /plan off.')
@@ -28,7 +31,7 @@ export const reviewPlan = async (
     const feedback = result.answers[0]?.custom
     throw new ToolExecutionError('KEEP_PLANNING', feedback ? `The user chose to keep planning; their feedback: ${feedback}` : 'The user chose to keep planning; revise the plan and present it again.')
   }
-  await resources.conversations!.update(
+  await resources.conversations.update(
     session.id,
     (state) => {
       const question = state.questions?.find((item) => item.callId === callId && item.tool === 'exit_plan_mode')
@@ -67,3 +70,16 @@ export const registerPlanModeTool = (registry: Pick<ToolRegistry, 'register'>): 
       },
     }),
   )
+
+/** Commit a requested mode change only at the next accepted main-agent Step. */
+export const preparePlanStep = async (resources: Pick<PiResources, 'conversations'>, taskId: string, child: boolean, commit: boolean, signal: AbortSignal): Promise<PlanState | undefined> => {
+  if (child) return undefined
+  let session = resources.conversations.find(taskId)
+  if (commit && session?.plan?.pending)
+    session = await resources.conversations.update(
+      session.id,
+      (saved) => ({ ...saved, plan: saved.plan?.pending ? selectPlanMode(saved.plan, !saved.plan.active, false) : saved.plan }),
+      () => signal.throwIfAborted(),
+    )
+  return session?.plan
+}

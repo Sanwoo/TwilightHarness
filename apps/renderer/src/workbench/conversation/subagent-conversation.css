@@ -1,0 +1,42 @@
+/* Child conversations share the parent reader while fitting retained resource panes. */
+.resource-body:has(> .subagent-chat) {
+  overflow: hidden;
+  padding: 0;
+}
+.subagent-chat {
+  height: 100%;
+  min-width: 0;
+}
+.subagent-chat .conversation-thread {
+  padding: 16px;
+  max-width: none;
+}
+.subagent-chat .conversation-dock {
+  flex-shrink: 0;
+  max-width: none;
+  padding: 12px 16px;
+}
+.subagent-chat > .conversation-note {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 8px 16px;
+}
+.subagent-chat .conversation-dock-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.subagent-chat .conversation-dock button {
+  white-space: normal;
+  height: auto;
+  min-height: 32px;
+}
+.subagent-chat .conversation-dock-content > * {
+  flex-shrink: 0;
+}
+.subagent-chat .conversation-dock-content > button {
+  align-self: flex-start;
+}
+.subagent-chat .chat-message {
+  gap: 8px;
+}

@@ -1,0 +1,64 @@
+import type { JobListRequest, JobView } from '@workspace/shared'
+import { jobMethods, jobTerminal } from '@workspace/shared/capabilities'
+import { ipcMain, type BrowserWindow } from 'electron'
+
+import type { ProfileController } from '../../app/profile-controller.ts'
+import type { ProfileResources } from '../../app/profile-resources.ts'
+import { verifyPiInputs } from '../../execution/agent/pi-verifier.ts'
+import { createIpcRegistration } from '../../app/ipc/ipc-registration.ts'
+
+/** Reauthorize the exact local conversation and current file permission on every output read and control. */
+const authorize = (resources: ProfileResources, input: JobListRequest): void => {
+  resources.assertScope(input)
+  if (!resources.conversations.identities().some((entry) => entry.id === input.conversationId && entry.projectId === input.projectId)) throw new Error('Job Session unavailable')
+}
+const addressed = (resources: ProfileResources, input: JobListRequest & { jobId: string }): JobView => {
+  const job = resources.jobs?.list().find((entry) => entry.id === input.jobId && entry.source.projectId === input.projectId && entry.source.conversationId === input.conversationId)
+  if (!job) throw new Error('Job is historical or unavailable')
+  return job
+}
+
+export const registerJobIpc = (controller: ProfileController, window: BrowserWindow, url: string): (() => void) => {
+  const registration = createIpcRegistration(ipcMain, window, url)
+  registration.method(jobMethods.getActivitySummary, (input) =>
+    controller.use((resources) => {
+      authorize(resources, input)
+      const live = resources.jobs?.list().filter((job) => job.source.projectId === input.projectId && job.source.conversationId === input.conversationId) ?? []
+      const ids = new Set([...live.map((job) => job.id), ...resources.jobHistory.list(input.projectId, input.conversationId).map((row) => row.job.id)])
+      return {
+        jobs: { count: ids.size, active: live.filter((job) => !jobTerminal(job.status)).length },
+        workflows: resources.workflowHistory.summary(input.projectId, input.conversationId),
+      }
+    }),
+  )
+  registration.method(jobMethods.getJobs, (input) =>
+    controller.use((resources) => {
+      authorize(resources, input)
+      const live = resources.jobs?.list().filter((job) => job.source.projectId === input.projectId && job.source.conversationId === input.conversationId) ?? []
+      const ids = new Set(live.map((job) => job.id))
+      return { live, history: resources.jobHistory.list(input.projectId, input.conversationId).filter((entry) => !ids.has(entry.job.id)) }
+    }),
+  )
+  registration.method(jobMethods.getJobOutput, (input) =>
+    controller.use((resources) => {
+      authorize(resources, input)
+      const job = addressed(resources, input)
+      const task = resources.readTaskVersion(job.source.taskId, job.source.taskVersion)
+      const child = job.source.childId ? task.children.find((entry) => entry.id === job.source.childId) : undefined
+      const agent = child?.work?.agent ?? task.agent
+      if (!resources.projectSnapshot(input.projectId)?.permissions.fileAccess || !agent || (child?.work?.subagent?.authorization ?? task.authorization)?.fileAccess === false)
+        throw new Error('Job output authorization unavailable')
+      verifyPiInputs(resources.registry, task, agent, resources.projectSnapshot(task.projectId))
+      return resources.jobs!.readAt(job.id, job.owner, input.from, input.limit)
+    }),
+  )
+  registration.method(jobMethods.cancelJob, (input) =>
+    controller.use(async (resources) => {
+      authorize(resources, input)
+      const job = addressed(resources, input)
+      const outcome = await resources.jobs!.cancel(job.id, job.owner, 'cancelled by the user', 'user')
+      return { outcome, job: resources.jobs!.get(job.id, job.owner) }
+    }),
+  )
+  return registration.dispose
+}

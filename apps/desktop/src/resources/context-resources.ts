@@ -1,10 +1,12 @@
-import { ImageAttachmentRefSchema, parseDto, type ImageAttachmentRef, type JsonValue } from '@workspace/shared'
+import type { ImageAttachmentRef, JsonValue } from '@workspace/shared'
+import { ImageAttachmentRefSchema } from '@workspace/shared/capabilities'
+import { parseDto } from '@workspace/shared/common'
 import type { ImageContent } from '@earendil-works/pi-ai'
 import type { PiResources } from '../execution/agent/pi-resources.ts'
 
 import type { PiActorState } from '../execution/agent/pi-actor.ts'
 import { verifyPiInputs } from '../execution/agent/pi-verifier.ts'
-import { ToolExecutionError } from '../tools/tool-registry.ts'
+import { ToolExecutionError } from '../execution/tools/tool-registry.ts'
 import { storedImageReference } from './attachments/request-images.ts'
 
 type Resources = Pick<PiResources, 'registry' | 'models' | 'projectSnapshot' | 'readArtifact' | 'readImageAttachment'>

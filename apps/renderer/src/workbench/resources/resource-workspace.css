@@ -1,0 +1,123 @@
+/* Resource bodies never move between React parents when resized, hidden or compared. */
+.resource-workspace {
+  height: 100%;
+  min-height: 0;
+}
+.resource-workspace > :not(.resource-tabs) {
+  flex-shrink: 0;
+}
+.resource-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 24px;
+}
+.resource-picker {
+  padding: 12px 24px;
+  border-bottom: 1px solid var(--border);
+}
+.session-workspace {
+  padding: 12px 24px;
+}
+.resource-tabs {
+  flex: 1;
+  min-height: 0;
+  gap: 0;
+  overflow: hidden;
+}
+.resource-tab-list {
+  flex: none;
+  max-width: 100%;
+  overflow-x: auto;
+  justify-content: flex-start;
+  width: 100%;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+  height: 44px;
+  gap: 4px;
+  background: var(--background);
+}
+.resource-tab {
+  flex: none;
+  max-width: 248px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+  height: 36px;
+  padding-inline: 12px;
+}
+.resource-tab-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--foreground-secondary);
+}
+.resource-path {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  color: var(--muted-foreground);
+}
+.resource-surfaces {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.resource-body {
+  grid-column: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
+  padding: 24px;
+  margin: 0;
+  overflow-wrap: anywhere;
+  background: var(--card);
+}
+.resource-body[hidden] {
+  display: none;
+}
+.resource-surfaces > .resource-sizing {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.resource-resizer {
+  height: 8px;
+  width: 100%;
+  pointer-events: auto;
+  transition: background-color 160ms var(--ease-out);
+}
+.resource-resizer:hover {
+  background: var(--selection);
+}
+.resource-resizer:focus-visible {
+  background: var(--ring);
+}
+
+@media (max-width: 600px) {
+  .resource-body {
+    padding: 16px;
+  }
+  .resource-picker {
+    padding: 12px 16px;
+  }
+  .session-workspace {
+    padding-inline: 16px;
+  }
+  .resource-note {
+    padding-inline: 16px;
+  }
+  .resource-tab-list {
+    padding-inline: 8px;
+  }
+}

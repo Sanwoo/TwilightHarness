@@ -1,51 +1,46 @@
-import { openNativeService, type NativeService } from './native/native-service.ts'
-import { registerNativeIpc } from './native/native-ipc.ts'
-import {
-  nativeChannels,
-  localChannels,
-  windowVisibilityChannels,
-  profileChannel,
-  runtimeResourceChannels,
-  type LocalNotice,
-  type ProfileSummary,
-  processChannels,
-  ProcessReadInput,
-  speechChannels,
-} from '@workspace/shared'
-import { registerBrowserIpc } from './browser/browser-ipc.ts'
-import { registerMcpIpc } from './mcp/mcp-ipc.ts'
-import { createIpcRegistration } from './ipc/ipc-registration.ts'
-import { createBuiltinPlugins, type PluginRuntime } from './app/plugin-runtime.ts'
-import { openPluginManager, type PluginManager } from './plugins/plugin-manager.ts'
-import { registerPluginManagerTool } from './plugins/plugin-tools.ts'
-import { app, protocol, powerMonitor, BrowserWindow, ipcMain, dialog, Menu, nativeImage, Tray, safeStorage, type Event } from 'electron'
-import { registerResourceIpc } from './resources/resource-ipc.ts'
-import { existsSync, mkdirSync, realpathSync, readFileSync } from 'node:fs'
-import { join, resolve, sep } from 'node:path'
-import { tmpdir } from 'node:os'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { channels, type RuntimeStatus } from '@workspace/contracts'
-import { installWindowPolicy, parseDevUrl, shouldHideOnClose } from './app/policy.ts'
-import { startRuntime, type RuntimeHost } from './execution/runtime/runtime-process-host.ts'
-import { openShellStorage } from './storage/electron-shell-store.ts'
-import type { ShellStorage } from './storage/shell-checkpoints.ts'
+import { installOutboundProxy, outboundProxyEnvironment, resolveOutboundProxy } from './platform/network/outbound-proxy.ts'
+import { nativeChannels, processMethods, runtimeResourceChannels, speechChannels } from '@workspace/shared/capabilities'
+import { channels, localChannels, profileMethods, quitChannels, quitMethods, windowVisibilityChannels, type LocalNotice, type ProfileSummary, type RuntimeStatus } from '@workspace/shared/shell'
 
-import { createProfileController, type ProfileController } from './app/profile-controller.ts'
-import { registerTaskIpc } from './execution/control/task-ipc.ts'
-import { registerLocalIpc } from './ipc/local-ipc.ts'
-import { createDesktopBrowser, closeDesktopBrowser, closeDesktopBrowserSession, restoreDesktopBrowser, desktopBrowserMenu, onBrowserMenuChange } from './browser/browser-desktop.ts'
-import { configureBrowserBinary } from './browser/browser-binary.ts'
-import { hostProfile, initializeProfile } from './app/profile.ts'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, protocol, safeStorage, Tray, type Event } from 'electron'
+import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve, sep } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { moduleResources } from './app/packaged-resources.ts'
+import { createBuiltinPlugins, type PluginRuntime } from './app/plugin-runtime.ts'
+import { installWindowPolicy, parseDevUrl, shouldHideOnClose } from './app/policy.ts'
+import { registerBrowserIpc } from './capabilities/browser/browser-ipc.ts'
+import { startRuntime, type RuntimeHost } from './execution/runtime/runtime-process-host.ts'
+import { createQuitPreparation } from './app/quit-preparation.ts'
+import { createIpcRegistration } from './app/ipc/ipc-registration.ts'
+import { registerMcpIpc } from './capabilities/mcp/mcp-ipc.ts'
+import { registerNativeIpc } from './capabilities/native/native-ipc.ts'
+import { openNativeService, type NativeService } from './capabilities/native/native-service.ts'
+import { openPluginManager, type PluginManager } from './extensions/plugins/plugin-manager.ts'
+import { registerPluginManagerTool } from './extensions/plugins/plugin-tools.ts'
+import { registerResourceIpc } from './resources/resource-ipc.ts'
+import type { RuntimeProbeStorage } from './storage/runtime-probe-checkpoints.ts'
+import { openRuntimeProbeStorage } from './storage/runtime-probe-store.ts'
+
 import { maintenanceMenu } from './app/maintenance-menu.ts'
-import { createRuntimeResolver, type RuntimeResolver } from './primary-runtime/runtime-resolver.ts'
-import { runtimeTarget } from './primary-runtime/pins.ts'
-import { createProcessHost, type ProcessHost } from './process/process-host.ts'
+import { createProfileController, type ProfileController } from './app/profile-controller.ts'
+import { hostProfile, initializeProfile } from './app/profile.ts'
+import { configureBrowserBinary } from './capabilities/browser/browser-binary.ts'
+import { closeDesktopBrowser, closeDesktopBrowserSession, createDesktopBrowser, desktopBrowserMenu, onBrowserMenuChange, restoreDesktopBrowser } from './capabilities/browser/browser-desktop.ts'
+import { registerTaskIpc } from './execution/control/task-ipc.ts'
+import { registerLocalIpc } from './app/ipc/local-ipc.ts'
+import { runtimeTarget } from './platform/primary-runtime/runtime-definition.ts'
+import { createRuntimeResolver, type RuntimeResolver } from './platform/primary-runtime/runtime-resolver.ts'
+import { createProcessHost, type ProcessHost } from './platform/process/process-host.ts'
 
 import { verifyPiInputs } from './execution/agent/pi-verifier.ts'
-import { openSpeechService, type SpeechService } from './speech/speech-service.ts'
-import { registerSpeechIpc } from './speech/speech-ipc.ts'
+import { registerSpeechIpc } from './capabilities/speech/speech-ipc.ts'
+import { openSpeechService, type SpeechService } from './capabilities/speech/speech-service.ts'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
+const iconPlatform = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux'
+const appIcon = join(here, 'public', `icon-${iconPlatform}.png`)
 protocol.registerSchemesAsPrivileged([
   { scheme: 'twilight-preview', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
   { scheme: 'twilight-plugin', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
@@ -67,17 +62,31 @@ if (testPath) {
 } else if (desktopSmoke) throw new Error('Smoke tests require isolated userData')
 
 const locked = app.requestSingleInstanceLock()
-const profileDirectory = locked ? initializeProfile(app.getPath('userData'), profile) : undefined
+let profileDirectory: string | undefined
+let profileInitializationError: unknown
+if (locked) {
+  try {
+    profileDirectory = initializeProfile(app.getPath('userData'), profile)
+  } catch (error: unknown) {
+    profileInitializationError = error
+  }
+}
 if (profileDirectory) app.setPath('sessionData', join(profileDirectory, 'chromium'))
 let window: BrowserWindow | undefined
+const publishWindow = (channel: string, ...values: unknown[]): void => {
+  if (window && !window.isDestroyed()) window.webContents.send(channel, ...values)
+}
 let createWindow: (() => Promise<void>) | undefined
 let creatingWindow: Promise<void> | undefined
 let tray: Tray | undefined
+let closeOutboundProxy: (() => Promise<void>) | undefined
 let runtime: RuntimeHost | undefined
-let storage: ShellStorage | undefined
+let storage: RuntimeProbeStorage | undefined
 let quitting = false
+let quitStage: number | undefined
 let finished = false
 let exitCode = 0
+let quitPreparation: ReturnType<typeof createQuitPreparation> | undefined
 let disposeWindowIpc = (): Promise<void> => Promise.resolve()
 let local: ProfileController | undefined
 let primaryRuntime: RuntimeResolver | undefined
@@ -113,20 +122,17 @@ const publish = (status: RuntimeStatus): void => {
   if (status.phase === 'ready' && lastRuntimePhase !== 'ready' && !quitting) void local?.use((resources): void => resources.schedules?.requestDrive()).catch((): void => {})
   lastRuntimePhase = status.phase
   if (status.phase === 'failed') void local?.disconnect(true).catch((error: unknown): void => console.error('Runtime disconnect failed:', error))
-  if (window && !window.isDestroyed()) window.webContents.send(channels.changed, status)
+  publishWindow(channels.changed, status)
 }
 
 /** Install a platform tray and keep the Dock available as the macOS fallback. */
 const installRecovery = (): void => {
   const menu = Menu.buildFromTemplate([{ label: '打开 Twilight Harness', click: restore }, { type: 'separator' }, { label: '退出', click: quit }])
   try {
-    const pixels = Buffer.alloc(16 * 16 * 4)
-    for (let y = 2; y < 14; y++)
-      for (let x = 2; x < 14; x++) {
-        if (x < 5 || (y > 5 && y < 9)) pixels.fill(255, (y * 16 + x) * 4, (y * 16 + x) * 4 + 4)
-      }
-    const icon = nativeImage.createFromBitmap(pixels, { width: 16, height: 16 })
-    icon.setTemplateImage(true)
+    const trayName = process.platform === 'darwin' ? 'tray-macosTemplate' : `tray-${iconPlatform}`
+    const icon = nativeImage.createFromPath(join(here, 'public', `${trayName}.png`))
+    icon.addRepresentation({ scaleFactor: 2, buffer: readFileSync(join(here, 'public', `${trayName}@2x.png`)) })
+    if (process.platform === 'darwin') icon.setTemplateImage(true)
     tray = new Tray(icon)
     tray.setToolTip('Twilight Harness')
     tray.setContextMenu(menu)
@@ -135,6 +141,7 @@ const installRecovery = (): void => {
     console.error('Tray unavailable:', error)
   }
   if (process.platform === 'darwin') {
+    app.dock?.setIcon(appIcon)
     void app.dock?.show()
     app.dock?.setMenu(menu)
   }
@@ -158,8 +165,14 @@ const installRecovery = (): void => {
   updateBrowserMenu()
 }
 
-/** Start the isolated Runtime and the sandboxed local renderer. */
+/**
+ * 应用的组装入口：先准备执行宿主和 Profile 服务，再创建窗口及其 IPC。
+ * Profile 和 Pi Runtime 由 main 持有，窗口关闭或重建不会结束它们；显式退出才排空写入并释放资源。
+ * 新增服务需同时考虑这里的创建顺序、createWindow 的窗口绑定和 before-quit 的释放顺序。
+ */
 const start = async (): Promise<void> => {
+  if (profileInitializationError) throw profileInitializationError
+  closeOutboundProxy = await installOutboundProxy(resolveOutboundProxy(outboundProxyEnvironment()))
   pluginRuntime = createBuiltinPlugins()
   const { registry: toolRegistry, pluginHost } = pluginRuntime
   if (app.isPackaged) configureBrowserBinary(process.resourcesPath)
@@ -171,7 +184,7 @@ const start = async (): Promise<void> => {
     manifestPin: app.isPackaged ? join(here, 'primary-runtime.sha256') : `${runtimeSource}.sha256`,
     directory: join(profileDirectory!, 'runtime'),
     publish: (status): void => {
-      if (window && !window.isDestroyed()) window.webContents.send(runtimeResourceChannels.changed, status)
+      publishWindow(runtimeResourceChannels.changed, status)
     },
   })
   processes = createProcessHost(primaryRuntime)
@@ -179,14 +192,14 @@ const start = async (): Promise<void> => {
     directory: profileDirectory!,
     processes,
     changed: (): void => {
-      if (window && !window.isDestroyed()) window.webContents.send(nativeChannels.changed)
+      publishWindow(nativeChannels.changed)
     },
   })
   speech = await openSpeechService({
     directory: profileDirectory!,
     processes,
     publish: (status): void => {
-      if (window && !window.isDestroyed()) window.webContents.send(speechChannels.changed, status)
+      publishWindow(speechChannels.changed, status)
     },
   })
   plugins = await openPluginManager({ directory: profileDirectory!, host: pluginHost, processes, runtime: primaryRuntime })
@@ -204,10 +217,17 @@ const start = async (): Promise<void> => {
   const rendererPath = app.isPackaged ? join(app.getAppPath(), 'renderer/index.html') : resolve(here, '../../renderer/dist/index.html')
   const documentUrl = devUrl ?? pathToFileURL(rendererPath).href
   const preloadPath = join(here, 'preload.cjs')
-  const runtimePath = join(here, 'runtime.js')
+  const runtimePath = join(here, moduleResources.runtime.file)
   for (const entry of [preloadPath, runtimePath, ...(devUrl ? [] : [rendererPath])]) if (!existsSync(entry)) throw new Error(`Missing application entry: ${entry}`)
   installRecovery()
-  storage = await openShellStorage(profileDirectory!)
+  storage = await openRuntimeProbeStorage(profileDirectory!)
+  const haltRuntime = async (): Promise<void> => {
+    try {
+      await runtime?.stop()
+    } catch {
+      await runtime?.forceStop()
+    }
+  }
   local = createProfileController({
     ...pluginRuntime,
     native,
@@ -222,7 +242,7 @@ const start = async (): Promise<void> => {
     restoreBrowser: async (resources): Promise<void> => {
       await restoreDesktopBrowser(resources)
     },
-    browser: async (resources, task, childId, verify, signal): Promise<import('./browser/browser-session.ts').BrowserSession> => {
+    browser: async (resources, task, childId, verify, signal): Promise<import('./capabilities/browser/browser-session.ts').BrowserSession> => {
       if (!resources.executionSettings().settings.browserEnabled) throw new Error('Browser disabled; enable it in settings first')
       return createDesktopBrowser(resources, task, childId, verify, signal)
     },
@@ -241,54 +261,38 @@ const start = async (): Promise<void> => {
       await runtime?.stop()
     },
     /** Explicit recovery retires the old utility and drains accepted writes before reading replacement state. */
-    haltRuntime: async (): Promise<void> => {
-      try {
-        await runtime?.stop()
-      } catch {
-        await runtime?.forceStop()
-      }
-    },
+    haltRuntime,
     /** Start a fresh private Runtime generation after a successful profile boundary. */
     startRuntime: (): void => {
       runtime = startRuntime(runtimePath, storage!, publish)
     },
-    /** After explicit disk reconciliation, replace the stopped/failed Runtime with a fresh generation. */
-    resetRuntime: async (): Promise<void> => {
-      try {
-        await runtime?.stop()
-      } catch {
-        await runtime?.forceStop()
-      }
-      runtime = startRuntime(runtimePath, storage!, publish)
-    },
     /** Publish only safe invalidation metadata; replay comes from persisted snapshots and events. */
     publish: (notice: LocalNotice): void => {
-      if (window && !window.isDestroyed()) window.webContents.send(localChannels.changed, notice)
+      publishWindow(localChannels.changed, notice)
     },
   })
   powerMonitor.on('suspend', (): void => {
     void local?.disconnect().catch((): void => {})
   })
   powerMonitor.on('resume', (): void => {
-    void local
-      ?.use(async (resources): Promise<void> => {
-        await resources.taskControl?.reconnect()
-        resources.schedules?.requestDrive()
-      })
-      .catch((): void => {})
+    void local?.resume().catch((): void => {})
   })
   await local.use((): void => {})
   /** Replace only the sandboxed window and its sender bindings; main stores and Runtime outlive it. */
   createWindow = async (): Promise<void> => {
     await disposeWindowIpc()
+    const theme = await local!.use((resources) => resources.loadPreferences(resources.scope).preferences.theme ?? 'system')
+    const dark = theme === 'dark' || (theme === 'system' && nativeTheme.shouldUseDarkColors)
     window = new BrowserWindow({
       title: 'Twilight Harness',
+      icon: appIcon,
       width: 1440,
       height: 900,
       minWidth: 640,
       minHeight: 480,
       show: true,
-      webPreferences: { preload: preloadPath, contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, plugins: true },
+      backgroundColor: dark ? '#1c1c1e' : '#fdfdfd',
+      webPreferences: { preload: preloadPath, contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, plugins: true, additionalArguments: [`--twilight-theme=${theme}`] },
     })
     installWindowPolicy(window, { documentUrl, rendererPath, devUrl })
     /** Hide only if the user retains a working recovery entry. */
@@ -308,6 +312,10 @@ const start = async (): Promise<void> => {
       }
     })
     const registration = createIpcRegistration(ipcMain, window, documentUrl)
+    const exitWindow = window
+    const preparation = createQuitPreparation((request): void => exitWindow.webContents.send(quitChannels.changed, request))
+    quitPreparation = preparation
+    registration.method(quitMethods.completeQuitPreparation, preparation.complete)
     const disposeDomains = [
       registerNativeIpc(native!, local!, window, documentUrl),
       registerSpeechIpc(speech!, local!, window, documentUrl),
@@ -324,6 +332,8 @@ const start = async (): Promise<void> => {
       registerTaskIpc(local!, window, documentUrl),
     ]
     disposeWindowIpc = async (): Promise<void> => {
+      preparation.dispose()
+      if (quitPreparation === preparation) quitPreparation = undefined
       registration.dispose()
       await Promise.all(disposeDomains.map((dispose) => dispose()))
     }
@@ -332,8 +342,8 @@ const start = async (): Promise<void> => {
       return runtime!.status()
     })
     registration.noInput(runtimeResourceChannels.status, () => primaryRuntime!.status())
-    registration.noInput(processChannels.support, () => processes!.support())
-    registration.input(processChannels.read, ProcessReadInput, (input) =>
+    registration.method(processMethods.getSandboxSupport, () => processes!.support())
+    registration.method(processMethods.getProcessOutput, (input) =>
       local!.use((resources) => {
         if (input.scopeId !== resources.scope.scopeId || input.generation !== resources.scope.generation) throw new Error('Stale process selection')
         const project = resources.projectSnapshot(input.projectId)
@@ -356,7 +366,7 @@ const start = async (): Promise<void> => {
       if (quitting) throw new Error('Application is quitting')
       runtime!.probe()
     })
-    registration.noInput(profileChannel, (): Promise<ProfileSummary> =>
+    registration.method(profileMethods.getProfile, (): Promise<ProfileSummary> =>
       local!.use((resources): ProfileSummary => ({
         id: profile.profileId,
         hasApiKey: resources.models.view().providers.some((provider) => provider.hasKey),
@@ -388,8 +398,8 @@ if (!locked) {
     /** Release Runtime and tray before ending the main process. */
     void (async (): Promise<void> => {
       try {
-        if (!desktopSmoke && local) {
-          const active = await local.use((resources) => resources.schedules?.list().tasks.filter((task) => task.status === 'active').length ?? 0)
+        if (quitStage === undefined && !desktopSmoke && local) {
+          const active = local.activeScheduleCount()
           if (active) {
             if (!window || window.isDestroyed()) await createWindow?.()
             restore()
@@ -410,18 +420,36 @@ if (!locked) {
             }
           }
         }
-        await speech?.close()
-        await primaryRuntime?.cancel()
-        await plugins?.close()
-        releasePluginTool?.()
-        await local?.shutdown()
-        await native?.close()
-        await processes?.close()
-        await disposeWindowIpc()
-        await runtime?.stop()
-        await storage?.drain()
-        await pluginRuntime?.pluginHost.dispose()
-        await primaryRuntime?.close()
+        if ((quitStage ?? 0) === 0 && window && !window.isDestroyed() && quitPreparation) {
+          const result = await quitPreparation.prepare()
+          if (result.status === 'blocked') {
+            quitPreparation.cancel()
+            quitting = false
+            restore()
+            await dialog.showMessageBox(window, { type: 'info', title: '当前输入尚未处理完成', message: result.message, detail: '请完成或取消当前处理后再退出。', buttons: ['返回应用'] })
+            return
+          }
+          if (result.status === 'failed') throw new Error(result.message || '退出前草稿保存未确认。')
+        }
+        quitStage ??= 0
+        // Retain successful releases across cancel/retry; several store owners cannot be closed twice.
+        const releases: (() => unknown)[] = [
+          () => local?.shutdown(),
+          () => speech?.close(),
+          () => primaryRuntime?.cancel(),
+          () => plugins?.close(),
+          () => releasePluginTool?.(),
+          () => native?.close(),
+          () => processes?.close(),
+          disposeWindowIpc,
+          () => storage?.drain(),
+          () => pluginRuntime?.pluginHost.dispose(),
+          () => primaryRuntime?.close(),
+        ]
+        while (quitStage < releases.length) {
+          await releases[quitStage]!()
+          quitStage++
+        }
       } catch (error: unknown) {
         console.error('Graceful exit failed:', error)
         if (!desktopSmoke) {
@@ -429,13 +457,14 @@ if (!locked) {
           const { response } = await dialog.showMessageBox({
             type: 'error',
             title: '尚未安全保存',
-            message: '退出前的检查点保存失败或超时。',
+            message: '退出前的草稿或检查点保存失败或超时。',
             detail: '重试将再次等待保存。取消退出后不会继续新步骤。强制退出将丢弃未确认步骤，下次启动仅恢复最近确认快照。',
             buttons: ['取消退出', '重试保存并退出', '强制退出'],
             defaultId: 0,
             cancelId: 0,
           })
           if (response !== 2) {
+            quitPreparation?.cancel()
             quitting = false
             if (response === 1) quit()
             return
@@ -445,6 +474,7 @@ if (!locked) {
         await native?.suspend()
         await processes?.close()
       }
+      await closeOutboundProxy?.()
       tray?.destroy()
       finished = true
       app.exit(exitCode)

@@ -1,4 +1,5 @@
-import { emptyDependencies, mergeDependencies, type TaskState, type InputDependencies, type LocalProject } from '@workspace/shared'
+import type { TaskState, InputDependencies, LocalProject } from '@workspace/shared'
+import { emptyDependencies, mergeDependencies } from '@workspace/shared/tasks'
 
 /** Snapshot main-owned scheduler inputs and capability pins; model output cannot remove these dependencies. */
 export const captureInputs = (task: TaskState, project: LocalProject | undefined, ids: string[], tool?: string): InputDependencies => {

@@ -1,7 +1,8 @@
-import type { IpcBridge } from '../common/ipc-contract.js'
+import { type IpcMethod, type IpcMethodsBridge, ScopeInput } from '../common/ipc-contract.js'
 import { Type, type Static } from 'typebox'
-import { ScopeInput, Revision } from '../common/local.js'
-import { JsonValueSchema } from '../common/tools.js'
+
+import { Revision } from '../common/identity.js'
+import { JsonValueSchema } from '../common/json.js'
 
 const exact = { additionalProperties: false }
 const serverName = Type.String({ minLength: 1, maxLength: 80, pattern: '\\S' })
@@ -53,43 +54,31 @@ export const McpResourceRequestSchema = Type.Union([
   Type.Object({ method: Type.Literal('resources/read'), serverName, uri: Type.String({ minLength: 1, maxLength: 8192 }) }, exact),
 ])
 export type McpResourceRequest = Static<typeof McpResourceRequestSchema>
-export const mcpInputs = {
-  settings: ScopeInput,
-  save: Type.Object(
-    {
-      ...ScopeInput.properties,
-      expectedRevision: Revision,
-      servers: Type.Array(McpServerSchema, { maxItems: 16 }),
-      secrets: Type.Record(McpSecretRefSchema, Type.Union([Type.String({ minLength: 1, maxLength: 8192 }), Type.Null()]), { maxProperties: 64 }),
-      persistence: Type.Enum(['protected', 'memory']),
-    },
-    exact,
-  ),
-  reconnect: Type.Object({ ...ScopeInput.properties, serverName }, exact),
-  resources: Type.Object({ ...ScopeInput.properties, requestId: Type.String({ minLength: 1, maxLength: 80 }), request: McpResourceRequestSchema }, exact),
-  cancel: Type.Object({ ...ScopeInput.properties, requestId: Type.String({ minLength: 1, maxLength: 80 }) }, exact),
-} as const
-export type McpInput<M extends keyof typeof mcpInputs> = Static<(typeof mcpInputs)[M]>
-export const mcpChannels = { settings: 'mcp:settings', save: 'mcp:save', reconnect: 'mcp:reconnect', resources: 'mcp:resources', cancel: 'mcp:cancel' } as const
-export const mcpMethodInputs = {
-  getMcpSettings: mcpInputs.settings,
-  saveMcpSettings: mcpInputs.save,
-  reconnectMcp: mcpInputs.reconnect,
-  requestMcpResource: mcpInputs.resources,
-  cancelMcpResource: mcpInputs.cancel,
-} as const
-export const mcpOutputs = {
-  getMcpSettings: McpSettingsSchema,
-  saveMcpSettings: McpSettingsSchema,
-  reconnectMcp: McpSettingsSchema,
-  requestMcpResource: JsonValueSchema,
-  cancelMcpResource: Type.Boolean(),
-} as const
-export const mcpMethodChannels = {
-  getMcpSettings: mcpChannels.settings,
-  saveMcpSettings: mcpChannels.save,
-  reconnectMcp: mcpChannels.reconnect,
-  requestMcpResource: mcpChannels.resources,
-  cancelMcpResource: mcpChannels.cancel,
-} as const satisfies Record<keyof typeof mcpMethodInputs, string>
-export type McpBridge = IpcBridge<typeof mcpMethodInputs, typeof mcpOutputs>
+
+export type McpInput<M extends keyof typeof mcpMethods> = Static<(typeof mcpMethods)[M]['input']>
+
+export const mcpMethods = {
+  getMcpSettings: { channel: 'mcp:settings', input: ScopeInput, output: McpSettingsSchema },
+  saveMcpSettings: {
+    channel: 'mcp:save',
+    input: Type.Object(
+      {
+        ...ScopeInput.properties,
+        expectedRevision: Revision,
+        servers: Type.Array(McpServerSchema, { maxItems: 16 }),
+        secrets: Type.Record(McpSecretRefSchema, Type.Union([Type.String({ minLength: 1, maxLength: 8192 }), Type.Null()]), { maxProperties: 64 }),
+        persistence: Type.Enum(['protected', 'memory']),
+      },
+      exact,
+    ),
+    output: McpSettingsSchema,
+  },
+  reconnectMcp: { channel: 'mcp:reconnect', input: Type.Object({ ...ScopeInput.properties, serverName }, exact), output: McpSettingsSchema },
+  requestMcpResource: {
+    channel: 'mcp:resources',
+    input: Type.Object({ ...ScopeInput.properties, requestId: Type.String({ minLength: 1, maxLength: 80 }), request: McpResourceRequestSchema }, exact),
+    output: JsonValueSchema,
+  },
+  cancelMcpResource: { channel: 'mcp:cancel', input: Type.Object({ ...ScopeInput.properties, requestId: Type.String({ minLength: 1, maxLength: 80 }) }, exact), output: Type.Boolean() },
+} as const satisfies Record<string, IpcMethod>
+export type McpBridge = IpcMethodsBridge<typeof mcpMethods>

@@ -11,12 +11,11 @@
   "scripts": {
     "build": "node scripts/build.ts",
     "dev": "node scripts/dev.ts",
-    "check-types": "tsc --noEmit && tsc -p tsconfig.tools.json",
+    "check-types": "tsc -p tsconfig.check.json",
     "lint": "eslint . --max-warnings 0",
     "test": "node --test test/*.test.ts",
     "package": "node scripts/package.ts",
     "runtime:prepare": "node scripts/prepare-primary-runtime.ts",
-    "browser:fixtures": "node scripts/browser-fixtures.ts",
     "installer": "node scripts/package.ts --installer",
     "storage-smoke": "node scripts/storage-smoke.ts",
     "test:workbench": "node scripts/workbench.ts",
@@ -27,12 +26,11 @@
     "@earendil-works/pi-agent-core": "catalog:",
     "@earendil-works/pi-ai": "catalog:",
     "@modelcontextprotocol/client": "catalog:",
-    "@workspace/contracts": "workspace:*",
+    "@vscode/ripgrep": "catalog:",
     "@workspace/shared": "workspace:*",
     "acorn": "catalog:",
     "acorn-walk": "catalog:",
     "chokidar": "catalog:",
-    "electron-store": "catalog:",
     "koffi": "catalog:",
     "node-pty": "catalog:",
     "papaparse": "catalog:",
@@ -42,7 +40,10 @@
     "typebox": "catalog:",
     "undici": "catalog:",
     "yaml": "catalog:",
-    "lru-cache": "catalog:"
+    "lru-cache": "catalog:",
+    "magic-string": "catalog:",
+    "split2": "catalog:",
+    "conf": "catalog:"
   },
   "devDependencies": {
     "@playwright/test": "catalog:",
@@ -54,6 +55,10 @@
     "electron-builder": "catalog:",
     "esbuild": "catalog:",
     "typescript": "catalog:",
-    "execa": "catalog:"
+    "execa": "catalog:",
+    "@types/split2": "catalog:",
+    "@electron/asar": "catalog:",
+    "@electron-internal/extract-zip": "catalog:",
+    "tar": "catalog:"
   }
 }

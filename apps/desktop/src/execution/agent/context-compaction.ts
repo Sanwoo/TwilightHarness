@@ -1,21 +1,25 @@
-import { randomUUID } from 'node:crypto'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import { estimateMessageTokens } from '@earendil-works/pi-ai/utils/estimate'
 import { getCurrentSystemMessage, normalizeContext, type AssistantMessage, type Message } from '@earendil-works/pi-ai'
-import { canonicalJson, resolveCompactionPolicy, type BlobRef, type CompactionEvent, type ModelRoute } from '@workspace/shared'
-import type { PiActorChange, PiActorState } from './pi-actor.ts'
-import type { PiResources } from './pi-resources.ts'
-import { committedPiTranscript, pendingPiCalls, piTranscriptSegments, restorePiTranscript } from './pi-recovery.ts'
-import { runtimeModel } from '../model/pi-model.ts'
-import { readReportedUsage } from './pi-observability.ts'
+import { estimateMessageTokens } from '@earendil-works/pi-ai/utils/estimate'
+import type { BlobRef, CompactionEvent, ModelRoute } from '@workspace/shared'
+import { canonicalJson } from '@workspace/shared/common'
+import { resolveCompactionPolicy } from '@workspace/shared/tasks'
+import { randomUUID } from 'node:crypto'
+import { projectRequestImages } from '../../resources/attachments/request-images.ts'
 import { contextImageReference } from '../../resources/context-resources.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
-import { projectRequestImages } from '../../resources/attachments/request-images.ts'
+import { runtimeModel } from '../models/pi-model.ts'
+import type { PiActorChange, PiActorState } from './pi-actor.ts'
+import { readReportedUsage } from './pi-observability.ts'
+import { committedPiTranscript, pendingPiCalls, piTranscriptSegments, restorePiTranscript } from './pi-recovery.ts'
+import type { PiResources } from './pi-resources.ts'
+
+type Resources = Pick<PiResources, 'readArtifact' | 'writeArtifact' | 'scope' | 'models' | 'runtimeKey' | 'readImageAttachment' | 'requestImageAttachment' | 'registry' | 'projectSnapshot'>
 
 export class ContextCompactionError extends LocalOperationError {}
 
 interface CompactionHost {
-  resources: PiResources
+  resources: Resources
   state: () => PiActorState
   save: (update: (state: PiActorState) => PiActorChange, beforeCommit?: () => void) => Promise<PiActorState>
   boundary: () => Promise<void>
@@ -233,7 +237,8 @@ export const createContextCompactor = (
                   ? (await import('@earendil-works/pi-ai/api/openai-responses.lazy')).openAIResponsesApi()
                   : (await import('@earendil-works/pi-ai/api/anthropic-messages.lazy')).anthropicMessagesApi()
             await boundary()
-            const key = resources.runtimeKey(resources.scope, state().projectId, summaryTarget)
+            const key = await resources.runtimeKey(resources.scope, state().projectId, summaryTarget)
+            await boundary()
             if (canonicalJson(resources.models.resolve(summaryTarget).model) !== canonicalJson(route)) throw new LocalOperationError('摘要模型配置已改变。')
             // This replay has its own validated budget; streamSimple would reprice it using historical usage.
             const projected = { ...summaryContext, messages: (await projectRequestImages(resources, state().projectId, summaryContext.messages, summaryModel, signal)) as Message[] }
@@ -247,7 +252,8 @@ export const createContextCompactor = (
               fetch: async (url, init): Promise<Response> => {
                 await boundary()
                 if (state().reservations?.find((row) => row.requestId === requestId)?.dispatchedAt !== undefined) throw new Error('Implicit summary retry refused')
-                resources.runtimeKey(resources.scope, state().projectId, summaryTarget)
+                await resources.runtimeKey(resources.scope, state().projectId, summaryTarget)
+                await boundary()
                 await save((current) => ({ ...current, reservations: current.reservations?.map((row) => (row.requestId === requestId ? { ...row, dispatchedAt: Date.now() } : row)) }), check)
                 check()
                 return fetch(url, { ...init, redirect: 'error' })

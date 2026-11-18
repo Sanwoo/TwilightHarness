@@ -1,8 +1,12 @@
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision, ScopeInput } from '../common/local.js'
-import { JsonValueSchema, ToolNameSchema } from '../common/tools.js'
-import { ApprovalPolicySchema, PermissionPresetSchema } from '../common/execution.js'
 import { ProcessLaunchSchema } from '../capabilities/process.js'
+import { ApprovalPolicySchema, PermissionPresetSchema } from './execution-settings.js'
+import { Sha256Schema } from '../common/hash.js'
+import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
+import { LocalId, Revision } from '../common/identity.js'
+import { ScopeInput } from '../common/ipc-contract.js'
+import { JsonValueSchema } from '../common/json.js'
+import { ToolNameSchema } from '../capabilities/tools.js'
 
 const exact = { additionalProperties: false }
 export const ApprovalOutcomeSchema = Type.Enum(['allowed-once', 'rejected', 'cancelled', 'unavailable'])
@@ -41,7 +45,7 @@ export const OperationApprovalSchema = Type.Object(
     toolName: ToolNameSchema,
     arguments: JsonValueSchema,
     request: OperationApprovalScopeSchema,
-    bindingHash: Type.String({ pattern: '^[a-f0-9]{64}$' }),
+    bindingHash: Sha256Schema,
     askedAt: Revision,
     decision: Type.Optional(Type.Object({ outcome: ApprovalOutcomeSchema, decidedAt: Revision }, exact)),
   },
@@ -73,7 +77,9 @@ export const SetApprovalPolicyInput = Type.Object(
 )
 export type SetApprovalPolicy = Static<typeof SetApprovalPolicyInput>
 export const operationApprovalChannels = { decide: 'operation-approval:decide', policy: 'operation-approval:policy' } as const
-export interface OperationApprovalBridge {
-  decideOperationApproval: (input: DecideOperationApproval) => Promise<OperationApproval>
-  setApprovalPolicy: (input: SetApprovalPolicy) => Promise<ApprovalPolicyFact>
-}
+export type OperationApprovalBridge = IpcMethodsBridge<typeof operationApprovalMethods>
+
+export const operationApprovalMethods = {
+  decideOperationApproval: { channel: operationApprovalChannels.decide, input: DecideOperationApprovalInput, output: OperationApprovalSchema },
+  setApprovalPolicy: { channel: operationApprovalChannels.policy, input: SetApprovalPolicyInput, output: ApprovalPolicyFactSchema },
+} as const satisfies Record<string, IpcMethod>

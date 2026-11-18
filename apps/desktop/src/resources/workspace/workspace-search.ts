@@ -1,90 +1,105 @@
-import { opendir } from 'node:fs/promises'
-import { basename, join, relative, sep } from 'node:path'
-import { createContext, Script, type Context } from 'node:vm'
-import type { WorkspaceSearchResult, WorkspaceTarget } from '@workspace/shared'
-import { ToolExecutionError } from '../../tools/tool-registry.ts'
-import { decodeWorkspaceText, probeWorkspaceFile, readWorkspaceBytes, workspaceLimits } from './workspace-fs.ts'
+import type { WorkspaceSearchOutput, WorkspaceSearchValue, WorkspaceTarget } from '@workspace/shared'
+import { parseDto } from '@workspace/shared/common'
+import { createHash } from 'node:crypto'
+import { isAbsolute, relative, sep } from 'node:path'
+import { Type } from 'typebox'
+import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
+import { formatCompleteWorkspaceSearch, workspaceSearchNeedsOutput } from './workspace-search-presentation.ts'
+import { runWorkspaceSearch } from './workspace-search-process.ts'
+import { probeWorkspaceFile } from './workspace-fs.ts'
 
-/** Only code-owned expressions enter this VM; patterns remain data and backtracking is interruptible. */
-const runSearchRegex = <T>(script: Script, context: Context, remainingMs: number): T => {
-  try {
-    return script.runInContext(context, { timeout: Math.max(1, Math.min(1000, remainingMs)) }) as T
-  } catch (error: unknown) {
-    if (error && typeof error === 'object' && 'code' in error && error.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT')
-      throw new ToolExecutionError('SEARCH_ABORTED', 'Search regex exceeded its execution budget; simplify the pattern')
-    throw error
-  }
-}
+const vcsDirectories = ['.git', '.svn', '.hg', '.bzr', '.jj', '.sl']
+const recordSchema = Type.Object({ type: Type.Optional(Type.String()), data: Type.Optional(Type.Unknown()) }, { additionalProperties: true })
+const matchSchema = Type.Object(
+  {
+    path: Type.Object({ text: Type.String() }, { additionalProperties: true }),
+    line_number: Type.Integer({ minimum: 1 }),
+    lines: Type.Union([Type.Object({ text: Type.String() }, { additionalProperties: true }), Type.Object({ bytes: Type.String() }, { additionalProperties: true })]),
+  },
+  { additionalProperties: true },
+)
 
-/** Positive glob syntax shared by file discovery and grep's single include filter; dotfiles are ordinary names. */
-const globExpression = (pattern: string): RegExp => {
-  if (!pattern.trim() || pattern.startsWith('!')) throw new ToolExecutionError('SEARCH_INVALID_PATTERN', 'Use one nonempty positive glob')
-  let expression = ''
-  let braces = 0
-  let index = 0
-  while (index < pattern.length) {
-    const char = pattern[index++]!
-    if (char === '*') {
-      if (pattern[index] === '*' && (index === 1 || pattern[index - 2] === '/') && (pattern[index + 1] === '/' || index + 1 === pattern.length)) {
-        index++
-        expression += pattern[index] === '/' ? '(?:[^/]+/)*' : '.*'
-        if (pattern[index] === '/') index++
-      } else expression += '[^/]*'
-    } else if (char === '?') expression += '[^/]'
-    else if (char === '[') {
-      const end = pattern.indexOf(']', index)
-      if (end < 0) throw new ToolExecutionError('SEARCH_INVALID_PATTERN', 'Unclosed glob character class')
-      const body = pattern.slice(index, end)
-      expression += `[${body.startsWith('!') ? `^${body.slice(1)}` : body}]`
-      index = end + 1
-    } else if (char === '{') {
-      expression += '(?:'
-      braces++
-    } else if (char === '}') {
-      if (!braces--) throw new ToolExecutionError('SEARCH_INVALID_PATTERN', 'Unbalanced glob braces')
-      expression += ')'
-    } else if (char === ',' && braces) expression += '|'
-    else if (char === '\\') {
-      const escaped = pattern[index++]
-      if (!escaped) throw new ToolExecutionError('SEARCH_INVALID_PATTERN', 'Incomplete glob escape')
-      expression += RegExp.escape(escaped)
-    } else expression += RegExp.escape(char)
-  }
-  if (braces) throw new ToolExecutionError('SEARCH_INVALID_PATTERN', 'Unbalanced glob braces')
-  try {
-    return new RegExp(`^${expression}$`, 'u')
-  } catch {
-    throw new ToolExecutionError('SEARCH_INVALID_PATTERN', 'Invalid glob pattern')
-  }
-}
+export const parseWorkspaceSearchMatches = (stdout: string): { path: string; line: number; text: string }[] =>
+  stdout.split('\n').flatMap((line) => {
+    if (!line) return []
+    try {
+      const record = parseDto(recordSchema, JSON.parse(line) as unknown)
+      if (record.type !== 'match') return []
+      const data = parseDto(matchSchema, record.data)
+      return [{ path: data.path.text, line: data.line_number, text: 'text' in data.lines ? data.lines.text.replace(/\r?\n$/u, '') : '(line is not valid UTF-8)' }]
+    } catch (error) {
+      throw new ToolExecutionError('SEARCH_FAILED', `Malformed ripgrep JSON result: ${String(error)}`)
+    }
+  })
 
+/** Match against the Session cwd and pass an explicit search target unchanged, just as the installed DSH search tools do. */
 export const searchWorkspace = async (
   name: 'glob' | 'grep',
-  input: { pattern: string; include?: string },
+  input: { pattern: string; path?: string; include?: string },
   cwd: string,
   root: WorkspaceTarget,
-  resolve: (path: string) => WorkspaceTarget,
+  target: (path: string) => WorkspaceTarget,
   check: (target: WorkspaceTarget) => void,
   signal: AbortSignal,
-): Promise<WorkspaceSearchResult> => {
-  const include = input.include ?? ''
-  if (include && (!include.trim() || include.startsWith('!') || include.includes(','))) throw new ToolExecutionError('SEARCH_INVALID_PATTERN', 'include must be one positive glob, not a list')
-  const glob = name === 'glob' ? globExpression(input.pattern) : include ? globExpression(include) : null
-  if (name === 'grep') {
-    try {
-      new RegExp(input.pattern, 'u')
-    } catch {
-      throw new ToolExecutionError('SEARCH_INVALID_PATTERN', 'Invalid UTF-8 line regular expression')
+  spill?: (suggestedName: string, content: string) => Promise<WorkspaceSearchOutput>,
+): Promise<WorkspaceSearchValue> => {
+  if (name === 'glob' ? !input.pattern.trim() : !input.pattern.length) throw new ToolExecutionError('SEARCH_INVALID_PATTERN', 'pattern must be a nonempty string')
+  if (input.path !== undefined && !input.path.trim()) throw new ToolExecutionError('SEARCH_INVALID_PATTERN', 'path must be nonblank when given')
+  const include = input.include || undefined
+  if (name === 'grep' && include !== undefined) {
+    if (!include.trim() || include.startsWith('!')) throw new ToolExecutionError('SEARCH_INVALID_PATTERN', 'include must be one nonempty positive glob')
+    let braces = 0
+    for (const char of include) {
+      if (char === '{') braces++
+      else if (char === '}') braces = Math.max(0, braces - 1)
+      else if (char === ',' && !braces) throw new ToolExecutionError('SEARCH_INVALID_PATTERN', 'include must be one glob, not a comma-separated list; use {a,b} alternation')
     }
   }
-  const context = createContext({ source: glob?.source, pattern: name === 'grep' ? input.pattern : '', paths: [], text: '' })
-  new Script('const glob = source === undefined ? null : new RegExp(source, "u"); const regex = new RegExp(pattern, "u");').runInContext(context, { timeout: 1000 })
-  const matchPathScript = new Script('paths.map(path => glob.test(path))')
-  const matchLinesScript = new Script(
-    '(() => { let total = 0; const matches = []; const lines = text.split(/\\r?\\n/u); if (lines.at(-1) === "") lines.pop(); for (let i = 0; i < lines.length; i++) { if (!regex.test(lines[i])) continue; total++; if (matches.length < 250) matches.push({line: i + 1, text: lines[i].slice(0, 2001)}); } return {total, matches}; })()',
-  )
-  const started = Date.now()
-  const result: WorkspaceSearchResult = {
+  const pruning: string[] = []
+  if (name === 'glob' && input.path === undefined) {
+    const directories = input.pattern.split('/').slice(0, -1)
+    if (directories.length && directories.every((part) => /^[\w .-]+$/u.test(part) && part !== '.' && part !== '..' && !vcsDirectories.includes(part))) {
+      const directoryGlob = `--glob={${[...new Set(directories)].join(',')}}/`
+      if (directoryGlob.length + 12 <= 8192) pruning.push('--glob=!**', directoryGlob)
+    }
+  }
+  const args =
+    name === 'glob'
+      ? [
+          '--files',
+          ...pruning,
+          `--glob=${input.pattern}`,
+          '--sort=modified',
+          '--no-ignore',
+          '--hidden',
+          ...vcsDirectories.flatMap((directory) => [`--glob=!**/${directory}`, `--glob=!**/${directory}/**`]),
+        ]
+      : ['--json', `--regexp=${input.pattern}`, ...(include ? [`--glob=${include}`] : [])]
+  if (input.path !== undefined) args.push('--', input.path)
+  const authorize = (): void => {
+    check(root)
+    const stat = probeWorkspaceFile(root.path)
+    if (!stat) throw new ToolExecutionError('FS_NOT_FOUND', `Search target not found: ${root.path}`)
+    if (!stat.isFile() && !stat.isDirectory()) throw new ToolExecutionError('FS_NOT_REGULAR_FILE', 'Search target must be a regular file or directory')
+  }
+  authorize()
+  const run = await runWorkspaceSearch(args, cwd, signal, authorize)
+  check(root)
+  const displayPath = (path: string): string => {
+    if (!isAbsolute(path)) return path
+    const part = relative(cwd, path)
+    return part === '..' || part.startsWith(`..${sep}`) ? path : part || '.'
+  }
+  const targets = new Map<string, WorkspaceTarget>()
+  const checked = (path: string): WorkspaceTarget => {
+    const cached = targets.get(path)
+    if (cached) return cached
+    const file = target(isAbsolute(path) ? path : `${cwd}${sep}${path}`)
+    check(file)
+    targets.set(path, file)
+    return file
+  }
+  const result: WorkspaceSearchValue = {
     cwd,
     root: root.path,
     files: [],
@@ -93,109 +108,31 @@ export const searchWorkspace = async (
     limit: name === 'glob' ? 100 : 250,
     truncated: false,
     incomplete: false,
-    skipped: 0,
-    visited: 0,
     limits: [],
+    contentHash: '',
   }
-  const files: { path: string; target: WorkspaceTarget; modified: bigint }[] = []
-  let bytesRead = 0
-  let outputBytes = 0
-  const bounded = (reason: string): void => {
-    result.incomplete = true
-    if (!result.limits.includes(reason)) result.limits.push(reason)
+  if (!run.noMatches) {
+    if (name === 'glob')
+      result.files = run.stdout
+        .split('\n')
+        .filter(Boolean)
+        .map((path) => ({ path: displayPath(path), target: checked(path) }))
+    else result.matches = parseWorkspaceSearchMatches(run.stdout).map((match) => ({ ...match, path: displayPath(match.path), target: checked(match.path), truncated: false }))
   }
-  const withinBudget = (): boolean => {
-    signal.throwIfAborted()
-    if (Date.now() - started >= workspaceLimits.searchMs) bounded('30 second search budget reached')
-    if (result.visited >= workspaceLimits.searchEntries) bounded('10000 entry search budget reached')
-    return !result.limits.some((reason) => reason.includes('search budget'))
-  }
-  const visit = async (target: WorkspaceTarget, matched?: boolean): Promise<void> => {
-    if (!withinBudget()) return
-    check(target)
-    const stat = probeWorkspaceFile(target.path)
-    if (!stat) throw new ToolExecutionError('FS_NOT_FOUND', `Search target not found: ${target.path}`)
-    if (stat.isDirectory()) {
-      const directory = await opendir(target.path)
-      const children: (WorkspaceTarget | undefined)[] = []
-      for await (const entry of directory) {
-        if (!withinBudget()) break
-        children.push(['.git', '.hg', '.svn', '.bzr'].includes(entry.name) || entry.isSymbolicLink() ? undefined : resolve(join(target.path, entry.name)))
-        if (children.length === 64) await visitChildren(children.splice(0))
-      }
-      if (children.length && withinBudget()) await visitChildren(children)
-      return
-    }
-    if (!stat.isFile()) {
-      result.skipped++
-      return
-    }
-    const path = relative(cwd, target.path).split(sep).join('/') || basename(target.path)
-    if (glob && !(matched ?? matchPaths([target])[0])) return
-    if (name === 'glob') {
-      result.total++
-      files.push({ path, target, modified: stat.mtimeNs })
-      return
-    }
-    if (stat.size > BigInt(workspaceLimits.fileBytes) || bytesRead + Number(stat.size) > workspaceLimits.searchBytes) {
-      result.skipped++
-      bounded('10 MB per file / 20 MB content search limit; narrow path or include')
-      return
-    }
-    let text: string
+  result.total = name === 'glob' ? result.files.length : result.matches.length
+  result.contentHash = createHash('sha256')
+    .update(JSON.stringify([result.files.map((file) => file.path), result.matches.map((match) => [match.path, match.line, match.text])]))
+    .digest('hex')
+  if (spill && workspaceSearchNeedsOutput(result)) {
     try {
-      const read = readWorkspaceBytes(target, () => check(target))
-      bytesRead += read.bytes.length
-      text = decodeWorkspaceText(read.bytes, target.path)
-    } catch (error: unknown) {
-      if (!(error instanceof ToolExecutionError) || error.code !== 'FS_NOT_TEXT') throw error
-      result.skipped++
-      return
-    }
-    // VM timeout bounds regex backtracking without executing any model-provided JavaScript.
-    context.text = text
-    const found = runSearchRegex<{ total: number; matches: { line: number; text: string }[] }>(matchLinesScript, context, workspaceLimits.searchMs - (Date.now() - started))
-    context.text = ''
-    result.total += found.total
-    for (const match of found.matches) {
-      if (result.matches.length >= result.limit) break
-      let text = match.text
-      while (Buffer.byteLength(text) > 2000) text = text.slice(0, -1)
-      if (/[\uD800-\uDBFF]/u.test(text.at(-1) ?? '')) text = text.slice(0, -1)
-      const bytes = Buffer.byteLength(path) + Buffer.byteLength(text) + 32
-      if (outputBytes + bytes > workspaceLimits.readBytes) {
-        result.truncated = true
-        break
-      }
-      outputBytes += bytes
-      result.matches.push({ path, target, line: match.line, text, truncated: text.length < match.text.length })
+      result.fullOutput = await spill(`${name}-results.txt`, formatCompleteWorkspaceSearch(result))
+    } catch (error) {
+      if (error instanceof ToolExecutionError && ['FS_ACCESS_DENIED', 'SEARCH_ABORTED'].includes(error.code)) throw error
+      // A recovery-file failure cannot erase a completed search or replace its complete program value.
+      console.warn('Search recovery output could not be saved:', error)
     }
   }
-  const matchPaths = (targets: (WorkspaceTarget | undefined)[]): boolean[] => {
-    context.paths = targets.map((target) =>
-      !target ? '' : (name === 'glob' ? input.pattern : include).includes('/') ? relative(root.path, target.path).split(sep).join('/') || basename(target.path) : basename(target.path),
-    )
-    return runSearchRegex<boolean[]>(matchPathScript, context, workspaceLimits.searchMs - (Date.now() - started))
-  }
-  /** Amortize VM timeout setup over a bounded directory batch; every target still rechecks authority. */
-  const visitChildren = async (targets: (WorkspaceTarget | undefined)[]): Promise<void> => {
-    const matches = glob ? matchPaths(targets) : undefined
-    for (const [index, target] of targets.entries()) {
-      if (!withinBudget()) break
-      result.visited++
-      if (target) await visit(target, matches?.[index])
-    }
-  }
-  await visit(root)
-  if (name === 'glob') {
-    for (const file of files.sort((a, b) => (a.modified === b.modified ? a.path.localeCompare(b.path) : a.modified > b.modified ? -1 : 1))) {
-      const bytes = Buffer.byteLength(file.path)
-      if (result.files.length >= result.limit || outputBytes + bytes > workspaceLimits.readBytes) break
-      outputBytes += bytes
-      result.files.push({ path: file.path, target: file.target })
-    }
-  }
-  result.truncated ||= result.total > (name === 'glob' ? result.files.length : result.matches.length)
-  if (result.truncated) result.limits.push('Inline output capped; complete results are not stored. Narrow the search.')
+  if (signal.aborted) throw new ToolExecutionError('SEARCH_ABORTED', 'Search aborted by its caller')
+  check(root)
   return result
 }

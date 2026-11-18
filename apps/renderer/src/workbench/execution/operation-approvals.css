@@ -1,0 +1,56 @@
+.operation-approvals {
+  display: grid;
+  gap: 12px;
+  margin-block: 16px;
+  min-width: 0;
+}
+.operation-approval-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  overflow-wrap: anywhere;
+}
+.operation-approval-card h4 {
+  font-weight: 500;
+}
+.operation-approval-card dl {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr);
+  gap: 8px 12px;
+  font-size: 14px;
+}
+.operation-approval-card dt,
+.operation-approval-attribution {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.operation-approval-card pre {
+  max-height: 16rem;
+  overflow: auto;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  line-height: 20px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+}
+.operation-approvals details > .operation-approval-card {
+  margin-top: 12px;
+}
+.operation-approvals > details > ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.operation-approvals summary {
+  cursor: pointer;
+  font-size: 13px;
+}

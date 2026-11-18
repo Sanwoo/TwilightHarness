@@ -3,11 +3,16 @@ import { Textarea } from '@workspace/ui/components/textarea'
 import { Checkbox } from '@workspace/ui/components/checkbox'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
 import { ExecutionSettings } from './execution-settings.tsx'
-import { PluginSettings } from '../plugins/plugin-runtime.tsx'
+import { PluginCatalogStatus, PluginSettings } from '../plugins/plugin-runtime.tsx'
 import { useState, type ReactElement } from 'react'
 import { Button } from '@workspace/ui/components/button'
-import type { LocalProject, LocalSnapshot } from '@workspace/contracts'
+import type { LocalProject, LocalSnapshot } from '@workspace/shared'
 import { refreshLocalView, runLocal, useLocalView } from '../app/local-state.ts'
+import { createSessionDraft } from '../app/session-draft.ts'
+import { localQueries, localQueryKey, useLocalQuery } from '../app/query-client.ts'
+
+const projectNames = createSessionDraft<{ name: string }>()
+const projectDrafts = createSessionDraft<{ text: string; draftId: string | null }>()
 
 /** Present local projects, native directory grants, immutable files and device-local settings. */
 export const LocalResourcesSettings = (): ReactElement => {
@@ -18,9 +23,12 @@ export const LocalResourcesSettings = (): ReactElement => {
 /** Recreate component input state on every scope transition, including unsubmitted project names. */
 const ScopedLocalResourcesSettings = (): ReactElement => {
   const { snapshot, busy, error } = useLocalView()
-  const [name, setName] = useState('')
+  const nameDraft = projectNames.useDraft(snapshot, 'new', { name: '' })
+  const { name } = nameDraft.value
+  const setName = (name: string): void => nameDraft.change({ name })
   return (
-    <section aria-label="本地资源" className="space-y-5 rounded-xl border p-6">
+    <section aria-label="本地资源" className="settings-section">
+      <PluginCatalogStatus />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-medium">本地资源与设置</h2>
         <Button
@@ -36,24 +44,26 @@ const ScopedLocalResourcesSettings = (): ReactElement => {
       {snapshot ? (
         <>
           <form
-            className="flex flex-wrap gap-3"
+            className="settings-inline-form"
             onSubmit={(event): void => {
               event.preventDefault()
               void runLocal(async (): Promise<LocalSnapshot> =>
                 window.harness!.createLocalProject({ scopeId: snapshot.scopeId, generation: snapshot.generation, expectedRevision: snapshot.revision, name }),
               ).then((saved): void => {
-                if (saved) setName((current): string => (current === name ? '' : current))
+                if (saved) nameDraft.reset(nameDraft.value)
               })
             }}
           >
             <Input aria-label="本地项目名称" value={name} maxLength={80} required onChange={(event): void => setName(event.target.value)} className="min-w-0 flex-1" />
             <Button disabled={busy}>创建本地项目</Button>
           </form>
-          <ExecutionSettings key={`execution:${snapshot.scopeId}:${snapshot.generation}`} snapshot={snapshot} busy={busy} />
-          <PluginSettings />
           {snapshot.projects.map((project: LocalProject): ReactElement => (
-            <ProjectResources key={`${snapshot.scopeId}:${project.id}`} project={project} snapshot={snapshot} busy={busy} />
+            <ProjectDisclosure key={`${snapshot.scopeId}:${snapshot.generation}:${project.id}`} project={project} snapshot={snapshot} busy={busy} />
           ))}
+          <div className="settings-subsections">
+            <ExecutionSettings key={`execution:${snapshot.scopeId}:${snapshot.generation}`} snapshot={snapshot} busy={busy} />
+            <PluginSettings />
+          </div>
           <Button
             disabled={busy}
             onClick={(): void => {
@@ -64,7 +74,7 @@ const ScopedLocalResourcesSettings = (): ReactElement => {
           </Button>
         </>
       ) : (
-        <p className="text-sm">正在读取本机工作区。</p>
+        <p className="text-sm">{!window.harness ? '在桌面应用中管理本地资源。' : error ? '工作区不可用。' : '正在读取本机工作区。'}</p>
       )}
       {error ? (
         <p role="alert" className="text-destructive text-sm break-words">
@@ -78,14 +88,35 @@ const ScopedLocalResourcesSettings = (): ReactElement => {
   )
 }
 
+interface ProjectResourceProps {
+  project: LocalProject
+  snapshot: LocalSnapshot
+  busy: boolean
+}
+const ProjectDisclosure = (props: ProjectResourceProps): ReactElement => {
+  const [open, setOpen] = useState(false)
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>{props.project.name}</summary>
+      {open ? <ProjectResources {...props} /> : null}
+    </details>
+  )
+}
+
 /** Edit an owned project using opaque IDs and the last acknowledged revision. */
-const ProjectResources = ({ project, snapshot, busy }: { project: LocalProject; snapshot: LocalSnapshot; busy: boolean }): ReactElement => {
-  const [draft, setDraft] = useState('')
+const ProjectResources = ({ project, snapshot, busy }: ProjectResourceProps): ReactElement => {
+  const scope = { scopeId: snapshot.scopeId, generation: snapshot.generation }
+  const reading = useLocalQuery({
+    queryKey: localQueryKey('project-draft', scope, project.id, project.draftId),
+    enabled: !!window.harness,
+    read: () => window.harness!.loadDraft({ ...scope, projectId: project.id }),
+  })
+  const draft = projectDrafts.useDraft(scope, project.id, { text: reading.data?.text ?? '', draftId: reading.data?.draftId ?? project.draftId })
+  const conflict = draft.edited && draft.value.draftId !== project.draftId
   const context = { scopeId: snapshot.scopeId, generation: snapshot.generation, expectedRevision: snapshot.revision, projectId: project.id }
   return (
-    <article className="space-y-4 rounded-lg border p-4">
+    <article className="flex min-w-0 flex-col gap-4 rounded-xl border p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="font-medium">{project.name}</h3>
         <Button
           disabled={busy}
           onClick={(): void => {
@@ -141,26 +172,70 @@ const ProjectResources = ({ project, snapshot, busy }: { project: LocalProject; 
           </Button>
         </div>
       ))}
-      <ul className="space-y-2 text-sm">
+      <ul className="flex flex-col gap-2 text-sm">
         {project.files.map((file): ReactElement => (
           <li key={file.id} className="break-words">
-            {file.name} · {file.bytes.toLocaleString()} 字节 · v{file.version} · {file.readable ? '本机不可变快照' : '访问已关闭'}
-            <span className="text-muted-foreground block text-xs">SHA-256 {file.hash}</span>
+            {file.name} · {file.bytes.toLocaleString()} 字节 · {file.readable ? '本机不可变快照' : '访问已关闭'}
+            <details className="text-muted-foreground text-xs">
+              <summary>文件校验信息</summary>
+              <p className="break-all">
+                v{file.version} · SHA-256 {file.hash}
+              </p>
+            </details>
           </li>
         ))}
       </ul>
       <Field>
         <FieldLabel htmlFor={`draft-${project.id}`}>项目草稿{project.draftId ? '（已有已保存版本）' : ''}</FieldLabel>
-        <Textarea id={`draft-${project.id}`} aria-label={`${project.name}草稿`} value={draft} maxLength={1000000} onChange={(event): void => setDraft(event.target.value)} className="min-h-24" />
+        <Textarea
+          id={`draft-${project.id}`}
+          aria-label={`${project.name}草稿`}
+          value={draft.value.text}
+          disabled={!reading.data || busy}
+          maxLength={1000000}
+          onChange={(event): void => draft.change({ text: event.target.value })}
+          className="min-h-24"
+        />
       </Field>
+      {reading.isError ? <p role="alert">草稿读取失败，输入已保留。</p> : !reading.data ? <p role="status">正在读取草稿…</p> : null}
+      {conflict ? (
+        <div className="flex flex-wrap items-center gap-2" role="status">
+          <p>已保存版本发生变化，当前修改已保留。</p>
+          <Button variant="outline" disabled={!reading.data} onClick={() => draft.reset()}>
+            载入最新内容
+          </Button>
+          <Button variant="outline" disabled={!reading.data} onClick={() => draft.change({ draftId: project.draftId })}>
+            保留修改并采用最新版本
+          </Button>
+        </div>
+      ) : null}
       <Button
-        disabled={busy}
+        disabled={busy || !reading.data || conflict || draft.value.text === reading.data.text}
         onClick={(): void => {
-          void runLocal(async (): Promise<LocalSnapshot> => window.harness!.saveDraft({ ...context, text: draft }))
+          const submitted = draft.value
+          void runLocal(async (): Promise<LocalSnapshot> => {
+            const next = await window.harness!.saveDraft({ ...context, text: submitted.text })
+            const draftId = next.projects.find((row) => row.id === project.id)!.draftId
+            localQueries.setQueryData(localQueryKey('project-draft', scope, project.id, draftId), { revision: next.revision, draftId, text: submitted.text })
+            return next
+          }).then((saved): void => {
+            if (saved) draft.reset(submitted)
+          })
         }}
       >
         保存草稿
       </Button>
+      {reading.isError ? (
+        <Button
+          variant="outline"
+          disabled={reading.isFetching}
+          onClick={() => {
+            void reading.refetch()
+          }}
+        >
+          {reading.isFetching ? '正在读取…' : '重新读取草稿'}
+        </Button>
+      ) : null}
     </article>
   )
 }

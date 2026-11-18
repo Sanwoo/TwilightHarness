@@ -1,20 +1,31 @@
-import { openSessionTaskStore, hydrateSessionTask, PersistedTaskSchema } from './session-task-store.ts'
-import { Type } from 'typebox'
+import { parseDto } from '@workspace/shared/common'
+import { type LocalCommitInput, type LocalNotice, type LocalScopeInput } from '@workspace/shared/shell'
+import { type WorkbenchSnapshot } from '@workspace/shared/resources'
+import { TaskStateSchema, taskTerminal, type BlobRef, type TaskControlState, type TaskState } from '@workspace/shared/tasks'
 import { randomUUID } from 'node:crypto'
-import type { SessionJournal } from './session-journal.ts'
 import { join } from 'node:path'
-import { parseDto, taskTerminal, type LocalScopeInput, type LocalCommitInput, type LocalNotice, type TaskControlState, type BlobRef } from '@workspace/shared'
+import { Type } from 'typebox'
+import { type LocalIdentity } from '../app/profile.ts'
+import { validateTaskState } from '../execution/control/task-validation.ts'
 import type { DurableStore } from '../storage/durable-store.ts'
 import { RevisionConflict } from '../storage/local-error.ts'
-import { TaskStateSchema, type TaskState, type ProjectState } from '../storage/local-schema.ts'
-import { validateTaskState } from '../execution/control/task-validation.ts'
-import { hasUnknownPiEffects } from '../execution/agent/pi-recovery.ts'
-import type { ProfileResources, LocalIdentity } from '../app/profile-services.ts'
+import { type ProjectState } from '../storage/profile-storage-schema.ts'
+import type { SessionJournal } from './session-journal.ts'
+import { openSessionTaskStore } from './session-task-store.ts'
 
-type TaskApi = Pick<
-  ProfileResources,
-  'openTask' | 'createTurnTask' | 'readTaskVersion' | 'readTaskPrefix' | 'taskBoundary' | 'listTasks' | 'taskSummaries' | 'findTask' | 'updateTask' | 'createTask' | 'readTask' | 'resumeTask'
->
+export interface TaskApi {
+  createTurnTask: (candidate: TaskState) => Promise<TaskState>
+  openTask: (id: string) => Promise<TaskState>
+  readTaskVersion: (id: string, version: number) => TaskState
+  taskBoundary: (id: string, version: number, revision: number) => number
+  listTasks: () => TaskState[]
+  taskSummaries: () => WorkbenchSnapshot['localTasks']
+  findTask: (id: string) => TaskState | undefined
+  updateTask: (id: string, update: (state: TaskState) => TaskState, beforeCommit?: () => void) => Promise<TaskState>
+  createTask: (input: LocalCommitInput & { projectId: string; control?: TaskControlState; taskId?: string }) => Promise<TaskState>
+  readTask: (id: string) => TaskState
+}
+
 interface Options {
   directory: string
   journal: SessionJournal
@@ -103,21 +114,6 @@ export const openTaskCheckpoints = async (options: Options): Promise<TaskCheckpo
           failure: task.failure,
         }))
     const api: TaskApi = {
-      readTaskPrefix: (id, version, boundary) => {
-        guard(scope)
-        const entry = journal.entry(`task:${id}/${version}`)
-        if (!entry) throw new Error('Fork source unavailable')
-        const events = journal.events(entry.session)
-        const resolved = boundary ?? events.at(-1)?.seq
-        if (resolved === undefined || !Number.isSafeInteger(resolved) || resolved < 0 || events[resolved]?.seq !== resolved) throw new Error('Invalid fork boundary')
-        const prefix = events.slice(0, resolved + 1)
-        const record = prefix.findLast((event) => event.key === entry.key)
-        if (!record) throw new Error('Task does not exist at fork boundary')
-        const value = journal.read(entry, (value) => parseDto(PersistedTaskSchema, value), record.revision)
-        const task = hydrateSessionTask(journal, value, validateTask)
-        const head = prefix.findLast((event) => event.key.startsWith('task:') && event.revision === 1)!
-        return { task, boundary: resolved, time: events[resolved]!.time, inheritedEventCount: resolved + 1, headTaskKey: head.key }
-      },
       taskBoundary: (id, version, revision) => {
         guard(scope)
         const entry = journal.entry(`task:${id}/${version}`)
@@ -125,12 +121,7 @@ export const openTaskCheckpoints = async (options: Options): Promise<TaskCheckpo
         if (!event) throw new Error('Task revision has no committed boundary')
         return event.seq
       },
-      openTask: async (id): Promise<TaskState> => {
-        guard(scope)
-        const store = tasks.get(id)
-        if (!store) throw new Error('Unknown task')
-        return store.read()
-      },
+      openTask: async (id): Promise<TaskState> => api.readTask(id),
       /** Read a pinned historical version for context; never substitute a different task version. */
       readTaskVersion: (id, version): TaskState => {
         guard(scope)
@@ -258,27 +249,6 @@ export const openTaskCheckpoints = async (options: Options): Promise<TaskCheckpo
         const task = tasks.get(id)
         if (!task) throw new Error('Unknown task')
         return task.read()
-      },
-      /** Explicitly resume a previous generation only after its original account authenticates. */
-      resumeTask: async (input: LocalScopeInput, id: string): Promise<TaskState> => {
-        guard(input)
-        const task = tasks.get(id)
-        if (!task) throw new Error('Unknown task')
-        return task.commit(
-          task.revision(),
-          (): void => guard(input),
-          (state: TaskState): TaskState => {
-            if (state.owner_device_id !== identity.deviceId || taskTerminal(state.phase)) throw new Error('Original owner required; terminal tasks cannot retry')
-            return {
-              ...state,
-              children: state.children.map((child) => (child.phase === 'running' ? { ...child, phase: 'paused' as const } : child)),
-              revision: state.revision + 1,
-              attempt: state.attempt + 1,
-              generation: scope.generation,
-              phase: hasUnknownPiEffects(state) ? 'requires_review' : 'paused',
-            }
-          },
-        )
       },
     }
     return {

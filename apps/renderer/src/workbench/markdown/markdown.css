@@ -1,0 +1,198 @@
+.markdown-preview {
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
+}
+.markdown-preview p {
+  margin: 12px 0;
+}
+.markdown-preview :is(h1, h2, h3, h4) {
+  font-weight: 500;
+  margin: 24px 0 12px;
+}
+.markdown-preview h1 {
+  font-size: 24px;
+  line-height: 32px;
+}
+.markdown-preview h2 {
+  font-size: 20px;
+  line-height: 28px;
+}
+.markdown-preview :is(h3, h4) {
+  font-size: 16px;
+  line-height: 24px;
+}
+.markdown-preview > :first-child {
+  margin-top: 0;
+}
+.markdown-preview > :last-child {
+  margin-bottom: 0;
+}
+.markdown-preview :is(ul, ol) {
+  margin-block: 12px;
+}
+.markdown-preview li + li {
+  margin-top: 4px;
+}
+.markdown-preview li > :is(ul, ol) {
+  margin-block: 8px;
+}
+.markdown-preview ul {
+  list-style: disc;
+  padding-left: 20px;
+}
+.markdown-preview ol {
+  list-style: decimal;
+  padding-left: 20px;
+}
+.markdown-preview blockquote {
+  margin-block: 16px;
+  border-left: 2px solid var(--border);
+  padding-left: 16px;
+  color: var(--muted-foreground);
+}
+.markdown-preview .contains-task-list {
+  list-style: none;
+}
+.markdown-preview input[type='checkbox'] {
+  margin-right: 6px;
+  accent-color: var(--primary);
+}
+.markdown-table,
+.markdown-code pre,
+.markdown-math {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.markdown-table {
+  margin: 12px 0;
+}
+.markdown-table table {
+  border-collapse: collapse;
+  min-width: 100%;
+  width: max-content;
+  max-width: none;
+  font-size: 0.95em;
+}
+.markdown-table :is(th, td) {
+  border: 1px solid var(--border);
+  padding: 8px 12px;
+  max-width: 32rem;
+  overflow-wrap: anywhere;
+}
+.markdown-table th {
+  background: var(--muted);
+  font-weight: 500;
+}
+.markdown-code {
+  margin: 12px 0;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  overflow: hidden;
+}
+.markdown-code-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--muted);
+}
+.markdown-code-language {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+}
+.code-copy {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 12px;
+}
+.code-copy button {
+  min-width: 80px;
+}
+.markdown-code pre {
+  margin: 0;
+  padding: 16px;
+  white-space: pre;
+  tab-size: 2;
+  font-size: 13px;
+  line-height: 20px;
+  font-family: var(--font-mono);
+}
+.markdown-code[data-code-wrap='true'] pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.markdown-math {
+  display: inline-block;
+  vertical-align: middle;
+  overflow-y: hidden;
+}
+.markdown-math-display {
+  display: block;
+  margin: 12px 0;
+  padding: 4px;
+}
+.markdown-math-display > code {
+  display: block;
+  white-space: pre;
+}
+.markdown-math .katex-display {
+  margin: 0;
+  padding: 4px 0;
+}
+.markdown-math .katex-error {
+  color: var(--destructive) !important;
+}
+.markdown-link {
+  display: inline;
+  height: auto;
+  max-width: 100%;
+  padding: 0;
+  white-space: normal;
+  text-align: inherit;
+  vertical-align: baseline;
+}
+.markdown-navigation-error {
+  display: block;
+  color: var(--destructive);
+  font-size: 12px;
+}
+.markdown-image {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.markdown-image img {
+  max-width: 100%;
+  max-height: 360px;
+  object-fit: contain;
+}
+.markdown-preview :is(pre, .markdown-table, .markdown-math):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.markdown-code :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal) {
+  color: var(--syntax-keyword);
+  font-weight: 500;
+}
+.markdown-code :is(.hljs-string, .hljs-regexp, .hljs-attr) {
+  color: var(--syntax-string);
+}
+.markdown-code :is(.hljs-number, .hljs-built_in, .hljs-title) {
+  color: var(--syntax-value);
+}
+.markdown-code :is(.hljs-comment, .hljs-quote) {
+  color: var(--muted-foreground);
+}

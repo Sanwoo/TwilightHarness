@@ -1,5 +1,7 @@
 import { Type, type Static } from 'typebox'
-import { ScopeInput, LocalId } from '../common/local.js'
+import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
+import { LocalId } from '../common/identity.js'
+import { ScopeInput } from '../common/ipc-contract.js'
 
 const exact = { additionalProperties: false }
 const path = Type.String({ minLength: 1, maxLength: 32768 })
@@ -26,8 +28,10 @@ export type WorktreeView = Static<typeof WorktreeViewSchema>
 export const WorktreeInput = Type.Object({ ...ScopeInput.properties, projectId: LocalId, conversationId: LocalId, action: Type.Enum(['inspect', 'restore', 'leave', 'enter']) }, exact)
 export type WorktreeRequest = Static<typeof WorktreeInput>
 export const worktreeChannel = 'harness:session:worktree'
-export interface WorktreeBridge {
-  sessionWorktree: (input: WorktreeRequest) => Promise<WorktreeView>
-}
+export type WorktreeBridge = IpcMethodsBridge<typeof worktreeMethods>
 export const worktreeToolSchemas = { create_worktree: CreateWorktreeSchema, restore_worktree: Type.Object({}, exact), enter_worktree: Type.Object({}, exact) }
 export type WorktreeToolName = keyof typeof worktreeToolSchemas
+
+export const worktreeMethods = {
+  sessionWorktree: { channel: worktreeChannel, input: WorktreeInput, output: WorktreeViewSchema },
+} as const satisfies Record<string, IpcMethod>

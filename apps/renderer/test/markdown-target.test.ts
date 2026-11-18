@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { markdownTarget } from '../src/markdown/markdown-target.ts'
+import { markdownTarget } from '../src/workbench/markdown/markdown-target.ts'
 
 test('Markdown destinations allow web and resource links but reject scripts, paths and credentials', (): void => {
   for (const url of ['javascript:alert(1)', 'file:///etc/passwd', '%2e%2e%2fsecret.md', 'https://user:password@example.com']) assert.equal(markdownTarget(url), null, url)

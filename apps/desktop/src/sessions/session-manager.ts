@@ -1,25 +1,14 @@
+import type { CreateSessionRequest, ForkSessionRequest, LocalScopeInput, ManageSessionRequest, SessionDirectory, SessionEntry, SessionListRequest, SessionMetadata, TaskState } from '@workspace/shared'
+import { canonicalJson, parseDto } from '@workspace/shared/common'
+import { sortSessions } from '@workspace/shared/sessions'
 import { randomUUID } from 'node:crypto'
-import {
-  canonicalJson,
-  parseDto,
-  sortSessions,
-  type SessionMetadata,
-  type SessionDirectory,
-  type SessionEntry,
-  type SessionListRequest,
-  type ManageSessionRequest,
-  type ForkSessionRequest,
-  type CreateSessionRequest,
-  type TaskState,
-  type LocalScopeInput,
-} from '@workspace/shared'
-import type { ConversationIdentity } from './conversation-store.ts'
-import type { ProfileResources } from '../app/profile-services.ts'
+import type { ProfileResources } from '../app/profile-resources.ts'
 import { hasUnknownPiEffects } from '../execution/agent/pi-recovery.ts'
-import { buildForkSeed } from './session-fork.ts'
-import { ForkSeedSchema } from './history-pin.ts'
-import { verifyConversationHistory } from '../execution/control/conversation-execution.ts'
 import { verifyPiInputs } from '../execution/agent/pi-verifier.ts'
+import { verifyConversationHistory } from '../execution/control/conversation-execution.ts'
+import type { ConversationIdentity } from './conversation-store.ts'
+import { ForkSeedSchema } from './history-pin.ts'
+import { buildForkSeed } from './session-fork.ts'
 
 export type SessionDirectoryResources = Pick<ProfileResources, 'scope' | 'projectSnapshot' | 'readArtifact' | 'findTask' | 'taskSummaries' | 'conversations'>
 
@@ -56,7 +45,7 @@ const execution = (
   const task = index ? index.tasks.get(taskId) : resources.taskSummaries().find((row) => row.taskId === taskId)
   const phase = task?.phase
   const draft = !!conversation && !task
-  const blank = draft && !metadata.source && !resources.conversations.find(metadata.rootTaskId)?.turns.length
+  const blank = draft && !metadata.source && !resources.conversations.findById(metadata.id)?.turns.length
   const version = task?.version ?? 0
   const completion = phase === 'completed' ? `${taskId}:${version}:${task?.attempt ?? 0}` : ''
   const labels: Record<string, string> = { ready: '准备就绪', running: '执行中', waiting: '等待用户', paused: '已暂停', completed: '已完成', cancelled: '已停止', requires_review: '需要核验' }
@@ -117,7 +106,7 @@ const assertArchivable = (resources: ProfileResources, entry: SessionMetadata): 
   if (resources.schedules?.list({ sessionId: entry.id }).tasks.some((task) => task.status === 'active')) throw new Error('此会话仍有启用的日程，请先在定时日程中停止会话日程，再归档。')
   if (resources.jobs?.list().some((job) => job.source.conversationId === entry.id && (job.status === 'running' || job.status === 'stopping')))
     throw new Error('仍有活动后台 Job。请先取消并等待进程清理后再归档。')
-  const conversation = resources.conversations.find(entry.rootTaskId)
+  const conversation = resources.conversations.findById(entry.id)
   if (conversation?.turns.some((turn): boolean => ['waiting', 'claimed', 'processing'].includes(turn.status))) throw new Error('仍有排队或执行中的要求。请先处理队列，再归档。')
   const view = execution(resources, entry)
   if (view.draft) return
@@ -231,7 +220,7 @@ export const createSession = async (resources: ProfileResources, input: CreateSe
   const rootTaskId = randomUUID()
   const cwd = resources.workspace.cwd(input.projectId, rootTaskId)
   if (identity) {
-    const conversation = resources.conversations.find(identity.rootTaskId)!
+    const conversation = resources.conversations.findById(identity.id)!
     if (identity.projectId !== input.projectId || conversation.ownerDeviceId !== resources.deviceId || resources.sessionHeader(identity.id).origin === 'subagent')
       throw new Error('会话不属于当前工作区或执行设备。')
     if (candidate?.blank && !candidate.archived && conversation.cwd === cwd && !conversation.turns.length && !resources.findTask(identity.rootTaskId)) return candidate

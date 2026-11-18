@@ -1,4 +1,7 @@
-import { constants, zstdCompressSync, zstdDecompressSync } from 'node:zlib'
+import type { SessionEvent, SessionHeader } from '@workspace/shared'
+import { parseDto } from '@workspace/shared/common'
+import { SessionEventSchema, SessionHeaderSchema } from '@workspace/shared/sessions'
+import { randomUUID } from 'node:crypto'
 import {
   closeSync,
   existsSync,
@@ -6,24 +9,23 @@ import {
   ftruncateSync,
   lstatSync,
   openSync,
+  readdirSync,
   readFileSync,
   readSync,
-  readdirSync,
   realpathSync,
   renameSync,
   statSync,
+  unlinkSync,
   writeFileSync,
   writeSync,
-  unlinkSync,
 } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
-import { randomUUID } from 'node:crypto'
 import { setImmediate } from 'node:timers/promises'
+import { constants, zstdCompressSync, zstdDecompressSync } from 'node:zlib'
 import { Type } from 'typebox'
-import { parseDto, SessionHeaderSchema, SessionEventSchema, type SessionEvent, type SessionHeader } from '@workspace/shared'
-import type { DurableStore, ReadonlyState, MutableState } from '../storage/durable-store.ts'
+import type { DurableStore, MutableState, ReadonlyState } from '../storage/durable-store.ts'
 import { RevisionConflict, StorageRecoveryError } from '../storage/local-error.ts'
-import { sessionOperations, replaySessionOperations } from './session-events.ts'
+import { replaySessionOperations, sessionOperations } from './session-events.ts'
 import { acquireSessionLease, publishSessionFile, syncSessionDirectory } from './session-filesystem.ts'
 
 export interface JournalEntry {
@@ -69,6 +71,11 @@ interface EntityOptions<T> {
   metadata?: (value: T) => unknown
   seed?: SessionSeed
 }
+/**
+ * 会话持久化的共同底座；ConversationStore 与任务存储在同一日志中维护各自的实体。
+ * 日志是已提交事实的来源，*.index.json 和内存快照只是可重建的读取加速数据。
+ * 重放只重建状态，不执行历史工具；新增实体应通过 open 提交，避免旁路写文件破坏确认边界。
+ */
 export interface SessionJournal {
   events: (session: string, after?: number) => SessionEvent[]
   subscribe: (listener: (session: string, event: SessionEvent) => void) => () => void
@@ -136,7 +143,7 @@ export const openSessionJournal = (directory: string, freeze: () => void = (): v
     if (!existsSync(encodingPath)) return
     if (lstatSync(encodingPath).isSymbolicLink() || statSync(encodingPath).size > 1024) throw new Error('Invalid session root configuration')
     const config = parseDto(
-      Type.Object({ version: Type.Literal(2), compression: Type.Union([Type.Literal('zstd'), Type.Literal('none')]) }, { additionalProperties: false }),
+      Type.Object({ version: Type.Literal(2), compression: Type.Enum(['zstd', 'none']) }, { additionalProperties: false }),
       JSON.parse(readFileSync(encodingPath, 'utf8')) as unknown,
     )
     if (config.compression !== (compressed ? 'zstd' : 'none')) throw new Error('Session root has a different encoding')

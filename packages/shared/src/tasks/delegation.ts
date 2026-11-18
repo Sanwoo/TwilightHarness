@@ -1,8 +1,10 @@
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision, PermissionsSchema } from '../common/local.js'
 import { ModelSelectionSchema, RecordedModelRouteSchema } from '../capabilities/models.js'
-import { PermissionPresetSchema } from '../common/execution.js'
-import { JsonValueSchema } from '../common/tools.js'
+import { LocalId, Revision } from '../common/identity.js'
+import { JsonValueSchema } from '../common/json.js'
+import { PermissionsSchema } from '../shell/local.js'
+import { PermissionPresetSchema } from './execution-settings.js'
+import type { TaskState } from './task-state.js'
 
 const exact = { additionalProperties: false }
 /** An actor address is meaningful only inside its authorized parent task/version. */
@@ -122,3 +124,6 @@ export const roleTools = {
   browser: ['delegate_batch', 'browser'],
   agent: ['delegate_batch', 'read_text', 'search_text', 'submit_text_draft'],
 } as const
+
+/** A settled attempt can be continued even when its Session remains resumable. */
+export const subagentAttemptFinished = (phase: TaskState['phase']): boolean => ['completed', 'cancelled', 'requires_review', 'paused'].includes(phase)

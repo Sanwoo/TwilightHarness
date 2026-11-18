@@ -1,5 +1,6 @@
 import { Type, type Static } from 'typebox'
-import { JsonValueSchema, ToolContentSchema } from '../common/tools.js'
+import { JsonValueSchema } from '../common/json.js'
+import { ToolContentSchema } from './tools.js'
 export * from './ptc-config.js'
 
 const exact = { additionalProperties: false }

@@ -1,4 +1,5 @@
-import { snapshotJsonValue, type ChildState, type SubagentResult, type SubagentSettlement, type TaskState } from '@workspace/shared'
+import { snapshotJsonValue } from '@workspace/shared/common'
+import { subagentAttemptFinished, type ChildState, type SubagentResult, type SubagentSettlement, type TaskState } from '@workspace/shared/tasks'
 import type { PiResources } from './pi-resources.ts'
 import { authorizeSubagent } from './subagent-access.ts'
 
@@ -13,7 +14,7 @@ const captured = (
   const activation = attempt === child.attempt ? work?.activation : saved?.activation
   if (!work || !activation || (attempt !== child.attempt && !saved)) throw new Error('Subagent settlement activation unavailable')
   const phase = saved?.phase ?? child.phase
-  if (!['completed', 'cancelled', 'requires_review', 'paused'].includes(phase)) throw new Error('Subagent settlement is not captured')
+  if (!subagentAttemptFinished(phase)) throw new Error('Subagent settlement is not captured')
   return { agent: saved?.agent ?? work.agent, activation, phase }
 }
 
@@ -34,7 +35,7 @@ export const readSubagentResult = (resources: Pick<Resources, 'readArtifact'>, t
 /** Only Host-owned input metadata reaches this resolver; model-authored address text grants no access. */
 export const subagentSettlementText = (resources: Resources, recipient: TaskState, address: SubagentSettlement, parentId = recipient.taskId): string => {
   const head = resources.readTask(address.taskId)
-  const source = head.version === address.taskVersion ? head : resources.readTaskVersion?.(address.taskId, address.taskVersion)
+  const source = head.version === address.taskVersion ? head : resources.readTaskVersion(address.taskId, address.taskVersion)
   if (!source || source.taskId !== address.taskId || source.version !== address.taskVersion || source.projectId !== recipient.projectId || source.owner_device_id !== recipient.owner_device_id)
     throw new Error('Subagent settlement task ownership changed')
   const child = source.children.find((row) => row.id === address.childId && row.version === address.taskVersion)
@@ -56,7 +57,7 @@ export const subagentSettlementText = (resources: Resources, recipient: TaskStat
     {
       ...resources,
       readTaskVersion: (taskId, version): TaskState => {
-        const value = resources.readTaskVersion?.(taskId, version) ?? resources.readTask(taskId)
+        const value = resources.readTaskVersion(taskId, version)
         if (value.taskId !== taskId || value.version !== version) throw new Error('Subagent settlement history unavailable')
         return value
       },

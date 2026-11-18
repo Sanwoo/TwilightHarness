@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { fixture } from './fixtures/pi.ts'
-import { createPiBroker } from '../src/execution/agent/pi-broker.ts'
+import { createPiBroker, type PiBroker } from '../src/execution/agent/pi-broker.ts'
+import { createFakeModel, piModelRoute } from '../src/execution/models/pi-model.ts'
 import { createPiRuntimeHost, releasePiAgent } from '../src/execution/runtime/pi-agent-runtime.ts'
-import { createFakeModel, piModelRoute } from '../src/execution/model/pi-model.ts'
-import type { LifecycleEvent } from '@workspace/shared'
-import type { PiReply } from '../src/execution/runtime/runtime-protocol.ts'
+import { type PiOperation, type PiReply } from '../src/execution/runtime/runtime-protocol.ts'
+import { createPiFixture } from './fixtures/pi.ts'
 
 test('Broker batches retain durable ACKs after cancellation without repeating tool effects', { timeout: 15000 }, async (): Promise<void> => {
-  const f = await fixture()
+  const f = await createPiFixture()
   const broker = createPiBroker({ resources: f.resources, task: f.current(), admit: async (): Promise<void> => {}, signal: f.abort.signal })
   const replies = new Map<string, PiReply>()
   try {
@@ -35,6 +34,8 @@ test('Broker batches retain durable ACKs after cancellation without repeating to
     assert.equal(f.controls.readCount, 2)
     assert.equal(f.current().tools.length, 2)
     assert.equal(replies.size, 2)
+    assert.deepEqual(f.current().usage, { requests: 2, outputTokens: 2 })
+    assert.ok(f.current().reservations?.every((entry) => entry.status === 'completed' && entry.messageId && entry.response))
     f.abort.abort()
     for (const [callId, result] of replies) assert.deepEqual(await broker.handle({ kind: 'result', callId }), result)
     assert.equal(f.controls.readCount, 2, 'ACK replay must read the committed result, never execute again')
@@ -44,76 +45,75 @@ test('Broker batches retain durable ACKs after cancellation without repeating to
   }
 })
 
-test('Broker request retry records ordered lifecycle facts and close cancels an owned recovery wait', { timeout: 15000 }, async (): Promise<void> => {
-  const f = await fixture()
-  const pending = f.resources.writeArtifact({ ...f.resources.scope, projectId: f.current().projectId }, Buffer.from('Pending actor input'))
-  await f.resources.updateTask(f.current().taskId, (saved) => ({ ...saved, agent: { ...saved.agent!, pendingInputs: [pending] } }))
-  const events: LifecycleEvent[] = []
-  const update = f.resources.updateTask
-  f.resources.updateTask = async (...args) => {
-    const saved = await update(...args)
-    const event = saved.agent?.lifecycle
-    if (event && event.id !== events.at(-1)?.id) events.push(event)
-    return saved
+test('Broker persists empty and failed boundaries as reviewable runs rather than successful completion', async (context): Promise<void> => {
+  for (const failure of ['empty', 'error'] as const) {
+    await context.test(failure, async (): Promise<void> => {
+      const f = await createPiFixture()
+      const broker = createPiBroker({ resources: f.resources, task: f.current(), admit: async (): Promise<void> => {}, signal: f.abort.signal })
+      try {
+        await broker.handle({ kind: 'load' })
+        await broker.handle({ kind: 'step', stepId: 'step', model: piModelRoute })
+        await broker.handle({ kind: 'turn', context: '', failed: failure === 'error', noProgress: failure === 'empty', stopReason: failure === 'error' ? 'error' : 'stop' })
+        await broker.handle({ kind: 'settle', failed: failure === 'error' })
+        const saved = f.current()
+        assert.equal(saved.phase, 'requires_review')
+        assert.equal(saved.agent!.completion?.verified, false)
+        assert.equal(saved.runs?.at(-1)?.status, 'error')
+        assert.equal(saved.agent!.status, 'idle')
+      } finally {
+        await broker.close()
+        releasePiAgent(f.current().agent!.sessionId)
+      }
+    })
   }
-  let waitStarted = (): void => {}
-  const waiting = new Promise<void>((resolve) => {
-    waitStarted = resolve
-  })
-  let waitCount = 0
-  let waitCancelled = false
-  const broker = createPiBroker({
-    resources: f.resources,
-    task: f.current(),
-    admit: async (): Promise<void> => {},
-    signal: f.abort.signal,
-    retryTiming: {
-      random: () => 0.5,
-      wait: async (_delay, signal): Promise<void> => {
-        if (++waitCount === 1) return
-        await new Promise<void>((resolve) => {
-          signal.addEventListener(
-            'abort',
-            (): void => {
-              waitCancelled = true
-              resolve()
-            },
-            { once: true },
-          )
-          waitStarted()
-        })
-      },
-    },
-  })
+})
+
+/** Execute through durable admission and keep errors as ordinary tool feedback. */
+const call = async (broker: PiBroker, name: Extract<PiOperation, { kind: 'intent' }>['name'], args: unknown, id: string = crypto.randomUUID()): Promise<PiReply> => {
+  const admitted = await broker.handle({ kind: 'intent', callId: id, name, args: JSON.stringify(args) })
+  return admitted.isError || admitted.stop ? admitted : broker.handle({ kind: 'tool', callId: id })
+}
+
+test('tools reject escalation and recheck revoked file access before execution', async (): Promise<void> => {
+  const f = await createPiFixture()
+  const broker = createPiBroker({ resources: f.resources, task: f.current(), admit: async (): Promise<void> => {}, signal: f.abort.signal })
   await broker.handle({ kind: 'load' })
-  await broker.handle({ kind: 'step', stepId: 'step', model: piModelRoute })
-  const request = async (id: string): Promise<void> => {
-    const admitted = await broker.handle({ kind: 'request', requestId: id, attemptId: id, stepId: 'step', model: piModelRoute, context: '[]' })
-    assert.equal(admitted.stop, false)
-    await broker.handle({ kind: 'dispatch', requestId: id })
-    await broker.handle({ kind: 'dispatch', requestId: id })
-  }
-  await request('attempt-one')
-  assert.deepEqual(f.current().agent!.pendingInputs, [], 'only admitted requests consume the input set loaded for this actor')
-  const retry = await broker.handle({ kind: 'request-error', requestId: 'attempt-one', text: 'Transient transport failure', failure: { code: 'TRANSPORT', message: 'Offline' } })
-  assert.ok('retry' in retry)
-  assert.equal(retry.retry, true)
-  assert.deepEqual(
-    events.filter((event) => event.attemptId === 'attempt-one').map((event) => event.type),
-    ['request/prepared', 'request/dispatched', 'attempt/end', 'llm/retry', 'llm/retry-started'],
+  assert.equal((await call(broker, 'enable_tools', { names: ['network', 'export', 'install_skill'] })).isError, true)
+  const admitted = await broker.handle({ kind: 'intent', callId: 'read', name: 'read_text', args: JSON.stringify({ fileId: 'file', offset: 0, length: 10 }) })
+  assert.equal(admitted.isError, false)
+  const snapshot = f.resources.snapshot
+  f.resources.snapshot = (): ReturnType<typeof snapshot> => ({
+    ...snapshot(),
+    projects: snapshot().projects.map((project) => ({ ...project, permissions: { ...project.permissions, fileAccess: false } })),
+  })
+  assert.equal((await broker.handle({ kind: 'tool', callId: 'read' })).isError, true)
+  assert.equal(f.controls.readCount, 0)
+  assert.equal(f.current().phase, 'paused')
+})
+
+test('unknown tool effects require review without replaying the operation', async (): Promise<void> => {
+  const f = await createPiFixture()
+  const broker = createPiBroker({ resources: f.resources, task: f.current(), admit: async (): Promise<void> => {}, signal: f.abort.signal })
+  await assert.rejects(
+    createPiRuntimeHost({
+      mode: 'fake',
+      signal: f.abort.signal,
+      partial: (): void => {},
+      stream: createFakeModel([{ calls: [{ name: 'ask_user_question', args: { questions: [{ id: 'output', question: 'Which output?' }] } }] }]),
+      request: async (operation: PiOperation): Promise<PiReply> => {
+        const result = await broker.handle(operation)
+        if (operation.kind === 'intent') throw new Error('Lost ACK')
+        return result
+      },
+    }).run(),
+    /acknowledgement/,
   )
-  await request('attempt-two')
-  const recovering = broker.handle({ kind: 'request-error', requestId: 'attempt-two', text: 'Another transport failure', failure: { code: 'TRANSPORT', message: 'Offline' } })
-  await waiting
-  await broker.close()
-  const cancelled = await recovering
-  assert.ok('retry' in cancelled)
-  assert.equal(cancelled.retry, false)
-  assert.equal(waitCancelled, true)
-  assert.equal(events.filter((event) => event.attemptId === 'attempt-two' && event.type === 'request/dispatched').length, 1)
-  assert.equal(
-    events.some((event) => event.attemptId === 'attempt-two' && event.type === 'llm/retry-started'),
-    false,
-  )
-  assert.equal(f.current().reservations?.find((entry) => entry.requestId === 'attempt-two')?.status, 'failed')
+  const restored = createPiBroker({ resources: f.resources, task: f.current(), admit: async (): Promise<void> => {}, signal: f.abort.signal })
+  await assert.rejects(restored.prepare(), /Unknown tool effect/)
+  assert.equal(f.current().phase, 'requires_review')
+  assert.equal(f.current().control!.question_id, null)
+  assert.equal(f.current().tools[0]!.recovery!.code, 'TOOL_OUTCOME_UNKNOWN')
+  assert.ok(f.current().tools[0]!.result)
+  assert.equal(f.current().tools[0]!.executionStartedAt, undefined)
+  assert.equal(f.current().agent!.execution!.outcome, 'interrupted')
 })

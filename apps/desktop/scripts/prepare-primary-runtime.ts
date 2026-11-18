@@ -1,21 +1,19 @@
+import unzip from '@electron-internal/extract-zip'
 import { createHash, randomUUID } from 'node:crypto'
-import { chmod, cp, open, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
+import { chmod, cp, lstat, mkdir, mkdtemp, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { lock, supply, runtimeLockDigest, runtimePaths, runtimeTarget, runtimeVersions, type RuntimeTarget } from '../src/primary-runtime/pins.ts'
-import { fileDigest, payloadInventory, verifyRuntimePayload, type RuntimeManifest } from '../src/primary-runtime/payload.ts'
-import { smokeRuntimePayload } from '../src/primary-runtime/execute.ts'
+import { extract } from 'tar'
+import { payloadInventory, verifyRuntimePayload, type RuntimeManifest } from '../src/platform/primary-runtime/payload.ts'
+import { smokeRuntimePayload } from '../src/platform/primary-runtime/runtime-commands.ts'
+import { lock, runtimeLockDigest, runtimePaths, runtimeTarget, runtimeVersions, supply, type RuntimeTarget } from '../src/platform/primary-runtime/runtime-definition.ts'
+import { fileDigest } from '../src/storage/file-digest.ts'
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
-const require = createRequire(import.meta.url)
-// Reuse the archive readers already shipped by our pinned Electron build tools; never execute archive scripts.
-const builder = createRequire(require.resolve('electron-builder'))
-const tar = builder('tar') as { x: (options: { file: string; cwd: string; strip?: number }) => Promise<void> }
-const { default: unzip } = (await import(pathToFileURL(builder.resolve('@electron-internal/extract-zip')).href)) as { default: (archive: string, options: { dir: string }) => Promise<void> }
-const sourceRoot = fileURLToPath(new URL('../src/primary-runtime/', import.meta.url))
+const sourceRoot = fileURLToPath(new URL('../src/platform/primary-runtime/', import.meta.url))
+const officeSkills = fileURLToPath(new URL('../bundled/upstream-office-skills/', import.meta.url))
 const cache = join(tmpdir(), 'twilight-runtime-downloads')
 
 /** Hash-addressed, resumable build cache; a partial or corrupt download is never used as an archive. */
@@ -92,14 +90,14 @@ export const preparePrimaryRuntime = async (target: RuntimeTarget, destination =
     const unpackedNode = join(staging, 'node')
     await mkdir(unpackedNode)
     if (platform === 'win32') await unzip(nodeArchive, { dir: unpackedNode })
-    else await tar.x({ file: nodeArchive, cwd: unpackedNode })
+    else await extract({ file: nodeArchive, cwd: unpackedNode })
     const nodeSource = join(unpackedNode, nodeName.replace(/\.(zip|tar\.gz)$/, ''))
     await mkdir(join(dependencies, 'node/bin'), { recursive: true })
     await cp(join(nodeSource, platform === 'win32' ? 'node.exe' : 'bin/node'), runtimePaths(payload, platform).node)
     await cp(join(nodeSource, 'LICENSE'), join(dependencies, 'node/LICENSE'))
     if (platform !== 'win32') await chmod(runtimePaths(payload, platform).node, 0o755)
     const pythonName = `cpython-${lock.pythonVersion}+${lock.pythonRelease}-${artifact.pythonTarget}-install_only_stripped.tar.gz`
-    await tar.x({
+    await extract({
       file: await download(`https://github.com/astral-sh/python-build-standalone/releases/download/${lock.pythonRelease}/${encodeURIComponent(pythonName)}`, artifact.pythonSha256),
       cwd: dependencies,
     })
@@ -115,7 +113,7 @@ export const preparePrimaryRuntime = async (target: RuntimeTarget, destination =
       const destination = pkg.name === 'pnpm' ? join(dependencies, 'pnpm') : join(dependencies, 'office/node_modules', pkg.name)
       await mkdir(destination, { recursive: true })
       const digest = Buffer.from(pkg.integrity.slice('sha512-'.length), 'base64').toString('hex')
-      await tar.x({ file: await download(pkg.url, digest, 'sha512'), cwd: destination, strip: 1 })
+      await extract({ file: await download(pkg.url, digest, 'sha512'), cwd: destination, strip: 1 })
       const installed = JSON.parse(await readFile(join(destination, 'package.json'), 'utf8')) as { name: string; version: string; license?: unknown }
       if (installed.name !== pkg.name || installed.version !== pkg.version || !installed.license) throw new Error(`Runtime npm identity/license mismatch: ${pkg.name}`)
       licenses.push({ name: installed.name, version: installed.version, license: installed.license, source: pkg.url, integrity: pkg.integrity })
@@ -153,13 +151,13 @@ export const preparePrimaryRuntime = async (target: RuntimeTarget, destination =
           : source === 'scripts/primary-runtime/lock.json'
             ? join(sourceRoot, 'lock.json')
             : source.startsWith('packages/skill/skill-office/assets/')
-              ? join(sourceRoot, 'office-skills', source.slice('packages/skill/skill-office/assets/'.length))
+              ? join(officeSkills, source.slice('packages/skill/skill-office/assets/'.length))
               : undefined
       if (!local) continue
       if ((await fileDigest(local)) !== digest) throw new Error(`Fixed DSH source hash mismatch: ${source}`)
     }
     await cp(join(sourceRoot, 'LICENSE-DSH'), join(payload, 'legal/LICENSE-DSH'))
-    await cp(join(sourceRoot, 'office-skills'), join(payload, 'office-skills'), { recursive: true })
+    await cp(officeSkills, join(payload, 'office-skills'), { recursive: true })
     await writeFile(join(payload, 'legal/npm.json'), JSON.stringify(licenses, null, 2))
     const inventory = await payloadInventory(payload)
     const manifest: RuntimeManifest = { format: 1, lockDigest: runtimeLockDigest, platform, arch, versions: runtimeVersions, files: {}, links: inventory.links }

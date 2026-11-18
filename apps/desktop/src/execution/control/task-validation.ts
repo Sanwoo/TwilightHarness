@@ -1,6 +1,8 @@
 import { join } from 'node:path'
-import { TaskStateSchema, parseDto, roleTools, type TaskState } from '@workspace/shared'
-import type { BlobRef, ProjectState } from '../../storage/local-schema.ts'
+import type { TaskState, BlobRef } from '@workspace/shared'
+import { TaskStateSchema, roleTools } from '@workspace/shared/tasks'
+import { parseDto } from '@workspace/shared/common'
+import type { ProjectState } from '../../storage/profile-storage-schema.ts'
 import { readBlob } from '../../storage/local-files.ts'
 
 /** Recognize revoked imported references without opening their retained immutable content. */

@@ -1,2 +1,5 @@
 export * from './shell-state.js'
 export * from './desktop-bridge.js'
+export * from './local.js'
+export * from './profile.js'
+export * from './quit.js'

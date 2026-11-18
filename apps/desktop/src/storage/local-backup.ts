@@ -1,40 +1,34 @@
-import { validateSchedules } from '../schedules/schedule-storage.ts'
-import {
-  ScheduleStateSchema,
-  ExecutionSettingsStateSchema,
-  Revision,
-  TaskStateSchema,
-  parseDto,
-  ImageAttachmentRefSchema,
-  ChatFileSchema,
-  parseChatDocument,
-  type ImageAttachmentRef,
-} from '@workspace/shared'
-import { PersistedTaskSchema, ActorCheckpointSchema } from '../sessions/session-task-store.ts'
+import type { BlobRef, ImageAttachmentRef } from '@workspace/shared'
+import { ChatFileSchema, parseChatDocument } from '@workspace/shared/sessions'
+import { ExecutionSettingsStateSchema, TaskStateSchema } from '@workspace/shared/tasks'
+import { ImageAttachmentRefSchema } from '@workspace/shared/capabilities'
+import { ScheduleStateSchema } from '@workspace/shared/schedules'
+import { Sha256Schema, BlobRefSchema, Revision, parseDto } from '@workspace/shared/common'
+import { type LocalIdentity } from '../app/profile.ts'
+import { validateSchedules } from '../automation/schedules/schedule-storage.ts'
+import { ActorCheckpointSchema, PersistedTaskSchema } from '../sessions/session-task-store.ts'
 
-import { ConversationStateSchema, SavedChatInputSchema, SavedChatDraftSchema } from '../sessions/conversation-schema.ts'
-import { openSessionJournal } from '../sessions/session-journal.ts'
-import { ForkRecordSchema, ForkSeedSchema } from '../sessions/history-pin.ts'
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync, realpathSync } from 'node:fs'
-import { join, dirname, relative } from 'node:path'
-import { Type, type TSchema, type Static } from 'typebox'
+import { existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative } from 'node:path'
+import { Type, type Static, type TSchema } from 'typebox'
+import { ConversationStateSchema, SavedChatDraftSchema, SavedChatInputSchema } from '../sessions/conversation-schema.ts'
+import { ForkRecordSchema, ForkSeedSchema } from '../sessions/history-pin.ts'
+import { openSessionJournal } from '../sessions/session-journal.ts'
 
 import { Value } from 'typebox/value'
 import { createImageAttachments } from '../resources/attachments/image-attachments.ts'
-import { BlobRefSchema, PreferencesStateSchema, ProjectsStateSchema, type BlobRef } from './local-schema.ts'
 import { checkedPath, readBlob, readBounded } from './local-files.ts'
-import type { LocalIdentity } from '../app/profile-services.ts'
+import { PreferencesStateSchema, ProjectsStateSchema } from './profile-storage-schema.ts'
 
 const exact = { additionalProperties: false }
-const hashSchema = Type.String({ pattern: '^[a-f0-9]{64}$' })
 const ManifestSchema = Type.Object(
   {
     format: Type.Literal(4),
     appVersion: Type.String({ maxLength: 64 }),
     createdAt: Revision,
     identity: Type.Object({ profileId: Type.String(), deviceId: Type.String() }, exact),
-    files: Type.Array(Type.Object({ path: Type.String({ maxLength: 1024 }), bytes: Revision, sha256: hashSchema }, exact), { maxItems: 50000 }),
+    files: Type.Array(Type.Object({ path: Type.String({ maxLength: 1024 }), bytes: Revision, sha256: Sha256Schema }, exact), { maxItems: 50000 }),
   },
   exact,
 )
@@ -56,7 +50,7 @@ const references = (value: unknown): BlobRef[] => {
 }
 
 /** Read only committed stores and all their referenced files from an already quiesced profile scope. */
-export const collectBackup = (directory: string, visit: (path: string, bytes: Buffer) => void = (): void => {}, historyRoot?: string): BackupFiles => {
+const collectBackup = (directory: string, visit: (path: string, bytes: Buffer) => void = (): void => {}, historyRoot?: string): BackupFiles => {
   const files: BackupFiles = new Map()
   const images = createImageAttachments(join(directory, 'attachments/v1'), join(directory, 'cache'))
   const inspected = new Set<string>()
@@ -182,10 +176,7 @@ export const collectBackup = (directory: string, visit: (path: string, bytes: Bu
   }
   const root = historyRoot ?? join(directory, 'sessions-v2')
   const encoding = existsSync(join(root, 'storage.json'))
-    ? parseDto(
-        Type.Object({ version: Type.Literal(2), compression: Type.Union([Type.Literal('none'), Type.Literal('zstd')]) }, exact),
-        JSON.parse(readBounded(root, 'storage.json', 1024).toString('utf8')) as unknown,
-      ).compression
+    ? parseDto(Type.Object({ version: Type.Literal(2), compression: Type.Enum(['none', 'zstd']) }, exact), JSON.parse(readBounded(root, 'storage.json', 1024).toString('utf8')) as unknown).compression
     : 'zstd'
   const journal = openSessionJournal(directory, undefined, { root, compression: encoding })
   journal.visit((key, value): void => {

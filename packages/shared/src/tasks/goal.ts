@@ -1,5 +1,5 @@
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision } from '../common/local.js'
+import { LocalId, Revision } from '../common/identity.js'
 
 const exact = { additionalProperties: false }
 const positive = Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })
@@ -41,7 +41,7 @@ export const goalToolSchemas = {
       revision: positive,
       action: Type.Enum(['edit', 'pause', 'resume', 'complete', 'blocked']),
       objective: Type.Optional(Type.String({ maxLength: 8000 })),
-      max_goal_rounds: Type.Optional(Revision),
+      max_goal_rounds: Type.Optional(positive),
       blocked_reason: Type.Optional(Type.String()),
     },
     exact,

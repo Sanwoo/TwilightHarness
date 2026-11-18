@@ -1,9 +1,11 @@
-import { app } from 'electron'
+import { app, safeStorage } from 'electron'
+import assert from 'node:assert/strict'
+import { readFile, writeFile } from 'node:fs/promises'
+import { createCredentials } from '../../src/storage/credential-storage.ts'
 import { realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { piStorageSmoke } from './pi-storage-smoke.ts'
-import { localLifecycleSmoke } from './local-lifecycle-smoke.ts'
 
 const profile = process.argv.find((arg): boolean => arg.startsWith('--profile='))?.slice(10)
 if (!profile || !realpathSync(profile).startsWith(realpathSync(tmpdir()) + sep) || !profile.split(sep).at(-1)?.startsWith('TwilightHarness-')) throw new Error('Isolated storage test profile required')
@@ -18,11 +20,16 @@ void app
   .whenReady()
   .then(async (): Promise<void> => {
     stage('app-ready')
-    if (!restart) {
-      stage('local-lifecycle')
-      await localLifecycleSmoke(profile)
-      stage('local-lifecycle-verified')
+    const credentials = await createCredentials(safeStorage, process.platform)
+    if (credentials.protectedStorage) {
+      const path = join(profile, 'legacy-credential.bin')
+      // Create the previous API's bytes once; the second process must still decrypt them asynchronously.
+      if (!restart) await writeFile(path, safeStorage.encryptString('legacy-credential-fixture'), { mode: 0o600 })
+      assert.equal(await credentials.read('compatibility', (await readFile(path)).toString('base64')), 'legacy-credential-fixture')
+      assert.equal(await credentials.read('roundtrip', await credentials.encode('async-roundtrip-fixture', 'protected')), 'async-roundtrip-fixture')
     }
+    credentials.close()
+    stage('credentials-verified')
     await piStorageSmoke(profile, restart, stage)
     app.exit(0)
   })

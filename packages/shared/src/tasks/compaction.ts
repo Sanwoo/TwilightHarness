@@ -49,7 +49,13 @@ export const resolveCompactionPolicy = (model: {
     (policy.retainTokens === undefined && ratio >= thresholdRatio)
   )
     throw new Error(`模型 ${model.provider}/${model.id} 的压缩预算无效，请在模型设置中显式配置 headroom、保留预算及摘要输出上限。`)
-  return { thresholdTokens, retainTokens, maxTokens, compactionRetries: policy.compactionRetries ?? 1, maxOverflowRetries: policy.maxOverflowRetries ?? 1 }
+  return {
+    thresholdTokens,
+    retainTokens,
+    maxTokens,
+    compactionRetries: policy.compactionRetries ?? compactionDefaults.compactionRetries,
+    maxOverflowRetries: policy.maxOverflowRetries ?? compactionDefaults.maxOverflowRetries,
+  }
 }
 
 export const CompactionEventSchema = Type.Object(

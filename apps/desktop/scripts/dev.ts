@@ -12,6 +12,7 @@ import { run, stop } from './build-process.ts'
 
 const directory = fileURLToPath(new URL('../', import.meta.url))
 const root = join(directory, '../..')
+// 同一次 dev 中的 Electron 重启复用此目录；退出 dev 时删除，所以下次启动不会保留开发数据和模型配置。
 const userData = await mkdtemp(join(tmpdir(), 'TwilightHarness-dev-'))
 const url = 'http://127.0.0.1:5173/'
 let desktop: ChildProcess | undefined
@@ -55,9 +56,11 @@ const builder = createDevelopmentBuilder({
 
 const watcher = watch(
   [
-    ...['apps/desktop', 'packages/shared', 'packages/contracts'].flatMap((workspace) => ['src', 'tsconfig.json', 'package.json'].map((path) => join(root, workspace, path))),
+    ...['apps/desktop', 'packages/shared'].flatMap((workspace) => ['src', 'tsconfig.json', 'package.json'].map((path) => join(root, workspace, path))),
     join(directory, 'scripts'),
     join(directory, 'native'),
+    join(directory, 'public'),
+    join(directory, 'bundled'),
     join(root, 'packages/typescript-config'),
     ...['pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json'].map((path) => join(root, path)),
   ],

@@ -1,8 +1,9 @@
-import type { IpcBridge } from '../common/ipc-contract.js'
 import { Type, type Static } from 'typebox'
+import { Sha256Schema } from '../common/hash.js'
+import { type IpcMethod, type IpcMethodsBridge } from '../common/ipc-contract.js'
+import { ImagePolicySchema } from '../resources/images.js'
 import { CompactionPolicySchema } from '../tasks/compaction.js'
 import { RetryPolicySchema } from '../tasks/model-retry.js'
-import { ImagePolicySchema } from '../resources/images.js'
 
 const exact = { additionalProperties: false }
 const id = Type.String({ minLength: 1, maxLength: 160 })
@@ -38,7 +39,7 @@ export const ModelRouteSchema = Type.Object(
   { ...ModelDefinitionSchema.properties, provider: id, baseURL: ModelProviderSchema.properties.baseURL, api: ModelProviderSchema.properties.api, retryPolicy: Type.Optional(RetryPolicySchema) },
   exact,
 )
-export const ModelRouteSnapshotSchema = Type.Object({ ...Type.Omit(ModelRouteSchema, ['baseURL']).properties, routeHash: Type.String({ pattern: '^[a-f0-9]{64}$' }) }, exact)
+export const ModelRouteSnapshotSchema = Type.Object({ ...Type.Omit(ModelRouteSchema, ['baseURL']).properties, routeHash: Sha256Schema }, exact)
 /** Existing full-route facts remain readable; new journal writes use snapshots. */
 export const RecordedModelRouteSchema = Type.Union([ModelRouteSnapshotSchema, ModelRouteSchema])
 export const ModelBadgeSchema = Type.Object({ text: Type.String({ minLength: 1, maxLength: 80 }), tone: Type.Optional(Type.Enum(['neutral', 'info', 'success', 'warning', 'danger'])) }, exact)
@@ -75,28 +76,35 @@ export type CatalogModel = Static<typeof CatalogModelSchema>
 export type ModelCatalog = Static<typeof ModelCatalogSchema>
 export type ModelProviderView = Static<typeof ModelProviderViewSchema>
 export type ModelCatalogChange = Static<typeof ModelCatalogChangeSchema>
-export const modelInputs = {
-  saveModelProvider: Type.Object(
-    { ...scope, provider: ModelProviderSchema, key: Type.Optional(Type.String({ maxLength: 4096 })), persistence: Type.Union([Type.Literal('protected'), Type.Literal('memory')]) },
-    exact,
-  ),
-  removeModelProvider: Type.Object({ ...scope, providerId: id }, exact),
-  setDefaultModel: Type.Object({ ...scope, selection: ModelSelectionSchema }, exact),
-  selectTaskModel: Type.Object({ ...scope, taskId: id, expectedModel: Type.Optional(ModelSelectionSchema), selection: ModelSelectionSchema }, exact),
-  discoverModels: Type.Object({ ...scope, provider: Type.Omit(ModelProviderSchema, ['models']), key: Type.Optional(Type.String({ maxLength: 4096 })) }, exact),
-  getModelCatalog: Type.Object({ ...scope, providerId: id, refresh: Type.Optional(Type.Boolean()) }, exact),
-} as const
-export type ModelInput<M extends keyof typeof modelInputs> = Static<(typeof modelInputs)[M]>
-export const modelChannels = Object.fromEntries(Object.keys(modelInputs).map((name) => [name, `models:${name}`])) as { [M in keyof typeof modelInputs]: string }
+
+export type ModelInput<M extends keyof typeof modelMethods> = Static<(typeof modelMethods)[M]['input']>
+export type ModelOutput<M extends keyof typeof modelMethods> = Static<(typeof modelMethods)[M]['output']>
+
 export const modelCatalogChangedChannel = 'models:catalogChanged'
-export const modelOutputs = {
-  saveModelProvider: ModelSettingsSchema,
-  removeModelProvider: ModelSettingsSchema,
-  setDefaultModel: ModelSettingsSchema,
-  selectTaskModel: ModelSettingsSchema,
-  discoverModels: Type.Array(Type.String()),
-  getModelCatalog: ModelCatalogChangeSchema,
-} as const
-export type ModelBridge = IpcBridge<typeof modelInputs, typeof modelOutputs> & {
+export const modelMethods = {
+  saveModelProvider: {
+    channel: 'models:saveModelProvider',
+    input: Type.Object(
+      { ...scope, provider: ModelProviderSchema, key: Type.Optional(Type.String({ maxLength: 4096 })), persistence: Type.Union([Type.Literal('protected'), Type.Literal('memory')]) },
+      exact,
+    ),
+    output: ModelSettingsSchema,
+  },
+  removeModelProvider: { channel: 'models:removeModelProvider', input: Type.Object({ ...scope, providerId: id }, exact), output: ModelSettingsSchema },
+  setDefaultModel: { channel: 'models:setDefaultModel', input: Type.Object({ ...scope, selection: ModelSelectionSchema }, exact), output: ModelSettingsSchema },
+  selectTaskModel: {
+    channel: 'models:selectTaskModel',
+    input: Type.Object({ ...scope, taskId: id, expectedModel: Type.Optional(ModelSelectionSchema), selection: ModelSelectionSchema }, exact),
+    output: ModelSettingsSchema,
+  },
+  discoverModels: {
+    channel: 'models:discoverModels',
+    input: Type.Object({ ...scope, provider: Type.Omit(ModelProviderSchema, ['models']), key: Type.Optional(Type.String({ maxLength: 4096 })) }, exact),
+    output: Type.Array(Type.String()),
+  },
+  getModelCatalog: { channel: 'models:getModelCatalog', input: Type.Object({ ...scope, providerId: id, refresh: Type.Optional(Type.Boolean()) }, exact), output: ModelCatalogChangeSchema },
+} as const satisfies Record<string, IpcMethod>
+
+export type ModelBridge = IpcMethodsBridge<typeof modelMethods> & {
   onModelCatalogChange: (listener: (change: ModelCatalogChange) => void) => () => void
 }

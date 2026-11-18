@@ -1,4 +1,4 @@
-import type { DesktopBridge } from '@workspace/contracts'
+import type { DesktopBridge } from '@workspace/shared'
 
 declare global {
   interface Window {

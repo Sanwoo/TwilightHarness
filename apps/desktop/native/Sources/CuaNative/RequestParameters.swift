@@ -45,8 +45,7 @@ struct RequestParameters: Sendable {
     }
     func integer(_ key: String, in bounds: ClosedRange<Int> = Int(Int32.min)...Int(Int32.max)) throws -> Int {
         let value = try number(key)
-        guard value.rounded(.towardZero) == value, value >= Double(bounds.lowerBound), value <= Double(bounds.upperBound),
-              let integer = Int(exactly: value), bounds.contains(integer) else {
+        guard let integer = Int(exactly: value), bounds.contains(integer) else {
             throw Self.invalid("\(key) must be an integer in \(bounds)")
         }
         return integer

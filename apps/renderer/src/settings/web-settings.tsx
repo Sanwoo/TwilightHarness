@@ -1,49 +1,39 @@
-import { useQuery } from '@tanstack/react-query'
-import { localQueries } from '../app/query-client.ts'
-import { usePageVisible } from '../hooks/background-activity.ts'
-import { usePanelState } from '../app/use-panel-state.ts'
-import { useEffect, useState, type ReactElement } from 'react'
-import { defaultWebSearchConfig, webDefaults, type LocalScopeInput, type WebSettings, type WebSearchConfig } from '@workspace/contracts'
-import { Button } from '@workspace/ui/components/button'
-import { Input } from '@workspace/ui/components/input'
-import { Checkbox } from '@workspace/ui/components/checkbox'
-import { Field, FieldGroup, FieldLabel, FieldDescription } from '@workspace/ui/components/field'
+import type { LocalScopeInput, WebSearchConfig } from '@workspace/shared'
+import { defaultWebSearchConfig, webDefaults } from '@workspace/shared/capabilities'
 import { Alert, AlertDescription } from '@workspace/ui/components/alert'
 import { Badge } from '@workspace/ui/components/badge'
+import { Button } from '@workspace/ui/components/button'
+import { Checkbox } from '@workspace/ui/components/checkbox'
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
+import { Input } from '@workspace/ui/components/input'
+import { type ReactElement } from 'react'
+import { localQueries, localQueryKey, useLocalQuery } from '../app/query-client.ts'
+import { useMergeState } from '../hooks/use-merge-state.ts'
+import { usePageVisible } from '../hooks/use-page-visible.ts'
+import { createSessionDraft } from '../app/session-draft.ts'
+import { DraftConflict } from '../app/draft-conflict.tsx'
+
+const webDrafts = createSessionDraft<{ config: WebSearchConfig; key: string; memory: boolean; revision: number }>()
 
 export const WebSettingsPanel = (scope: LocalScopeInput): ReactElement => <WebSettingsForm key={JSON.stringify([scope.scopeId, scope.generation])} {...scope} />
 
 const WebSettingsForm = ({ scopeId, generation }: LocalScopeInput): ReactElement => {
   const visible = usePageVisible()
-  const queryKey = ['web-settings', scopeId, generation]
-  const reading = useQuery(
-    {
-      queryKey,
-      enabled: visible,
-      staleTime: 0,
-      refetchOnMount: true,
-      queryFn: async ({ signal }): Promise<WebSettings> => {
-        signal.throwIfAborted()
-        const settings = await window.harness!.getWebSettings({ scopeId, generation })
-        signal.throwIfAborted()
-        return settings
-      },
-    },
-    localQueries,
-  )
-  const [saved, setSaved] = useState<WebSettings | null>(null)
-  const [config, setConfig] = useState<WebSearchConfig>(defaultWebSearchConfig)
-  const [key, setKey] = useState('')
-  const [memory, setMemory] = useState(false)
-  const [{ busy, message, error }, update] = usePanelState(() => ({ busy: false, message: '', error: '' }))
-  if (!saved && reading.data) {
-    setSaved(reading.data)
-    setConfig(reading.data.config)
-    setMemory(reading.data.persistence === 'memory' || !reading.data.protectedStorage)
-  }
-  useEffect((): void => {
-    if (!visible && !localQueries.getQueryCache().find({ queryKey, exact: true })?.isActive()) void localQueries.cancelQueries({ queryKey, exact: true })
-  }, [visible, scopeId, generation]) // eslint-disable-line react-hooks/exhaustive-deps
+  const queryKey = localQueryKey('web-settings', { scopeId, generation })
+  const reading = useLocalQuery({ queryKey, enabled: visible, read: () => window.harness!.getWebSettings({ scopeId, generation }) })
+  const saved = reading.data ?? null
+  const draft = webDrafts.useDraft({ scopeId, generation }, 'search', {
+    config: saved?.config ?? defaultWebSearchConfig(),
+    key: '',
+    memory: saved?.persistence === 'memory' || !saved?.protectedStorage,
+    revision: saved?.revision ?? 0,
+  })
+  const { config, key, memory } = draft.value
+  const setConfig = (config: WebSearchConfig): void => draft.change({ config })
+  const setKey = (key: string): void => draft.change({ key })
+  const setMemory = (memory: boolean): void => draft.change({ memory })
+  const conflict = draft.edited && !!saved && draft.value.revision !== saved.revision
+  const [{ busy, message, error }, update] = useMergeState(() => ({ busy: false, message: '', error: '' }))
   const save = async (clearKey = false): Promise<void> => {
     if (!saved) return
     update({ busy: true, error: '', message: '' })
@@ -51,15 +41,13 @@ const WebSettingsForm = ({ scopeId, generation }: LocalScopeInput): ReactElement
       const result = await window.harness!.saveWebSettings({
         scopeId,
         generation,
-        expectedRevision: saved.revision,
+        expectedRevision: clearKey ? saved.revision : draft.value.revision,
         config: clearKey ? saved.config : config,
         ...(clearKey ? { clearKey: true } : key ? { key } : {}),
         persistence: memory ? 'memory' : 'protected',
       })
       if (localQueries.getQueryCache().find({ queryKey, exact: true })) localQueries.setQueryData(queryKey, result)
-      setSaved(result)
-      setConfig(result.config)
-      setKey('')
+      if (!clearKey) draft.reset(draft.value)
       update({ message: clearKey ? '搜索凭据已撤销。' : '网页检索配置已保存。' })
     } catch (error: unknown) {
       update({ error: error instanceof Error ? error.message : '配置未保存，请重试。' })
@@ -125,7 +113,7 @@ const WebSettingsForm = ({ scopeId, generation }: LocalScopeInput): ReactElement
             <FieldLabel htmlFor="web-model">搜索辅助模型</FieldLabel>
             <Input id="web-model" value={config.model} required maxLength={160} disabled={busy || !saved} onChange={(event) => setConfig({ ...config, model: event.target.value })} />
           </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <FieldGroup className="grid gap-x-4 gap-y-6 @min-[480px]/settings-panel:grid-cols-2">
             <Field>
               <FieldLabel htmlFor="web-tokens">最大输出 Token</FieldLabel>
               <Input
@@ -152,13 +140,13 @@ const WebSettingsForm = ({ scopeId, generation }: LocalScopeInput): ReactElement
                 onChange={(event) => setConfig({ ...config, maxUses: Number(event.target.value) })}
               />
             </Field>
-          </div>
+          </FieldGroup>
           <p className="text-muted-foreground text-xs">
             每次调用最多 {webDefaults.maxQueries} 个查询、{webDefaults.maxResults} 条来源，限时 30 秒。每个查询消耗一次独立模型请求；辅助正文不作为检索来源。HTTP 抓取无需 Key，正文上限 5 MB / 100,000
             字符，仅跟随同源重定向。
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={busy || !saved}>
+            <Button type="submit" disabled={busy || !saved || conflict}>
               {busy ? '正在保存…' : '保存搜索配置'}
             </Button>
             <Button
@@ -174,6 +162,7 @@ const WebSettingsForm = ({ scopeId, generation }: LocalScopeInput): ReactElement
           </div>
         </FieldGroup>
       </form>
+      {conflict ? <DraftConflict disabled={busy} reload={() => draft.reset()} rebase={() => draft.change({ revision: saved!.revision })} /> : null}
       {message ? (
         <p role="status" className="text-sm">
           {message}
@@ -181,7 +170,18 @@ const WebSettingsForm = ({ scopeId, generation }: LocalScopeInput): ReactElement
       ) : null}
       {error || reading.isError ? (
         <Alert variant="destructive">
-          <AlertDescription>{error || '网页检索配置读取失败，请重新打开设置。'}</AlertDescription>
+          <AlertDescription>
+            {error || '网页检索配置读取失败。'}
+            <Button
+              variant="outline"
+              disabled={reading.isFetching || busy}
+              onClick={() => {
+                void reading.refetch()
+              }}
+            >
+              {reading.isFetching ? '正在读取…' : '重新读取'}
+            </Button>
+          </AlertDescription>
         </Alert>
       ) : null}
     </section>

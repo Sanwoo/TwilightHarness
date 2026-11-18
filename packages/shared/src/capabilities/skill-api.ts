@@ -1,6 +1,8 @@
-import { Type, type Static } from 'typebox'
-import { ScopeInput, LocalId } from '../common/local.js'
-import { SkillSummarySchema } from './capabilities.js'
+import { Type } from 'typebox'
+import { LocalId } from '../common/identity.js'
+import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
+import { ScopeInput } from '../common/ipc-contract.js'
+import { SkillSummarySchema } from './capability-state.js'
 import { SkillDiagnosticSchema } from './skills.js'
 
 const exact = { additionalProperties: false }
@@ -15,8 +17,10 @@ export const SkillReadInput = Type.Object(
 )
 export const SkillReadSchema = Type.Object({ summary: SkillSummarySchema, file: Type.String(), text: Type.String({ maxLength: 65536 }), references: Type.Array(Type.String()) }, exact)
 export const skillChannels = { catalog: 'skills:catalog', read: 'skills:read', changed: 'skills:changed' } as const
-export interface SkillBridge {
-  getSkillCatalog: (input: Static<typeof SkillCatalogInput>) => Promise<Static<typeof SkillCatalogSchema>>
-  readSkill: (input: Static<typeof SkillReadInput>) => Promise<Static<typeof SkillReadSchema>>
+export const skillMethods = {
+  getSkillCatalog: { channel: skillChannels.catalog, input: SkillCatalogInput, output: SkillCatalogSchema },
+  readSkill: { channel: skillChannels.read, input: SkillReadInput, output: SkillReadSchema },
+} as const satisfies Record<string, IpcMethod>
+export type SkillBridge = IpcMethodsBridge<typeof skillMethods> & {
   onSkillsChanged: (listener: () => void) => () => void
 }

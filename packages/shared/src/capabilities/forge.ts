@@ -1,5 +1,7 @@
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision, ScopeInput } from '../common/local.js'
+import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
+import { LocalId, Revision } from '../common/identity.js'
+import { ScopeInput } from '../common/ipc-contract.js'
 
 const exact = { additionalProperties: false }
 export const ForgeRepositorySchema = Type.Object(
@@ -137,13 +139,15 @@ export type ForgeDiff = Static<typeof ForgeDiffSchema>
 export const ForgeTextSchema = Type.Object({ text: Type.Union([Type.String({ maxLength: 65536 }), Type.Null()]), error: Type.Union([ForgeFailureSchema, Type.Null()]) }, exact)
 export type ForgeText = Static<typeof ForgeTextSchema>
 export const forgeChannels = { watch: 'forge:watch', refresh: 'forge:refresh', bind: 'forge:bind', diff: 'forge:diff', file: 'forge:file', act: 'forge:act', changed: 'forge:changed' } as const
-export interface ForgeBridge {
-  watchForge: (input: Static<typeof ForgeWatchInput>) => Promise<ForgeView>
-  refreshForge: (input: ForgeScope) => Promise<ForgeView>
-  bindForge: (input: ForgeBind) => Promise<ForgeView>
-  readForgeDiff: (input: Static<typeof ForgeReadInput>) => Promise<ForgeDiff>
-  readForgeFile: (input: ForgeFileRequest) => Promise<ForgeText>
-  actForge: (input: ForgeAction) => Promise<ForgeView>
+export const forgeMethods = {
+  watchForge: { channel: forgeChannels.watch, input: ForgeWatchInput, output: ForgeViewSchema },
+  refreshForge: { channel: forgeChannels.refresh, input: ForgeScopeSchema, output: ForgeViewSchema },
+  bindForge: { channel: forgeChannels.bind, input: ForgeBindInput, output: ForgeViewSchema },
+  readForgeDiff: { channel: forgeChannels.diff, input: ForgeReadInput, output: ForgeDiffSchema },
+  readForgeFile: { channel: forgeChannels.file, input: ForgeFileInput, output: ForgeTextSchema },
+  actForge: { channel: forgeChannels.act, input: ForgeActionInput, output: ForgeViewSchema },
+} as const satisfies Record<string, IpcMethod>
+export type ForgeBridge = IpcMethodsBridge<typeof forgeMethods> & {
   onForgeChanged: (listener: () => void) => () => void
 }
 export const forgeReferenceKey = (ref: ForgeReference): string => `${ref.host}/${ref.owner}/${ref.name}#${ref.number}`

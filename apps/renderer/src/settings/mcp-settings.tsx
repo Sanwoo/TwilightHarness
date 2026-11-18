@@ -1,79 +1,103 @@
-import { useVisiblePolling } from '../hooks/use-visible-polling.ts'
-import { useEffect, useRef, useState, type ReactElement } from 'react'
-import { McpServerSchema, parseDto, type McpServer, type McpSettings, type LocalScopeInput, type McpResourceRequest } from '@workspace/contracts'
-import { Button } from '@workspace/ui/components/button'
-import { Input } from '@workspace/ui/components/input'
-import { Textarea } from '@workspace/ui/components/textarea'
-import { Checkbox } from '@workspace/ui/components/checkbox'
-import { Field, FieldLabel, FieldDescription } from '@workspace/ui/components/field'
+import type { LocalScopeInput, McpResourceRequest, McpServer, McpSettings } from '@workspace/shared'
+import { McpServerSchema } from '@workspace/shared/capabilities'
+import { parseDto } from '@workspace/shared/common'
 import { Alert, AlertDescription } from '@workspace/ui/components/alert'
-import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '@workspace/ui/components/select'
+import { Button } from '@workspace/ui/components/button'
+import { Checkbox } from '@workspace/ui/components/checkbox'
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
+import { Input } from '@workspace/ui/components/input'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
+import { Textarea } from '@workspace/ui/components/textarea'
+import { useEffect, useRef, useState, type ReactElement } from 'react'
+import { useMergeState } from '../hooks/use-merge-state.ts'
+import { useVisiblePolling } from '../hooks/use-visible-polling.ts'
+import { createSessionDraft } from '../app/session-draft.ts'
+import { DraftConflict } from '../app/draft-conflict.tsx'
+
+const mcpSelection = createSessionDraft<{ name: string | null }>()
+const mcpDrafts = createSessionDraft<{ revision: number; config: McpServer; args: string; bindings: string; secretRef: string; secret: string; memory: boolean; uri: string }>()
 
 const emptyServer = (): McpServer => ({ serverName: '', transport: 'stdio', command: '', args: [], env: {}, enabled: false })
 const phases = { disabled: '已停用', connecting: '连接中', connected: '已连接', reconnecting: '等待重连', failed: '连接失败', closing: '关闭中' }
 
 /** Configuration is edited locally; only confirmed main-process state drives connection diagnostics. */
 export const McpSettingsPanel = ({ scopeId, generation }: LocalScopeInput): ReactElement => {
+  const [{ busy, error, notice }, update] = useMergeState(() => ({ busy: false, error: '', notice: '' }))
   const [saved, setSaved] = useState<McpSettings | null>(null)
-  const [editing, setEditing] = useState<string | null>(null)
-  const [config, setConfig] = useState<McpServer>(emptyServer)
-  const [args, setArgs] = useState('')
-  const [bindings, setBindings] = useState('{}')
-  const [secretRef, setSecretRef] = useState('')
-  const [secret, setSecret] = useState('')
-  const [memory, setMemory] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
-  const [uri, setUri] = useState('')
-  const [resource, setResource] = useState('')
-  const [reading, setReading] = useState(false)
-  const requestId = useRef<string | null>(null)
+  const [readError, setReadError] = useState('')
+  const selection = mcpSelection.useDraft({ scopeId, generation }, 'server', { name: null })
+  const editing = selection.value.name
+  const initial = saved?.servers.find((server) => server.serverName === editing) ?? emptyServer()
+  const draft = mcpDrafts.useDraft({ scopeId, generation }, JSON.stringify(editing), {
+    revision: saved?.revision ?? 0,
+    config: initial,
+    args: initial.transport === 'stdio' ? initial.args.join('\n') : '',
+    bindings: JSON.stringify(initial.transport === 'stdio' ? initial.env : initial.headers, null, 2),
+    secretRef: '',
+    secret: '',
+    memory: false,
+    uri: '',
+  })
+  const { config, args, bindings, secretRef, secret, memory, uri } = draft.value
+  const conflict = draft.edited && !!saved && draft.value.revision !== saved.revision
+  const setConfig = (config: McpServer): void => draft.change({ config })
+  const setArgs = (args: string): void => draft.change({ args })
+  const setBindings = (bindings: string): void => draft.change({ bindings })
+  const setSecretRef = (secretRef: string): void => draft.change({ secretRef })
+  const setSecret = (secret: string): void => draft.change({ secret })
+  const setMemory = (memory: boolean): void => draft.change({ memory })
+  const setUri = (uri: string): void => draft.change({ uri })
+  const [resource, setResource] = useState({ key: '', value: '' })
+  const [resourceError, setResourceError] = useState({ key: '', message: '' })
+  const [readingKey, setReadingKey] = useState<string | null>(null)
+  const requestId = useRef<{ key: string; id: string } | null>(null)
+  const readKey = JSON.stringify([scopeId, generation, editing])
+  const reading = readingKey === readKey
   const scope = { scopeId, generation }
   useVisiblePolling(
     JSON.stringify([scopeId, generation]),
     1000,
     () => window.harness!.getMcpSettings({ scopeId, generation }),
-    setSaved,
-    () => setError('MCP 设置读取失败，请重新打开设置。'),
+    (value): void => {
+      setSaved(value)
+      setReadError('')
+    },
+    () => setReadError('MCP 设置读取失败，正在重试。'),
   )
   useEffect(
     () => () => {
-      if (requestId.current) void window.harness!.cancelMcpResource({ scopeId, generation, requestId: requestId.current }).catch(() => {})
+      const pending = requestId.current
+      requestId.current = null
+      if (pending) void window.harness!.cancelMcpResource({ scopeId, generation, requestId: pending.id }).catch(() => {})
     },
-    [scopeId, generation],
+    [scopeId, generation, editing],
   )
   const edit = (server?: McpServer): void => {
-    const next = server ?? emptyServer()
-    setEditing(server?.serverName ?? null)
-    setConfig(next)
-    setArgs(next.transport === 'stdio' ? next.args.join('\n') : '')
-    setBindings(JSON.stringify(next.transport === 'stdio' ? next.env : next.headers, null, 2))
-    setSecret('')
-    setError('')
-    setNotice('')
-    setResource('')
+    const pending = requestId.current
+    requestId.current = null
+    if (pending) void window.harness!.cancelMcpResource({ scopeId, generation, requestId: pending.id }).catch(() => {})
+    setReadingKey(null)
+    selection.change({ name: server?.serverName ?? null })
+    update({ error: '', notice: '' })
+    setResource({ key: '', value: '' })
   }
-  const save = async (servers: McpServer[], secrets: Record<string, string | null> = {}): Promise<boolean> => {
+  const save = async (servers: McpServer[], secrets: Record<string, string | null> = {}, expectedRevision = saved?.revision ?? 0): Promise<boolean> => {
     if (!saved) return false
-    setBusy(true)
-    setError('')
-    setNotice('')
+    update({ busy: true, error: '', notice: '' })
     try {
-      const result = await window.harness!.saveMcpSettings({ ...scope, expectedRevision: saved.revision, servers, secrets, persistence: memory || !saved.protectedStorage ? 'memory' : 'protected' })
+      const result = await window.harness!.saveMcpSettings({ ...scope, expectedRevision, servers, secrets, persistence: memory || !saved.protectedStorage ? 'memory' : 'protected' })
       setSaved(result)
-      setSecret('')
-      setNotice('MCP 设置已保存。')
+      update({ notice: 'MCP 设置已保存。' })
       return true
     } catch (error: unknown) {
-      setError(error instanceof Error ? error.message : 'MCP 设置未保存。')
+      update({ error: error instanceof Error ? error.message : 'MCP 设置未保存。' })
       return false
     } finally {
-      setBusy(false)
+      update({ busy: false })
     }
   }
   const submit = async (): Promise<void> => {
-    if (!saved) return
+    if (!saved || conflict) return
     try {
       const next = parseDto(
         McpServerSchema,
@@ -81,32 +105,38 @@ export const McpSettingsPanel = ({ scopeId, generation }: LocalScopeInput): Reac
       )
       if (saved.servers.some((server) => server.serverName === next.serverName && server.serverName !== editing)) throw new Error('serverName 必须唯一。')
       if (secret && !/^[A-Za-z][A-Za-z0-9_-]{0,79}$/.test(secretRef)) throw new Error('请填写有效的秘密引用名称。')
-      if (await save([...saved.servers.filter((server) => server.serverName !== editing), next], secret ? { [secretRef]: secret } : {})) setEditing(next.serverName)
+      if (await save([...saved.servers.filter((server) => server.serverName !== editing), next], secret ? { [secretRef]: secret } : {}, draft.value.revision)) {
+        draft.reset(draft.value)
+        selection.reset(selection.value)
+      }
     } catch (error: unknown) {
-      setError(error instanceof Error ? error.message : '请检查 MCP 配置。')
+      update({ error: error instanceof Error ? error.message : '请检查 MCP 配置。' })
     }
   }
   const read = async (method: McpResourceRequest['method']): Promise<void> => {
     if (!editing || reading) return
     const id = crypto.randomUUID()
-    requestId.current = id
-    setReading(true)
-    setError('')
-    setResource('')
+    requestId.current = { key: readKey, id }
+    const current = (): boolean => requestId.current?.id === id && requestId.current.key === readKey
+    setReadingKey(readKey)
+    setResourceError({ key: readKey, message: '' })
+    setResource({ key: readKey, value: '' })
     try {
       const request: McpResourceRequest = method === 'resources/read' ? { method, serverName: editing, uri } : { method, serverName: editing }
       const result = await window.harness!.requestMcpResource({ ...scope, requestId: id, request })
-      setResource(JSON.stringify(result, null, 2))
+      if (current()) setResource({ key: readKey, value: JSON.stringify(result, null, 2) })
     } catch (error: unknown) {
-      setError(error instanceof Error ? error.message : '资源读取失败。')
+      if (current()) setResourceError({ key: readKey, message: error instanceof Error ? error.message : '资源读取失败。' })
     } finally {
-      requestId.current = null
-      setReading(false)
+      if (current()) {
+        requestId.current = null
+        setReadingKey(null)
+      }
     }
   }
   return (
     <section aria-label="MCP 服务设置" className="settings-section">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-medium">MCP 服务</h2>
         <Button variant="outline" onClick={() => edit()}>
           新增服务
@@ -140,11 +170,11 @@ export const McpSettingsPanel = ({ scopeId, generation }: LocalScopeInput): Reac
                   variant="outline"
                   disabled={busy || !server.enabled}
                   onClick={() => {
-                    setError('')
+                    update({ error: '' })
                     void window
                       .harness!.reconnectMcp({ ...scope, serverName: server.serverName })
                       .then(setSaved)
-                      .catch(() => setError('重连未完成。'))
+                      .catch(() => update({ error: '重连未完成。' }))
                   }}
                 >
                   重连
@@ -168,7 +198,7 @@ export const McpSettingsPanel = ({ scopeId, generation }: LocalScopeInput): Reac
               {state?.tools.length ? (
                 <details className="mt-2 text-sm">
                   <summary>已发现工具</summary>
-                  <ul className="mt-2 space-y-1">
+                  <ul className="mt-2 flex flex-col gap-1">
                     {state.tools.map((tool) => (
                       <li key={tool.name}>
                         <code>{tool.name}</code> · {tool.wireName}
@@ -181,8 +211,9 @@ export const McpSettingsPanel = ({ scopeId, generation }: LocalScopeInput): Reac
           )
         })
       )}
+      {conflict ? <DraftConflict disabled={busy} reload={() => draft.reset()} rebase={() => draft.change({ revision: saved!.revision })} /> : null}
       <form
-        className="grid gap-4 border-t pt-4"
+        className="flex min-w-0 flex-col gap-6 border-t pt-6"
         onSubmit={(event) => {
           event.preventDefault()
           void submit()
@@ -190,11 +221,11 @@ export const McpSettingsPanel = ({ scopeId, generation }: LocalScopeInput): Reac
       >
         <h3 className="font-medium">{editing ? `编辑 ${editing}` : '新增服务'}</h3>
         <Field>
-          <FieldLabel htmlFor="mcp-name">serverName</FieldLabel>
+          <FieldLabel htmlFor="mcp-name">服务名称</FieldLabel>
           <Input id="mcp-name" required maxLength={80} value={config.serverName} disabled={busy} onChange={(event) => setConfig({ ...config, serverName: event.target.value })} />
         </Field>
         <Field>
-          <FieldLabel htmlFor="mcp-transport">Transport</FieldLabel>
+          <FieldLabel htmlFor="mcp-transport">传输方式</FieldLabel>
           <Select
             value={config.transport}
             onValueChange={(value) => {
@@ -210,19 +241,21 @@ export const McpSettingsPanel = ({ scopeId, generation }: LocalScopeInput): Reac
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="stdio">stdio</SelectItem>
-              <SelectItem value="streamable-http">Streamable HTTP</SelectItem>
+              <SelectGroup>
+                <SelectItem value="stdio">stdio</SelectItem>
+                <SelectItem value="streamable-http">Streamable HTTP</SelectItem>
+              </SelectGroup>
             </SelectContent>
           </Select>
         </Field>
         {config.transport === 'stdio' ? (
           <>
             <Field>
-              <FieldLabel htmlFor="mcp-command">Command</FieldLabel>
+              <FieldLabel htmlFor="mcp-command">启动命令</FieldLabel>
               <Input id="mcp-command" required value={config.command} disabled={busy} onChange={(event) => setConfig({ ...config, command: event.target.value })} />
             </Field>
             <Field>
-              <FieldLabel htmlFor="mcp-args">Args（每行一个参数）</FieldLabel>
+              <FieldLabel htmlFor="mcp-args">启动参数（每行一个）</FieldLabel>
               <Textarea id="mcp-args" value={args} disabled={busy} onChange={(event) => setArgs(event.target.value)} />
             </Field>
             <Field>
@@ -249,7 +282,7 @@ export const McpSettingsPanel = ({ scopeId, generation }: LocalScopeInput): Reac
           <Textarea id="mcp-bindings" value={bindings} disabled={busy} className="font-mono text-xs" onChange={(event) => setBindings(event.target.value)} />
           <FieldDescription>{'值使用 {"value":"普通值"} 或 {"secretRef":"引用名称"}；凭据必须使用引用。'}</FieldDescription>
         </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <FieldGroup className="grid gap-x-4 gap-y-6 @min-[480px]/settings-panel:grid-cols-2">
           <Field>
             <FieldLabel htmlFor="mcp-secret-ref">秘密引用名称</FieldLabel>
             <Input id="mcp-secret-ref" value={secretRef} disabled={busy} onChange={(event) => setSecretRef(event.target.value)} />
@@ -258,7 +291,7 @@ export const McpSettingsPanel = ({ scopeId, generation }: LocalScopeInput): Reac
             <FieldLabel htmlFor="mcp-secret">秘密值</FieldLabel>
             <Input id="mcp-secret" type="password" autoComplete="off" value={secret} disabled={busy} onChange={(event) => setSecret(event.target.value)} />
           </Field>
-        </div>
+        </FieldGroup>
         <p className="text-muted-foreground text-xs">已保存引用：{saved?.secretRefs.join('、') || '无'}。留空保留；秘密值不会回传到界面。</p>
         <div className="flex flex-wrap items-center gap-3">
           <Checkbox id="mcp-memory" checked={memory || !saved?.protectedStorage} disabled={!saved?.protectedStorage || busy} onCheckedChange={(checked) => setMemory(checked === true)} />
@@ -282,7 +315,7 @@ export const McpSettingsPanel = ({ scopeId, generation }: LocalScopeInput): Reac
             保存后启用服务
           </label>
         </div>
-        <Button type="submit" disabled={busy || !saved}>
+        <Button type="submit" disabled={busy || !saved || conflict}>
           {busy ? '正在保存并关闭旧连接…' : '保存服务'}
         </Button>
       </form>
@@ -326,16 +359,16 @@ export const McpSettingsPanel = ({ scopeId, generation }: LocalScopeInput): Reac
               <Button
                 variant="outline"
                 onClick={() => {
-                  if (requestId.current) void window.harness!.cancelMcpResource({ ...scope, requestId: requestId.current })
+                  if (requestId.current) void window.harness!.cancelMcpResource({ ...scope, requestId: requestId.current.id })
                 }}
               >
                 取消读取
               </Button>
             ) : null}
           </div>
-          {resource ? (
+          {resource.key === readKey && resource.value ? (
             <pre aria-label="MCP 资源结果" className="bg-muted max-h-80 overflow-auto rounded-md p-3 text-xs break-all whitespace-pre-wrap">
-              {resource}
+              {resource.value}
             </pre>
           ) : null}
         </div>
@@ -344,6 +377,16 @@ export const McpSettingsPanel = ({ scopeId, generation }: LocalScopeInput): Reac
         <p role="status" className="text-sm">
           {notice}
         </p>
+      ) : null}
+      {readError ? (
+        <Alert variant="destructive">
+          <AlertDescription>{readError}</AlertDescription>
+        </Alert>
+      ) : null}
+      {resourceError.key === readKey && resourceError.message ? (
+        <Alert variant="destructive">
+          <AlertDescription>{resourceError.message}</AlertDescription>
+        </Alert>
       ) : null}
       {error ? (
         <Alert variant="destructive">

@@ -26,10 +26,10 @@ function EmptyMedia({ className, variant = 'default', ...props }: React.Componen
 }
 
 function EmptyTitle({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
-  return <div data-slot="empty-title" className={cn('text-lg font-medium tracking-tight', className)} {...props} />
+  return <div data-slot="empty-title" className={cn('text-lg font-medium', className)} {...props} />
 }
 
-function EmptyDescription({ className, ...props }: React.ComponentProps<'p'>): React.JSX.Element {
+function EmptyDescription({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
   return <div data-slot="empty-description" className={cn('text-muted-foreground [&>a:hover]:text-primary text-sm/relaxed [&>a]:underline [&>a]:underline-offset-4', className)} {...props} />
 }
 

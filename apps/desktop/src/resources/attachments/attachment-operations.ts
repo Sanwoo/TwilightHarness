@@ -1,23 +1,15 @@
-import { join, basename } from 'node:path'
-import {
-  parseDto,
-  imageAdmissionLimits,
-  type ImageAttachmentRef,
-  imageMediaTypeForName,
-  type ChatFile,
-  type LocalSnapshot,
-  type LocalScopeInput,
-  type LocalCommitInput,
-  type LocalEvent,
-} from '@workspace/shared'
-import { writeBlob, importSelectedFile, readSelectedFile, readBlob } from '../../storage/local-files.ts'
-import { validateChatImage } from './chat-image.ts'
-import type { DurableStore } from '../../storage/durable-store.ts'
-import { chatFile } from '../../sessions/chat-service.ts'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import type { BlobRef, ChatFile, ImageAttachmentRef, LocalCommitInput, LocalEvent, LocalScopeInput, LocalSnapshot } from '@workspace/shared'
+import { BlobRefSchema, parseDto } from '@workspace/shared/common'
+import { imageAdmissionLimits, imageMediaTypeForName } from '@workspace/shared/resources'
+import { basename, join } from 'node:path'
+import type { ProfileResources } from '../../app/profile-resources.ts'
 import { referenceAllowed } from '../../execution/control/task-validation.ts'
-import { BlobRefSchema, type ProjectsState, type ProjectState, type BlobRef } from '../../storage/local-schema.ts'
-import type { ProfileResources } from '../../app/profile-services.ts'
+import { chatFile } from '../../sessions/chat-service.ts'
+import type { DurableStore } from '../../storage/durable-store.ts'
+import { LocalOperationError } from '../../storage/local-error.ts'
+import { importSelectedFile, readBlob, readSelectedFile, writeBlob } from '../../storage/local-files.ts'
+import { type ProjectsState, type ProjectState } from '../../storage/profile-storage-schema.ts'
+import { validateChatImage } from './chat-image.ts'
 import type { ImageAttachments } from './image-attachments.ts'
 /** Bind profile-owned attachments while checking current authority at each operation. */
 export const createAttachmentOperations = ({

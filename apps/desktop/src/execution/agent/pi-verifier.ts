@@ -1,8 +1,10 @@
 import type { TaskState, PiState, LocalProject } from '@workspace/shared'
+import { taskTerminal } from '@workspace/shared/tasks'
+
 import { toolPin, type ToolName } from './pi-capabilities.ts'
 import { Value } from 'typebox/value'
 import type { TSchema } from 'typebox'
-import type { ToolRegistry } from '../../tools/tool-registry.ts'
+import type { ToolRegistry } from '../tools/tool-registry.ts'
 
 /** Check immutable input pins against current authorized metadata without replacing any saved pins. */
 export const verifyPiInputs = (registry: ToolRegistry, task: TaskState, agent: PiState, project: LocalProject | undefined): void => {
@@ -40,10 +42,7 @@ export const verifyPiCompletion = (registry: ToolRegistry, task: TaskState, acto
   if (agent.pendingInputs.length) throw new Error('Unconsumed user input')
   const schema = task.children.find((child) => child.id === actorId)?.work?.activation?.outputSchema
   if (schema && !Value.Check(schema as TSchema, JSON.parse(readBlob(agent.draft)))) throw new Error('Child output does not match this activation schema')
-  if (
-    owned.some((child): boolean => !!child.work?.required && !child.work.startRejection && child.phase !== 'completed') ||
-    owned.some((child): boolean => !['completed', 'cancelled', 'requires_review'].includes(child.phase))
-  )
+  if (owned.some((child): boolean => !!child.work?.required && !child.work.startRejection && child.phase !== 'completed') || owned.some((child): boolean => !taskTerminal(child.phase)))
     throw new Error('Required subtasks incomplete')
   if (task.tools.some((tool): boolean => !tool.result && (!tool.actorId || tool.actorId === (actorId ?? task.taskId)))) throw new Error('Unresolved tool effect')
   for (const child of owned.filter((row): boolean => row.phase === 'completed')) {

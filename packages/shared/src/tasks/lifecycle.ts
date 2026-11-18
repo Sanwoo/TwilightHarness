@@ -1,6 +1,6 @@
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision } from '../common/local.js'
 import { RecordedModelRouteSchema } from '../capabilities/models.js'
+import { LocalId, Revision } from '../common/identity.js'
 import { ModelRetrySchema, ModelRetryStateSchema } from './model-retry.js'
 
 const exact = { additionalProperties: false }
@@ -63,11 +63,11 @@ export type TurnExecution = Static<typeof TurnExecutionSchema>
 export const projectTurnExecution = (previous: TurnExecution | undefined, event: LifecycleEvent): TurnExecution => {
   const current: TurnExecution = previous?.turnId === event.turnId ? previous : { sessionId: event.sessionId, turnId: event.turnId, status: 'idle', stepCount: 0 }
   if (event.type === 'turn/start') return { ...current, status: 'running', outcome: undefined }
-  if (event.type === 'turn/end') return { ...current, status: 'idle', outcome: event.outcome, retries: current.retries?.map((retry) => ({ ...retry, status: 'settled' })) }
+  if (event.type === 'turn/end') return { ...current, status: 'idle', outcome: event.outcome, retries: settledRetries(current.retries) }
   if (event.type === 'turn/status') return { ...current, status: event.status ?? current.status }
   if (event.type === 'step/start') return { ...current, status: 'running', stepCount: current.stepCount + 1, stepId: event.stepId, stepOutcome: undefined, retries: [] }
-  if (event.type === 'step/end') return { ...current, stepOutcome: event.outcome, retries: current.retries?.map((retry) => ({ ...retry, status: 'settled' })) }
-  if (event.type === 'message/committed' && event.role === 'assistant') return { ...current, retries: current.retries?.map((retry) => ({ ...retry, status: 'settled' })) }
+  if (event.type === 'step/end') return { ...current, stepOutcome: event.outcome, retries: settledRetries(current.retries) }
+  if (event.type === 'message/committed' && event.role === 'assistant') return { ...current, retries: settledRetries(current.retries) }
   if (event.type === 'request/dispatched') return { ...current, requestCount: (current.requestCount ?? 0) + 1 }
   if ((event.type === 'llm/retry' || event.type === 'llm/retry-started') && event.retry) {
     const retry = event.retry
@@ -81,3 +81,5 @@ export const projectTurnExecution = (previous: TurnExecution | undefined, event:
   }
   return current
 }
+
+const settledRetries = (retries: TurnExecution['retries']): TurnExecution['retries'] => retries?.map((retry) => ({ ...retry, status: 'settled' }))

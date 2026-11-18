@@ -1,11 +1,13 @@
+import type { Preferences, LocalScopeInput } from '@workspace/shared'
+import { createSerialQueue } from '@workspace/shared/common'
+import { defaultPreferences, parsePreferences } from '@workspace/shared/shell'
 import { create } from 'zustand'
-import { defaultPreferences, parsePreferences, type Preferences, type LocalScopeInput } from '@workspace/contracts'
 
 interface PreferenceView {
   preferences: Preferences
   ready: boolean
 }
-export const usePreferenceView = create<PreferenceView>()((): PreferenceView => ({ preferences: defaultPreferences(), ready: false }))
+export const usePreferenceView = create<PreferenceView>()((): PreferenceView => ({ preferences: { ...defaultPreferences(), theme: window.harness?.initialTheme ?? 'system' }, ready: false }))
 let epoch = 0
 let current: { save: (value: Preferences) => Promise<void>; scopeId: string; generation: string } | undefined
 
@@ -18,7 +20,7 @@ export const usePreferencesReady = (): boolean => usePreferenceView((state: Pref
 export const clearPreferences = (): void => {
   epoch++
   current = undefined
-  usePreferenceView.setState({ preferences: defaultPreferences(), ready: false })
+  usePreferenceView.setState((state) => ({ preferences: { ...defaultPreferences(), theme: state.preferences.theme }, ready: false }))
 }
 
 /** Hydrate confirmed preferences for one main-issued scope. */
@@ -29,7 +31,7 @@ export const hydratePreferences = async (scope: LocalScopeInput): Promise<void> 
   const bridge = window.harness
   if (!bridge) throw new Error('Desktop bridge unavailable')
   let revision = 0
-  let queue = Promise.resolve()
+  const queue = createSerialQueue()
   const guard = (): void => {
     if (ownedEpoch !== epoch) throw new Error('Preference scope expired')
   }
@@ -38,7 +40,7 @@ export const hydratePreferences = async (scope: LocalScopeInput): Promise<void> 
     const result = await bridge.loadUiPreferences(scope)
     guard()
     revision = result.revision
-    return parsePreferences(result.preferences)
+    return result.preferences
   }
   const preferences = await load()
   current = {
@@ -47,14 +49,14 @@ export const hydratePreferences = async (scope: LocalScopeInput): Promise<void> 
     /** Serialize candidate changes, acknowledgement and recovery as one operation. */
     save: (value: Preferences): Promise<void> => {
       const candidate = parsePreferences(value)
-      const task = queue.then(async (): Promise<void> => {
+      const task = queue.run(async (): Promise<void> => {
         guard()
         if (!usePreferenceView.getState().ready) throw new Error('Preference recovery required')
         try {
           const result = await bridge.saveUiPreferences({ ...scope, expectedRevision: revision, preferences: candidate })
           guard()
           revision = result.revision
-          usePreferenceView.setState({ preferences: parsePreferences(result.preferences) })
+          usePreferenceView.setState({ preferences: result.preferences })
         } catch (error: unknown) {
           guard()
           usePreferenceView.setState({ ready: false })
@@ -67,7 +69,6 @@ export const hydratePreferences = async (scope: LocalScopeInput): Promise<void> 
           throw error
         }
       })
-      queue = task.catch((): void => {})
       return task
     },
   }

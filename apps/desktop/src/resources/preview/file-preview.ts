@@ -1,14 +1,14 @@
+import { filePreviewFormats, previewExtensions, previewLimits, type ResourceContent, type ResourceReadRequest, type WorkspaceTarget } from '@workspace/shared/resources'
 import { basename, extname } from 'node:path'
-import { filePreviewFormats, previewExtensions, previewLimits, type ResourceContent, type ResourceReadRequest, type WorkspaceTarget } from '@workspace/shared'
-import type { WorkspaceFiles } from '../../tools/workspace-tools.ts'
-import { readWorkspaceBytes, probeWorkspaceFile, workspaceVersion, decodeWorkspaceText } from '../workspace/workspace-fs.ts'
-import { ToolExecutionError } from '../../tools/tool-registry.ts'
+import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
+import type { WorkspaceFiles } from '../workspace/workspace-tools.ts'
+import { decodeWorkspaceText, probeWorkspaceFile, readWorkspaceBytes, workspaceVersion } from '../workspace/workspace-fs.ts'
+import { parseDelimitedPreview } from './delimited-preview.ts'
 import { FilePreviewError } from './file-preview-error.ts'
-import { assertPreviewPdf, type FilePreviewRuntime } from './file-preview-runtime.ts'
-import { parseDelimitedPreview } from './spreadsheet-preview.ts'
+import { assertPreviewPdf, type OfficePreviewRuntime } from './office-preview-runtime.ts'
 
 export interface FilePreviewServices {
-  runtime: FilePreviewRuntime
+  runtime: OfficePreviewRuntime
   publishPdf: (bytes: Buffer, version: string) => string
 }
 interface PreviewRead {
@@ -163,7 +163,7 @@ const unsupported = (read: PreviewRead): ResourceContent => {
   }
 }
 
-/** Finite B15 registrations retain the issued identity and ordinary B11 checks for every format. */
+/** Finite resource registrations retain the issued identity and ordinary workspace checks for every format. */
 export const readFilePreview = async (
   workspace: WorkspaceFiles,
   projectId: string,

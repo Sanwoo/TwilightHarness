@@ -1,9 +1,12 @@
+import type { LocalSnapshot, LocalNotice, ModelCatalogChange } from '@workspace/shared'
+import { createSerialQueue } from '@workspace/shared/common'
 import { replaceEqualDeep } from '@tanstack/react-query'
-import { projectResourceKey } from '../resources/resource-projection.ts'
-import { clearResources } from '../resources/resource-state.ts'
-import { clearWorkbench, acceptTaskNotice } from './workbench-state.ts'
+import { projectResourceKey } from '../workbench/resources/resource-projection.ts'
+import { clearResources } from '../workbench/resources/resource-state.ts'
+import { clearWorkbench, acceptTaskNotice } from '../workbench/workbench-state.ts'
 import { create } from 'zustand'
-import type { LocalSnapshot, LocalNotice, ModelCatalogChange } from '@workspace/contracts'
+import { clearSessionDrafts } from './session-draft.ts'
+
 import { clearPreferences, hydratePreferences } from '../settings/preferences.ts'
 
 interface LocalView {
@@ -14,8 +17,9 @@ interface LocalView {
   error: string | null
 }
 export const useLocalView = create<LocalView>()((): LocalView => ({ snapshot: null, projectAccess: {}, accessKey: '{}', busy: false, error: null }))
+// 本地 epoch 使清理前发出的异步读取失效；scope/generation 则负责核验来自 main 的资源身份。
 let epoch = 0
-let queue = Promise.resolve()
+let queue = createSerialQueue()
 let queuedRefresh: Promise<boolean> | undefined
 let noticeSequence = 0
 const waiters = new Set<(saved: boolean) => void>()
@@ -44,7 +48,8 @@ const mergeModelCatalogs = (snapshot: LocalSnapshot): LocalSnapshot => {
 /** Clear profile-local projections and preference instances before rendering another profile. */
 export const clearLocalView = (): void => {
   epoch++
-  queue = Promise.resolve()
+  clearSessionDrafts()
+  queue = createSerialQueue()
   queuedRefresh = undefined
   noticeSequence = 0
   catalogs.clear()
@@ -73,12 +78,15 @@ export const acceptLocalNotice = (notice: LocalNotice): void => {
   void refreshLocalView()
 }
 
-/** Recover with snapshot-then-replay so missed pushes never determine authoritative state. */
+/**
+ * 先读持久快照，再检查快照之后的事件；期间若有新提交或事件已淘汰，则重新读取快照。
+ * 推送只用于提示刷新，因此窗口隐藏、重建或错过通知后仍能恢复到 main 已确认的状态。
+ */
 export const refreshLocalView = (): Promise<boolean> => {
   if (queuedRefresh) return queuedRefresh
   const ownedEpoch = epoch
+  const startedAt = noticeSequence
   const task = runLocal(async (): Promise<LocalSnapshot> => {
-    if (queuedRefresh === task) queuedRefresh = undefined
     const bridge = window.harness!
     let snapshot = await bridge.getLocalSnapshot()
     if (ownedEpoch !== epoch) return snapshot
@@ -88,8 +96,10 @@ export const refreshLocalView = (): Promise<boolean> => {
     return snapshot
   })
   queuedRefresh = task
-  void task.then((): void => {
-    if (queuedRefresh === task) queuedRefresh = undefined
+  void task.then((saved): void => {
+    if (queuedRefresh !== task) return
+    queuedRefresh = undefined
+    if (saved && noticeSequence > startedAt && noticeSequence > (useLocalView.getState().snapshot?.sequence ?? 0)) void refreshLocalView()
   })
   return task
 }
@@ -97,7 +107,7 @@ export const refreshLocalView = (): Promise<boolean> => {
 /** Serialize UI operations and reject responses belonging to a cleared profile epoch. */
 export const runLocal = (operation: () => Promise<LocalSnapshot>): Promise<boolean> => {
   const ownedEpoch = epoch
-  const task = queue.then(async (): Promise<boolean> => {
+  const task = queue.run(async (): Promise<boolean> => {
     if (ownedEpoch !== epoch || !window.harness) return false
     useLocalView.setState({ busy: true, error: null })
     try {
@@ -105,6 +115,7 @@ export const runLocal = (operation: () => Promise<LocalSnapshot>): Promise<boole
       if (ownedEpoch !== epoch) return false
       const previous = useLocalView.getState().snapshot
       if (previous && (previous.scopeId !== next.scopeId || previous.generation !== next.generation)) {
+        clearSessionDrafts()
         clearPreferences()
         clearResources()
         noticeSequence = 0
@@ -122,7 +133,6 @@ export const runLocal = (operation: () => Promise<LocalSnapshot>): Promise<boole
       if (ownedEpoch === epoch) useLocalView.setState({ busy: false })
     }
   })
-  queue = task.then((): void => {})
   return new Promise<boolean>((finish): void => {
     waiters.add(finish)
     void task.then((saved): void => {

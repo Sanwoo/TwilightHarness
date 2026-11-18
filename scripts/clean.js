@@ -15,6 +15,6 @@ if (!process.argv.includes('--package')) {
   }
 }
 
-// Remove only rebuildable workspace output; dependencies require the explicit deep-clean command.
+// Remove only rebuildable workspace output; dependencies require the explicit --dependencies flag.
 for (const directory of directories)
   for (const name of ['dist', '.turbo', ...(process.argv.includes('--dependencies') ? ['node_modules'] : [])]) rmSync(join(directory, name), { recursive: true, force: true })

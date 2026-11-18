@@ -3,41 +3,22 @@
   "ui": "tui",
   "tasks": {
     "build": {
-      "dependsOn": [
-        "^build"
-      ],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        ".env*"
-      ],
-      "outputs": [
-        "dist/**"
-      ],
-      "env": [
-        "VITE_*"
-      ]
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": ["dist/**"],
+      "env": ["VITE_*"]
     },
     "lint": {
-      "dependsOn": [
-        "^build",
-        "^lint"
-      ]
+      "dependsOn": ["^lint"]
     },
     "check-types": {
-      "dependsOn": [
-        "^build",
-        "^check-types"
-      ]
+      "dependsOn": ["^build", "^check-types"]
     },
     "dev": {
       "cache": false,
       "persistent": true,
-      "passThroughEnv": [
-        "TWILIGHT_RENDERER_URL"
-      ],
-      "dependsOn": [
-        "^build"
-      ]
+      "passThroughEnv": ["TWILIGHT_RENDERER_URL"],
+      "dependsOn": ["^build"]
     },
     "clean": {
       "cache": false,
@@ -45,69 +26,52 @@
     },
     "test": {
       "cache": false,
-      "dependsOn": [
-        "^build"
-      ],
+      "dependsOn": ["^build"],
       "outputs": []
     },
     "@workspace/desktop#dev": {
       "cache": false,
       "persistent": true,
-      "passThroughEnv": [
-        "TWILIGHT_RENDERER_URL",
-        "TWILIGHT_BROWSER_FIXTURES",
-        "TWILIGHT_PRIMARY_RUNTIME"
-      ],
-      "dependsOn": [
-        "^build"
-      ]
+      "passThroughEnv": ["TWILIGHT_RENDERER_URL", "TWILIGHT_PRIMARY_RUNTIME"],
+      "dependsOn": ["^build"]
     },
     "storage-smoke": {
       "cache": false,
-      "dependsOn": [
-        "build"
-      ]
+      "dependsOn": ["build"]
     },
     "package": {
       "cache": false,
-      "dependsOn": [
-        "build",
-        "react-template#build"
-      ]
-    },
-    "test:server": {
-      "cache": false,
-      "dependsOn": [
-        "build"
-      ]
+      "dependsOn": ["build", "react-template#build"]
     },
     "@workspace/server#check-types": {
-      "dependsOn": [
-        "build",
-        "^check-types"
-      ]
+      "dependsOn": ["^check-types"]
     },
     "test:workbench": {
       "cache": false,
-      "dependsOn": [
-        "build",
-        "react-template#build"
-      ]
+      "dependsOn": ["build", "react-template#build"]
     },
     "installer": {
       "cache": false,
-      "dependsOn": [
-        "build",
-        "react-template#build"
-      ]
+      "dependsOn": ["build", "react-template#build"]
     },
     "@workspace/server#dev:server": {
-      "dependsOn": [
-        "build"
-      ],
+      "dependsOn": ["build"],
       "cache": false,
       "persistent": true,
       "interruptible": true
+    },
+    "@workspace/server#test": {
+      "cache": false,
+      "dependsOn": [],
+      "outputs": []
+    },
+    "@workspace/shared#test": {
+      "dependsOn": ["build"],
+      "cache": false,
+      "outputs": []
+    },
+    "@workspace/shared#check-types": {
+      "dependsOn": ["build", "^check-types"]
     }
   },
   "globalPassThroughEnv": [
@@ -118,6 +82,11 @@
     "HTTPS_PROXY",
     "HTTP_PROXY",
     "NO_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
     "SystemRoot",
     "ProgramFiles",
     "PATH",

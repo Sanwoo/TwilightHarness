@@ -1,4 +1,4 @@
-import { createBuiltinPlugins } from '../../src/app/plugin-runtime.ts'
+import { createBuiltinPlugins, type PluginRuntime } from '../../src/app/plugin-runtime.ts'
 import { createImageAttachments } from '../../src/resources/attachments/image-attachments.ts'
 import { after } from 'node:test'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -7,24 +7,23 @@ import { join } from 'node:path'
 import { openSessionJournal } from '../../src/sessions/session-journal.ts'
 import { openConversationStore } from '../../src/sessions/conversation-store.ts'
 import { randomUUID, createHash } from 'node:crypto'
-import { TaskStateSchema, parseDto, type TaskState, type LocalSnapshot } from '@workspace/shared'
-import { createFakeModel, type FakeStep } from '../../src/execution/model/pi-model.ts'
+import { TaskStateSchema, parseDto, type TaskState, type LocalSnapshot, type BlobRef } from '@workspace/shared'
+import { createFakeModel, type FakeStep } from '../../src/execution/models/pi-model.ts'
 import { createPiRuntimeHost } from '../../src/execution/runtime/pi-agent-runtime.ts'
 import { createPiBroker } from '../../src/execution/agent/pi-broker.ts'
 import type { PiResources } from '../../src/execution/agent/pi-resources.ts'
-import type { BlobRef } from '../../src/storage/local-schema.ts'
 
-type FixtureResources = PiResources & { snapshot: () => LocalSnapshot }
+type FixtureResources = PiResources & PluginRuntime & { snapshot: () => LocalSnapshot }
 
-/** Build a deterministic main capability fixture; the Agent and its loop remain the installed real code. */
-export const fixture = async (): Promise<{
+/** Build a deterministic main capability createPiFixture; the Agent and its loop remain the installed real code. */
+export const createPiFixture = async (): Promise<{
   resources: FixtureResources
   current: () => TaskState
   run: (steps: FakeStep[]) => Promise<void>
   abort: AbortController
   controls: { readCount: number }
 }> => {
-  const directory = mkdtempSync(join(tmpdir(), 'TwilightHarness-pi-fixture-'))
+  const directory = mkdtempSync(join(tmpdir(), 'TwilightHarness-pi-createPiFixture-'))
   const images = createImageAttachments(join(directory, 'attachments'), join(directory, 'cache'))
   const conversations = await openConversationStore(openSessionJournal(directory), () => {})
   after(async () => {
@@ -83,7 +82,7 @@ export const fixture = async (): Promise<{
       return structuredClone(task)
     },
     findTask: (id) => (id === task.taskId ? structuredClone(task) : undefined),
-    /** Keep fixture permission overrides visible to the production narrow reader. */
+    /** Keep createPiFixture permission overrides visible to the production narrow reader. */
     projectSnapshot: (id): ReturnType<PiResources['projectSnapshot']> => resources.snapshot().projects.find((row): boolean => row.id === id),
     scope: { scopeId: 'scope', generation: 'generation' },
     readTask: (): TaskState => structuredClone(task),
@@ -123,7 +122,7 @@ export const fixture = async (): Promise<{
         },
       ],
     }),
-    runtimeKey: (): string => {
+    runtimeKey: async (): Promise<string> => {
       throw new Error('Fake must never read a key')
     },
   }

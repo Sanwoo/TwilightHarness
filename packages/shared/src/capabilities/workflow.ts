@@ -1,6 +1,7 @@
 import { Type, type Static } from 'typebox'
-import { JsonValueSchema } from '../common/tools.js'
-import { LocalId, Revision } from '../common/local.js'
+import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
+import { LocalId, Revision } from '../common/identity.js'
+import { JsonValueSchema } from '../common/json.js'
 import { JobListInput, JobSourceSchema } from './jobs.js'
 
 const exact = { additionalProperties: false }
@@ -81,9 +82,7 @@ export const WorkflowDirectorySchema = Type.Array(Type.Object({ record: Workflow
 export type WorkflowDirectory = Static<typeof WorkflowDirectorySchema>
 export const workflowChannel = 'harness:workflows:list'
 export const WorkflowListInput = JobListInput
-export interface WorkflowBridge {
-  getWorkflows: (input: Static<typeof WorkflowListInput>) => Promise<WorkflowDirectory>
-}
+export type WorkflowBridge = IpcMethodsBridge<typeof workflowMethods>
 
 export type WorkflowErrorCode =
   'SCRIPT_PARSE' | 'META_INVALID' | 'INVALID_ARGUMENT' | 'UNSUPPORTED_OPTION' | 'UNSUPPORTED_SCHEMA' | 'AGENT_CAP' | 'ITEM_CAP' | 'AGENT_START' | 'AGENT_RESULT' | 'RESULT_UNSERIALIZABLE' | 'CANCELLED'
@@ -97,3 +96,7 @@ export class WorkflowError extends Error {
     this.name = 'WorkflowError'
   }
 }
+
+export const workflowMethods = {
+  getWorkflows: { channel: workflowChannel, input: WorkflowListInput, output: WorkflowDirectorySchema },
+} as const satisfies Record<string, IpcMethod>

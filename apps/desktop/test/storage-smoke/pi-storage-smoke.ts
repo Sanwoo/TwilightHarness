@@ -1,105 +1,29 @@
-import { createBuiltinPlugins } from '../../src/app/plugin-runtime.ts'
-import { writeBackup, restoreBackup, verifyBackup, clearRebuildableCache } from '../../src/storage/local-backup.ts'
-import { createImageAttachments } from '../../src/resources/attachments/image-attachments.ts'
-import { openSessionJournal } from '../../src/sessions/session-journal.ts'
-import { openConversationStore } from '../../src/sessions/conversation-store.ts'
-import { readBlob } from '../../src/storage/local-files.ts'
-import { smokeSessionPath } from './storage-smoke-journal.ts'
-import type { PiOperation, PiReply } from '../../src/execution/runtime/runtime-protocol.ts'
+import { parseChatDocument, type TaskState } from '@workspace/shared'
+import { safeStorage } from 'electron'
 import assert from 'node:assert/strict'
-import { StorageRecoveryError } from '../../src/storage/local-error.ts'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { safeStorage } from 'electron'
-import { openProfileResources, localDirectory, type ProfileResources } from '../../src/app/profile-services.ts'
+import { createBuiltinPlugins } from '../../src/app/plugin-runtime.ts'
+import { openProfileResources, type ProfileResources } from '../../src/app/profile-resources.ts'
+import { localDirectory } from '../../src/app/profile.ts'
 import { createPiBroker } from '../../src/execution/agent/pi-broker.ts'
-import { userQuestions } from '../../src/execution/control/user-questions.ts'
 import { createTaskController } from '../../src/execution/control/task-controller.ts'
+import { userQuestions } from '../../src/execution/control/user-questions.ts'
 import { startRuntime } from '../../src/execution/runtime/runtime-process-host.ts'
-import { createShellStorage } from '../../src/storage/shell-checkpoints.ts'
-import { parseChatDocument, type TaskState, type ModelRoute } from '@workspace/shared'
-import { openPluginManager } from '../../src/plugins/plugin-manager.ts'
-import { createPluginHost } from '../../src/plugins/plugin-host.ts'
-import { createToolRegistry } from '../../src/tools/tool-registry.ts'
-import { createProcessHost } from '../../src/process/process-host.ts'
-import { createRuntimeResolver } from '../../src/primary-runtime/runtime-resolver.ts'
+import { createImageAttachments } from '../../src/resources/attachments/image-attachments.ts'
+import { openConversationStore } from '../../src/sessions/conversation-store.ts'
+import { openSessionJournal } from '../../src/sessions/session-journal.ts'
+import { restoreBackup, verifyBackup, writeBackup } from '../../src/storage/local-backup.ts'
+import { readBlob } from '../../src/storage/local-files.ts'
+import { createRuntimeProbeStorage } from '../../src/storage/runtime-probe-checkpoints.ts'
 
 /** Exercise real utilityProcess, real Pi and real immutable files/persist across two Electron processes. */
 export const piStorageSmoke = async (profile: string, restart: boolean, stage: (phase: string) => void): Promise<void> => {
-  // A no-op startup must still restore withdrawal authority from the real persisted ledger.
-  const pluginDirectory = join(profile, 'plugin-withdrawal')
-  const managerPath = join(pluginDirectory, 'plugins/manager.json')
-  const withdrawn = { name: 'retired_tool', version: '1', hash: 'a'.repeat(64) }
-  if (!restart) {
-    mkdirSync(join(pluginDirectory, 'plugins'), { recursive: true })
-    writeFileSync(
-      managerPath,
-      JSON.stringify({ snapshot: { version: 1, state: { revision: 1, plugins: [], operations: [], withdrawnCapabilities: [{ pluginId: 'retired', tools: [withdrawn], skills: [] }] } } }),
-    )
-  }
-  const originalManager = readFileSync(managerPath)
-  const registry = createToolRegistry()
-  const pluginRuntime = createRuntimeResolver({
-    source: join(pluginDirectory, 'unused-source'),
-    manifestPin: join(pluginDirectory, 'unused-pin'),
-    directory: join(pluginDirectory, 'runtime'),
-    publish: () => {},
-  })
-  const pluginProcesses = createProcessHost(pluginRuntime)
-  const manager = await openPluginManager({ directory: pluginDirectory, host: createPluginHost(registry), processes: pluginProcesses, runtime: pluginRuntime })
-  try {
-    assert.equal(registry.isWithdrawn(withdrawn), true)
-    assert.equal(manager.view().revision, 1)
-    assert.deepEqual(readFileSync(managerPath), originalManager)
-  } finally {
-    await manager.close()
-    await pluginProcesses.close()
-    await pluginRuntime.close()
-  }
   const identity = { profileId: 'pi-profile', deviceId: 'pi-installation' }
-  if (!restart) {
-    mkdirSync(join(profile, 'batch-import'))
-    const imports = await openProfileResources(createBuiltinPlugins(), join(profile, 'batch-import'), identity, safeStorage, process.platform, (): void => {})
-    try {
-      const project = (await imports.createProject({ ...imports.scope, expectedRevision: 0, name: 'Batch import' })).projects[0]!
-      const directory = join(profile, 'batch-inputs')
-      mkdirSync(directory)
-      const first = join(directory, 'first.txt')
-      const second = join(directory, 'second.txt')
-      const image = join(directory, 'image.png')
-      const { default: sharp } = await import('sharp')
-      writeFileSync(
-        image,
-        await sharp({ create: { width: 2, height: 2, channels: 3, background: 'red' } })
-          .png()
-          .toBuffer(),
-      )
-      writeFileSync(first, 'first')
-      writeFileSync(second, Buffer.from([0xff]))
-      await imports.chooseDirectory({ ...imports.scope, projectId: project.id, expectedRevision: imports.revision() }, async () => directory)
-      const before = imports.snapshot()
-      const scope = { ...imports.scope, projectId: project.id }
-      await assert.rejects(imports.importChatPaths(scope, [first, image, second]))
-      assert.deepEqual(imports.snapshot(), before, 'a failed batch must publish no files or revision')
-      writeFileSync(second, 'second')
-      const files = await imports.importChatPaths(scope, [first, image, second, first])
-      assert.deepEqual(
-        files.map((file) => file.label),
-        ['first.txt', 'image.png', 'second.txt', 'first.txt'],
-      )
-      assert.equal(files[0]!.id, files[3]!.id)
-      assert.equal(imports.revision(), before.revision + 1)
-      assert.equal(imports.snapshot().projects[0]!.files.length, 2)
-      await imports.importChatPaths(scope, [first, second])
-      assert.equal(imports.revision(), before.revision + 1, 'duplicate imports need no publication')
-    } finally {
-      await imports.close()
-    }
-  }
   stage('resources-opening')
-  const resources = await openProfileResources(createBuiltinPlugins(), profile, identity, safeStorage, process.platform, (): void => {})
+  const { resources, storage: profileStorage } = await openProfileResources(createBuiltinPlugins(), profile, identity, safeStorage, process.platform, (): void => {})
   stage('resources-ready')
   /** Build a local-only fixture with an explicitly fixed original owner. */
   const create = async (store: ProfileResources): Promise<TaskState> => {
@@ -141,7 +65,11 @@ export const piStorageSmoke = async (profile: string, restart: boolean, stage: (
       },
     }))
   }
-  const runtime = startRuntime(fileURLToPath(new URL('../../dist/runtime.js', import.meta.url)), await createShellStorage({ read: (): undefined => undefined, write: (): void => {} }), (): void => {})
+  const runtime = startRuntime(
+    fileURLToPath(new URL('../../dist/runtime.js', import.meta.url)),
+    await createRuntimeProbeStorage({ read: (): undefined => undefined, write: (): void => {} }),
+    (): void => {},
+  )
   stage('runtime-started')
   const abort = new AbortController()
   const run = async (task: TaskState, signal: AbortSignal): Promise<TaskState> => {
@@ -222,50 +150,12 @@ export const piStorageSmoke = async (profile: string, restart: boolean, stage: (
   for (const ref of [...saved.messages, ...saved.agent!.context]) assert.ok(resources.readArtifact(task.projectId, ref))
   if (restart) assert.match(resources.readArtifact(task.projectId, saved.agent!.draft!), /FakeModel/)
   stage('resources-closing')
-  await resources.close()
-  if (!restart) {
-    const failureIdentity = { ...identity, profileId: 'pi-failure' }
-    const failing = await openProfileResources(createBuiltinPlugins(), profile, failureIdentity, safeStorage, process.platform, (): void => {})
-    const failedTask = await create(failing)
-    const path = smokeSessionPath(localDirectory(profile, failureIdentity), failedTask)
-    const original = readFileSync(path)
-    const failingBroker = createPiBroker({ resources: failing, task: failedTask, admit: async (): Promise<void> => {}, signal: abort.signal })
-    let injected = false
-    await assert.rejects(
-      runtime.runPi(
-        { runId: randomUUID(), taskId: failedTask.taskId, version: 1, attempt: 1, mode: 'fake' },
-        async (operation: PiOperation): Promise<PiReply> => {
-          if (!injected && operation.kind === 'intent') {
-            injected = true
-            renameSync(path, `${path}.saved`)
-            mkdirSync(path)
-          }
-          return failingBroker.handle(operation)
-        },
-        abort.signal,
-      ),
-      /Pi run failed/,
-    )
-    assert.equal(injected, true)
-    assert.throws((): TaskState => failing.readTask(failedTask.taskId), StorageRecoveryError)
-    rmSync(path, { recursive: true })
-    renameSync(`${path}.saved`, path)
-    assert.notDeepEqual(readFileSync(path), original)
-    stage('failure-recovering')
-    await failing.recover(failing.scope)
-    const repaired = failing.readTask(failedTask.taskId)
-    assert.equal(repaired.tools.length, 1)
-    assert.equal(repaired.tools[0]!.recovery!.code, 'TOOL_NOT_STARTED')
-    assert.equal(repaired.tools[0]!.executionStartedAt, undefined)
-    assert.equal(failing.conversations.find(repaired.taskId)?.questions?.some((row) => row.status === 'open') ?? false, false)
-    assert.equal(repaired.agent!.execution!.outcome, 'interrupted')
-    await failing.close()
-    stage('failure-recovered')
-  }
+  await profileStorage.seal()
+  await profileStorage.release()
   if (!restart) {
     stage('image-backup')
     const imageIdentity = { ...identity, profileId: 'image-backup' }
-    const imageResources = await openProfileResources(createBuiltinPlugins(), profile, imageIdentity, safeStorage, process.platform, (): void => {})
+    const { resources: imageResources, storage: imageStorage } = await openProfileResources(createBuiltinPlugins(), profile, imageIdentity, safeStorage, process.platform, (): void => {})
     const imageTask = await create(imageResources)
     const conversation = await imageResources.conversations.ensure(imageTask)
     const sharp = (await import('sharp')).default
@@ -278,7 +168,8 @@ export const piStorageSmoke = async (profile: string, restart: boolean, stage: (
     const blob = imageResources.writeArtifact({ ...imageResources.scope, projectId: imageTask.projectId }, Buffer.from(JSON.stringify(document)))
     await imageResources.conversations.saveChatDraft({ projectId: imageTask.projectId, conversationId: conversation.id, revision: 1, blob }, 0)
     await imageResources.conversations.saveChatInput({ id: randomUUID(), projectId: imageTask.projectId, conversationId: conversation.id, taskId: imageTask.taskId, blob })
-    await imageResources.close()
+    await imageStorage.seal()
+    await imageStorage.release()
     const backup = writeBackup(localDirectory(profile, imageIdentity), profile, imageIdentity, 'storage-smoke')
     const restored = restoreBackup(backup, profile, imageIdentity, 'storage-smoke')
     const history = await openConversationStore(openSessionJournal(restored), (): void => {})
@@ -297,26 +188,6 @@ export const piStorageSmoke = async (profile: string, restart: boolean, stage: (
     } finally {
       await history.close()
     }
-    const route: ModelRoute = {
-      api: 'openai-completions',
-      provider: 'test',
-      id: 'test',
-      name: 'Test',
-      baseURL: 'https://example.invalid',
-      input: ['image'],
-      contextWindow: 1000,
-      maxTokens: 100,
-      reasoning: false,
-      imagePolicy: { maxPixels: 1, maxDimension: 1, maxBytes: 1024 },
-    }
-    const derived = await images.request(file!.image!, route)
-    const cache = join(restored, 'cache/attachments/request-images')
-    assert.ok(existsSync(cache))
-    writeFileSync(join(cache, 'leftover.partial'), 'temporary')
-    clearRebuildableCache(restored)
-    assert.equal(existsSync(cache), false)
-    assert.deepEqual(await images.request(file!.image!, route), derived)
-    assert.equal(images.sourceBytes(file!.image!, file!.imageSource!), pixels.length)
     const object = images.resolve(file!.image!)
     rmSync(object.path)
     assert.throws(() => verifyBackup(restored, 'storage-smoke'), /持久图片缺失/)

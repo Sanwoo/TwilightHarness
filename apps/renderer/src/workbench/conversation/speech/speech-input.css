@@ -1,0 +1,19 @@
+.speech-input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.25rem 0.75rem;
+}
+.speech-result {
+  margin-top: 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.speech-result > p {
+  flex-basis: 100%;
+}

@@ -1,58 +1,55 @@
+import { extractFile, listPackage } from '@electron/asar'
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { constants } from 'node:fs'
+import { access, readFile, readdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { browserExecutable } from '../src/capabilities/browser/browser-binary.ts'
+import { verifyRuntimePayload } from '../src/platform/primary-runtime/payload.ts'
+import { trustedSkillManifest } from '../src/extensions/skills/trusted-skill-manifest.ts'
+import { createTrustedSkills } from '../src/extensions/skills/trusted-skills.ts'
+import { fileDigest } from '../src/storage/file-digest.ts'
 import { auditExecutionResources } from './audit-execution-resources.ts'
 import { nativeAssets } from './execution-manifest.ts'
-import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
-import { access, readFile, writeFile } from 'node:fs/promises'
-import { constants } from 'node:fs'
-import { join } from 'node:path'
-import { createHash } from 'node:crypto'
-import { fileDigest, verifyRuntimePayload } from '../src/primary-runtime/payload.ts'
-import { browserExecutable } from '../src/browser/browser-binary.ts'
-import { createTrustedSkills } from '../src/skills/trusted-skills.ts'
-import { trustedSkillManifest } from '../src/skills/skill-manifest.ts'
 
-import { supply, runtimeVersions } from '../src/primary-runtime/pins.ts'
-import { auditPackagedImages } from './audit-packaged-images.ts'
-import { packagedTarget } from './packaged-target.ts'
 import { execa } from 'execa'
-
-interface Archive {
-  listPackage: (path: string) => string[]
-  extractFile: (path: string, name: string) => Buffer
-}
+import { runtimeVersions, supply } from '../src/platform/primary-runtime/runtime-definition.ts'
+import { auditPackagedImages } from './audit-packaged-images.ts'
+import { auditPackagedPty } from './audit-packaged-pty.ts'
+import { auditPackagedSearch } from './audit-packaged-search.ts'
+import { packagedTarget } from './packaged-target.ts'
 
 /** Fail packaging if production entries, dependency pins, renderer isolation or excluded resources drift. */
 export const auditPackage = async (root: string): Promise<void> => {
   const native = packagedTarget(process.platform, process.arch)
-  const require = createRequire(import.meta.url)
-  const builder = createRequire(require.resolve('electron-builder'))
-  const library = createRequire(builder.resolve('app-builder-lib'))
-  const archive = library('@electron/asar') as Archive
   const resources =
     process.platform === 'darwin'
       ? join(root, `release/mac${process.arch === 'arm64' ? '-arm64' : ''}/Twilight Harness.app/Contents/Resources`)
       : join(root, `release/${process.platform === 'win32' ? 'win' : 'linux'}-unpacked/resources`)
   const path = join(resources, 'app.asar')
-  const files = archive.listPackage(path).map((name): string => name.replaceAll('\\', '/').replace(/^\//, ''))
+  const files = listPackage(path, { isPack: false }).map((name): string => name.replaceAll('\\', '/').replace(/^\//, ''))
   for (const required of [
     'dist/main.js',
     'dist/preload.cjs',
-    'dist/primary-runtime/lock.json',
-    'dist/primary-runtime/supply-lock.json',
+    'dist/platform/primary-runtime/lock.json',
+    'dist/platform/primary-runtime/supply-lock.json',
     'dist/primary-runtime.sha256',
     'renderer/index.html',
+    'renderer/icon.png',
     'renderer/.vite/manifest.json',
-    'node_modules/@workspace/contracts/dist/index.js',
     'node_modules/@workspace/shared/dist/index.js',
+    'node_modules/@vscode/ripgrep/package.json',
     'node_modules/papaparse/package.json',
-    'node_modules/electron-store/package.json',
+    'node_modules/conf/package.json',
     'node_modules/koffi/package.json',
-    'node_modules/node-pty/package.json',
     'node_modules/sharp/package.json',
     'node_modules/sherpa-onnx-node/package.json',
     'node_modules/@deepseek-ai/node-addon-system/package.json',
   ])
     assert.ok(files.includes(required), `Missing production resource: ${required}`)
+  for (const name of await readdir(join(root, 'apps/desktop/public')))
+    assert.deepEqual(extractFile(path, `dist/public/${name}`), await readFile(join(root, 'apps/desktop/public', name)), `Packaged icon changed: ${name}`)
+  assert.deepEqual(extractFile(path, 'renderer/icon.png'), await readFile(join(root, 'apps/renderer/public/icon.png')), 'Renderer icon differs from source')
   createTrustedSkills(join(resources, 'app.asar.unpacked/dist/trusted-skills'), [...trustedSkillManifest]).summaries('main')
   await auditExecutionResources(files, join(resources, 'app.asar.unpacked'))
   assert.ok(
@@ -94,6 +91,16 @@ export const auditPackage = async (root: string): Promise<void> => {
     'Missing target native session support',
   )
   const unpacked = join(resources, 'app.asar.unpacked')
+  for (const name of ['@vscode/ripgrep', native.ripgrepPackage]) {
+    const pkg = JSON.parse(extractFile(path, `node_modules/${name}/package.json`).toString()) as { version: string }
+    assert.equal(pkg.version, '1.18.0', `Unexpected search engine pin: ${name}`)
+  }
+  assert.ok(
+    !files.some((name) => name.startsWith('node_modules/@vscode/ripgrep-') && name !== `node_modules/${native.ripgrepPackage}` && !name.startsWith(`node_modules/${native.ripgrepPackage}/`)),
+    'Foreign ripgrep native resource packaged',
+  )
+  await access(join(unpacked, native.ripgrepBinaryFile), process.platform === 'win32' ? constants.F_OK : constants.X_OK)
+  await auditPackagedSearch(resources)
   if (process.platform === 'darwin') {
     assert.ok(files.includes('dist/native.sha256'), 'Native resource pin must be inside ASAR')
     for (const asset of nativeAssets) await access(join(unpacked, asset))
@@ -110,7 +117,7 @@ export const auditPackage = async (root: string): Promise<void> => {
       createHash('sha256')
         .update(await readFile(join(unpacked, 'dist/native/manifest.json')))
         .digest('hex'),
-      archive.extractFile(path, 'dist/native.sha256').toString().trim(),
+      extractFile(path, 'dist/native.sha256').toString().trim(),
     )
     await access(binary, constants.X_OK)
     assert.equal(manifest.protocol, 1)
@@ -131,7 +138,7 @@ export const auditPackage = async (root: string): Promise<void> => {
   } else assert.ok(!nativeAssets.some((asset) => files.includes(asset)), 'Native macOS helper packaged on unsupported platform')
   const speechNative = native.speechPackage
   for (const name of ['sherpa-onnx-node', speechNative]) {
-    const pkg = JSON.parse(archive.extractFile(path, `node_modules/${name}/package.json`).toString()) as { version: string }
+    const pkg = JSON.parse(extractFile(path, `node_modules/${name}/package.json`).toString()) as { version: string }
     assert.equal(pkg.version, '1.13.8', `Unexpected speech engine pin: ${name}`)
   }
   assert.ok(
@@ -146,7 +153,7 @@ export const auditPackage = async (root: string): Promise<void> => {
   )
   const imagePackages = native.imagePackages
   for (const [name, version] of imagePackages) {
-    const pkg = JSON.parse(archive.extractFile(path, `node_modules/${name}/package.json`).toString()) as { version: string }
+    const pkg = JSON.parse(extractFile(path, `node_modules/${name}/package.json`).toString()) as { version: string }
     assert.equal(pkg.version, version, `Unexpected image engine pin: ${name}`)
   }
   assert.ok(
@@ -165,29 +172,24 @@ export const auditPackage = async (root: string): Promise<void> => {
   await browserExecutable(join(resources, 'browser'))
   for (const name of ['PLAYWRIGHT-LICENSE', 'PLAYWRIGHT-NOTICE', 'credits.html', 'terms.html']) await access(join(resources, 'browser', name))
   await auditPackagedImages(resources)
-  for (const entry of [`node_modules/node-pty/prebuilds/${process.platform}-${process.arch}/${process.platform === 'win32' ? 'conpty.node' : 'pty.node'}`]) await access(join(unpacked, entry))
-  if (process.platform === 'darwin') await access(join(unpacked, `node_modules/node-pty/prebuilds/darwin-${process.arch}/spawn-helper`), constants.X_OK)
+  const pty = join(resources, 'node_modules/node-pty')
+  await access(join(pty, `prebuilds/${native.target}/${process.platform === 'win32' ? 'conpty.node' : 'pty.node'}`))
+  if (process.platform === 'darwin') await access(join(pty, `prebuilds/${native.target}/spawn-helper`), constants.X_OK)
   if (process.platform === 'linux') await access(join(unpacked, `node_modules/@deepseek-ai/node-addon-system-linux-${process.arch}/bin/landlock-run`), constants.X_OK)
   if (process.platform !== 'win32') await access(join(unpacked, `node_modules/@deepseek-ai/node-addon-system-${process.platform}-${process.arch}/bin/system.node`))
   if (process.platform === 'win32') {
-    for (const entry of ['conpty_console_list.node', 'conpty/conpty.dll', 'conpty/OpenConsole.exe']) await access(join(unpacked, `node_modules/node-pty/prebuilds/win32-${process.arch}`, entry))
+    for (const entry of ['conpty_console_list.node', 'conpty/conpty.dll', 'conpty/OpenConsole.exe']) await access(join(pty, 'prebuilds', native.target, entry))
   }
-  assert.ok(!files.some((name) => name.startsWith('node_modules/node-pty/third_party/')), 'Foreign ConPTY build resources packaged')
-  assert.ok(
-    !files.some(
-      (name) =>
-        name.startsWith('node_modules/node-pty/prebuilds/') &&
-        name !== `node_modules/node-pty/prebuilds/${process.platform}-${process.arch}` &&
-        !name.startsWith(`node_modules/node-pty/prebuilds/${process.platform}-${process.arch}/`),
-    ),
-    'Foreign PTY native resource packaged',
-  )
-  const preload = archive.extractFile(path, 'dist/preload.cjs').toString()
+  assert.ok(!files.some((name) => name.startsWith('node_modules/node-pty/')), 'PTY must be outside ASAR')
+  await assert.rejects(access(join(pty, 'third_party')), { code: 'ENOENT' })
+  assert.deepEqual(await readdir(join(pty, 'prebuilds')), [native.target], 'Foreign PTY native resource packaged')
+  await auditPackagedPty(resources)
+  const preload = extractFile(path, 'dist/preload.cjs').toString()
   for (const match of preload.matchAll(/require\(["']([^"']+)["']\)/g)) assert.equal(match[1], 'electron')
   assert.doesNotMatch(preload, /electron-store|node:fs|fs\/promises/)
   for (const file of files.filter((name): boolean => name.startsWith('renderer/') && name.endsWith('.js')))
-    assert.doesNotMatch(archive.extractFile(path, file).toString(), /electron-store|node:fs|fs\/promises/)
-  const runtimeDigest = archive.extractFile(path, 'dist/primary-runtime.sha256').toString().trim()
+    assert.doesNotMatch(extractFile(path, file).toString(), /electron-store|node:fs|fs\/promises/)
+  const runtimeDigest = extractFile(path, 'dist/primary-runtime.sha256').toString().trim()
   const runtime = await verifyRuntimePayload(join(resources, 'primary-runtime'), runtimeDigest, process.platform, process.arch)
   const speechCheck = await execa(
     join(resources, 'primary-runtime/dependencies/node/bin', process.platform === 'win32' ? 'node.exe' : 'node'),
@@ -219,8 +221,13 @@ export const auditPackage = async (root: string): Promise<void> => {
   assert.ok(runtimeFiles.includes('legal/LICENSE-DSH') && runtimeFiles.includes('legal/npm.json'), 'Missing runtime legal resources')
   const lock = await readFile(join(root, 'pnpm-lock.yaml'), 'utf8')
   const dependencies: { name: string; version: string; license: unknown }[] = []
-  for (const file of files.filter((name): boolean => /^node_modules\/(?:@[^/]+\/)?[^/]+\/package.json$/.test(name))) {
-    const pkg = JSON.parse(archive.extractFile(path, file).toString()) as { name: string; version: string; license?: unknown }
+  const manifests = [...files.filter((name): boolean => /^node_modules\/(?:@[^/]+\/)?[^/]+\/package.json$/.test(name)), 'node_modules/node-pty/package.json']
+  for (const file of manifests) {
+    const pkg = JSON.parse(file === 'node_modules/node-pty/package.json' ? await readFile(join(resources, file), 'utf8') : extractFile(path, file).toString()) as {
+      name: string
+      version: string
+      license?: unknown
+    }
     if (!pkg.name.startsWith('@workspace/')) {
       const pin = RegExp.escape(`${pkg.name}@${pkg.version}`)
       assert.match(lock, new RegExp(`^  ['"]?${pin}(?:[:('"\\n])`, 'm'), `Dependency outside lockfile: ${pkg.name}@${pkg.version}`)
@@ -252,6 +259,6 @@ export const auditPackage = async (root: string): Promise<void> => {
     ),
   )
   console.log(
-    `PACKAGE_CONTENTS_OK ${dependencies.length} pinned production dependencies; primary runtime and target Office engine verified; ESM, preload, contracts, Profile and Skills present; server SQL excluded`,
+    `PACKAGE_CONTENTS_OK ${dependencies.length} pinned production dependencies; primary runtime and target Office engine verified; ESM, preload, shared contracts, Profile and Skills present; server SQL excluded`,
   )
 }

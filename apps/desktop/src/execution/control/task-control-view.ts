@@ -1,11 +1,11 @@
-import { goalHost } from '../../goals/goal-host.ts'
+import { goalHost } from '../../automation/goals/goal-host.ts'
 
 import { conversationView } from './conversation-execution.ts'
 
 import { capabilityUsage, localSkillInventory } from '../agent/pi-capabilities.ts'
 
-import type { TaskReceipt, TaskViewState, TaskView, TaskState } from '@workspace/shared'
-import type { ProfileResources } from '../../app/profile-services.ts'
+import type { TaskReceipt, TaskState, TaskView, TaskViewState } from '@workspace/shared'
+import type { ProfileResources } from '../../app/profile-resources.ts'
 
 /** Read-only control projection; the Controller remains the owner of flights and admission. */
 export const createTaskControlView = (

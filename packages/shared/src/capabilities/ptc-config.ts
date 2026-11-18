@@ -29,16 +29,26 @@ export const defaultPtcSettings = (): PtcSettings => ({
   maxOldGenerationSizeMb: 512,
 })
 export const validatePtcSettings = (settings: PtcSettings): void => {
-  const error = ptcSettingsError(settings)
-  if (error) throw new Error(error)
+  const issue = ptcSettingsIssues(settings)[0]
+  if (issue) throw new Error(ptcIssueMessages[issue.code])
 }
-export const isValidPtcSettings = (settings: PtcSettings): boolean => Value.Check(PtcSettingsSchema, settings) && !ptcSettingsError(settings)
+export const isValidPtcSettings = (settings: PtcSettings): boolean => Value.Check(PtcSettingsSchema, settings) && ptcSettingsIssues(settings).length === 0
 
-const ptcSettingsError = (settings: PtcSettings): string | undefined => {
-  if (settings.scriptPersistence && settings.executionMode !== 'vm-script') return 'scriptPersistence requires vm-script'
-  if (settings.timeoutMs > settings.maxTimeoutMs) return 'timeoutMs exceeds maxTimeoutMs'
-  if (settings.maxOutputBytes + 16384 > settings.maxMessageBytes) return 'maxMessageBytes must cover maxOutputBytes plus 16384 envelope bytes'
-  return undefined
+export type PtcSettingsIssue = { field: 'scriptPersistence'; code: 'script-mode' } | { field: 'timeoutMs'; code: 'timeout-limit' } | { field: 'maxMessageBytes'; code: 'message-envelope' }
+
+const ptcIssueMessages = {
+  'script-mode': 'scriptPersistence requires vm-script',
+  'timeout-limit': 'timeoutMs exceeds maxTimeoutMs',
+  'message-envelope': 'maxMessageBytes must cover maxOutputBytes plus 16384 envelope bytes',
+} satisfies Record<PtcSettingsIssue['code'], string>
+
+/** Cross-field constraints; individual field ranges remain defined by PtcSettingsSchema. */
+export const ptcSettingsIssues = (settings: PtcSettings): PtcSettingsIssue[] => {
+  const issues: PtcSettingsIssue[] = []
+  if (settings.scriptPersistence && settings.executionMode !== 'vm-script') issues.push({ field: 'scriptPersistence', code: 'script-mode' })
+  if (settings.timeoutMs > settings.maxTimeoutMs) issues.push({ field: 'timeoutMs', code: 'timeout-limit' })
+  if (settings.maxOutputBytes + 16384 > settings.maxMessageBytes) issues.push({ field: 'maxMessageBytes', code: 'message-envelope' })
+  return issues
 }
 export const ptcMode = (settings: PtcSettings): { programFormat: 'function-body' | 'repl' | 'script'; retainsState: boolean } => ({
   programFormat: settings.executionMode === 'per-call' ? 'function-body' : settings.executionMode === 'vm-script' ? 'script' : 'repl',

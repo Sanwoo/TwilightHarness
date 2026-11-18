@@ -1,12 +1,14 @@
-import type { IpcBridge } from '../common/ipc-contract.js'
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision, ScopeInput } from '../common/local.js'
+import { LocalId, Revision } from '../common/identity.js'
+import { ScopeInput, type IpcMethod, type IpcMethodsBridge } from '../common/ipc-contract.js'
+
+import { LOCAL_CLOCK_PATTERN, MAX_TITLE_LENGTH, MIN_EVERY_INTERVAL_SECONDS } from './schedule-constants.js'
 
 const exact = { additionalProperties: false }
 const prompt = Type.String({ minLength: 1, maxLength: 6000 })
-const title = Type.String({ minLength: 1, maxLength: 120 })
+const title = Type.String({ minLength: 1, maxLength: MAX_TITLE_LENGTH })
 const seconds = Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })
-const localTime = Type.String({ pattern: '^(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,3})?$' })
+const localTime = Type.String({ pattern: LOCAL_CLOCK_PATTERN })
 const zone = Type.String({ minLength: 1, maxLength: 128 })
 export const ScheduleInstantSchema = Type.String({ pattern: '^(?!0000)\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$' })
 const localAt = Type.Object({ date: Type.String({ pattern: '^(?!0000)\\d{4}-\\d{2}-\\d{2}$' }), time: localTime, time_zone: zone }, exact)
@@ -17,7 +19,7 @@ const cron = Type.Object({ expression: Type.String({ minLength: 1, maxLength: 25
 const selectors = {
   after_seconds: Type.Optional(seconds),
   at: Type.Optional(ScheduleAtSchema),
-  every_seconds: Type.Optional(Type.Integer({ minimum: 60, maximum: Number.MAX_SAFE_INTEGER })),
+  every_seconds: Type.Optional(Type.Integer({ minimum: MIN_EVERY_INTERVAL_SECONDS, maximum: Number.MAX_SAFE_INTEGER })),
   daily: Type.Optional(daily),
   weekly: Type.Optional(weekly),
   cron: Type.Optional(cron),
@@ -26,7 +28,7 @@ export const ScheduleCreateSchema = Type.Object({ title, prompt, ...selectors },
 export type ScheduleCreate = Static<typeof ScheduleCreateSchema>
 export const ScheduleTimingSchema = Type.Union([
   Type.Object({ kind: Type.Literal('at'), at: ScheduleAtSchema }, exact),
-  Type.Object({ kind: Type.Literal('every'), every_seconds: Type.Integer({ minimum: 60, maximum: Number.MAX_SAFE_INTEGER }) }, exact),
+  Type.Object({ kind: Type.Literal('every'), every_seconds: Type.Integer({ minimum: MIN_EVERY_INTERVAL_SECONDS, maximum: Number.MAX_SAFE_INTEGER }) }, exact),
   Type.Object({ kind: Type.Literal('daily'), daily }, exact),
   Type.Object({ kind: Type.Literal('weekly'), weekly }, exact),
   Type.Object({ kind: Type.Literal('cron'), cron }, exact),
@@ -56,7 +58,7 @@ const base = { id: LocalId, title, prompt, scheduledAt: ScheduleInstantSchema }
 export const ScheduleRecordSchema = Type.Union([
   Type.Object({ ...base, kind: Type.Literal('after'), afterSeconds: seconds }, exact),
   Type.Object({ ...base, kind: Type.Literal('at') }, exact),
-  Type.Object({ ...base, kind: Type.Literal('every'), everySeconds: Type.Integer({ minimum: 60, maximum: Number.MAX_SAFE_INTEGER }) }, exact),
+  Type.Object({ ...base, kind: Type.Literal('every'), everySeconds: Type.Integer({ minimum: MIN_EVERY_INTERVAL_SECONDS, maximum: Number.MAX_SAFE_INTEGER }) }, exact),
   Type.Object({ ...base, kind: Type.Literal('daily'), time: localTime, timeZone: zone }, exact),
   Type.Object({ ...base, kind: Type.Literal('weekly'), time: localTime, timeZone: zone, weekdays: weekly.properties.weekdays }, exact),
   Type.Object({ ...base, kind: Type.Literal('cron'), expression: cron.properties.expression, timeZone: zone }, exact),
@@ -126,32 +128,12 @@ export const scheduleToolSchemas = {
   ),
   schedule_delete: Type.Object({ id: LocalId }, exact),
 }
-export const scheduleChannels = {
-  list: 'harness:schedule:list',
-  create: 'harness:schedule:create',
-  update: 'harness:schedule:update',
-  delete: 'harness:schedule:delete',
-  stop: 'harness:schedule:stop',
-} as const
-export const scheduleInputs = {
-  getSchedules: ScheduleListInput,
-  createSchedule: ScheduleCreateInput,
-  updateSchedule: ScheduleUpdateInput,
-  deleteSchedule: ScheduleDeleteInput,
-  stopSessionSchedules: ScheduleStopInput,
-} as const
-export const scheduleOutputs = {
-  getSchedules: ScheduleDirectorySchema,
-  createSchedule: ScheduleRecordSchema,
-  updateSchedule: ScheduleRecordSchema,
-  deleteSchedule: Type.Boolean(),
-  stopSessionSchedules: Type.Integer({ minimum: 0 }),
-} as const
-export const scheduleMethodChannels = {
-  getSchedules: scheduleChannels.list,
-  createSchedule: scheduleChannels.create,
-  updateSchedule: scheduleChannels.update,
-  deleteSchedule: scheduleChannels.delete,
-  stopSessionSchedules: scheduleChannels.stop,
-} as const satisfies Record<keyof typeof scheduleInputs, string>
-export type ScheduleBridge = IpcBridge<typeof scheduleInputs, typeof scheduleOutputs>
+
+export const scheduleMethods = {
+  getSchedules: { channel: 'harness:schedule:list', input: ScheduleListInput, output: ScheduleDirectorySchema },
+  createSchedule: { channel: 'harness:schedule:create', input: ScheduleCreateInput, output: ScheduleRecordSchema },
+  updateSchedule: { channel: 'harness:schedule:update', input: ScheduleUpdateInput, output: ScheduleRecordSchema },
+  deleteSchedule: { channel: 'harness:schedule:delete', input: ScheduleDeleteInput, output: Type.Boolean() },
+  stopSessionSchedules: { channel: 'harness:schedule:stop', input: ScheduleStopInput, output: Type.Integer({ minimum: 0 }) },
+} as const satisfies Record<string, IpcMethod>
+export type ScheduleBridge = IpcMethodsBridge<typeof scheduleMethods>

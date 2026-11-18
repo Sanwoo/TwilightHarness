@@ -1,25 +1,33 @@
-import {
-  questionAnswerText,
-  type BlobRef,
-  type ConversationContent,
-  type ConversationContentRequest,
-  type ConversationHistoryRequest,
-  type TaskConversationView,
-  type TaskState,
-  type SessionEvent,
-} from '@workspace/shared'
-import { createHash, createHmac, randomBytes } from 'node:crypto'
+import { type ConversationContent, type ConversationContentRequest, type ConversationHistoryRequest, type TaskConversationView } from '@workspace/shared/resources'
+import { type ConversationView, type SessionEvent } from '@workspace/shared/sessions'
+import { questionAnswerText, type BlobRef, type HistoryPin, type TaskState } from '@workspace/shared/tasks'
 import { LRUCache } from 'lru-cache'
+import { createHash, createHmac, randomBytes } from 'node:crypto'
 
-import type { ProfileResources } from '../app/profile-services.ts'
-import { projectResolvedConversationHistory } from './task-conversation-view.ts'
-import { projectAssistantMessage, assistantMessageId, projectInboxMessage, decodeHistoryMessage } from './assistant-message.ts'
-import { readHistoryPin, readConversationTask } from './history-pin.ts'
-import { resolveSubagent, childHistoryInput } from '../execution/agent/subagent-access.ts'
+import type { ProfileResources } from '../app/profile-resources.ts'
+import { childHistoryInput, resolveSubagent } from '../execution/agent/subagent-access.ts'
+import { assistantMessageId, decodeHistoryMessage, projectAssistantMessage, projectUserMessage } from './history-message.ts'
+import { readConversationTask, readHistoryPin } from './history-pin.ts'
 
 type Resources = Pick<ProfileResources, 'scope' | 'readTask' | 'readTaskVersion' | 'readArtifact' | 'projectSnapshot' | 'findTask' | 'conversations'> &
   Partial<Pick<ProfileResources, 'taskBoundary' | 'sessionEvents' | 'subscribeSessionEvents'>>
 type Message = TaskConversationView['messages'][number]
+type ReadResult<T> = { value: T } | { error: unknown }
+interface HistoryHead {
+  task: TaskState
+  identity?: Omit<ConversationView, 'goal'>
+  inherited: boolean
+  boundary?: number
+}
+interface HistoryRead {
+  head?: HistoryHead
+  pin: (projectId: string, pin: HistoryPin) => TaskState
+  project: Resources['projectSnapshot']
+}
+interface ResolvedHistory extends HistoryHead {
+  turns: { task: TaskState; authorized: boolean }[]
+  missing: boolean
+}
 type Source = { kind: 'blob'; ref: BlobRef } | { kind: 'log'; start: number; end: number } | { kind: 'receipt'; index: number }
 interface Entry {
   version: number
@@ -82,6 +90,109 @@ const recordBytes = 1024 * 1024
 const pageBytes = 64000
 const previewBytes = 4000
 
+/** A failed strict read and its fallback share facts, including failures, only for this request. */
+const createHistoryRead = (resources: Resources): HistoryRead => {
+  const pins = new Map<HistoryPin, ReadResult<TaskState>>()
+  let project: ReadResult<ReturnType<Resources['projectSnapshot']>> | undefined
+  return {
+    pin: (projectId, pin) => {
+      let result = pins.get(pin)
+      if (!result) {
+        try {
+          result = { value: readHistoryPin(resources, projectId, pin) }
+        } catch (error) {
+          result = { error }
+        }
+        pins.set(pin, result)
+      }
+      if ('error' in result) throw result.error
+      return result.value
+    },
+    project: (projectId) => {
+      if (!project) {
+        try {
+          project = { value: resources.projectSnapshot(projectId) }
+        } catch (error) {
+          project = { error }
+        }
+      }
+      if ('error' in project) throw project.error
+      return project.value
+    },
+  }
+}
+
+const filesAuthorized = (task: TaskState, project: ReturnType<Resources['projectSnapshot']>): boolean => {
+  const files = task.agent?.inputs?.files
+  return (
+    !!project &&
+    !!files &&
+    files.every(
+      (pin) =>
+        project.permissions.fileAccess &&
+        project.files.some(
+          (file) => file.readable && file.id === pin.fileId && file.version === pin.version && file.hash === pin.hash && project.grants.some((grant) => grant.id === file.grantId && grant.active),
+        ),
+    )
+  )
+}
+
+/** A broken lineage suppresses sensitive fields globally; otherwise authority follows the turn prefix. */
+const projectOutline = (resources: Resources, history: ResolvedHistory): TaskConversationView => {
+  let authorized = !history.missing
+  const ancestors = history.turns.slice(0, -1)
+  const turns = history.turns.map(({ task, authorized: allowed }, order): NonNullable<TaskConversationView['turns']>[number] => {
+    authorized &&= allowed
+    const rootId = history.identity?.rootTaskId === task.taskId ? history.identity.firstTurnId : undefined
+    const previousPin = task.conversation?.history.at(-1)
+    const previous = previousPin ? ancestors.find(({ task }) => task.taskId === previousPin.taskId && task.version === previousPin.version)?.task : undefined
+    const pin = history.task.conversation?.history.find((pin) => pin.taskId === task.taskId && pin.version === task.version)
+    const inherited = history.inherited || !!pin?.snapshot
+    const boundary = pin?.boundary ?? (inherited ? (pin ? undefined : history.boundary) : resources.taskBoundary?.(task.taskId, task.version, task.revision))
+    return {
+      ...(boundary === undefined ? {} : { forkBoundary: boundary }),
+      ...(inherited ? { inherited: true } : {}),
+      ...(task.agent?.execution ? { execution: task.agent.execution } : {}),
+      todos: authorized ? (task.agent?.todos ?? null) : null,
+      ...(authorized && task.agent?.workspaceChanges && task.agent.workspaceChanges.turnId === task.agent.execution?.turnId ? { workspaceChanges: task.agent.workspaceChanges } : {}),
+      id: task.conversation?.turnId ?? rootId ?? task.taskId,
+      taskId: task.taskId,
+      taskVersion: task.version,
+      attempt: task.attempt,
+      revision: task.revision,
+      order,
+      preview: history.identity?.turns
+        .find((turn) => turn.taskId === task.taskId)
+        ?.text.replace(/\s+/g, ' ')
+        .slice(0, 120),
+      phase: task.phase,
+      elapsedMs: previousPin && !previous ? null : Math.max(0, (task.agent?.elapsedMs ?? 0) - (previous?.agent?.elapsedMs ?? 0)),
+      toolCount: task.tools.length,
+      completedTools: task.tools.filter((tool) => !!tool.result && !tool.recovery).length,
+    }
+  })
+  return { messages: [], turns, truncated: false, unavailable: !authorized }
+}
+
+/** Share verified blobs within one authorized call and charge each physical read once. */
+const budgetReader = (readArtifact: Resources['readArtifact'], message: string): { read: Resources['readArtifact']; exhausted: Error } => {
+  let bytes = 0
+  const blobs = new Map<string, string>()
+  const exhausted = new Error(message)
+  return {
+    exhausted,
+    read: (projectId, ref) => {
+      const cached = blobs.get(ref.id)
+      if (cached !== undefined) return cached
+      if (bytes + ref.bytes > scanBytes) throw exhausted
+      bytes += ref.bytes
+      const text = readArtifact(projectId, ref)
+      blobs.set(ref.id, text)
+      return text
+    },
+  }
+}
+
 /** Hash immutable identities and content without retaining complete bodies in the index. */
 const hash = (value: unknown): string =>
   createHash('sha256')
@@ -118,7 +229,7 @@ const readEntry = (entry: Entry, task: TaskState, read: Resources['readArtifact'
   }
   const line = Buffer.concat(buffers).toString('utf8')
   const record = decodeHistoryMessage(line)
-  return projectInboxMessage(record)?.text ?? projectAssistantMessage(record)?.text ?? ''
+  return projectUserMessage(record)?.text ?? projectAssistantMessage(record)?.text ?? ''
 }
 
 const sameRef = (left: BlobRef | null | undefined, right: BlobRef | null | undefined): boolean => left?.id === right?.id && left?.hash === right?.hash && left?.bytes === right?.bytes
@@ -171,9 +282,10 @@ const emptyIndex = (session: string): Index => ({
   userBoundaries: new Map(),
 })
 
-/** Create a disposable, bounded metadata cache. Every request rechecks durable membership and authority before touching it. */
+/** Create a bounded metadata cache; disposal is terminal. Every request rechecks durable membership and authority before touching it. */
 export const createConversationHistory = (): {
   dispose: () => void
+  overview: (resources: Resources, task: TaskState) => TaskConversationView
   page: (resources: Resources, input: ConversationHistoryRequest) => TaskConversationView
   content: (resources: Resources, input: ConversationContentRequest) => ConversationContent
   search: (resources: Resources, input: ConversationHistoryRequest, query: string, offset: number) => { snippet: string | null; next: number | null; unavailable: boolean }
@@ -184,6 +296,7 @@ export const createConversationHistory = (): {
   let owner: Resources | undefined
   let generation = ''
   let unsubscribe: (() => void) | undefined
+  let disposed = false
   /** Sign opaque positions so renderer edits cannot change their scope or historical boundary. */
   const encode = (value: Cursor): string => {
     const payload = Buffer.from(JSON.stringify(value)).toString('base64url')
@@ -199,7 +312,12 @@ export const createConversationHistory = (): {
     return value
   }
   /** Resolve the pinned task chain and revalidate every source, including sources inherited by later turns. */
-  const prepare = (resources: Resources, input: ConversationHistoryRequest): { tasks: TaskState[]; index: Index; binding: string; view: TaskConversationView } => {
+  const prepare = (
+    resources: Resources,
+    input: ConversationHistoryRequest,
+    read = createHistoryRead(resources),
+  ): { tasks: TaskState[]; index: Index; binding: string; view: TaskConversationView; steering: Map<string, string> } => {
+    if (disposed) throw new Error('History reader disposed')
     if (owner !== resources || generation !== `${resources.scope.scopeId}:${resources.scope.generation}`) {
       unsubscribe?.()
       indexes.clear()
@@ -217,12 +335,13 @@ export const createConversationHistory = (): {
     if (!input.child && session?.rootTaskId === input.taskId && input.taskVersion === 0 && !resources.findTask(input.taskId)) {
       const conversation = resources.conversations.find(input.taskId)!
       const metadata = resources.conversations.catalog().entries.find((row) => row.id === session.id)
-      if (!metadata?.source && !conversation.turns.length && resources.projectSnapshot(input.projectId))
+      if (!metadata?.source && !conversation.turns.length && read.project(input.projectId))
         return {
           tasks: [],
           binding: hash([input.scopeId, input.generation, input.projectId, input.conversationId]),
           index: { ...emptyIndex(input.conversationId), done: true },
           view: { messages: [], turns: [], truncated: false, unavailable: false },
+          steering: new Map(),
         }
     }
     const child = input.child ? resolveSubagent(resources, childHistoryInput(input)) : undefined
@@ -231,28 +350,11 @@ export const createConversationHistory = (): {
     const identity = input.child || addressed?.inherited ? undefined : resources.conversations.find(task.taskId)
     if (task.version !== input.taskVersion || task.projectId !== input.projectId || (!addressed?.inherited && (identity?.id ?? task.conversation?.id ?? task.taskId) !== input.conversationId))
       throw new Error('History ownership changed')
-    const tasks = [...(task.conversation?.history ?? []).map((pin): TaskState => readHistoryPin(resources, task.projectId, pin)), task]
-    const project = resources.projectSnapshot(input.projectId)
-    if (
-      !project ||
-      tasks.some(
-        (item): boolean =>
-          item.projectId !== input.projectId ||
-          !item.agent?.inputs ||
-          item.agent.inputs.files.some(
-            (pin): boolean =>
-              !project.permissions.fileAccess ||
-              !project.files.some(
-                (file): boolean =>
-                  file.readable &&
-                  file.id === pin.fileId &&
-                  file.version === pin.version &&
-                  file.hash === pin.hash &&
-                  project.grants.some((grant): boolean => grant.id === file.grantId && grant.active),
-              ),
-          ),
-      )
-    ) {
+    read.head = { task, identity, inherited: !!(addressed?.inherited || child?.inherited), boundary: addressed?.boundary }
+    const tasks = [...(task.conversation?.history ?? []).map((pin) => read.pin(task.projectId, pin)), task]
+    const project = read.project(input.projectId)
+    const turns = tasks.map((task) => ({ task, authorized: task.projectId === input.projectId && filesAuthorized(task, project) }))
+    if (!project || turns.some((turn) => !turn.authorized)) {
       indexes.clear()
       contents.clear()
       throw new Error('History permission revoked')
@@ -323,20 +425,21 @@ export const createConversationHistory = (): {
     }
     if (changed !== -1) index.signature = hash(tasks.map((task) => [task.taskId, task.version, task.attempt, task.revision]))
     index.observed = observed
-    const view = projectResolvedConversationHistory(
-      tasks,
-      resources,
-      tasks.map(() => true),
-      identity,
-      true,
-      addressed ?? (child?.inherited ? { inherited: true } : undefined),
-    )
-    if (child?.inherited || addressed?.inherited) view.turns = view.turns?.map((turn) => ({ ...turn, inherited: true }))
-    return { tasks, index, binding, view }
+    const view = projectOutline(resources, { ...read.head, turns, missing: false })
+    const steering = new Map<string, string>()
+    for (const receipt of child?.actor.control?.receipts ?? []) {
+      const action = receipt.command.action
+      if (receipt.result.status !== 'applied' || action.kind !== 'continue_child') continue
+      const input = child!.child.work!.inputs?.find((input) => input.requestId === action.requestId)
+      // Replayed commands may add receipts for the same input; the first receipt owns its displayed identity.
+      if (input && !steering.has(input.content.id)) steering.set(input.content.id, `command-${receipt.command.command_id}`)
+    }
+    return { tasks, index, binding, view, steering }
   }
   /** Advance indexing by at most 2 MiB; retained entries contain locators and hashes, never full message bodies. */
-  const scan = (index: Index, tasks: TaskState[], view: TaskConversationView, resources: Resources, child: boolean): void => {
+  const scan = (index: Index, tasks: TaskState[], view: TaskConversationView, resources: Resources, child: boolean, steering: Map<string, string>): void => {
     let bytes = 0
+    const receiptInputs = new Map([...steering].map(([input, command]) => [command, `command-${input}`]))
     /** Account every blob before reading it, preserving the checkpoint when the per-call budget runs out. */
     const read = (task: TaskState, ref: BlobRef): string | null => {
       if (ref.bytes > scanBytes) throw new Error('History blob exceeds read limit')
@@ -400,7 +503,17 @@ export const createConversationHistory = (): {
         const i = index.receipts + offset
         const action = row.command.action
         const text = child && action.kind === 'continue_child' ? action.text : action.kind === 'submit_form' ? questionAnswerText(action.values) : undefined
-        if (text && row.result.status === 'applied') add(task, { id: `command-${row.command.command_id}`, role: 'user', text, at: row.result.applied_at }, { kind: 'receipt', index: i })
+        if (text && row.result.status === 'applied') {
+          const id = `command-${row.command.command_id}`
+          const input = receiptInputs.get(id)
+          const previous = input ? index.byId.get(`${task.taskId}/${input}`) : undefined
+          // A Host input can already be indexed when its first Controller receipt arrives later.
+          if (previous?.source.kind === 'log') {
+            index.entries = index.entries.filter((entry) => entry !== previous)
+            index.byId.delete(`${task.taskId}/${input}`)
+          }
+          add(task, { id, role: 'user', text, at: row.result.applied_at }, { kind: 'receipt', index: i }, previous?.message.forkAtSeq)
+        }
       })
       index.receipts = task.control?.receipts.length ?? 0
       while (index.blob < task.messages.length) {
@@ -416,17 +529,23 @@ export const createConversationHistory = (): {
           if (Buffer.byteLength(line) > recordBytes) throw new Error('History record exceeds limit')
           try {
             const record = line.trim() ? decodeHistoryMessage(line) : undefined
-            const inbox = record ? projectInboxMessage(record) : null
+            const user = record ? projectUserMessage(record) : null
             const inherited = view.turns?.find((turn) => turn.taskId === task.taskId)?.inherited
             const primary = task.conversation?.turnId ?? (inherited ? undefined : resources.conversations.find(task.taskId)?.turns.find((input) => input.taskId === task.taskId)?.id)
             if (record?.role === 'user') {
               const execution = task.agent?.execution
               const boundary = execution && index.userBoundaries.get(`${execution.sessionId}/${execution.turnId}/message-${hash(line).slice(0, 32)}`)
               // The displayed prompt aliases this Turn's committed input, never the first occurrence of its text blob.
-              if (inbox?.id === `command-${primary}` || (!inbox && record.source === undefined && record.steeringId === undefined)) {
+              if ((user?.source && user.id === `command-${primary}`) || (!user && record.source === undefined && record.steeringId === undefined)) {
                 const prompt = index.byId.get(`${task.taskId}/${index.task === 0 ? 'prompt' : `prompt-${task.taskId}`}`)
-                if (prompt && boundary !== undefined && (inbox || prompt.message.forkAtSeq === undefined)) prompt.message.forkAtSeq = boundary
-              } else if (inbox) add(task, { ...inbox, role: 'user' }, { kind: 'log', start: index.pendingStart, end }, boundary)
+                if (prompt && boundary !== undefined && (user || prompt.message.forkAtSeq === undefined)) prompt.message.forkAtSeq = boundary
+              } else if (user)
+                add(
+                  task,
+                  { ...user, id: !user.source && record.steeringId ? (steering.get(record.steeringId) ?? user.id) : user.id, role: 'user' },
+                  { kind: 'log', start: index.pendingStart, end },
+                  boundary,
+                )
             }
             const value = record ? projectAssistantMessage(record) : null
             if (value) {
@@ -470,8 +589,141 @@ export const createConversationHistory = (): {
   /** Bind a cursor to the exact immutable prefix, allowing later appends without moving existing seats. */
   const prefix = (entries: Entry[], position: number): string =>
     hash(entries.slice(0, position).map((entry) => [entry.message.taskId, entry.version, entry.attempt, entry.message.id, entry.hash, entry.source]))
+  /** Read one bounded chronological page, or report bounded index-build progress without pretending it is complete. */
+  const page = (resources: Resources, input: ConversationHistoryRequest, context = createHistoryRead(resources)): TaskConversationView => {
+    const { tasks, index, binding, view, steering } = prepare(resources, input, context)
+    const cursor = input.cursor ? decode(input.cursor, binding, tasks) : undefined
+    try {
+      if (!index.done) scan(index, tasks, view, resources, !!input.child, steering)
+    } catch (error) {
+      indexes.delete(binding)
+      throw error
+    }
+    if (!index.done)
+      return {
+        ...view,
+        messages: [],
+        turns: view.turns?.slice(-100),
+        page: { version: index.signature, start: 0, end: 0, total: index.entries.length, hasEarlier: true, hasLater: false, nextCursor: null, newerCursor: null, indexing: true },
+      }
+    if (cursor && (cursor.direction === 'content' || cursor.position > index.entries.length || cursor.prefix !== prefix(index.entries, cursor.position)))
+      throw new Error('History cursor version changed')
+    const target = input.anchor
+      ? index.entries.findIndex((entry): boolean => entry.message.taskId === input.anchor!.taskId && (!input.anchor!.messageId || entry.message.id === input.anchor!.messageId))
+      : -1
+    if (input.anchor && target < 0) throw new Error('History anchor unavailable')
+    const forward = !!input.anchor || cursor?.direction === 'newer'
+    const boundary = input.anchor ? target : (cursor?.position ?? index.entries.length)
+    let start = boundary,
+      end = boundary,
+      bytes = 0
+    const messages: Message[] = []
+    const { read, exhausted } = budgetReader(resources.readArtifact, 'History page I/O budget reached')
+    for (let i = forward ? boundary : boundary - 1; i >= 0 && i < index.entries.length && messages.length < 40; i += forward ? 1 : -1) {
+      const entry = index.entries[i]!
+      const task = tasks.find((row): boolean => row.taskId === entry.message.taskId)!
+      if (bytes + Math.min(entry.bytes, previewBytes) > pageBytes) break
+      let full: string
+      try {
+        full = readEntry(entry, task, read)
+      } catch (error) {
+        if (error === exhausted && messages.length) break
+        throw error
+      }
+      if (hash(full) !== entry.hash) throw new Error('History content changed')
+      const text = cut(full, previewBytes)
+      const truncated = Buffer.byteLength(text) < entry.bytes
+      const message: Message = {
+        ...entry.message,
+        text,
+        truncated,
+        contentBytes: entry.bytes,
+        contentVersion: entry.hash,
+        ...(truncated
+          ? {
+              contentCursor: encode({
+                binding,
+                history: versions(tasks),
+                turns: tasks.length,
+                position: i,
+                prefix: hash([entry.hash, entry.version, entry.attempt]),
+                direction: 'content',
+                message: entry.message.id,
+                offset: 0,
+              }),
+            }
+          : {}),
+      }
+      bytes += Buffer.byteLength(text)
+      if (forward) {
+        messages.push(message)
+        end = i + 1
+      } else {
+        messages.unshift(message)
+        start = i
+      }
+    }
+    if (start === end && (forward ? boundary < index.entries.length : boundary > 0)) throw new Error('History message exceeds page read budget')
+    const token = (position: number, direction: 'older' | 'newer'): string =>
+      encode({ binding, history: versions(tasks), turns: tasks.length, position, direction, prefix: prefix(index.entries, position) })
+    return {
+      ...view,
+      messages,
+      truncated: messages.some((message): boolean => !!message.truncated),
+      unavailable: index.unavailable || index.partial.size > 0,
+      turns: view.turns
+        ?.filter((turn, index, turns) => messages.some((message) => message.turnId === turn.id) || index >= turns.length - 20)
+        .slice(-100)
+        .map((turn) => ({ ...turn, preview: index.entries.find((entry): boolean => entry.message.turnId === turn.id && entry.preview !== undefined)?.preview ?? '' })),
+      page: {
+        version: index.signature,
+        start,
+        end,
+        total: index.entries.length,
+        hasEarlier: start > 0,
+        hasLater: end < index.entries.length,
+        nextCursor: start > 0 ? token(start, 'older') : null,
+        newerCursor: token(end, 'newer'),
+        indexing: false,
+      },
+    }
+  }
   return {
+    /** Workbench supplies a current Task already checked within its Profile selection queue. */
+    overview: (resources, task) => {
+      if (disposed) throw new Error('History reader disposed')
+      const identity = resources.conversations.find(task.taskId)
+      const read = createHistoryRead(resources)
+      try {
+        return page(
+          resources,
+          { ...resources.scope, projectId: task.projectId, taskId: task.taskId, taskVersion: task.version, conversationId: identity?.id ?? task.conversation?.id ?? task.taskId },
+          read,
+        )
+      } catch {
+        const head = read.head ?? { task, identity, inherited: false }
+        const tasks: TaskState[] = []
+        let missing = false
+        for (const pin of head.task.conversation?.history ?? []) {
+          try {
+            const saved = read.pin(head.task.projectId, pin)
+            if (!tasks.some((task) => task.taskId === saved.taskId && task.version === saved.version)) tasks.push(saved)
+          } catch {
+            missing = true
+          }
+        }
+        const project = read.project(head.task.projectId)
+        const view = projectOutline(resources, {
+          ...head,
+          missing,
+          turns: [...tasks, head.task].map((task) => ({ task, authorized: filesAuthorized(task, project) && task.agent?.inputs?.files.length === 0 })),
+        })
+        return { ...view, turns: view.turns?.slice(-100), unavailable: true }
+      }
+    },
     dispose: () => {
+      if (disposed) return
+      disposed = true
       unsubscribe?.()
       unsubscribe = undefined
       indexes.clear()
@@ -480,22 +732,10 @@ export const createConversationHistory = (): {
     },
     /** Search verified public text at bounded disk cost, retaining only rebuildable message locators. */
     search: (resources, input, query, offset) => {
-      const { tasks, index, view } = prepare(resources, input)
-      if (!index.done) scan(index, tasks, view, resources, !!input.child)
+      const { tasks, index, view, steering } = prepare(resources, input)
+      if (!index.done) scan(index, tasks, view, resources, !!input.child, steering)
       if (!index.done) return { snippet: null, next: offset, unavailable: index.unavailable || index.partial.size > 0 }
-      let bytes = 0
-      const blobs = new Map<string, string>()
-      const exhausted = new Error('Search read budget')
-      /** Bound actual blob reads, sharing verified blobs only within this authorized search slice. */
-      const read: Resources['readArtifact'] = (projectId, ref): string => {
-        const cached = blobs.get(ref.id)
-        if (cached !== undefined) return cached
-        if (bytes + ref.bytes > scanBytes) throw exhausted
-        bytes += ref.bytes
-        const text = resources.readArtifact(projectId, ref)
-        blobs.set(ref.id, text)
-        return text
-      }
+      const { read, exhausted } = budgetReader(resources.readArtifact, 'Search read budget')
       for (let i = offset; i < index.entries.length; i++) {
         const entry = index.entries[i]!
         let text: string
@@ -520,123 +760,13 @@ export const createConversationHistory = (): {
       }
       return { snippet: null, next: null, unavailable: index.unavailable || index.partial.size > 0 }
     },
-    /** Read one bounded chronological page, or report bounded index-build progress without pretending it is complete. */
-    page: (resources, input): TaskConversationView => {
-      const { tasks, index, binding, view } = prepare(resources, input)
-      const cursor = input.cursor ? decode(input.cursor, binding, tasks) : undefined
-      try {
-        if (!index.done) scan(index, tasks, view, resources, !!input.child)
-      } catch (error) {
-        indexes.delete(binding)
-        throw error
-      }
-      if (!index.done)
-        return {
-          ...view,
-          messages: [],
-          turns: view.turns?.slice(-100),
-          page: { version: index.signature, start: 0, end: 0, total: index.entries.length, hasEarlier: true, hasLater: false, nextCursor: null, newerCursor: null, indexing: true },
-        }
-      if (cursor && (cursor.direction === 'content' || cursor.position > index.entries.length || cursor.prefix !== prefix(index.entries, cursor.position)))
-        throw new Error('History cursor version changed')
-      const target = input.anchor
-        ? index.entries.findIndex((entry): boolean => entry.message.taskId === input.anchor!.taskId && (!input.anchor!.messageId || entry.message.id === input.anchor!.messageId))
-        : -1
-      if (input.anchor && target < 0) throw new Error('History anchor unavailable')
-      const forward = !!input.anchor || cursor?.direction === 'newer'
-      const boundary = input.anchor ? target : (cursor?.position ?? index.entries.length)
-      let start = boundary,
-        end = boundary,
-        bytes = 0,
-        io = 0
-      const messages: Message[] = []
-      const blobs = new Map<string, string>()
-      const exhausted = new Error('History page I/O budget reached')
-      /** Reuse verified blobs only within this authorized call, enforcing a combined disk budget. */
-      const read: Resources['readArtifact'] = (projectId, ref): string => {
-        const known = blobs.get(ref.id)
-        if (known !== undefined) return known
-        if (io + ref.bytes > scanBytes) throw exhausted
-        io += ref.bytes
-        const text = resources.readArtifact(projectId, ref)
-        blobs.set(ref.id, text)
-        return text
-      }
-      for (let i = forward ? boundary : boundary - 1; i >= 0 && i < index.entries.length && messages.length < 40; i += forward ? 1 : -1) {
-        const entry = index.entries[i]!
-        const task = tasks.find((row): boolean => row.taskId === entry.message.taskId)!
-        if (bytes + Math.min(entry.bytes, previewBytes) > pageBytes) break
-        let full: string
-        try {
-          full = readEntry(entry, task, read)
-        } catch (error) {
-          if (error === exhausted && messages.length) break
-          throw error
-        }
-        if (hash(full) !== entry.hash) throw new Error('History content changed')
-        const text = cut(full, previewBytes)
-        const truncated = Buffer.byteLength(text) < entry.bytes
-        const message: Message = {
-          ...entry.message,
-          text,
-          truncated,
-          contentBytes: entry.bytes,
-          contentVersion: entry.hash,
-          ...(truncated
-            ? {
-                contentCursor: encode({
-                  binding,
-                  history: versions(tasks),
-                  turns: tasks.length,
-                  position: i,
-                  prefix: hash([entry.hash, entry.version, entry.attempt]),
-                  direction: 'content',
-                  message: entry.message.id,
-                  offset: 0,
-                }),
-              }
-            : {}),
-        }
-        bytes += Buffer.byteLength(text)
-        if (forward) {
-          messages.push(message)
-          end = i + 1
-        } else {
-          messages.unshift(message)
-          start = i
-        }
-      }
-      if (start === end && (forward ? boundary < index.entries.length : boundary > 0)) throw new Error('History message exceeds page read budget')
-      const token = (position: number, direction: 'older' | 'newer'): string =>
-        encode({ binding, history: versions(tasks), turns: tasks.length, position, direction, prefix: prefix(index.entries, position) })
-      return {
-        ...view,
-        messages,
-        truncated: messages.some((message): boolean => !!message.truncated),
-        unavailable: index.unavailable || index.partial.size > 0,
-        turns: view.turns
-          ?.filter((turn, index, turns) => messages.some((message) => message.turnId === turn.id) || index >= turns.length - 20)
-          .slice(-100)
-          .map((turn) => ({ ...turn, preview: index.entries.find((entry): boolean => entry.message.turnId === turn.id && entry.preview !== undefined)?.preview ?? '' })),
-        page: {
-          version: index.signature,
-          start,
-          end,
-          total: index.entries.length,
-          hasEarlier: start > 0,
-          hasLater: end < index.entries.length,
-          nextCursor: start > 0 ? token(start, 'older') : null,
-          newerCursor: token(end, 'newer'),
-          indexing: false,
-        },
-      }
-    },
+    page,
     /** Read one UTF-8 chunk from an authorized immutable message; retries repeat exactly the same chunk. */
     content: (resources, input): ConversationContent => {
-      const { tasks, index, binding, view } = prepare(resources, input)
+      const { tasks, index, binding, view, steering } = prepare(resources, input)
       const cursor = decode(input.contentCursor, binding, tasks)
       try {
-        if (!index.done) scan(index, tasks, view, resources, !!input.child)
+        if (!index.done) scan(index, tasks, view, resources, !!input.child, steering)
       } catch (error) {
         indexes.delete(binding)
         throw error

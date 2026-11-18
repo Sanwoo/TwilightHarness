@@ -1,6 +1,6 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import Papa from 'papaparse'
-import { previewLimits } from '@workspace/shared'
+import { previewLimits } from '@workspace/shared/resources'
 
 const input = workerData as { text: string; delimiter: string }
 const rows: string[][] = []

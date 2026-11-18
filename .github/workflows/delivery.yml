@@ -1,9 +1,18 @@
+# 自动执行代码检查、测试和构建，验证项目质量及桌面应用的关键功能。
+# PR 仅执行检查；master 推送或手动运行通过检查后，生成三平台未签名安装包和交付清单供下载验证。
 name: Reproducible unsigned delivery
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 env:
-  TURBO_CACHE: 'local:'
+  TURBO_CACHE: 'local:rw'
   CSC_IDENTITY_AUTO_DISCOVERY: 'false'
   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
   NODE_USE_ENV_PROXY: '1'
@@ -14,23 +23,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10.33.2
       - uses: actions/setup-node@v4
         with:
           node-version: 24.22.1
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      - run: pnpm check:unused
       - run: pnpm typecheck
-      - run: pnpm test
-      - run: pnpm build
-      - run: pnpm --filter @workspace/desktop exec playwright install-deps chromium
+      - run: pnpm --filter react-template exec playwright install --with-deps chromium
       # Hosted Ubuntu's AppArmor user-namespace restriction prevents Chromium's sandbox.
       # Keep chromiumSandbox:true; this adjustment applies only to the disposable CI host.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: pnpm test
+      - run: pnpm build
       - run: xvfb-run -a pnpm test:storage
       - run: xvfb-run -a pnpm test:workbench
   packages:
+    needs: checks
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -40,14 +52,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10.33.2
       - uses: actions/setup-node@v4
         with:
           node-version: 24.22.1
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @workspace/desktop exec playwright install chromium
-      - run: pnpm --filter @workspace/desktop runtime:prepare
       - if: runner.os == 'Linux'
         run: |
           pnpm --filter @workspace/desktop exec playwright install-deps chromium
@@ -65,4 +76,6 @@ jobs:
             release/*.dmg
             release/*.exe
             release/*.AppImage
+            release/delivery-*.json
+          if-no-files-found: error
           retention-days: 7

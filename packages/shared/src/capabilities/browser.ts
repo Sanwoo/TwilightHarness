@@ -1,7 +1,9 @@
-import type { IpcBridge } from '../common/ipc-contract.js'
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision, ScopeInput } from '../common/local.js'
-import { ImageAttachmentRefSchema } from '../common/tools.js'
+import { Sha256Schema } from '../common/hash.js'
+import { type IpcMethod, type IpcMethodsBridge, ScopeInput } from '../common/ipc-contract.js'
+import { LocalId, Revision } from '../common/identity.js'
+
+import { ImageAttachmentRefSchema } from './tools.js'
 
 const exact = { additionalProperties: false }
 const identity = { page: LocalId, observation: Revision }
@@ -39,7 +41,7 @@ export const BrowserHandoffSchema = Type.Object(
 )
 export type BrowserHandoff = Static<typeof BrowserHandoffSchema>
 export const BrowserDownloadSchema = Type.Object(
-  { id: LocalId, name: Type.String({ maxLength: 160 }), path: Type.String({ minLength: 1, maxLength: 32768 }), source: url, hash: Type.String({ pattern: '^[a-f0-9]{64}$' }), bytes: Revision },
+  { id: LocalId, name: Type.String({ maxLength: 160 }), path: Type.String({ minLength: 1, maxLength: 32768 }), source: url, hash: Sha256Schema, bytes: Revision },
   exact,
 )
 export type BrowserDownload = Static<typeof BrowserDownloadSchema>
@@ -81,21 +83,10 @@ export type BrowserControl = Static<typeof BrowserControlSchema>
 export const BrowserImageInput = Type.Object({ ...BrowserScopeSchema.properties, id: LocalId }, exact)
 export const BrowserImageSchema = Type.Object({ mediaType: ImageAttachmentRefSchema.properties.mediaType, data: Type.String({ maxLength: 20 * 1024 * 1024 }) }, exact)
 export type BrowserImage = Static<typeof BrowserImageSchema>
-export const browserInputs = {
-  getBrowserImage: BrowserImageInput,
-  getBrowserView: BrowserScopeSchema,
-  controlBrowser: BrowserControlSchema,
-} as const
-export const browserOutputs = {
-  getBrowserImage: BrowserImageSchema,
-  getBrowserView: BrowserViewSchema,
-  controlBrowser: BrowserViewSchema,
-} as const
-export const browserMethodChannels = {
-  getBrowserImage: 'browser:image',
-  getBrowserView: 'browser:view',
-  controlBrowser: 'browser:control',
-} as const satisfies Record<keyof typeof browserInputs, string>
-export const browserChannels = { view: browserMethodChannels.getBrowserView, control: browserMethodChannels.controlBrowser, image: browserMethodChannels.getBrowserImage } as const
 
-export type BrowserBridge = IpcBridge<typeof browserInputs, typeof browserOutputs>
+export const browserMethods = {
+  getBrowserImage: { channel: 'browser:image', input: BrowserImageInput, output: BrowserImageSchema },
+  getBrowserView: { channel: 'browser:view', input: BrowserScopeSchema, output: BrowserViewSchema },
+  controlBrowser: { channel: 'browser:control', input: BrowserControlSchema, output: BrowserViewSchema },
+} as const satisfies Record<string, IpcMethod>
+export type BrowserBridge = IpcMethodsBridge<typeof browserMethods>

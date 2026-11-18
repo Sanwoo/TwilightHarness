@@ -1,5 +1,7 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import { canonicalJson, TOOL_OUTCOME_UNKNOWN, type BlobRef, type PiState, type TaskState } from '@workspace/shared'
+import type { BlobRef, PiState, TaskState } from '@workspace/shared'
+import { canonicalJson } from '@workspace/shared/common'
+import { TOOL_OUTCOME_UNKNOWN } from '@workspace/shared/tasks'
 
 /** Keep complete transcript artifacts bounded without splitting a UTF-16 surrogate pair. */
 export const piTranscriptSegments = (text: string, write: (text: string) => BlobRef): BlobRef[] => {
@@ -33,13 +35,16 @@ export const parsePiTranscript = (text: string): AgentMessage[] => {
   return value as AgentMessage[]
 }
 
+/** Decode complete NDJSON records after the caller selects its exact log boundary. */
+export const parsePiLog = (text: string): AgentMessage[] => parsePiTranscript(`[${text.split('\n').filter(Boolean).join(',')}]`)
+
 /** Reconcile only the log suffix after the acknowledged context cursor. */
 export const restorePiTranscript = (agent: PiState, log: BlobRef[], read: (ref: BlobRef) => string): AgentMessage[] => {
   const cursor = agent.checkpointMessages
   if (cursor > log.length) throw new Error('Message checkpoint cursor exceeds log')
   const messages = parsePiTranscript(agent.context.map(read).join(''))
   const suffix = log.slice(cursor).map(read).join('').trim()
-  if (suffix) messages.push(...parsePiTranscript(`[${suffix.split('\n').filter(Boolean).join(',')}]`))
+  if (suffix) messages.push(...parsePiLog(suffix))
   return messages
 }
 

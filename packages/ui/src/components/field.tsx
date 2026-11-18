@@ -17,13 +17,13 @@ function FieldGroup({ className, ...props }: React.ComponentProps<'div'>): React
   return (
     <div
       data-slot="field-group"
-      className={cn('group/field-group @container/field-group flex w-full flex-col gap-7 data-[slot=checkbox-group]:gap-3 [&>[data-slot=field-group]]:gap-4', className)}
+      className={cn('group/field-group @container/field-group flex w-full min-w-0 flex-col gap-6 data-[slot=checkbox-group]:gap-3 [&>[data-slot=field-group]]:gap-4', className)}
       {...props}
     />
   )
 }
 
-const fieldVariants = cva('group/field flex w-full gap-3 data-[invalid=true]:text-destructive', {
+const fieldVariants = cva('group/field flex w-full min-w-0 gap-2 data-[invalid=true]:text-destructive', {
   variants: {
     orientation: {
       vertical: ['flex-col [&>*]:w-full [&>.sr-only]:w-auto'],
@@ -49,7 +49,7 @@ function Field({ className, orientation = 'vertical', ...props }: React.Componen
 }
 
 function FieldContent({ className, ...props }: React.ComponentProps<'div'>): React.JSX.Element {
-  return <div data-slot="field-content" className={cn('group/field-content flex flex-1 flex-col gap-1.5 leading-snug', className)} {...props} />
+  return <div data-slot="field-content" className={cn('group/field-content flex min-w-0 flex-1 flex-col gap-1.5 leading-snug', className)} {...props} />
 }
 
 function FieldLabel({ className, ...props }: React.ComponentProps<typeof Label>): React.JSX.Element {

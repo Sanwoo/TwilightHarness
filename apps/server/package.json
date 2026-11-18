@@ -5,10 +5,9 @@
   "type": "module",
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist', {recursive:true,force:true})\" && tsc",
-    "check-types": "tsc --noEmit && tsc -p tsconfig.tools.json",
+    "check-types": "tsc -p tsconfig.check.json",
     "lint": "eslint . --max-warnings 0",
     "test": "node --test test/*.test.ts",
-    "test:server": "pnpm test",
     "start": "node dist/index.js",
     "dev:server": "node --watch dist/index.js"
   },
@@ -20,7 +19,8 @@
     "@types/node": "catalog:",
     "@workspace/typescript-config": "workspace:*",
     "@workspace/eslint-config": "workspace:*",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "execa": "catalog:"
   },
   "engines": {
     "node": ">=24.22.0"

@@ -1,12 +1,18 @@
-import { useEffect, useState, type ReactElement } from 'react'
+import { createSessionDraft } from '../app/session-draft.ts'
+import { DraftConflict } from '../app/draft-conflict.tsx'
+import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { Button } from '@workspace/ui/components/button'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
 import { Input } from '@workspace/ui/components/input'
 import { Field, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
 import { Checkbox } from '@workspace/ui/components/checkbox'
-import type { SkillSettings, SkillRoot, SkillBridge } from '@workspace/contracts'
+import type { SkillSettings, SkillRoot, SkillBridge } from '@workspace/shared'
 import type { BuiltinPluginBridge } from '../plugins/builtin-plugin-types.ts'
 import { useLocalView } from '../app/local-state.ts'
-import { SkillCard } from '../skills/skill-results.tsx'
+import { SkillCard } from '../plugins/skill-results.tsx'
+
+const skillSelection = createSessionDraft<{ projectId: string; editing: string | null; file: string }>()
+const skillDrafts = createSessionDraft<{ path: string; scope: 'user' | 'workspace'; projectId: string; revision: number }>()
 
 type Catalog = Awaited<ReturnType<SkillBridge['getSkillCatalog']>>
 type Loaded = Awaited<ReturnType<SkillBridge['readSkill']>>
@@ -14,32 +20,56 @@ type Loaded = Awaited<ReturnType<SkillBridge['readSkill']>>
 export const SkillSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }): ReactElement => {
   const local = useLocalView((state) => state.snapshot)
   const [settings, setSettings] = useState<SkillSettings | null>(null)
-  const [catalog, setCatalog] = useState<Catalog | null>(null)
-  const [projectId, setProjectId] = useState('')
-  const [path, setPath] = useState('')
-  const [scope, setScope] = useState<'user' | 'workspace'>('user')
-  const [editing, setEditing] = useState<string | null>(null)
-  const [loaded, setLoaded] = useState<Loaded | null>(null)
-  const [file, setFile] = useState('')
+  const [savedCatalog, setCatalog] = useState<Catalog | null>(null)
+  const selection = skillSelection.useDraft(local, 'selection', { projectId: '', editing: null, file: '' })
+  const { editing, file } = selection.value
+  const root = settings?.roots.find((entry) => entry.id === editing)
+  const draft = skillDrafts.useDraft(local, JSON.stringify(editing), {
+    path: root?.path ?? '',
+    scope: root?.scope ?? 'user',
+    projectId: root?.projectId ?? selection.value.projectId,
+    revision: settings?.revision ?? 0,
+  })
+  const { path, scope } = draft.value
+  const projectId = scope === 'workspace' ? draft.value.projectId : selection.value.projectId
+  const conflict = draft.edited && !!settings && draft.value.revision !== settings.revision
+  const setProjectId = (projectId: string): void => {
+    selection.change({ projectId })
+    if (scope === 'workspace') draft.change({ projectId })
+  }
+  const setPath = (path: string): void => draft.change({ path })
+  const setScope = (scope: 'user' | 'workspace'): void => draft.change({ scope, projectId: selection.value.projectId })
+  const setFile = (file: string): void => selection.change({ file })
+  const [loadedFile, setLoadedFile] = useState<{ key: string; file: Loaded } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [failure, setFailure] = useState<{ key: string; message: string } | null>(null)
   const scopeId = local?.scopeId
   const generation = local?.generation
+  const sequence = useRef({ value: 0 })
+  const catalogKey = JSON.stringify([scopeId, generation, projectId])
+  const loaded = loadedFile?.key === catalogKey ? loadedFile.file : null
+  const readError = failure?.key === catalogKey ? failure.message : ''
+  const [loadedKey, setLoadedKey] = useState('')
+  const catalog = loadedKey === catalogKey ? savedCatalog : null
   useEffect((): (() => void) | undefined => {
     if (!scopeId || !generation || !window.harness) return
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
+    const reads = sequence.current
     const refresh = (): void => {
+      const request = ++reads.value
       void Promise.all([bridge.readSetting('skills'), window.harness!.getSkillCatalog({ scopeId, generation, ...(projectId ? { projectId } : {}) })])
         .then(([value, catalog]) => {
-          if (active) {
+          if (active && reads.value === request) {
+            setLoadedKey(catalogKey)
             setSettings(value)
             setCatalog(catalog)
-            setError('')
+            setFailure(null)
           }
         })
         .catch((): void => {
-          if (active) setError('Skills 读取失败，请刷新重试。')
+          if (active && reads.value === request) setFailure({ key: catalogKey, message: 'Skills 读取失败，请刷新重试。' })
         })
     }
     refresh()
@@ -49,34 +79,41 @@ export const SkillSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }):
     })
     return (): void => {
       active = false
+      reads.value++
       clearTimeout(timer)
       unsubscribe()
     }
-  }, [bridge, scopeId, generation, projectId])
+  }, [bridge, scopeId, generation, projectId, catalogKey])
   const refresh = async (): Promise<void> => {
     if (!local) return
     setBusy(true)
-    setError('')
+    setFailure(null)
+    const request = ++sequence.current.value
     try {
-      setSettings(await bridge.readSetting('skills'))
-      setCatalog(await window.harness!.getSkillCatalog({ scopeId: local.scopeId, generation: local.generation, ...(projectId ? { projectId } : {}), refresh: true }))
+      const [value, next] = await Promise.all([
+        bridge.readSetting('skills'),
+        window.harness!.getSkillCatalog({ scopeId: local.scopeId, generation: local.generation, ...(projectId ? { projectId } : {}), refresh: true }),
+      ])
+      if (sequence.current.value !== request) return
+      setLoadedKey(catalogKey)
+      setSettings(value)
+      setCatalog(next)
     } catch {
-      setError('Skills 刷新失败，请检查根设置后重试。')
+      if (sequence.current.value === request) setFailure({ key: catalogKey, message: 'Skills 刷新失败，请检查根设置后重试。' })
     } finally {
       setBusy(false)
     }
   }
-  const save = async (roots: SkillRoot[]): Promise<void> => {
-    if (!settings) return
+  const save = async (roots: SkillRoot[], revision = settings?.revision): Promise<boolean> => {
+    if (revision === undefined) return false
     setBusy(true)
     setError('')
     try {
-      setSettings(await bridge.writeSetting('skills', settings.revision, roots))
-      setPath('')
-      setEditing(null)
-      setLoaded(null)
+      setSettings(await bridge.writeSetting('skills', revision, roots))
+      return true
     } catch {
       setError('根设置未保存，请刷新后重试。路径必须为绝对路径，工作区须已选择。')
+      return false
     } finally {
       setBusy(false)
     }
@@ -86,7 +123,10 @@ export const SkillSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }):
     setBusy(true)
     setError('')
     try {
-      setLoaded(await window.harness!.readSkill({ scopeId: local.scopeId, generation: local.generation, ...(projectId ? { projectId } : {}), name, ...(file ? { file } : {}) }))
+      setLoadedFile({
+        key: catalogKey,
+        file: await window.harness!.readSkill({ scopeId: local.scopeId, generation: local.generation, ...(projectId ? { projectId } : {}), name, ...(file ? { file } : {}) }),
+      })
       setFile('')
     } catch {
       setError('Skill 已变化、不可用或引用超出授权范围，请刷新目录。')
@@ -100,7 +140,7 @@ export const SkillSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }):
         <h3 className="font-medium">Skills</h3>
         <Button
           variant="outline"
-          disabled={!settings || busy}
+          disabled={!local || busy}
           onClick={(): void => {
             void refresh()
           }}
@@ -108,30 +148,37 @@ export const SkillSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }):
           刷新 Skills
         </Button>
       </div>
-      <label className="flex flex-col gap-2 text-sm">
-        <span>查看工作区</span>
-        <select
-          aria-label="Skills 工作区"
-          value={projectId}
+      <Field>
+        <FieldLabel htmlFor="skills-workspace">查看工作区</FieldLabel>
+        <Select
+          value={projectId || 'user'}
           disabled={busy}
-          onChange={(event): void => {
-            setProjectId(event.target.value)
-            setLoaded(null)
+          onValueChange={(value): void => {
+            setProjectId(value === 'user' ? '' : value)
+            setLoadedFile(null)
           }}
-          className="w-full rounded border bg-transparent p-2"
         >
-          <option value="">仅用户级与内置 Skills</option>
-          {local?.projects.map((project) => (
-            <option key={project.id} value={project.id}>
-              {project.name}
-            </option>
-          ))}
-        </select>
-      </label>
+          <SelectTrigger id="skills-workspace" aria-label="Skills 工作区">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              <SelectItem value="user">仅用户级与内置 Skills</SelectItem>
+              {local?.projects.map((project) => (
+                <SelectItem key={project.id} value={project.id}>
+                  {project.name}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      </Field>
       <p className="text-muted-foreground text-xs">根目录仅授权 Skill 文本读取。工作区根优先于内置 Skills，用户根随后；同级按根顺序和文件名选择同名项。内容不授予执行或安装权限。</p>
+      {conflict ? <DraftConflict disabled={busy} reload={() => draft.reset()} rebase={() => draft.change({ revision: settings!.revision })} /> : null}
       <form
         onSubmit={(event): void => {
           event.preventDefault()
+          if (!settings || conflict) return
           const root: SkillRoot = {
             id: editing ?? crypto.randomUUID(),
             path,
@@ -139,38 +186,46 @@ export const SkillSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }):
             ...(scope === 'workspace' ? { projectId } : {}),
             enabled: settings?.roots.find((root) => root.id === editing)?.enabled ?? true,
           }
-          void save(editing ? settings!.roots.map((entry) => (entry.id === editing ? root : entry)) : [...settings!.roots, root])
+          void save(editing ? settings.roots.map((entry) => (entry.id === editing ? root : entry)) : [...settings.roots, root], draft.value.revision).then((accepted) => {
+            if (!accepted) return
+            draft.reset(draft.value)
+            selection.change({ editing: null })
+            setLoadedFile(null)
+          })
         }}
       >
-        <FieldGroup className="flex-row flex-wrap items-end gap-2">
-          <Field className="min-w-48 flex-1">
+        <FieldGroup className="settings-inline-form">
+          <Field>
             <FieldLabel htmlFor="skill-root-path">Skill 根绝对路径</FieldLabel>
-            <Input id="skill-root-path" value={path} required maxLength={4096} onChange={(event): void => setPath(event.target.value)} placeholder="/path/to/skills" />
+            <Input id="skill-root-path" value={path} required maxLength={4096} disabled={busy || !settings} onChange={(event): void => setPath(event.target.value)} placeholder="/path/to/skills" />
           </Field>
           <Field className="w-auto">
             <FieldLabel htmlFor="skill-root-scope" className="sr-only">
               Skill 根级别
             </FieldLabel>
-            <select
-              id="skill-root-scope"
-              aria-label="Skill 根级别"
-              value={scope}
-              disabled={busy}
-              onChange={(event): void => setScope(event.target.value as 'user' | 'workspace')}
-              className="rounded border bg-transparent p-2 text-sm"
-            >
-              <option value="user">用户级</option>
-              <option value="workspace">当前工作区</option>
-            </select>
+            <Select value={scope} disabled={busy} onValueChange={(value): void => setScope(value as 'user' | 'workspace')}>
+              <SelectTrigger id="skill-root-scope" aria-label="Skill 根级别">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="user">用户级</SelectItem>
+                  <SelectItem value="workspace">当前工作区</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
           </Field>
-          <Button disabled={!settings || busy || !path.trim() || (scope === 'workspace' && !projectId) || (!editing && settings.roots.length >= 32)}>{editing ? '保存根路径' : '添加 Skill 根'}</Button>
+          <Button disabled={!settings || busy || conflict || !path.trim() || (scope === 'workspace' && !projectId) || (!editing && settings.roots.length >= 32)}>
+            {editing ? '保存根路径' : '添加 Skill 根'}
+          </Button>
           {editing ? (
             <Button
               type="button"
               variant="ghost"
+              disabled={busy}
               onClick={(): void => {
-                setEditing(null)
-                setPath('')
+                draft.reset()
+                selection.change({ editing: null })
               }}
             >
               取消编辑
@@ -202,10 +257,7 @@ export const SkillSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }):
               size="sm"
               disabled={busy}
               onClick={(): void => {
-                setEditing(root.id)
-                setPath(root.path)
-                setScope(root.scope)
-                if (root.projectId) setProjectId(root.projectId)
+                selection.change({ editing: root.id, projectId: root.projectId ?? selection.value.projectId })
               }}
             >
               编辑
@@ -215,7 +267,11 @@ export const SkillSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }):
               size="sm"
               disabled={busy}
               onClick={(): void => {
-                void save(settings.roots.filter((entry) => entry.id !== root.id))
+                void save(settings.roots.filter((entry) => entry.id !== root.id)).then((accepted) => {
+                  if (!accepted || editing !== root.id) return
+                  draft.reset(draft.value)
+                  selection.change({ editing: null })
+                })
               }}
             >
               移除
@@ -235,8 +291,8 @@ export const SkillSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }):
           ))}
           {catalog.skills.map((skill) => (
             <article key={skill.name} className="flex flex-col gap-2 rounded border p-3 text-sm">
-              <div className="flex items-center justify-between gap-2">
-                <h4 className="font-medium">{skill.name}</h4>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="min-w-0 font-medium wrap-anywhere">{skill.name}</h4>
                 <Button
                   size="sm"
                   variant="outline"
@@ -267,6 +323,7 @@ export const SkillSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }):
               key={reference}
               variant="outline"
               size="sm"
+              className="h-auto max-w-full justify-start self-start py-2 text-left wrap-anywhere whitespace-normal"
               disabled={busy}
               onClick={(): void => {
                 void read(loaded.summary.name, reference)
@@ -276,7 +333,7 @@ export const SkillSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }):
             </Button>
           ))}
           <form
-            className="flex gap-2"
+            className="settings-inline-form"
             onSubmit={(event): void => {
               event.preventDefault()
               void read(loaded.summary.name, file)
@@ -287,9 +344,9 @@ export const SkillSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }):
           </form>
         </div>
       ) : null}
-      {error ? (
+      {error || readError ? (
         <p role="alert" className="text-destructive text-sm">
-          {error}
+          {error || readError}
         </p>
       ) : null}
     </section>

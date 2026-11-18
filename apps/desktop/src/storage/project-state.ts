@@ -1,10 +1,12 @@
-import { type LocalEvent, canonicalJson, type LocalSnapshot, type LocalInput, type LocalScopeInput, type LocalCommitInput } from '@workspace/shared'
+import type { LocalCommitInput, LocalEvent, LocalFile, LocalInput, LocalOutput, LocalProject, LocalScopeInput, LocalSnapshot } from '@workspace/shared'
+import { canonicalJson } from '@workspace/shared/common'
 import { randomUUID } from 'node:crypto'
-import type { ProjectState, ProjectsState } from './local-schema.ts'
-import { operationApprovals } from '../approvals/operation-approvals.ts'
 import { join } from 'node:path'
-import { grantDirectory, importGrant, writeBlob } from './local-files.ts'
-import type { ProfileResources } from '../app/profile-services.ts'
+import type { ProfileResources } from '../app/profile-resources.ts'
+import { operationApprovals } from '../execution/approvals/operation-approvals.ts'
+import { type ReadonlyState } from './durable-store.ts'
+import { grantDirectory, importGrant, readBlob, writeBlob } from './local-files.ts'
+import type { ProjectState, ProjectsState } from './profile-storage-schema.ts'
 /** Apply a domain change and its bounded event to the caller's single durable-store candidate. */
 export const changeProjectState = (state: ProjectsState, event: Pick<LocalEvent, 'kind' | 'projectId'>, update: (state: ProjectsState) => void): ProjectsState => {
   update(state)
@@ -42,7 +44,12 @@ export const createProjectOperations = ({
   change: (input: LocalCommitInput, kind: LocalEvent['kind'], projectId: string | null, update: (state: ProjectsState) => void) => Promise<LocalSnapshot>
   snapshot: () => LocalSnapshot
   owner: () => ProfileResources
-}): Pick<ProfileResources, 'createProject' | 'chooseDirectory' | 'importDirectory' | 'revokeDirectory' | 'permissions' | 'saveDraft'> => ({
+}): Pick<ProfileResources, 'createProject' | 'chooseDirectory' | 'importDirectory' | 'revokeDirectory' | 'permissions' | 'loadDraft' | 'saveDraft'> => ({
+  loadDraft: (input: LocalInput<'loadDraft'>): LocalOutput<'loadDraft'> => {
+    guard(input)
+    const row = readProject(input.projectId)
+    return { revision: owner().revision(), draftId: row.draft?.id ?? null, text: row.draft ? readBlob(join(artifacts, row.id), row.draft).toString('utf8') : '' }
+  },
   /** Create a locally owned project with a main-generated ID and all external permissions off. */
   createProject: (input: LocalInput<'createLocalProject'>): Promise<LocalSnapshot> =>
     change(input, 'project', null, (state: ProjectsState): void => {
@@ -83,6 +90,7 @@ export const createProjectOperations = ({
       owner().ptc?.invalidate({ projectId: input.projectId }),
       operationApprovals(owner()).cancel(undefined, 'cancelled', input.projectId),
       owner().processes?.cancel(input.projectId),
+      owner().workspace?.cancelSearches(input.projectId),
     ])
     return snapshot
   },
@@ -98,6 +106,7 @@ export const createProjectOperations = ({
         ? operationApprovals(owner()).cancel(undefined, 'cancelled', input.projectId)
         : undefined,
       previous.fileAccess && !input.permissions.fileAccess ? owner().processes?.cancel(input.projectId) : undefined,
+      previous.fileAccess && !input.permissions.fileAccess ? owner().workspace?.cancelSearches(input.projectId) : undefined,
     ])
     return snapshot
   },
@@ -108,3 +117,26 @@ export const createProjectOperations = ({
       owner.draft = writeBlob(join(artifacts, input.projectId), Buffer.from(input.text, 'utf8'))
     }),
 })
+
+/** Project one validated local project without exposing native paths or blob references. */
+export const projectSnapshot = (row: ReadonlyState<ProjectState>): LocalProject => {
+  const activeGrants = new Set(row.grants.filter((grant) => grant.active).map((grant) => grant.id))
+  return {
+    id: row.id,
+    name: row.name,
+    permissions: row.permissions,
+    draftId: row.draft?.id ?? null,
+    grants: row.grants.map((grant): LocalProject['grants'][number] => ({ id: grant.id, name: grant.name, active: grant.active })),
+    files: row.files.map((file): LocalFile => ({
+      id: file.id,
+      name: file.name,
+      grantId: file.grantId,
+      bytes: file.bytes,
+      hash: file.hash,
+      version: file.version,
+      source: file.source,
+      ...(file.mediaType ? { mediaType: file.mediaType } : {}),
+      readable: file.readable && row.permissions.fileAccess && activeGrants.has(file.grantId),
+    })),
+  }
+}

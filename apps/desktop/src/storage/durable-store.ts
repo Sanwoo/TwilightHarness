@@ -1,9 +1,8 @@
-import { createSerialQueue } from './serial-queue.ts'
-import { StorageRecoveryError, RevisionConflict } from './local-error.ts'
-import Store from 'electron-store'
-import { ipcMain } from 'electron'
-import { existsSync, mkdirSync, readFileSync, statSync, lstatSync, realpathSync } from 'node:fs'
+import { createSerialQueue } from '@workspace/shared/common'
+import Conf from 'conf'
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
+import { RevisionConflict, StorageRecoveryError } from './local-error.ts'
 interface StorageValue<T> {
   state: T
   version: number
@@ -33,7 +32,11 @@ interface Options<T> {
 }
 const opened = new Set<string>()
 
-/** Own one electron-store per file; expose only detached, disk-confirmed business state. */
+/**
+ * 项目、偏好等配置的 JSON 存储；会话实体由 SessionJournal 提供同一 DurableStore 接口。
+ * commit 在队列内核验 revision，写盘确认后才更新可读状态；返回值均与内部状态隔离。
+ * 写入失败或磁盘被外部修改后冻结存储，必须显式 recover 核对磁盘，不能自动重试候选状态。
+ */
 export const openDurableStore = async <T extends { revision: number }>(options: Options<T>): Promise<DurableStore<T>> => {
   const { name, limit, validate } = options
   const version = options.version ?? 1
@@ -53,15 +56,15 @@ export const openDurableStore = async <T extends { revision: number }>(options: 
     /** Read the actual bounded file, preserving corrupt JSON instead of allowing defaults. */
     const readDisk = (): StorageValue<T> | null => {
       if (!existsSync(path)) return null
-      if (lstatSync(path).isSymbolicLink() || !statSync(path).isFile() || statSync(path).size > limit) throw new Error('Storage file exceeds limit or is not a regular file')
+      const info = lstatSync(path)
+      if (info.isSymbolicLink() || !info.isFile() || info.size > limit) throw new Error('Storage file exceeds limit or is not a regular file')
       const data: unknown = JSON.parse(readFileSync(path, 'utf8'))
       if (!data || typeof data !== 'object' || !('snapshot' in data) || Object.keys(data).length !== 1) throw new Error('Invalid storage file')
       return envelope(data.snapshot)
     }
     const initial = readDisk()
     let firstWrite = initial === null
-    const disk = new Store<{ snapshot: StorageValue<T> }>({ cwd: directory, name, clearInvalidConfig: false, serialize: (value: Record<string, unknown>): string => JSON.stringify(value) })
-    ipcMain.removeAllListeners('electron-store-get-data')
+    const disk = new Conf<{ snapshot: StorageValue<T> }>({ cwd: directory, configName: name, clearInvalidConfig: false, serialize: (value: Record<string, unknown>): string => JSON.stringify(value) })
     let frozen = false
     let closed = false
     let confirmed = structuredClone(validate(initial ? initial.state : options.initial))

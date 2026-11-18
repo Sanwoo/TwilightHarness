@@ -1,39 +1,13 @@
+import { parseDto } from '@workspace/shared/common'
+import { imageAdmissionLimits, ImageMediaTypeSchema } from '@workspace/shared/resources'
+import { chatChannels, ChatImageInput, ChatImportInput, ChatImportsSchema, chatMethods, type ChatBridge } from '@workspace/shared/sessions'
 import { ipcRenderer, webUtils } from 'electron'
-import {
-  chatChannels,
-  ChatScopeSchema,
-  ChatSaveInput,
-  ChatQueryInput,
-  ChatPrepareInput,
-  ChatReadInput,
-  ChatRestoreInput,
-  ChatImportInput,
-  ChatImageInput,
-  ChatImageReadInput,
-  ChatImageReadSchema,
-  imageAdmissionLimits,
-  ImageMediaTypeSchema,
-  ChatDraftSchema,
-  ChatCandidatesSchema,
-  ChatImportsSchema,
-  ChatReadSchema,
-  ChatPreparedSchema,
-  parseDto,
-  type ChatBridge,
-} from '@workspace/shared'
 import { Value } from 'typebox/value'
-import { validatedInvoke } from '../ipc/preload-invoke.ts'
+import { validatedMethods } from '../app/ipc/preload-invoke.ts'
 
 /** Keep native file paths inside preload/main; renderer receives safe snapshot identities only. */
 export const chatBridge: ChatBridge = {
-  loadChatDraft: validatedInvoke(chatChannels.load, ChatScopeSchema, ChatDraftSchema),
-  saveChatDraft: validatedInvoke(chatChannels.save, ChatSaveInput, ChatDraftSchema),
-  queryChatReferences: validatedInvoke(chatChannels.query, ChatQueryInput, ChatCandidatesSchema),
-  prepareChatInput: validatedInvoke(chatChannels.prepare, ChatPrepareInput, ChatPreparedSchema),
-  restoreChatInput: validatedInvoke(chatChannels.restore, ChatRestoreInput, ChatReadSchema),
-  readChatInput: validatedInvoke(chatChannels.read, ChatReadInput, ChatReadSchema),
-  chooseChatFiles: validatedInvoke(chatChannels.choose, ChatScopeSchema, ChatImportsSchema),
-  readChatImage: validatedInvoke(chatChannels.readImage, ChatImageReadInput, ChatImageReadSchema),
+  ...validatedMethods(chatMethods),
   /** Accept explicit browser File handles; paths remain confined to preload and main. */
   importChatFiles: async (input, files) => {
     if (files.length > imageAdmissionLimits.count) throw new Error('最多添加 20 个附件。')

@@ -1,5 +1,7 @@
+import type { LifecycleEvent, LocalScopeInput, TaskState } from '@workspace/shared'
+import { createChangeNotifier } from '@workspace/shared/common'
+import { subagentAttemptFinished, projectTurnExecution } from '@workspace/shared/tasks'
 import { randomUUID } from 'node:crypto'
-import { projectTurnExecution, type LifecycleEvent, type LocalScopeInput, type TaskState } from '@workspace/shared'
 
 interface Activation {
   id: string
@@ -14,11 +16,13 @@ interface Activation {
   cleanup?: () => Promise<void>
 }
 
+type ReserveActivation = (id: string, parentId: string, attempt: number, capacity: number) => boolean
+
 /** Ephemeral capacity follows live actor ancestry; persisted history never consumes a slot. */
 export class ActorActivations {
   private readonly roots = new Map<string, { live: boolean; cleanup?: () => void }>()
   private readonly pools = new WeakMap<object, Map<string, Activation>>()
-  private readonly listeners = new Set<() => void>()
+  private readonly changes = createChangeNotifier()
 
   attach = (task: TaskState, cleanup?: () => void): void => {
     this.pool(task)
@@ -50,18 +54,37 @@ export class ActorActivations {
     return pool
   }
 
-  reserve = (task: TaskState, id: string, parentId: string, attempt: number, capacity: number): boolean => {
+  /** Commit before publishing admission; only reservations created by this operation can roll back. */
+  admit = async <State extends TaskState>(task: TaskState, commit: (reserve: ReserveActivation) => Promise<{ state: State; accepted: readonly string[] }>): Promise<State> => {
     const pool = this.pool(task)
-    if (pool.has(id)) return !pool.get(id)!.closing && pool.get(id)!.attempt === attempt && pool.get(id)!.taskId === task.taskId && pool.get(id)!.version === task.version
-    if (pool.size >= capacity) return false
-    pool.set(id, { id, parentId, attempt, taskId: task.taskId, version: task.version, done: false })
-    return true
-  }
-
-  /** Publish admission only after its durable decision; failed reservations return to the same pool. */
-  settleAdmission = (task: TaskState, ids: readonly string[], applied: boolean): void => {
-    if (applied) this.notify()
-    else ids.forEach((id) => this.release(task, id))
+    const reserved = new Set<string>()
+    const reserve: ReserveActivation = (id, parentId, attempt, capacity) => {
+      const resident = pool.get(id)
+      if (resident) return !resident.closing && resident.attempt === attempt && resident.taskId === task.taskId && resident.version === task.version
+      if (pool.size >= capacity) return false
+      pool.set(id, { id, parentId, attempt, taskId: task.taskId, version: task.version, done: false })
+      reserved.add(id)
+      return true
+    }
+    let result: Awaited<ReturnType<typeof commit>>
+    try {
+      result = await commit(reserve)
+    } catch (error: unknown) {
+      reserved.forEach((id) => this.release(task, id))
+      throw error
+    }
+    result.accepted.forEach((id) => {
+      const entry = pool.get(id)
+      if (entry) {
+        entry.attempt = result.state.children.find((child) => child.id === id)!.attempt
+        entry.done = false
+      }
+    })
+    reserved.forEach((id) => {
+      if (!result.accepted.includes(id)) this.release(task, id)
+    })
+    if (result.accepted.length) this.notify()
+    return result.state
   }
 
   has = (task: TaskState, id: string): boolean => this.pool(task).has(id)
@@ -91,13 +114,6 @@ export class ActorActivations {
 
   drain = async (task: TaskState, id: string): Promise<void> => {
     await this.pool(task).get(id)?.work
-  }
-  reactivate = (task: TaskState, id: string, attempt: number): void => {
-    const entry = this.pool(task).get(id)
-    if (entry) {
-      entry.attempt = attempt
-      entry.done = false
-    }
   }
 
   retainCleanup = (task: TaskState, id: string, cleanup: () => Promise<void>): void => {
@@ -159,7 +175,7 @@ export class ActorActivations {
     return {
       ...task,
       children: task.children.map((child) => {
-        if (child.id !== id || !child.work?.subagent || child.work.disposed || ['completed', 'cancelled', 'requires_review', 'paused'].includes(child.phase)) return child
+        if (child.id !== id || !child.work?.subagent || child.work.disposed || subagentAttemptFinished(child.phase)) return child
         const waiting = this.awaitingChildren(task, id)
         const execution = child.work.agent.execution
         const event: LifecycleEvent | undefined =
@@ -225,16 +241,8 @@ export class ActorActivations {
     if (!task) for (const root of this.roots.values()) root.cleanup?.()
   }
 
-  notify = (): void => {
-    for (const listener of this.listeners) listener()
-  }
-
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener)
-    return () => {
-      this.listeners.delete(listener)
-    }
-  }
+  notify = this.changes.notify
+  subscribe = this.changes.subscribe
 }
 
 const scopes = new WeakMap<LocalScopeInput, ActorActivations>()

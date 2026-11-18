@@ -1,12 +1,14 @@
 import { Type, type Static } from 'typebox'
-import { ScopeInput, LocalId, LocalName } from '../common/local.js'
-import { ResourceSchema, ResourceLayoutSchema } from './resource-layout.js'
-import { WorkspaceChangesSummarySchema, WorkspaceFileDiffSchema } from './workspace-changes.js'
-import { JsonValueSchema } from '../common/tools.js'
-import { WorkspaceReadResultSchema } from './workspace-files.js'
-import { PresentedFileSchema } from './presented-files.js'
+import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
+import { LocalId, LocalName } from '../common/identity.js'
+import { ScopeInput } from '../common/ipc-contract.js'
+import { JsonValueSchema } from '../common/json.js'
 import { ChildAddressSchema } from '../tasks/delegation.js'
-import { PreviewFormatSchema, SpreadsheetPreviewSchema, HtmlPreviewAssetSchema, PreviewLocationSchema, previewLimits } from './file-preview.js'
+import { HtmlPreviewAssetSchema, PreviewFormatSchema, PreviewLocationSchema, SpreadsheetPreviewSchema, previewLimits } from './file-preview.js'
+import { PresentedFileSchema } from './presented-files.js'
+import { ResourceLayoutSchema, ResourceSchema } from './resource-layout.js'
+import { WorkspaceChangesSummarySchema, WorkspaceFileDiffSchema } from './workspace-changes.js'
+import { WorkspaceReadResultSchema } from './workspace-files.js'
 
 const exact = { additionalProperties: false }
 export const ResourceScopeSchema = Type.Object({ ...ScopeInput.properties, projectId: LocalId, conversationId: LocalId, taskId: LocalId }, exact)
@@ -20,6 +22,16 @@ export const ResourceListSchema = Type.Array(
 export type ResourceList = Static<typeof ResourceListSchema>
 export const PresentedFilesInput = Type.Object(
   { ...ResourceScopeSchema.properties, taskVersion: Type.Optional(Type.Integer({ minimum: 1 })), child: Type.Optional(ChildAddressSchema), turnId: Type.Optional(LocalId) },
+  exact,
+)
+export const presentedTurnBatchSize = 32
+export const PresentedTurnsInput = Type.Object(
+  {
+    ...ResourceScopeSchema.properties,
+    taskVersion: Type.Optional(Type.Integer({ minimum: 1 })),
+    child: Type.Optional(ChildAddressSchema),
+    turnIds: Type.Array(LocalId, { minItems: 1, maxItems: presentedTurnBatchSize, uniqueItems: true }),
+  },
   exact,
 )
 export const ResourceReadInput = Type.Object(
@@ -109,6 +121,7 @@ export const SaveResourceLayoutInput = Type.Object({ ...ResourceScopeSchema.prop
 export const resourceChannels = {
   list: 'resources:list',
   presented: 'resources:presented',
+  presentedTurns: 'resources:presented-turns',
   read: 'resources:read',
   html: 'resources:prepare-html',
   cancel: 'resources:cancel',
@@ -117,14 +130,21 @@ export const resourceChannels = {
   save: 'resources:save-layout',
   openWeb: 'resources:open-web',
 } as const
-export interface ResourceBridge {
-  prepareHtmlPreview: (input: Static<typeof PrepareHtmlPreviewInput>) => Promise<Static<typeof PreviewLocationSchema>>
-  listPresentedFiles: (input: Static<typeof PresentedFilesInput>) => Promise<ResourceList>
-  openSourceFile: (input: Static<typeof OpenSourceFileInput>) => Promise<Static<typeof OpenWebLinkResult>>
-  cancelResourceRead: (input: Static<typeof ResourceCancelInput>) => Promise<Static<typeof ResourceCancelResult>>
-  openWebLink: (input: Static<typeof OpenWebLinkInput>) => Promise<Static<typeof OpenWebLinkResult>>
-  listResources: (input: ResourceScope) => Promise<ResourceList>
-  readResource: (input: ResourceReadRequest) => Promise<ResourceContent>
-  loadResourceLayout: (input: ResourceScope) => Promise<Static<typeof ResourceLayoutViewSchema>>
-  saveResourceLayout: (input: Static<typeof SaveResourceLayoutInput>) => Promise<Static<typeof ResourceLayoutViewSchema>>
-}
+export type ResourceBridge = IpcMethodsBridge<typeof resourceMethods>
+
+export const resourceMethods = {
+  prepareHtmlPreview: { channel: resourceChannels.html, input: PrepareHtmlPreviewInput, output: PreviewLocationSchema },
+  listPresentedTurns: {
+    channel: resourceChannels.presentedTurns,
+    input: PresentedTurnsInput,
+    output: Type.Array(Type.Object({ turnId: LocalId, files: ResourceListSchema }, exact), { maxItems: presentedTurnBatchSize }),
+  },
+  listPresentedFiles: { channel: resourceChannels.presented, input: PresentedFilesInput, output: ResourceListSchema },
+  openSourceFile: { channel: resourceChannels.openSource, input: OpenSourceFileInput, output: OpenWebLinkResult },
+  cancelResourceRead: { channel: resourceChannels.cancel, input: ResourceCancelInput, output: ResourceCancelResult },
+  openWebLink: { channel: resourceChannels.openWeb, input: OpenWebLinkInput, output: OpenWebLinkResult },
+  listResources: { channel: resourceChannels.list, input: ResourceScopeSchema, output: ResourceListSchema },
+  readResource: { channel: resourceChannels.read, input: ResourceReadInput, output: ResourceContentSchema },
+  loadResourceLayout: { channel: resourceChannels.load, input: ResourceScopeSchema, output: ResourceLayoutViewSchema },
+  saveResourceLayout: { channel: resourceChannels.save, input: SaveResourceLayoutInput, output: ResourceLayoutViewSchema },
+} as const satisfies Record<string, IpcMethod>

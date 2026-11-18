@@ -1,6 +1,6 @@
-import type { IpcBridge } from '../common/ipc-contract.js'
+import { type IpcMethod, type IpcMethodsBridge, ScopeInput } from '../common/ipc-contract.js'
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision, ScopeInput } from '../common/local.js'
+import { LocalId, Revision } from '../common/identity.js'
 
 const exact = { additionalProperties: false }
 export const JobStatusSchema = Type.Enum(['running', 'stopping', 'completed', 'killed', 'failed'])
@@ -63,23 +63,11 @@ export const jobToolSchemas = {
   job_output: Type.Object({ job_id: LocalId, wait: Type.Optional(Type.Boolean()), timeout_ms: Type.Optional(Type.Integer({ minimum: 1, maximum: 600000 })) }, exact),
   job_kill: Type.Object({ job_id: LocalId, reason: Type.Optional(Type.String({ maxLength: 300 })) }, exact),
 }
-export const jobChannels = { summary: 'harness:jobs:summary', list: 'harness:jobs:list', read: 'harness:jobs:read', cancel: 'harness:jobs:cancel' } as const
-export const jobInputs = {
-  getActivitySummary: JobListInput,
-  getJobs: JobListInput,
-  getJobOutput: JobReadInput,
-  cancelJob: JobCancelInput,
-} as const
-export const jobOutputs = {
-  getActivitySummary: ActivitySummarySchema,
-  getJobs: JobDirectorySchema,
-  getJobOutput: JobOutputSchema,
-  cancelJob: JobCancelResultSchema,
-} as const
-export const jobMethodChannels = {
-  getActivitySummary: jobChannels.summary,
-  getJobs: jobChannels.list,
-  getJobOutput: jobChannels.read,
-  cancelJob: jobChannels.cancel,
-} as const satisfies Record<keyof typeof jobInputs, string>
-export type JobBridge = IpcBridge<typeof jobInputs, typeof jobOutputs>
+
+export const jobMethods = {
+  getActivitySummary: { channel: 'harness:jobs:summary', input: JobListInput, output: ActivitySummarySchema },
+  getJobs: { channel: 'harness:jobs:list', input: JobListInput, output: JobDirectorySchema },
+  getJobOutput: { channel: 'harness:jobs:read', input: JobReadInput, output: JobOutputSchema },
+  cancelJob: { channel: 'harness:jobs:cancel', input: JobCancelInput, output: JobCancelResultSchema },
+} as const satisfies Record<string, IpcMethod>
+export type JobBridge = IpcMethodsBridge<typeof jobMethods>

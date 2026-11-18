@@ -1,10 +1,12 @@
-import { parseDto, TaskStateSchema, type ForkSessionRequest, type SessionEvent, type TaskState } from '@workspace/shared'
-import type { ProfileResources } from '../app/profile-services.ts'
-import { readConversationTask, ForkRecordSchema } from './history-pin.ts'
-import { PersistedTaskSchema, ActorCheckpointSchema } from './session-task-store.ts'
-import { replaySessionOperations } from './session-events.ts'
+import type { ForkSessionRequest, SessionEvent, TaskState } from '@workspace/shared'
+import { parseDto } from '@workspace/shared/common'
+import { TaskStateSchema } from '@workspace/shared/tasks'
+import type { ProfileResources } from '../app/profile-resources.ts'
 import { resolveSubagent } from '../execution/agent/subagent-access.ts'
 import type { ConversationState } from './conversation-store.ts'
+import { ForkRecordSchema, readConversationTask } from './history-pin.ts'
+import { replaySessionOperations } from './session-events.ts'
+import { ActorCheckpointSchema, PersistedTaskSchema } from './session-task-store.ts'
 
 /** Reconstruct history from the selected Session's own log, including prefixes inherited from deleted sources. */
 export const readForkPrefix = (
@@ -52,8 +54,7 @@ export const readForkPrefix = (
         ? fork.task
         : head && history.get(head.key)
   if (!source?.agent || source.projectId !== input.projectId || source.owner_device_id !== addressed.task.owner_device_id) throw new Error('所选截点没有可读取的 Agent 历史。')
-  const identity = resources.conversations.identities().find((row) => row.id === input.conversationId)
-  const owner = identity && resources.conversations.find(identity.rootTaskId)
+  const owner = resources.conversations.findById(input.conversationId)
   if (owner?.pendingWorktree && !owner.worktree) throw new Error('来源工作区尚未就绪。')
   const cwd = actor ? (actor.work.subagent?.cwd ?? owner?.cwd) : (owner?.cwd ?? resources.workspace.cwd(input.projectId, addressed.task.taskId))
   return { source, events: prefix, boundary, history, workspace: { ...(cwd ? { cwd } : {}), ...(owner?.worktree ? { worktree: owner.worktree } : {}) } }

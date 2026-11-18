@@ -1,10 +1,13 @@
-import { UiPreferencesSchema, projectPreferences } from '../common/local.js'
+import { StoredUiPreferencesSchema, UiPreferencesSchema, projectPreferences } from './local.js'
 import { Type, type Static } from 'typebox'
 import { Value } from 'typebox/value'
 
 export const CheckpointSchema = Type.Object({ completedProbes: Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }) }, { additionalProperties: false })
 export const SnapshotSchema = Type.Object({ preferences: UiPreferencesSchema, checkpoint: CheckpointSchema }, { additionalProperties: false })
-export const StoredSnapshotSchema = Type.Object({ state: SnapshotSchema, version: Type.Literal(1) }, { additionalProperties: false })
+export const StoredSnapshotSchema = Type.Object(
+  { state: Type.Object({ ...SnapshotSchema.properties, preferences: StoredUiPreferencesSchema }, { additionalProperties: false }), version: Type.Literal(1) },
+  { additionalProperties: false },
+)
 export type Checkpoint = Static<typeof CheckpointSchema>
 export type Snapshot = Static<typeof SnapshotSchema>
 export type StoredSnapshot = Static<typeof StoredSnapshotSchema>

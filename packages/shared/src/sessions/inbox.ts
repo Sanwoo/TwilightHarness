@@ -1,7 +1,7 @@
 import { teamMessageLimit } from '../tasks/team-message.js'
 import { Type, type Static } from 'typebox'
-import { ChatReferenceSchema } from './chat.js'
-import { LocalId, Revision } from '../common/local.js'
+import { ChatReferenceSchema, chatInputItemLimit } from './chat.js'
+import { LocalId, Revision } from '../common/identity.js'
 import { SubagentSettlementSchema } from '../tasks/delegation.js'
 
 import { GoalSourceSchema } from '../tasks/goal.js'
@@ -20,7 +20,7 @@ export const InboxSendSchema = Type.Object(
     id: LocalId,
     requestId: LocalId,
     source: InboxSourceSchema,
-    content: Type.Array(Type.Union([Type.Object({ kind: Type.Literal('text'), text: Type.String({ maxLength: 8000 }) }, exact), ChatReferenceSchema]), { maxItems: 128 }),
+    content: Type.Array(Type.Union([Type.Object({ kind: Type.Literal('text'), text: Type.String({ maxLength: 8000 }) }, exact), ChatReferenceSchema]), { maxItems: chatInputItemLimit }),
     target: Type.Enum(['next-turn', 'next-step']),
     wakeup: Type.Boolean(),
     chatInputId: Type.Optional(LocalId),
@@ -37,7 +37,7 @@ export const TeamInboxSendSchema = Type.Object(
   exact,
 )
 export const InboxContentSchema = Type.Array(Type.Union([Type.Object({ kind: Type.Literal('text'), text: Type.String({ maxLength: teamMessageLimit }) }, exact), ChatReferenceSchema]), {
-  maxItems: 128,
+  maxItems: chatInputItemLimit,
 })
 export const InboxInclusionSchema = Type.Object({ requestId: LocalId, stepId: LocalId, attemptId: LocalId, at: Revision }, exact)
 export const InboxReceiptSchema = Type.Object({ requestId: LocalId, messageId: LocalId, acceptedAt: Revision, revision: Revision }, exact)

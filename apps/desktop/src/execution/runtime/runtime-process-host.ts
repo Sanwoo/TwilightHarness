@@ -1,10 +1,12 @@
-import type { TaskStream } from '@workspace/shared'
-import { appendTaskStream, streamMessageId } from '../../sessions/task-stream.ts'
-import { canAdmitPiRun } from '../agent/pi-policy.ts'
-import { isRuntimeEvent, type RuntimeCommand, type PiOperation, type PiResponse, type PiRun } from './runtime-protocol.ts'
+import { outboundProxyEnvironment } from '../../platform/network/outbound-proxy.ts'
+import type { TaskStream, RuntimeStatus } from '@workspace/shared'
+import { initialStatus } from '@workspace/shared/shell'
+
 import { MessageChannelMain, utilityProcess, type UtilityProcess } from 'electron'
-import { initialStatus, type RuntimeStatus } from '@workspace/contracts'
-import type { ShellStorage } from '../../storage/shell-checkpoints.ts'
+import { appendTaskStream, streamMessageId } from '../../sessions/task-stream-projection.ts'
+import type { RuntimeProbeStorage } from '../../storage/runtime-probe-checkpoints.ts'
+import { canAdmitPiRun } from '../agent/pi-policy.ts'
+import { isRuntimeEvent, type PiOperation, type PiResponse, type PiRun, type RuntimeCommand } from './runtime-protocol.ts'
 
 export interface RuntimeHost {
   releasePiAgent: (sessionId: string) => void
@@ -19,7 +21,7 @@ export interface RuntimeHost {
 }
 
 /** Fork one private Runtime and acknowledge checkpoints only after main's validated commit queue. */
-export const startRuntime = (entry: string, storage: ShellStorage, changed: (status: RuntimeStatus) => void): RuntimeHost => {
+export const startRuntime = (entry: string, storage: RuntimeProbeStorage, changed: (status: RuntimeStatus) => void): RuntimeHost => {
   const streamListeners = new Set<(taskId: string) => void>()
   /** Publish only a task identity; each window must reauthorize the corresponding bounded read. */
   const notifyStream = (taskId: string): void => {
@@ -42,7 +44,7 @@ export const startRuntime = (entry: string, storage: ShellStorage, changed: (sta
   let stopping: Promise<void> | undefined
   let rejectStop: ((error: Error) => void) | undefined
   let lastCommitId = 0
-  const runtimeEnv: Record<string, string> = {}
+  const runtimeEnv: Record<string, string> = outboundProxyEnvironment()
   for (const key of ['PATH', 'LANG', 'TMPDIR', 'SystemRoot']) {
     const value = process.env[key]
     if (value !== undefined) runtimeEnv[key] = value

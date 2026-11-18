@@ -1,11 +1,9 @@
+import { runPackagedAudit } from './packaged-audit.ts'
 import { sharpVersion } from './packaged-target.ts'
-import assert from 'node:assert/strict'
-import { execa } from 'execa'
 import { join } from 'node:path'
 
 /** Exercise the installed native module and production normalizer with the packaged Electron. */
 export const auditPackagedImages = async (resources: string): Promise<void> => {
-  const executable = process.platform === 'darwin' ? join(resources, '../MacOS/Twilight Harness') : join(resources, '..', process.platform === 'win32' ? 'Twilight Harness.exe' : 'twilight-harness')
   const script = `
     const assert = require('node:assert/strict');
     const { createRequire } = require('node:module');
@@ -28,11 +26,5 @@ export const auditPackagedImages = async (resources: string): Promise<void> => {
       console.log('PACKAGED_IMAGES_OK sharp ${sharpVersion}, ' + process.platform + '/' + process.arch + ', EXIF, alpha, decode and normalization');
     })().catch(error => { console.error(error); process.exitCode = 1; });
   `
-  const { stdout, stderr } = await execa(executable, ['-e', script], {
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', SHARP_IGNORE_GLOBAL_LIBVIPS: '1' },
-    timeout: 60000,
-  })
-  assert.match(stdout, /PACKAGED_IMAGES_OK/)
-  if (stderr.trim()) console.error(stderr.trim())
-  console.log(stdout.trim())
+  await runPackagedAudit(resources, script, /PACKAGED_IMAGES_OK/, { ...process.env, SHARP_IGNORE_GLOBAL_LIBVIPS: '1' })
 }

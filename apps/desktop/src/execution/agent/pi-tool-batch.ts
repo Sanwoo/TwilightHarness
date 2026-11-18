@@ -1,16 +1,17 @@
 import { randomUUID } from 'node:crypto'
-import { parseDto, type CapabilityState, type TaskState, type ToolResult } from '@workspace/shared'
+import type { CapabilityState, TaskState, ToolResult } from '@workspace/shared'
+import { parseDto } from '@workspace/shared/common'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { PiReplySchema, type PiOperation, type PiReply } from '../runtime/runtime-protocol.ts'
-import { bindPiToolContext } from '../../tools/pi-tool-context.ts'
-import { preparePiTool, dispatchPiTool, completePiTool, type ToolExecutionOptions, type Call, type PreparedTool } from '../../tools/pi-tool-execution.ts'
-import type { BuiltinContext, BuiltinEffects } from '../../tools/pi-builtin-execution.ts'
-import { toolReply as reply } from '../../tools/pi-content-tools.ts'
-import { concurrencySafe, toolFailure, type ToolDefinition } from '../../tools/tool-registry.ts'
-import { executeToolBatch } from '../../tools/tool-scheduler.ts'
-import { createToolResources } from '../../tools/tool-resources.ts'
+import { bindPiToolContext } from '../tools/pi-tool-context.ts'
+import { preparePiTool, dispatchPiTool, completePiTool, type ToolExecutionOptions, type Call, type PreparedTool } from '../tools/pi-tool-execution.ts'
+import type { BuiltinContext, BuiltinEffects } from '../tools/pi-builtin-execution.ts'
+import { toolReply as reply } from '../tools/pi-content-tools.ts'
+import { concurrencySafe, toolFailure, type ToolDefinition } from '../tools/tool-registry.ts'
+import { executeToolBatch } from '../tools/tool-scheduler.ts'
+import { createToolResources } from '../tools/tool-resources.ts'
 import { samePiArguments } from './pi-recovery.ts'
-import type { BrowserSession } from '../../browser/browser-session.ts'
+import type { BrowserSession } from '../../capabilities/browser/browser-session.ts'
 
 interface ToolBatchOptions
   extends
@@ -178,8 +179,9 @@ export const createPiToolBatch = (options: ToolBatchOptions): PiToolBatch => {
           })
           try {
             const outcome = await dispatch(child)
-            await complete(child, outcome)
-            return results.get(child.call.id)!.result!
+            const recorded = (await complete(child, outcome)).result!
+            // A program receives the full value only after its bounded replay record is durable.
+            return recorded.error || outcome.value === undefined ? recorded : { ...recorded, value: outcome.value }
           } finally {
             child.release()
           }
@@ -194,11 +196,12 @@ export const createPiToolBatch = (options: ToolBatchOptions): PiToolBatch => {
 
   const toolExecution: ToolExecutionOptions = { ...options, attachments }
   const dispatch = (prepared: PreparedTool): Promise<ToolResult> => dispatchPiTool(prepared, toolExecution)
-  const complete = async (prepared: PreparedTool, outcome: ToolResult): Promise<void> => {
+  const complete = async (prepared: PreparedTool, outcome: ToolResult): Promise<PiReply> => {
     const output = await completePiTool(prepared, outcome, toolExecution)
     results.set(prepared.call.id, output)
     stoppedBatch ||= output.stop
     prepared.release()
+    return output
   }
   const runBatch = (): Promise<void> => {
     if (batch) return batch
@@ -215,7 +218,9 @@ export const createPiToolBatch = (options: ToolBatchOptions): PiToolBatch => {
         return entry
       },
       dispatch,
-      complete: (call, outcome) => complete(prepared.get(call.id)!, outcome),
+      complete: async (call, outcome): Promise<void> => {
+        await complete(prepared.get(call.id)!, outcome)
+      },
       skip: async (call) => {
         const entry = await prepareTool(call, true)
         prepared.set(call.id, entry)

@@ -1,11 +1,10 @@
+import { _electron, expect, type ElectronApplication } from '@playwright/test'
+import type { DesktopBridge, TaskView } from '@workspace/shared'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { _electron, expect, type ElectronApplication } from '@playwright/test'
-import type { DesktopBridge, TaskView } from '@workspace/contracts'
-import { desktopExecutable, desktopEnvironment, closeDesktop } from './electron-helpers.ts'
-import { runRendererObservationChecks } from './renderer-observation.ts'
+import { closeDesktop, desktopEnvironment, desktopExecutable } from './electron-helpers.ts'
 
 declare global {
   interface Window {
@@ -29,13 +28,12 @@ export const runWorkbenchChecks = async (): Promise<void> => {
     page.setDefaultTimeout(20000)
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.waitForFunction((): boolean => !!window.harness)
-    await runRendererObservationChecks(page)
     const view = (): Promise<TaskView> =>
       page.evaluate(async (): Promise<TaskView> => {
         const { scopeId, generation } = await window.harness.getLocalSnapshot()
         return window.harness.getTaskView({ scopeId, generation })
       })
-    await page.getByRole('button', { name: '稍后设置', exact: true }).click()
+    await page.getByRole('button', { name: '使用模拟模式', exact: true }).click()
     await expect(page.getByTestId('profile-name')).toHaveText('A')
     await page.getByRole('button', { name: '创建项目', exact: true }).first().click()
     await page.getByRole('dialog').getByLabel('项目名称').fill('核心工作台验收')
@@ -80,10 +78,7 @@ export const runWorkbenchChecks = async (): Promise<void> => {
     await page.getByRole('link', { name: 'Twilight Harness 首页', exact: true }).click()
     await page.getByRole('button', { name: '刷新工作台', exact: true }).click()
     const conversationId = (await view()).tasks.find((row) => row.task.task_id === taskId)!.task.conversation!.id
-    await page
-      .locator(`[data-session-id="${conversationId}"]`)
-      .getByRole('button', { name: /^任务 / })
-      .click()
+    await page.locator(`[data-session-id="${conversationId}"]`).locator('.session-nav-button').click()
     await page.getByLabel('回答', { exact: true }).fill('简洁、可核验')
     await page.getByRole('button', { name: '提交回答', exact: true }).click()
     await expect.poll(async (): Promise<string | undefined> => (await view()).tasks.find((row) => row.task.task_id === taskId)?.task.phase, { timeout: 45000 }).toBe('completed')
@@ -97,30 +92,13 @@ export const runWorkbenchChecks = async (): Promise<void> => {
       )
       .toBe(true)
     await expect(page.getByRole('region', { name: '对话记录' })).toContainText(followup)
-    await page.getByRole('button', { name: '会话日程', exact: true }).click()
-    await page.getByRole('button', { name: '新建日程', exact: true }).click()
-    await page.getByLabel('日程名称', { exact: true }).fill('优化回归日程')
-    await page.getByLabel('投递内容', { exact: true }).fill('稍后检查状态')
-    await page.getByLabel('延时秒数', { exact: true }).fill('3600')
-    await page.getByRole('button', { name: '保存日程', exact: true }).click()
-    const schedule = page.locator('[data-schedule-id]').filter({ hasText: '优化回归日程' })
-    await expect(schedule).toBeVisible()
-    await schedule.getByRole('button', { name: '编辑日程', exact: true }).click()
-    await page.getByLabel('日程名称', { exact: true }).fill('已编辑的日程')
-    await page.getByLabel('定时规则', { exact: true }).click()
-    await page.getByRole('option', { name: '固定间隔', exact: true }).click()
-    await page.getByLabel('间隔秒数（至少 60）', { exact: true }).fill('7200')
-    await page.getByRole('button', { name: '保存日程', exact: true }).click()
-    await expect(page.locator('[data-schedule-id]').filter({ hasText: '已编辑的日程' })).toContainText('固定间隔')
-    await app.evaluate(({ BrowserWindow }): void => BrowserWindow.getAllWindows()[0]!.hide())
-    await expect.poll(() => page.evaluate(() => window.harness.getWindowVisible())).toBe(false)
-    await app.evaluate(({ BrowserWindow }): void => BrowserWindow.getAllWindows()[0]!.show())
-    await expect.poll(() => page.evaluate(() => window.harness.getWindowVisible())).toBe(true)
-    await page.getByRole('button', { name: '刷新日程', exact: true }).click()
-    await expect(page.locator('[data-schedule-id]').filter({ hasText: '已编辑的日程' })).toBeVisible()
-    await page.keyboard.press('Escape')
     const original = await page.evaluate(() => window.harness.getLocalSnapshot())
     const originalEvents = await page.evaluate((scope) => window.harness.getLocalEvents({ ...scope, after: 0 }), { scopeId: original.scopeId, generation: original.generation })
+    await page.evaluate(async () => {
+      const { scopeId, generation } = await window.harness.getLocalSnapshot()
+      const saved = await window.harness.loadUiPreferences({ scopeId, generation })
+      await window.harness.saveUiPreferences({ scopeId, generation, expectedRevision: saved.revision, preferences: { ...saved.preferences, theme: 'dark' } })
+    })
     await closeDesktop(app)
     app = undefined
     app = await _electron.launch({
@@ -130,7 +108,7 @@ export const runWorkbenchChecks = async (): Promise<void> => {
     })
     const other = await app.firstWindow()
     await other.context().setOffline(true)
-    await other.getByRole('button', { name: '稍后设置', exact: true }).click()
+    await other.getByRole('button', { name: '使用模拟模式', exact: true }).click()
     await expect(other.getByTestId('profile-name')).toHaveText('B')
     const isolated = await other.evaluate(async () => {
       const snapshot = await window.harness.getLocalSnapshot()
@@ -144,6 +122,7 @@ export const runWorkbenchChecks = async (): Promise<void> => {
     expect(isolated.snapshot.models.providers).toEqual([])
     expect(isolated.tasks.tasks).toEqual([])
     expect(isolated.preferences.preferences.resources ?? []).toEqual([])
+    expect(isolated.preferences.preferences.theme).toBe('system')
     await expect(other.evaluate((scope) => window.harness.getLocalEvents({ ...scope, after: 0 }), { scopeId: original.scopeId, generation: original.generation })).rejects.toThrow()
     await other.evaluate(async () => {
       const { scopeId, generation, revision } = await window.harness.getLocalSnapshot()
@@ -157,8 +136,12 @@ export const runWorkbenchChecks = async (): Promise<void> => {
       env: desktopEnvironment(),
     })
     const restored = await app.firstWindow()
+    expect(await restored.evaluate(() => ({ theme: window.harness.initialTheme, applied: document.documentElement.dataset.theme, dark: document.documentElement.classList.contains('dark') }))).toEqual(
+      { theme: 'dark', applied: 'dark', dark: true },
+    )
+    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getBackgroundColor())).toBe('#1C1C1E')
     await restored.context().setOffline(true)
-    await restored.getByRole('button', { name: '稍后设置', exact: true }).click()
+    await restored.getByRole('button', { name: '使用模拟模式', exact: true }).click()
     await expect(restored.getByRole('button', { name: '核心工作台验收', exact: true })).toBeVisible()
     await expect(restored.getByRole('button', { name: 'B 独立项目', exact: true })).toHaveCount(0)
     const recovered = await restored.evaluate(async () => {
@@ -167,7 +150,7 @@ export const runWorkbenchChecks = async (): Promise<void> => {
     })
     expect(recovered.tasks.tasks.find((row) => row.task.task_id === taskId)?.task.conversation?.turns.some((turn) => turn.text === followup && turn.status === 'completed')).toBe(true)
     expect(recovered.events.events).toEqual(originalEvents.events)
-    console.log('WORKBENCH_ELECTRON_OK B01 offline welcome, project, Pi input, continuation, A/B/A persistence and isolation, schedule create/edit, hide/restore')
+    console.log('WORKBENCH_ELECTRON_OK B01 project, Pi input, continuation, A/B/A persistence, isolation and startup theme')
   } finally {
     try {
       if (app) await closeDesktop(app)

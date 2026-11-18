@@ -1,7 +1,7 @@
-import { createToolRegistry, type ToolRegistry } from '../tools/tool-registry.ts'
-import { createPluginHost, type PluginHost } from '../plugins/plugin-host.ts'
-import { activate, manifest } from '../plugins/builtin-plugin.ts'
-import { createTrustedSkills, type TrustedSkills } from '../skills/trusted-skills.ts'
+import { createToolRegistry, type ToolRegistry } from '../execution/tools/tool-registry.ts'
+import { createPluginHost, type PluginHost } from '../extensions/plugins/plugin-host.ts'
+import { activate, manifest } from './builtin-plugin.ts'
+import { createTrustedSkills, type TrustedSkills } from '../extensions/skills/trusted-skills.ts'
 
 export interface PluginRuntime {
   registry: ToolRegistry

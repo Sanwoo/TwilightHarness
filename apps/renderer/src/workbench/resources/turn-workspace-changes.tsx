@@ -1,0 +1,131 @@
+import type { LocalScopeInput, ResourceContent, ResourceScope, WorkspaceChangesIndex, WorkspaceChangesSummary, WorkspaceFileDiff } from '@workspace/shared'
+import { Button } from '@workspace/ui/components/button'
+import { useContext, useMemo, type ReactElement } from 'react'
+import { HistoryRequestContext } from '../conversation/conversation-history-context.ts'
+import { useResourceAccess } from './resource-catalog.ts'
+import { ResourceOpenButton } from './resource-open-button.tsx'
+import { resourceFailureMessage } from './resource-state.ts'
+import { localQueryKey, useLocalQuery } from '../../app/query-client.ts'
+import { useWorkbench } from '../workbench-state.ts'
+import { useReadingVisible } from '../../hooks/reading-visibility.ts'
+
+/** The answer slot resolves only the durable index; it never stores Host comparisons in Renderer persistence. */
+export const TurnWorkspaceChanges = ({ scope, projectId, taskId, index }: { scope: LocalScopeInput; projectId: string; taskId: string; index?: WorkspaceChangesIndex }): ReactElement | null => {
+  const visible = useReadingVisible()
+  const history = useContext(HistoryRequestContext)
+  const conversationId = history?.conversationId
+  const childId = history?.child?.id
+  const sessionId = index?.sessionId
+  const turnId = index?.turnId
+  const openingScope = useMemo(
+    (): ResourceScope | null =>
+      conversationId && !childId && sessionId && turnId
+        ? {
+            scopeId: scope.scopeId,
+            generation: scope.generation,
+            projectId,
+            taskId,
+            conversationId,
+          }
+        : null,
+    [scope.scopeId, scope.generation, projectId, taskId, conversationId, childId, sessionId, turnId],
+  )
+  const access = useResourceAccess(projectId)
+  const revision = useWorkbench((state) => state.catalogRevisions[taskId] ?? '')
+  const key = JSON.stringify([openingScope, index, access])
+  const result = useLocalQuery<ResourceContent>({
+    queryKey: localQueryKey('turn-changes', scope, key, revision),
+    enabled: !!openingScope && !!sessionId && !!turnId && visible,
+    staleTime: Infinity,
+    gcTime: 5 * 60_000,
+    read: () => window.harness!.readResource({ ...openingScope!, resource: { kind: 'turn-changes', sessionId: sessionId!, id: turnId! } }),
+    placeholderData: (previous, query) => (query?.queryKey[3] === key ? previous : undefined),
+  })
+  if (!openingScope) return null
+  if (!result.data && !result.isError)
+    return (
+      <p role="status" className="conversation-note">
+        正在读取本轮工作区变化…
+      </p>
+    )
+  if (result.isError)
+    return (
+      <div className="conversation-note" role="status">
+        <p>本轮工作区变化：{resourceFailureMessage(result.error)}</p>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={(): void => {
+            void result.refetch()
+          }}
+        >
+          重试读取变化
+        </Button>
+      </div>
+    )
+  if (result.data?.kind === 'turn-changes-unavailable')
+    return (
+      <p role="status" className="conversation-note">
+        本轮工作区变化：{result.data.reason}
+      </p>
+    )
+  return result.data?.kind === 'turn-changes' ? <WorkspaceChangesView scope={openingScope} summary={result.data.summary} /> : null
+}
+
+export const WorkspaceChangesView = ({ scope, summary }: { scope: ResourceScope; summary: WorkspaceChangesSummary }): ReactElement => (
+  <section aria-label="本轮工作区变化" className="my-3 grid min-w-0 gap-2 rounded-lg border p-3">
+    <p className="text-sm font-medium">
+      工作区变化 · {summary.total} 个文件{' '}
+      <span className="text-muted-foreground">
+        +{summary.added} −{summary.deleted}
+      </span>
+    </p>
+    <p className="text-muted-foreground text-xs">区间观察，可能包含人工及其他进程修改。Fork 不还原文件。</p>
+    {summary.reason ? (
+      <p role="status" className="text-muted-foreground text-xs break-words">
+        {summary.reason}
+      </p>
+    ) : null}
+    {!summary.total ? <p className="text-sm">{summary.coverage === 'git' ? '本轮捕获范围内未观察到文件变化。' : '文件工具未记录到变化；其他执行方式的变化无法确认。'}</p> : null}
+    <ul className="grid gap-2">
+      {summary.files.map((file, index): ReactElement => (
+        <li key={file.path} className="grid gap-1 border-t pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="min-w-0 text-sm break-all">
+              <span className="text-muted-foreground">{file.change === 'added' ? '新增' : file.change === 'deleted' ? '删除' : '修改'} · </span>
+              {file.path}
+            </p>
+            <ResourceOpenButton scope={scope} resource={{ kind: 'turn-changes', sessionId: summary.sessionId, id: summary.turnId, file: index }}>
+              查看 Diff
+            </ResourceOpenButton>
+          </div>
+          <p className="text-muted-foreground text-xs">
+            +{file.added} −{file.deleted} · {file.beforeBytes ?? '未知 / 不存在'} → {file.afterBytes ?? '未知 / 不存在'} 字节
+          </p>
+          {file.reason ? <p className="text-muted-foreground text-xs break-words">{file.reason}</p> : null}
+        </li>
+      ))}
+    </ul>
+    {summary.total > summary.files.length ? (
+      <p role="status" className="text-xs">
+        仅列出前 {summary.files.length} 个文件，共 {summary.total} 个。
+      </p>
+    ) : null}
+  </section>
+)
+
+export const WorkspaceDiffView = ({ comparison }: { comparison: WorkspaceFileDiff }): ReactElement => (
+  <section aria-label={`文件 Diff：${comparison.file.path}`} className="grid min-w-0 gap-2">
+    <p className="text-sm font-medium break-all">{comparison.file.path}</p>
+    {comparison.reason ? (
+      <p role="status" className="text-muted-foreground text-xs break-words">
+        {comparison.reason}
+      </p>
+    ) : null}
+    {comparison.kind === 'text' ? (
+      <pre className="overflow-auto text-xs" aria-label="轮前与轮后 Diff">
+        {comparison.diff || '内容未变化（仅文件元数据改变）'}
+      </pre>
+    ) : null}
+  </section>
+)

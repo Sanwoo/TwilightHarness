@@ -1,7 +1,8 @@
 import { initialAgentState, childAttempt } from './pi-actor.ts'
 import { createHash, randomUUID } from 'node:crypto'
-import { defaultExecutionSettings, type ExecutionSettings, canonicalJson, roleTools, type DelegateBatch, type TaskState, type ChildState } from '@workspace/shared'
-import type { BlobRef } from '../../storage/local-schema.ts'
+import type { ExecutionSettings, DelegateBatch, TaskState, ChildState, BlobRef } from '@workspace/shared'
+import { defaultExecutionSettings, roleTools, taskTerminal } from '@workspace/shared/tasks'
+import { canonicalJson } from '@workspace/shared/common'
 
 /** Report a rejected delegation plan as correctable model feedback, without masking storage failures. */
 export class DelegationError extends Error {}
@@ -150,6 +151,6 @@ export const stopChildren = (state: TaskState, phase: 'paused' | 'cancelled', pa
   const targets = new Set(parentId ? [parentId] : state.children.map((child) => child.id))
   return {
     ...state,
-    children: state.children.map((child): ChildState => (!targets.has(child.id) || !child.work || ['completed', 'requires_review', 'cancelled'].includes(child.phase) ? child : { ...child, phase })),
+    children: state.children.map((child): ChildState => (!targets.has(child.id) || !child.work || taskTerminal(child.phase) ? child : { ...child, phase })),
   }
 }

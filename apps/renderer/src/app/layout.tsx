@@ -1,16 +1,28 @@
 import type { ReactElement } from 'react'
-import { Outlet } from 'react-router'
+import { Button } from '@workspace/ui/components/button'
+import { refreshProfile, useProfileView } from './profile-state.ts'
+import { useQuitState } from './quit-state.ts'
+import { useLocalView } from './local-state.ts'
+import { useWorkbench } from '../workbench/workbench-state.ts'
+import { openWorkspaceSession } from '../workbench/workspace-shell.ts'
+import { changeResourceLayout, resourceSessionKey } from '../workbench/resources/resource-state.ts'
+import { Outlet, useNavigate } from 'react-router'
 import { SidebarProvider, SidebarInset } from '@workspace/ui/components/sidebar'
-import { WorkspaceSidebar } from './workspace-sidebar.tsx'
+import { WorkspaceSidebar } from '../workbench/workspace-sidebar.tsx'
 import { WelcomeDialog } from './welcome-dialog.tsx'
 import { ProjectDialog } from './project-dialog.tsx'
-import { useSessionObserver } from '../sessions/session-observer.ts'
+import { useSessionObserver } from '../workbench/sessions/session-observer.ts'
+import { useTheme } from './theme.ts'
+import { useQuitPreparation } from './quit-preparation.ts'
 
 /** Share navigation and profile observation while routes own their independent content surfaces. */
 export const AppLayout = (): ReactElement => {
   useSessionObserver()
+  useTheme()
+  const profileError = useProfileView((state) => state.error)
+  const preparing = useQuitPreparation()
   return (
-    <SidebarProvider className="app-shell">
+    <SidebarProvider className="app-shell" inert={preparing} aria-busy={preparing}>
       <a
         className="skip-link"
         href="#/"
@@ -23,10 +35,48 @@ export const AppLayout = (): ReactElement => {
       </a>
       <WorkspaceSidebar />
       <SidebarInset id="workspace-main" tabIndex={-1}>
+        <PendingInputNotice />
+        {profileError ? (
+          <div role="alert" className="workspace-alert">
+            {profileError}
+            <Button variant="link" onClick={() => void refreshProfile()}>
+              重试读取 Profile
+            </Button>
+          </div>
+        ) : null}
         <Outlet />
       </SidebarInset>
       <WelcomeDialog />
       <ProjectDialog />
     </SidebarProvider>
+  )
+}
+
+const PendingInputNotice = (): ReactElement | null => {
+  const input = useQuitState((state) => state.input)
+  const local = useLocalView((state) => state.snapshot)
+  const entry = useWorkbench((state) => (input ? state.snapshot?.sessions.entries.find((row) => row.id === input.conversationId && row.projectId === input.projectId) : undefined))
+  const navigate = useNavigate()
+  if (!input || !local || input.scopeId !== local.scopeId || input.generation !== local.generation) return null
+  return (
+    <div role="status" className="workspace-alert">
+      退出前请处理附件或语音输入。
+      {entry ? (
+        <Button
+          variant="link"
+          onClick={() => {
+            changeResourceLayout(resourceSessionKey({ ...input, taskId: entry.taskId }), { mode: 'hidden' })
+            openWorkspaceSession(entry)
+            void navigate('/')
+            useQuitState.setState({ input: undefined })
+          }}
+        >
+          打开会话 · {entry.title}
+        </Button>
+      ) : null}
+      <Button variant="ghost" onClick={() => useQuitState.setState({ input: undefined })}>
+        关闭提示
+      </Button>
+    </div>
   )
 }

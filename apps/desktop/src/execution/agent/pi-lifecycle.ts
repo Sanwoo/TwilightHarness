@@ -1,7 +1,7 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { LifecycleRecord, ModelRoute, ModelFailure, TaskState, ToolResult } from '@workspace/shared'
 import type { SessionJournal } from '../../sessions/session-journal.ts'
-import type { ToolContext } from '../../tools/tool-registry.ts'
+import type { ToolContext } from '../tools/tool-registry.ts'
 
 export interface ToolLifecycleContext extends RequestLifecycleContext {
   tool: ToolContext

@@ -1,5 +1,5 @@
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision } from '../common/local.js'
+import { LocalId, Revision } from '../common/identity.js'
 
 export const TOOL_NOT_STARTED = 'TOOL_NOT_STARTED'
 export const TOOL_OUTCOME_UNKNOWN = 'TOOL_OUTCOME_UNKNOWN'

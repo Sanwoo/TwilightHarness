@@ -1,5 +1,5 @@
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision } from '../common/local.js'
+import { LocalId, Revision } from '../common/identity.js'
 import { LifecycleEventSchema } from '../tasks/lifecycle.js'
 import { PresentedEventSchema } from '../resources/presented-files.js'
 import { TodoWriteEventSchema } from '../tasks/todo.js'

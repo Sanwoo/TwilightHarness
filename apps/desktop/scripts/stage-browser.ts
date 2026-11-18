@@ -1,9 +1,10 @@
 import { cp, mkdir, writeFile } from 'node:fs/promises'
-import { fileDigest } from '../src/primary-runtime/payload.ts'
-import { dirname, join, relative } from 'node:path'
+import { fileDigest } from '../src/storage/file-digest.ts'
+
 import { createRequire } from 'node:module'
+import { dirname, join, relative } from 'node:path'
 import { chromium } from 'playwright-core'
-import { browserPin, type BrowserManifest } from '../src/browser/browser-binary.ts'
+import { browserPin, type BrowserManifest } from '../src/capabilities/browser/browser-binary.ts'
 
 /** Stage the already-installed matching host browser and its bundled legal resources; never download at runtime. */
 export const stageBrowser = async (target: string): Promise<void> => {

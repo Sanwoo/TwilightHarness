@@ -1,7 +1,7 @@
-import { readHistoryPin, readConversationTask } from '../../sessions/history-pin.ts'
-import { actorActivations } from './actor-activations.ts'
 import type { ChildAddress, ChildState, ConversationHistoryRequest, SubagentDirectory, SubagentDirectoryRequest, TaskState } from '@workspace/shared'
-import type { ProfileResources } from '../../app/profile-services.ts'
+import type { ProfileResources } from '../../app/profile-resources.ts'
+import { readConversationTask, readHistoryPin } from '../../sessions/history-pin.ts'
+import { actorActivations } from './actor-activations.ts'
 
 type Resources = Pick<ProfileResources, 'scope' | 'readTask' | 'readTaskVersion' | 'projectSnapshot' | 'readArtifact' | 'findTask' | 'conversations'>
 

@@ -1,8 +1,7 @@
-import { teamChannels, TeamAddressSchema, TeamActionInput, TeamViewSchema, TeamReceiptSchema, type TeamBridge } from '@workspace/shared'
-import { validatedInvoke, validatedSubscribe } from '../ipc/preload-invoke.ts'
+import { teamChannels, teamMethods, type TeamBridge } from '@workspace/shared/tasks'
+import { validatedMethods, validatedSubscribe } from '../app/ipc/preload-invoke.ts'
 
 export const teamBridge: TeamBridge = {
-  getTeam: validatedInvoke(teamChannels.read, TeamAddressSchema, TeamViewSchema),
-  actOnTeam: validatedInvoke(teamChannels.act, TeamActionInput, TeamReceiptSchema),
+  ...validatedMethods(teamMethods),
   onTeamChanged: validatedSubscribe(teamChannels.changed, () => undefined),
 }

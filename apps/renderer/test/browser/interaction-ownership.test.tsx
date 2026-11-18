@@ -1,0 +1,894 @@
+import { act, useRef, type ReactElement } from 'react'
+import { MemoryRouter } from 'react-router'
+import { expect, test } from 'vitest'
+import { page, userEvent } from 'vitest/browser'
+import type { ConversationTurnDisplay, DesktopBridge, ForgeView, LocalSnapshot, McpSettings, NativeSessionView, SessionEntry, SubagentDirectory } from '@workspace/shared'
+import { SidebarProvider } from '@workspace/ui/components/sidebar'
+import { mountBrowserTest, settleBrowserTest, workbenchSnapshot } from './fixture.tsx'
+import { useLocalView } from '../../src/app/local-state.ts'
+import { useWorkbench } from '../../src/workbench/workbench-state.ts'
+import { useWorkspaceShell } from '../../src/workbench/workspace-shell.ts'
+import { defaultPreferences } from '@workspace/shared/shell'
+import { ProjectDialog } from '../../src/app/project-dialog.tsx'
+import { useQuitPreparation } from '../../src/app/quit-preparation.ts'
+import { refreshProfile, useProfileView } from '../../src/app/profile-state.ts'
+import { useSessionObserver } from '../../src/workbench/sessions/session-observer.ts'
+import { HomePage } from '../../src/workbench/workbench-page.tsx'
+import { chatDocument, chatText } from '@workspace/shared/sessions'
+import { ConversationComposer } from '../../src/workbench/conversation/conversation-composer.tsx'
+import { useTaskSubmission } from '../../src/workbench/execution/use-task-submission.ts'
+import type { TaskViewRow } from '@workspace/shared/tasks'
+import { hydratePreferences } from '../../src/settings/preferences.ts'
+import { WorkspaceSidebar } from '../../src/workbench/workspace-sidebar.tsx'
+import { ConversationReadMarker } from '../../src/workbench/conversation/conversation-read-marker.tsx'
+import { ReadingVisibility } from '../../src/hooks/reading-visibility.ts'
+import { NativeResource } from '../../src/workbench/resources/native-resource.tsx'
+import { McpSettingsPanel } from '../../src/settings/mcp-settings.tsx'
+import { ForgePanel } from '../../src/workbench/resources/forge-panel.tsx'
+import { GoalControls } from '../../src/workbench/execution/goal-controls.tsx'
+import { SchedulesButton } from '../../src/automation/schedules-button.tsx'
+import { ForkSessionButton } from '../../src/workbench/sessions/session-fork.tsx'
+import { ChatFilePreview } from '../../src/workbench/conversation/editor/chat-attachments.tsx'
+import { useSubagentDirectory } from '../../src/workbench/sessions/use-subagent-directory.ts'
+import { PresentedFiles } from '../../src/workbench/resources/presented-files.tsx'
+import { TurnWorkspaceChanges } from '../../src/workbench/resources/turn-workspace-changes.tsx'
+import { FileBatchesContext, HistoryRequestContext, presentedFileBatches } from '../../src/workbench/conversation/conversation-history-context.ts'
+import '../../src/styles/globals.css'
+
+const scope = { scopeId: 'ownership', generation: 'one', projectId: 'project', conversationId: 'session', taskId: 'task' }
+const local: LocalSnapshot = {
+  ...scope,
+  version: 1,
+  revision: 1,
+  sequence: 0,
+  protectedStorage: false,
+  projects: [{ id: scope.projectId, name: '示例项目', permissions: { fileAccess: true, modelSend: true, browserAccess: true }, files: [], grants: [], draftId: null }],
+  models: { providers: [], selection: null },
+  executionSettings: { revision: 1, settings: { maxActiveSubagents: 8, maxDepth: 1 } },
+}
+const session: SessionEntry = {
+  id: scope.conversationId,
+  projectId: scope.projectId,
+  rootTaskId: scope.taskId,
+  taskId: scope.taskId,
+  taskVersion: 1,
+  title: '已完成的任务',
+  titleSource: 'default',
+  pinned: false,
+  archived: false,
+  order: 1,
+  updatedAt: 1,
+  observed: '',
+  seen: '',
+  local: true,
+  draft: false,
+  blank: false,
+  status: 'completed',
+  completion: 'task:1:1',
+  unread: true,
+  needsAttention: false,
+}
+const turn: ConversationTurnDisplay = { id: 'turn', taskId: scope.taskId, taskVersion: 1, attempt: 1, revision: 1, order: 0, phase: 'completed', elapsedMs: 0, toolCount: 0, completedTools: 0 }
+const snapshot = () => ({ ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent' as const, entries: [session] } })
+const click = async (name: string): Promise<void> => {
+  await act(async () => {
+    await page.getByRole('button', { name, exact: true }).click()
+  })
+}
+const choose = async (label: string, value: string): Promise<void> => {
+  await act(async () => {
+    await page.getByRole('combobox', { name: label, exact: true }).click()
+    await page.getByRole('option', { name: value, exact: true }).click()
+  })
+  await expect
+    .poll(async () => {
+      await settleBrowserTest()
+      return document.querySelector('[data-slot="select-content"]')
+    })
+    .toBeNull()
+}
+const frames = async (): Promise<void> => {
+  await act(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  })
+}
+
+test('project disclosure on settings neither creates a session nor clears unread completion', async () => {
+  let created = 0
+  let seen = 0
+  const fixture = mountBrowserTest({
+    createSession: async () => {
+      created++
+      return session
+    },
+    manageSession: async () => {
+      seen++
+      return snapshot().sessions
+    },
+    searchSessions: async (input) => ({ ...input, results: [], hasMore: false, unavailable: 0 }),
+  })
+  try {
+    await page.viewport(1280, 900)
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      useWorkbench.setState({
+        snapshot: {
+          ...snapshot(),
+          projects: [{ id: scope.projectId, name: '示例项目' }],
+          control: {
+            tasks: [
+              {
+                task: {
+                  task_id: scope.taskId,
+                  project_id: scope.projectId,
+                  task_version: 1,
+                  revision: 1,
+                  attempt: 1,
+                  phase: 'completed',
+                  owner_device_id: 'owner',
+                  question_id: null,
+                  project_version: 1,
+                },
+                current_project_version: 1,
+              },
+            ],
+            commands: [],
+          },
+        },
+        projectId: scope.projectId,
+        taskId: scope.taskId,
+        details: { ...scope, conversation: { messages: [], truncated: false, unavailable: false }, pi: [] },
+      })
+      useWorkspaceShell.setState({ creating: false, sessionId: undefined })
+      fixture.root.render(
+        <MemoryRouter initialEntries={['/settings']}>
+          <SidebarProvider>
+            <WorkspaceSidebar />
+          </SidebarProvider>
+        </MemoryRouter>,
+      )
+    })
+    const project = page.getByRole('button', { name: '示例项目', exact: true })
+    await expect.element(project).toHaveAttribute('aria-expanded', 'true')
+    await click('示例项目')
+    await expect.element(project).toHaveAttribute('aria-expanded', 'false')
+    expect(fixture.container.querySelector('[data-session-id]')).toBeNull()
+    await click('示例项目')
+    expect(fixture.container.querySelector('[data-session-id]')).not.toBeNull()
+    await expect.element(page.getByRole('button', { name: '在 示例项目 中新建会话' })).toBeVisible()
+    expect({ created, seen }).toEqual({ created: 0, seen: 0 })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('completion requires visible tail and retries a failed seen request on directory refresh', async () => {
+  let visible = false
+  let notify: (visible: boolean) => void = () => {}
+  const writes: Parameters<DesktopBridge['manageSession']>[0][] = []
+  const fixture = mountBrowserTest({
+    getWindowVisible: async () => visible,
+    onWindowVisibility: (listener) => {
+      notify = listener
+      return () => {}
+    },
+    manageSession: async (input) => {
+      writes.push(input)
+      if (writes.length === 1) throw new Error('directory revision changed')
+      return { ...snapshot().sessions, revision: 3, entries: [{ ...session, unread: false, seen: session.completion }] }
+    },
+    getWorkbenchSnapshot: async () => useWorkbench.getState().snapshot!,
+  })
+  const View = ({ reading }: { reading: boolean }): ReactElement => {
+    const viewport = useRef<HTMLDivElement>(null)
+    return (
+      <ReadingVisibility value={reading}>
+        <div ref={viewport} data-reading-test style={{ height: 100, overflow: 'auto' }}>
+          <div style={{ height: 500 }}>历史记录</div>
+          <ConversationReadMarker scope={scope} conversationId={scope.conversationId} turn={turn} viewport={viewport} />
+        </div>
+      </ReadingVisibility>
+    )
+  }
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      useWorkbench.setState({ snapshot: snapshot() })
+      fixture.root.render(<View reading />)
+    })
+    const viewport = fixture.container.querySelector<HTMLElement>('[data-reading-test]')!
+    await settleBrowserTest(() => {
+      viewport.scrollTop = viewport.scrollHeight
+    })
+    await frames()
+    expect(writes).toHaveLength(0)
+    await settleBrowserTest(() => {
+      fixture.root.render(<View reading={false} />)
+      visible = true
+      notify(true)
+    })
+    await frames()
+    expect(writes).toHaveLength(0)
+    await settleBrowserTest(() => {
+      viewport.scrollTop = 0
+      fixture.root.render(<View reading />)
+    })
+    await frames()
+    expect(writes).toHaveLength(0)
+    await settleBrowserTest(() => {
+      viewport.scrollTop = viewport.scrollHeight
+    })
+    await frames()
+    await settleBrowserTest()
+    expect(writes).toHaveLength(1)
+    expect(useWorkbench.getState().snapshot?.sessions.entries[0]?.unread).toBe(true)
+    await settleBrowserTest(() => useWorkbench.setState({ snapshot: { ...snapshot(), sessions: { ...snapshot().sessions, revision: 2 } } }))
+    await frames()
+    await settleBrowserTest()
+    expect(writes).toHaveLength(2)
+    expect(writes[1]).toMatchObject({ scopeId: scope.scopeId, generation: scope.generation, revision: 2, action: { kind: 'seen', id: session.id, completion: session.completion } })
+    await settleBrowserTest(() => {
+      viewport.scrollTop = 0
+    })
+    await frames()
+    await settleBrowserTest(() => {
+      viewport.scrollTop = viewport.scrollHeight
+    })
+    await frames()
+    expect(writes).toHaveLength(2)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('remounting a visible completion shares its pending acknowledgement', async () => {
+  const response = Promise.withResolvers<Awaited<ReturnType<DesktopBridge['manageSession']>>>()
+  let writes = 0
+  const fixture = mountBrowserTest({
+    manageSession: () => {
+      writes++
+      return response.promise
+    },
+    getWorkbenchSnapshot: async () => useWorkbench.getState().snapshot!,
+  })
+  const View = (): ReactElement => {
+    const viewport = useRef<HTMLDivElement>(null)
+    return (
+      <ReadingVisibility value>
+        <div ref={viewport} style={{ height: 100, overflow: 'auto' }}>
+          <ConversationReadMarker scope={scope} conversationId={scope.conversationId} turn={turn} viewport={viewport} />
+        </div>
+      </ReadingVisibility>
+    )
+  }
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      useWorkbench.setState({ snapshot: snapshot() })
+      fixture.root.render(<View key="first" />)
+    })
+    await frames()
+    expect(writes).toBe(1)
+    await settleBrowserTest(() => fixture.root.render(<View key="second" />))
+    await frames()
+    expect(writes).toBe(1)
+    await settleBrowserTest(() => response.resolve({ ...snapshot().sessions, revision: 2, entries: [{ ...session, unread: false, seen: session.completion }] }))
+    expect(useWorkbench.getState().snapshot?.sessions.entries[0]?.unread).toBe(false)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('native observations never pair new coordinates with an old or undecoded screenshot', async () => {
+  const makeView = (id: string): NativeSessionView => ({
+    selection: null,
+    appHandle: 'app',
+    error: null,
+    observation: {
+      appHandle: 'app',
+      pid: 1,
+      windowId: 1,
+      focusedWindowId: 1,
+      snapshotId: id,
+      tree: `Observation ${id}`,
+      elements: [],
+      truncated: false,
+      windows: [{ windowId: 1, pid: 1, appName: 'Example', title: 'Example', bounds: { x: 0, y: 0, width: 100, height: 100 }, isOnScreen: true, onCurrentSpace: true }],
+    },
+    lastResult: {
+      method: 'screenshot',
+      value: { screenshotId: id },
+      screenshot: { kind: 'image', projectId: scope.projectId, fileId: id, version: 1, hash: 'a'.repeat(64), bytes: 68, mediaType: 'image/png', width: 1, height: 1 },
+    },
+  })
+  let view = makeView('first')
+  let changed = (): void => {}
+  const images: ReturnType<typeof Promise.withResolvers<Awaited<ReturnType<DesktopBridge['getNativeImage']>>>>[] = []
+  const fixture = mountBrowserTest({
+    getNativeView: async () => view,
+    onNativeChanged: (listener) => {
+      changed = listener
+      return () => {}
+    },
+    getNativeImage: () => {
+      const result = Promise.withResolvers<Awaited<ReturnType<DesktopBridge['getNativeImage']>>>()
+      images.push(result)
+      return result.promise
+    },
+  })
+  const pixel = { mediaType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jGZkAAAAASUVORK5CYII=' }
+  try {
+    await settleBrowserTest(() =>
+      fixture.root.render(
+        <MemoryRouter>
+          <NativeResource scope={scope} visible />
+        </MemoryRouter>,
+      ),
+    )
+    await settleBrowserTest(() => images[0]!.resolve(pixel))
+    await expect.poll(() => fixture.container.querySelector<HTMLImageElement>('img')?.naturalWidth).toBe(1)
+    await choose('操作', '截图坐标点击')
+    await expect.element(page.getByRole('button', { name: '派发操作' })).toBeEnabled()
+    await settleBrowserTest(() => {
+      view = makeView('second')
+      changed()
+    })
+    expect(fixture.container.querySelector('img')).toBeNull()
+    await expect.element(page.getByRole('button', { name: '派发操作' })).toBeDisabled()
+    await settleBrowserTest(() => {
+      view = makeView('third')
+      changed()
+    })
+    await settleBrowserTest(() => images[1]!.resolve(pixel))
+    expect(fixture.container.querySelector('img')).toBeNull()
+    await settleBrowserTest(() => images[2]!.resolve(pixel))
+    await expect.element(page.getByRole('button', { name: '派发操作' })).toBeEnabled()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test.each(['success', 'failure'])('MCP switching retires old %s without resetting the next request', async (outcome) => {
+  const settings: McpSettings = {
+    revision: 1,
+    protectedStorage: false,
+    secretRefs: [],
+    connections: [],
+    servers: ['First', 'Second'].map((serverName) => ({ serverName, transport: 'stdio', command: 'example', args: [], env: {}, enabled: false })),
+  }
+  const reads: { id: string; response: ReturnType<typeof Promise.withResolvers<Awaited<ReturnType<DesktopBridge['requestMcpResource']>>>> }[] = []
+  const cancelled: string[] = []
+  const fixture = mountBrowserTest({
+    getMcpSettings: async () => settings,
+    requestMcpResource: ({ requestId }) => {
+      const response = Promise.withResolvers<Awaited<ReturnType<DesktopBridge['requestMcpResource']>>>()
+      reads.push({ id: requestId, response })
+      return response.promise
+    },
+    cancelMcpResource: async ({ requestId }) => {
+      cancelled.push(requestId)
+      return true
+    },
+  })
+  try {
+    await settleBrowserTest(() => fixture.root.render(<McpSettingsPanel {...scope} />))
+    await click('First')
+    await click('发现资源')
+    await click('Second')
+    expect(cancelled).toContain(reads[0]!.id)
+    await click('发现资源')
+    await settleBrowserTest(() => {
+      if (outcome === 'success') reads[0]!.response.resolve({ result: 'old server' })
+      else reads[0]!.response.reject(new Error('old server failure'))
+    })
+    expect(fixture.container.textContent).not.toContain('old server')
+    await expect.element(page.getByRole('button', { name: '发现资源' })).toBeDisabled()
+    await settleBrowserTest(() => reads[1]!.response.resolve({ result: 'new server' }))
+    expect(fixture.container.querySelector('[aria-label="MCP 资源结果"]')?.textContent).toContain('new server')
+    await expect.element(page.getByRole('button', { name: '发现资源' })).toBeEnabled()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('Forge file selection and commit identity retire old text and failures', async () => {
+  const sha = 'a'.repeat(40),
+    base = 'b'.repeat(40)
+  let view: ForgeView = {
+    repository: { host: 'github.com', owner: 'example', name: 'repo' },
+    branch: 'main',
+    binding: { id: 'binding', at: 1, ref: { host: 'github.com', owner: 'example', name: 'repo', number: 1 } },
+    candidates: [],
+    snapshot: {
+      title: 'PR',
+      body: '',
+      state: 'OPEN',
+      draft: false,
+      url: 'https://github.com/example/repo/pull/1',
+      headSha: sha,
+      baseSha: base,
+      headRepository: null,
+      headBranch: 'feature',
+      baseBranch: 'main',
+      additions: 2,
+      deletions: 0,
+      changedFiles: 2,
+      reviewDecision: '',
+      mergeability: '',
+      mergeState: '',
+      canReady: false,
+      mergeReady: false,
+      methods: ['squash'],
+      checks: [],
+      checksTruncated: false,
+      unresolvedThreads: 0,
+      threadsTruncated: false,
+    },
+    updatedAt: 1,
+    refreshing: false,
+    error: null,
+    action: null,
+    operationError: null,
+  }
+  let changed = (): void => {}
+  const files = ['first.ts', 'second.ts'].map((path) => ({ path, previousPath: null, status: 'modified', additions: 1, deletions: 0, patch: `+${path}`, patchLimited: false }))
+  const reads: ReturnType<typeof Promise.withResolvers<Awaited<ReturnType<DesktopBridge['readForgeFile']>>>>[] = []
+  const fixture = mountBrowserTest({
+    watchForge: async () => view,
+    onForgeChanged: (listener) => {
+      changed = listener
+      return () => {}
+    },
+    readForgeDiff: async () => ({ headSha: view.snapshot!.headSha, baseSha: base, files, limited: false, error: null }),
+    readForgeFile: () => {
+      const result = Promise.withResolvers<Awaited<ReturnType<DesktopBridge['readForgeFile']>>>()
+      reads.push(result)
+      return result.promise
+    },
+  })
+  try {
+    await settleBrowserTest(() => fixture.root.render(<ForgePanel scope={scope} visible />))
+    await click('读取远端 Diff')
+    await click('读取 Head 文件')
+    await choose('PR 文件', 'second.ts · +1 −0')
+    await choose('PR 文件', 'first.ts · +1 −0')
+    await expect.element(page.getByRole('button', { name: '读取 Head 文件' })).toBeEnabled()
+    await choose('PR 文件', 'second.ts · +1 −0')
+    await click('读取 Head 文件')
+    await settleBrowserTest(() => reads[0]!.resolve({ text: 'old first file', error: null }))
+    expect(fixture.container.textContent).not.toContain('old first file')
+    await expect.element(page.getByRole('button', { name: '读取 Head 文件' })).toBeDisabled()
+    await settleBrowserTest(() => reads[1]!.resolve({ text: 'current second file', error: null }))
+    expect(fixture.container.textContent).toContain('current second file')
+    await click('读取 Base 文件')
+    await settleBrowserTest(() => {
+      view = { ...view, snapshot: { ...view.snapshot!, headSha: 'c'.repeat(40) } }
+      changed()
+    })
+    await settleBrowserTest(() => reads[2]!.reject(new Error('retired commit error')))
+    expect(fixture.container.textContent).not.toContain('current second file')
+    expect(fixture.container.textContent).not.toContain('retired commit error')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('goal and externally opened file dialogs restore the actual keyboard opener', async () => {
+  const fixture = mountBrowserTest({ readResource: async () => ({ kind: 'file', name: 'note.txt', text: 'content', offset: 0, total: 7, next: null }) })
+  try {
+    await settleBrowserTest(() => fixture.root.render(<GoalControls scope={scope} sessionId={scope.conversationId} disabled={false} message="" error={false} send={async () => false} />))
+    const goal = fixture.container.querySelector('button')!
+    goal.focus()
+    await act(async () => {
+      await userEvent.keyboard('{Enter}')
+    })
+    await expect.element(page.getByRole('dialog')).toBeVisible()
+    await act(async () => {
+      await userEvent.keyboard('{Escape}')
+    })
+    await expect.poll(() => document.activeElement).toBe(goal)
+    const reference = { kind: 'file' as const, id: 'file', label: 'note.txt', version: 1, hash: 'a'.repeat(64) }
+    const render = (open: boolean): void =>
+      fixture.root.render(
+        <>
+          <button onClick={() => render(true)}>预览文件</button>
+          <ChatFilePreview scope={scope} reference={open ? reference : null} onClose={() => render(false)} />
+        </>,
+      )
+    await settleBrowserTest(() => render(false))
+    const trigger = fixture.container.querySelector('button')!
+    await click('预览文件')
+    await act(async () => {
+      await userEvent.keyboard('{Escape}')
+    })
+    await expect.poll(() => document.activeElement).toBe(trigger)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('nested schedule cancellation and Escape return focus through both dialog layers', async () => {
+  const fixture = mountBrowserTest({ getSchedules: async () => ({ revision: 1, tasks: [] }) })
+  try {
+    await settleBrowserTest(() => {
+      useWorkbench.setState({ snapshot: snapshot() })
+      fixture.root.render(
+        <MemoryRouter>
+          <SchedulesButton scope={scope} sessionId={scope.conversationId} />
+          <ForkSessionButton scope={scope} projectId={scope.projectId} conversationId={scope.conversationId} turn={turn} />
+        </MemoryRouter>,
+      )
+    })
+    const opener = fixture.container.querySelector<HTMLButtonElement>('button')!
+    opener.focus()
+    await act(async () => {
+      await userEvent.keyboard('{Enter}')
+    })
+    await expect.element(page.getByRole('button', { name: '新建日程' })).toBeVisible()
+    const nestedOpener = document.querySelector<HTMLButtonElement>('[role="dialog"] button')!
+    await click('新建日程')
+    await expect.element(page.getByRole('textbox', { name: '日程名称' })).toBeVisible()
+    await click('取消')
+    await expect.poll(() => document.activeElement).toBe(nestedOpener)
+    await click('新建日程')
+    await act(async () => {
+      await userEvent.keyboard('{Escape}')
+    })
+    await expect.poll(() => document.activeElement).toBe(nestedOpener)
+    await act(async () => {
+      await userEvent.keyboard('{Escape}')
+    })
+    await expect.poll(() => document.activeElement).toBe(opener)
+    await click('从此轮创建分支')
+    const branchOpener = fixture.container.querySelectorAll<HTMLButtonElement>('button')[1]!
+    await click('取消')
+    await expect.poll(() => document.activeElement).toBe(branchOpener)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('hidden historical readers retain content, defer revisions and invalidate changed authority', async () => {
+  const counts = { children: 0, files: 0, changes: 0 }
+  const turnIds = Array.from({ length: 32 }, (_, n) => 'file-turn-' + n)
+  const batches = presentedFileBatches(turnIds)
+  const children: SubagentDirectory = [
+    {
+      id: 'child',
+      attempt: 1,
+      title: 'retained child',
+      role: 'agent',
+      phase: 'completed',
+      dependencies: [],
+      required: true,
+      attempts: [1],
+      elapsedMs: 0,
+      usage: null,
+      usageKind: 'fake-placeholder',
+      capability: { history: true, continuable: false, reason: '', parentAttempt: 1, revision: 1 },
+    },
+  ]
+  const fixture = mountBrowserTest({
+    getSubagents: async () => {
+      counts.children++
+      return children
+    },
+    listPresentedTurns: async (input) => {
+      expect(input.turnIds).toEqual(turnIds)
+      counts.files++
+      return []
+    },
+    readResource: async () => {
+      counts.changes++
+      return { kind: 'turn-changes-unavailable', reason: 'retained changes' }
+    },
+  })
+  const Directory = (): ReactElement => {
+    const directory = useSubagentDirectory({ ...scope, taskVersion: 1 })
+    return <span>{directory.rows[0]?.title}</span>
+  }
+  const render = (visible: boolean): void =>
+    fixture.root.render(
+      <ReadingVisibility value={visible}>
+        <HistoryRequestContext value={{ ...scope, taskVersion: 1 }}>
+          <Directory />
+          <FileBatchesContext value={batches}>
+            {turnIds.map((turnId) => (
+              <PresentedFiles key={turnId} scope={scope} projectId={scope.projectId} taskId={scope.taskId} turnId={turnId} />
+            ))}
+          </FileBatchesContext>
+          <TurnWorkspaceChanges scope={scope} projectId={scope.projectId} taskId={scope.taskId} index={{ sessionId: scope.conversationId, turnId: turn.id }} />
+        </HistoryRequestContext>
+      </ReadingVisibility>,
+    )
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      useWorkbench.setState({ snapshot: snapshot() })
+      render(false)
+    })
+    expect(counts).toEqual({ children: 0, files: 0, changes: 0 })
+    await settleBrowserTest(() => render(true))
+    expect(counts).toEqual({ children: 1, files: 1, changes: 1 })
+    await settleBrowserTest(() => render(false))
+    await settleBrowserTest(() => useWorkbench.setState({ snapshot: { ...snapshot(), localTasks: workbenchSnapshot(scope, 2).localTasks }, catalogRevisions: { [scope.taskId]: 'updated' } }))
+    expect(counts).toEqual({ children: 1, files: 1, changes: 1 })
+    expect(fixture.container.textContent).toContain('retained child')
+    expect(fixture.container.textContent).toContain('retained changes')
+    await settleBrowserTest(() => render(true))
+    expect(counts).toEqual({ children: 2, files: 2, changes: 2 })
+    await settleBrowserTest(() => render(false))
+    await settleBrowserTest(() => useWorkbench.setState({ snapshot: { ...snapshot(), projectAccess: { [scope.projectId]: 'revoked' } } }))
+    expect(fixture.container.textContent).not.toContain('retained child')
+    expect(fixture.container.textContent).not.toContain('retained changes')
+    expect(counts).toEqual({ children: 2, files: 2, changes: 2 })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('a committed project retries opening its session without creating a second project', async () => {
+  let creates = 0
+  let opens = 0
+  const fixture = mountBrowserTest({
+    createLocalProject: async () => {
+      creates++
+      return local
+    },
+    listSessions: async () => {
+      if (++opens === 1) throw new Error('Offline')
+      return snapshot().sessions
+    },
+    createSession: async () => ({ ...session, draft: true, blank: true }),
+    loadUiPreferences: async () => ({ ...local, preferences: defaultPreferences() }),
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: { ...local, projects: [] } })
+      useWorkspaceShell.setState({ projectOpen: true })
+      fixture.root.render(
+        <MemoryRouter>
+          <ProjectDialog />
+        </MemoryRouter>,
+      )
+    })
+    await act(async () => {
+      await page.getByRole('textbox', { name: '项目名称' }).fill('示例项目')
+    })
+    await click('创建项目')
+    await expect.element(page.getByText('项目已创建', { exact: true })).toBeVisible()
+    await click('重试打开会话')
+    expect(creates).toBe(1)
+    expect(opens).toBe(2)
+    expect(useWorkspaceShell.getState().sessionId).toBe(session.id)
+    expect(useWorkspaceShell.getState().projectOpen).toBe(false)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('initial profile failure leaves workspace hydration independent and profile retryable', async () => {
+  let profiles = 0
+  let snapshots = 0
+  const fixture = mountBrowserTest({
+    getProfile: async () => {
+      if (++profiles === 1) throw new Error('Unavailable')
+      return { id: 'test', hasApiKey: true }
+    },
+    getLocalSnapshot: async () => {
+      snapshots++
+      return local
+    },
+    getLocalEvents: async () => ({ ...local, events: [], resyncRequired: false }),
+    getWorkbenchSnapshot: async () => snapshot(),
+    loadUiPreferences: async () => ({ ...local, preferences: defaultPreferences() }),
+    onModelCatalogChange: () => () => {},
+    onLocalChange: () => () => {},
+  })
+  const Observer = () => {
+    useSessionObserver()
+    return null
+  }
+  try {
+    await settleBrowserTest(() => fixture.root.render(<Observer />))
+    await expect.poll(() => useLocalView.getState().snapshot?.scopeId).toBe(scope.scopeId)
+    expect(useProfileView.getState().error).toBeTruthy()
+    await refreshProfile()
+    expect(useProfileView.getState().profile?.id).toBe('test')
+    expect(snapshots).toBe(1)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('only the persisted session accepts edits and receives the project-start prompt', async () => {
+  const opening = Promise.withResolvers<SessionEntry>()
+  const loaded: string[] = []
+  const fixture = mountBrowserTest({
+    listSessions: async () => snapshot().sessions,
+    createSession: () => opening.promise,
+    getWorkbenchSnapshot: async () => snapshot(),
+    loadUiPreferences: async () => ({ ...local, preferences: defaultPreferences() }),
+    loadChatDraft: async ({ conversationId }) => {
+      loaded.push(conversationId)
+      return { revision: 0, issues: [], document: chatDocument() }
+    },
+    getSpeechStatus: async () => {
+      throw new Error('Speech unavailable')
+    },
+    onSpeechChanged: () => () => {},
+  })
+  try {
+    await hydratePreferences(scope)
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      useWorkspaceShell.setState({ creating: true, projectOpen: false, sessionId: undefined, draft: '项目首条要求' })
+      fixture.root.render(
+        <MemoryRouter>
+          <SidebarProvider>
+            <HomePage />
+          </SidebarProvider>
+        </MemoryRouter>,
+      )
+    })
+    expect(fixture.container.querySelector('[contenteditable="true"]')).toBeNull()
+    await settleBrowserTest(() => opening.resolve({ ...session, draft: true, blank: true }))
+    await expect.element(page.getByRole('textbox', { name: '任务要求' })).toHaveTextContent('项目首条要求')
+    expect(loaded).toEqual([session.id])
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('quit preparation makes a portalled form inert until cancellation', async () => {
+  let request: Parameters<DesktopBridge['onQuitPreparation']>[0] = () => {}
+  let replies = 0
+  const fixture = mountBrowserTest({
+    onQuitPreparation: (listener) => {
+      request = listener
+      return () => {}
+    },
+    completeQuitPreparation: async () => {
+      replies++
+    },
+  })
+  const View = () => {
+    useQuitPreparation()
+    return (
+      <MemoryRouter>
+        <ProjectDialog />
+      </MemoryRouter>
+    )
+  }
+  try {
+    await settleBrowserTest(() => {
+      useWorkspaceShell.setState({ projectOpen: true })
+      fixture.root.render(<View />)
+    })
+    const dialog = document.querySelector('[role="dialog"]')!
+    await settleBrowserTest(() => request({ phase: 'prepare', requestId: 'form' }))
+    expect(dialog.closest('[inert]')).toBe(document.body)
+    expect(replies).toBe(1)
+    await settleBrowserTest(() => request({ phase: 'cancel', requestId: 'form' }))
+    expect(dialog.closest('[inert]')).toBeNull()
+  } finally {
+    useWorkspaceShell.setState({ projectOpen: false })
+    await fixture.dispose()
+  }
+})
+
+test('a draft failure leaves stop available and cleanup retries never submit another command', async () => {
+  const row: TaskViewRow = {
+    task: { task_id: scope.taskId, project_id: scope.projectId, task_version: 1, revision: 1, attempt: 1, phase: 'running', owner_device_id: 'owner', question_id: null, project_version: 1 },
+    current_project_version: 1,
+  }
+  let saved = chatDocument()
+  let readable = false
+  let failCleanup = true
+  const actions: string[] = []
+  const fixture = mountBrowserTest({
+    getLocalSnapshot: async () => local,
+    getWorkbenchSnapshot: async () => snapshot(),
+    loadChatDraft: async () => {
+      if (!readable) throw new Error('Read failed')
+      return { document: saved, revision: 1, issues: [] }
+    },
+    saveChatDraft: async ({ document, expectedRevision }) => {
+      if (!chatText(document) && failCleanup) throw new Error('Save failed')
+      saved = document
+      return { document, revision: expectedRevision + 1, issues: [] }
+    },
+    prepareChatInput: async ({ document, id }) => ({ id, text: chatText(document) }),
+    sendTaskCommand: async ({ command }) => {
+      actions.push(command.action.kind)
+      return { command, result: { command_id: command.command_id, status: 'applied', reason: null, applied_at: 1, revision: 2, phase: 'running' } }
+    },
+    confirmTaskSubmission: async () => null,
+    getSpeechStatus: async () => {
+      throw new Error('Speech unavailable')
+    },
+    onSpeechChanged: () => () => {},
+  })
+  const View = (): ReactElement => {
+    const submission = useTaskSubmission(scope, row, 'fake')
+    return (
+      <>
+        <p>{submission.message}</p>
+        <ConversationComposer row={row} archived={false} disabled={submission.busy} modelMode="fake" status="running" submission={submission} />
+      </>
+    )
+  }
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      fixture.root.render(
+        <MemoryRouter>
+          <View />
+        </MemoryRouter>,
+      )
+    })
+    await click('停止当前执行')
+    expect(actions).toEqual(['stop'])
+    readable = true
+    await click('重试草稿')
+    await act(async () => {
+      await page.getByRole('textbox', { name: '后续要求' }).fill('下一轮要求')
+    })
+    await click('发送后续要求')
+    await expect.element(page.getByText('任务已接收，草稿清理尚未保存。', { exact: false })).toBeVisible()
+    expect(actions).toEqual(['stop', 'submit_turn'])
+    failCleanup = false
+    await click('重试保存草稿')
+    expect(chatText(saved)).toBe('')
+    expect(actions).toEqual(['stop', 'submit_turn'])
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('session search follows the range for titles and sends the same range to the body reader', async () => {
+  const ranges: string[] = []
+  const reply = Promise.withResolvers<Awaited<ReturnType<DesktopBridge['searchSessions']>>>()
+  const fixture = mountBrowserTest({
+    searchSessions: async (input) => {
+      ranges.push(input.range!)
+      if (input.query === '无匹配') return reply.promise
+      return { ...input, results: [], hasMore: false, unavailable: 0 }
+    },
+  })
+  try {
+    await page.viewport(1280, 900)
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      useWorkbench.setState({
+        snapshot: { ...snapshot(), sessions: { ...snapshot().sessions, entries: [session, { ...session, id: 'archived', taskId: 'archived', title: '已完成的归档', archived: true }] } },
+      })
+      fixture.root.render(
+        <MemoryRouter>
+          <SidebarProvider>
+            <WorkspaceSidebar />
+          </SidebarProvider>
+        </MemoryRouter>,
+      )
+    })
+    await act(async () => {
+      await page.getByRole('textbox', { name: '搜索会话' }).fill('已完成')
+    })
+    await expect.poll(() => ranges.at(-1)).toBe('active')
+    expect(fixture.container.querySelectorAll('[data-session-id]')).toHaveLength(1)
+    await choose('会话范围', '全部')
+    await expect.poll(() => ranges.at(-1)).toBe('all')
+    expect(fixture.container.querySelectorAll('[data-session-id]')).toHaveLength(2)
+    await choose('会话范围', '已归档')
+    await expect.poll(() => ranges.at(-1)).toBe('archived')
+    expect(fixture.container.querySelector('[data-session-id]')?.getAttribute('data-session-id')).toBe('archived')
+    await act(async () => {
+      await page.getByRole('textbox', { name: '搜索会话' }).fill('无匹配')
+    })
+    expect(fixture.container.textContent).not.toContain('没有匹配的会话')
+    reply.resolve({ ...scope, query: '无匹配', results: [], hasMore: false, unavailable: 0 })
+    await expect.element(page.getByText('没有匹配的会话')).toBeVisible()
+  } finally {
+    await fixture.dispose()
+  }
+})

@@ -54,13 +54,41 @@ const generator = (plop: TurboPlop): void => {
         2,
       ),
       'tsconfig.json': JSON.stringify({ extends: '@workspace/typescript-config/react-app.json', include: ['src', 'vite.config.ts'] }, null, 2),
-      'index.html':
-        '<!doctype html>\n<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Application</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>',
-      'vite.config.ts': "import react from '@vitejs/plugin-react'\nimport { defineConfig } from 'vite'\nexport default defineConfig({ base: './', plugins: [react()] })",
-      'eslint.config.js': "import { reactConfig } from '@workspace/eslint-config/react'\nexport default reactConfig",
-      'src/main.tsx':
-        "import { StrictMode } from 'react'\nimport { createRoot } from 'react-dom/client'\nimport { App } from './app'\ncreateRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)",
-      'src/app.tsx': "import type { ReactElement } from 'react'\n/** Render the new application's initial page. */\nexport const App = (): ReactElement => <main><h1>Application</h1></main>",
+      'index.html': `<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Application</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>`,
+      'vite.config.ts': `import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vite'
+
+export default defineConfig({ base: './', plugins: [react()] })`,
+      'eslint.config.js': `import { reactConfig } from '@workspace/eslint-config/react'
+
+export default reactConfig`,
+      'src/main.tsx': `import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { App } from './app'
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+)`,
+      'src/app.tsx': `import type { ReactElement } from 'react'
+
+export const App = (): ReactElement => (
+  <main>
+    <h1>Application</h1>
+  </main>
+)`,
     }
     mkdirSync(join(directory, 'src'), { recursive: true })
     for (const [file, text] of Object.entries(files)) writeFileSync(join(directory, file), `${text}\n`, { flag: 'wx' })

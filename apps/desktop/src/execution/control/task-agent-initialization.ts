@@ -1,9 +1,9 @@
-import { initialAgentState } from '../agent/pi-actor.ts'
+import type { BlobRef, PiCreate, TaskState } from '@workspace/shared'
 import { randomUUID } from 'node:crypto'
-import type { TaskState, PiCreate, BlobRef } from '@workspace/shared'
-import type { ProfileResources } from '../../app/profile-services.ts'
+import type { ProfileResources } from '../../app/profile-resources.ts'
 import type { buildChatContext } from '../../sessions/chat-service.ts'
 import { captureInputs } from '../agent/input-dependencies.ts'
+import { initialAgentState } from '../agent/pi-actor.ts'
 import { initialCapabilities } from '../agent/pi-capabilities.ts'
 
 /** Assemble an initial Agent from the current project's admitted inputs inside the existing commit. */

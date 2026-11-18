@@ -1,15 +1,16 @@
-import { packagedTarget } from './packaged-target.ts'
-import { executionUnpack } from './execution-manifest.ts'
-import { cp, rm, writeFile, readdir, readFile } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
-import { join } from 'node:path'
+import { access, cp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { constants } from 'node:fs'
 import { createRequire } from 'node:module'
-import { run } from './build-process.ts'
-import { stageBrowser } from './stage-browser.ts'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { runtimeTarget } from '../src/platform/primary-runtime/runtime-definition.ts'
 import { auditPackage } from './audit-package.ts'
+import { run } from './build-process.ts'
+import { executionUnpack } from './execution-manifest.ts'
 import { recordInstaller } from './installer-manifest.ts'
+import { packagedTarget } from './packaged-target.ts'
 import { preparePrimaryRuntime } from './prepare-primary-runtime.ts'
-import { runtimeTarget } from '../src/primary-runtime/pins.ts'
+import { stageBrowser } from './stage-browser.ts'
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const stage = join(root, '.desktop-stage')
@@ -21,6 +22,8 @@ const native = packagedTarget(process.platform, process.arch)
 for (const name of await readdir(join(stage, 'node_modules'))) {
   if (name.startsWith('sherpa-onnx-') && name !== 'sherpa-onnx-node' && name !== native.speechPackage) await rm(join(stage, 'node_modules', name), { recursive: true })
 }
+const stagedRipgrep = createRequire(createRequire(join(stage, 'package.json')).resolve('@vscode/ripgrep'))
+await access(stagedRipgrep.resolve(native.ripgrepBinaryFile.slice('node_modules/'.length)), process.platform === 'win32' ? constants.F_OK : constants.X_OK)
 for (const target of await readdir(ptyPrebuilds)) if (target !== native.target) await rm(join(ptyPrebuilds, target), { recursive: true })
 await rm(join(stage, 'node_modules/node-pty/third_party'), { recursive: true, force: true })
 // Consume the renderer build artifact; desktop never imports renderer source.

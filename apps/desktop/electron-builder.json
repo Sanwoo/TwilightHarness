@@ -3,15 +3,16 @@
   "productName": "Twilight Harness",
   "directories": {
     "app": ".desktop-stage",
-    "output": "release"
+    "output": "release",
+    "buildResources": "apps/desktop/public"
   },
-  "files": ["dist/**", "renderer/**", "package.json"],
+  "files": ["dist/**", "renderer/**", "package.json", "!node_modules/node-pty{,/**/*}"],
   "asar": true,
   "asarUnpack": [
     "node_modules/@koromix/koffi-*/**",
     "node_modules/koffi/**",
-    "node_modules/node-pty/**",
     "node_modules/@deepseek-ai/node-addon-system-*/**",
+    "node_modules/@vscode/ripgrep-*/**",
     "node_modules/sharp/**",
     "node_modules/@img/sharp-*/**",
     "node_modules/sherpa-onnx-node/**",
@@ -19,6 +20,10 @@
   ],
   "npmRebuild": false,
   "extraResources": [
+    {
+      "from": ".desktop-stage/node_modules/node-pty",
+      "to": "node_modules/node-pty"
+    },
     {
       "from": ".desktop-stage/browser",
       "to": "browser"
@@ -32,6 +37,7 @@
   "artifactName": "Twilight-Harness-${version}-${os}-${arch}-unsigned.${ext}",
   "mac": {
     "target": ["dmg"],
+    "icon": "icon-macos.png",
     "identity": null,
     "hardenedRuntime": false,
     "category": "public.app-category.developer-tools",
@@ -43,10 +49,12 @@
   },
   "win": {
     "target": ["nsis"],
-    "signAndEditExecutable": false
+    "icon": "icon-windows.png",
+    "signExecutable": false
   },
   "linux": {
     "target": ["AppImage"],
+    "icon": "icon-linux.png",
     "executableName": "twilight-harness",
     "category": "Development"
   }

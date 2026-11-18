@@ -1,27 +1,24 @@
+import { type BlobRef } from '@workspace/shared'
+import { containsPath } from './path-containment.ts'
 import { constants, lstatSync, mkdirSync, openSync, closeSync, fstatSync, readSync, writeSync, fsyncSync, linkSync, opendirSync, realpathSync, unlinkSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, parse, relative, sep } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
-import type { BlobRef, DirectoryGrant, ImportedFile } from './local-schema.ts'
+import type { DirectoryGrant, ImportedFile } from './profile-storage-schema.ts'
 
 export const importLimits = { file: 10_000_000, count: 100, total: 50_000_000 } as const
 const sensitive = /(^|[._ -])(secrets?|credentials?|passwords?|tokens?|api[-_]?keys?|private[-_]?keys?|id_rsa|id_ed25519|env)([._ -]|$)/i
-/** Restrict traversal to a concrete descendant of the user-selected root. */
-const contained = (root: string, candidate: string): boolean => {
-  const part = relative(root, candidate)
-  return part === '' || (!isAbsolute(part) && part !== '..' && !part.startsWith(`..${sep}`))
-}
 /** Reject every symbolic component (including Windows junctions), then check canonical containment. */
 export const checkedPath = (root: string, part: string): string => {
   if (isAbsolute(part) || part.split(/[\\/]/).some((segment: string): boolean => segment === '..' || segment === '.')) throw new Error('Path traversal rejected')
   const candidate = join(root, part)
-  if (!contained(root, candidate) || realpathSync(root) !== root || lstatSync(root).isSymbolicLink()) throw new Error('Directory boundary changed')
+  if (!containsPath(root, candidate) || realpathSync(root) !== root || lstatSync(root).isSymbolicLink()) throw new Error('Directory boundary changed')
   let cursor = root
   for (const segment of part.split(sep).filter(Boolean)) {
     cursor = join(cursor, segment)
     if (lstatSync(cursor).isSymbolicLink()) throw new Error('Symbolic links and junctions are forbidden')
   }
-  if (!contained(root, realpathSync(candidate))) throw new Error('Path escapes directory authorization')
+  if (!containsPath(root, realpathSync(candidate))) throw new Error('Path escapes directory authorization')
   return candidate
 }
 /** Mint a main-only grant from a native dialog result; no renderer path is accepted. */
@@ -153,7 +150,7 @@ export const importGrant = (grant: DirectoryGrant, directory: string, existing: 
 /** Snapshot one user-selected file within an existing grant; selection never grants a parent directory. */
 export const readSelectedFile = (selected: string, grants: DirectoryGrant[], limit: number): { bytes: Buffer; grant: DirectoryGrant; part: string } => {
   const canonical = realpathSync(selected)
-  const grant = grants.find((item): boolean => item.active && item.kind === undefined && contained(item.root, canonical))
+  const grant = grants.find((item): boolean => item.active && item.kind === undefined && containsPath(item.root, canonical))
   if (!grant) throw new Error('请先在项目设置授权此文件所在目录。选择附件不会扩大目录权限。')
   checkGrant(grant)
   // Resolve OS aliases above the grant (e.g. /var), then check every component below its original boundary.

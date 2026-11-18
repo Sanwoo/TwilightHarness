@@ -7,25 +7,26 @@ export const useSetting = <Id extends keyof BuiltinSettingResults>(
   id: Id,
   accept: (value: BuiltinSettingResults[Id]) => void,
   failure: string,
-): { error: string; reload: () => void } => {
+): { error: string; loading: boolean; reload: () => void } => {
   const loaded = useEffectEvent(accept)
   const [attempt, setAttempt] = useState(0)
-  const [error, setError] = useState('')
+  const [result, setResult] = useState<{ attempt: number; bridge: BuiltinPluginBridge; id: Id; error: string }>()
   useEffect(() => {
     let active = true
     void bridge.readSetting(id).then(
       (value): void => {
         if (!active) return
         loaded(value)
-        setError('')
+        setResult({ attempt, bridge, id, error: '' })
       },
       (): void => {
-        if (active) setError(failure)
+        if (active) setResult({ attempt, bridge, id, error: failure })
       },
     )
     return (): void => {
       active = false
     }
   }, [bridge, id, attempt, failure])
-  return { error, reload: (): void => setAttempt((value) => value + 1) }
+  const loading = !result || result.attempt !== attempt || result.bridge !== bridge || result.id !== id
+  return { error: loading ? '' : result.error, loading, reload: (): void => setAttempt((value) => value + 1) }
 }

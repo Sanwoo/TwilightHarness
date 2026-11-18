@@ -1,24 +1,9 @@
+import type { Review, ReviewResult, TaskCommand, TaskReceipt, TaskState, UserQuestionConfig, UserQuestionItem, UserQuestionResult, UserQuestionState } from '@workspace/shared'
+import { canonicalJson, parseDto } from '@workspace/shared/common'
+import { questionAnswerRejection, questionAnswerSkipped, safeCommandText, UserQuestionAnswerSchema, UserQuestionItemSchema } from '@workspace/shared/tasks'
 import { randomUUID } from 'node:crypto'
-import {
-  canonicalJson,
-  parseDto,
-  UserQuestionAnswerSchema,
-  UserQuestionItemSchema,
-  questionAnswerRejection,
-  questionAnswerSkipped,
-  safeCommandText,
-  type UserQuestionItem,
-  type UserQuestionResult,
-  type UserQuestionState,
-  type UserQuestionConfig,
-  type TaskState,
-  type TaskCommand,
-  type TaskReceipt,
-  type Review,
-  type ReviewResult,
-} from '@workspace/shared'
 import { appendInbox } from '../../sessions/inbox-execution.ts'
-import { ToolExecutionError } from '../../tools/tool-registry.ts'
+import { ToolExecutionError } from '../tools/tool-registry.ts'
 import type { PiResources } from '../agent/pi-resources.ts'
 
 type Resources = Pick<PiResources, 'conversations' | 'readTask' | 'revision' | 'scope' | 'updateTask'>
@@ -55,17 +40,12 @@ export const createUserQuestions = (
 } => {
   const waits = new Map<string, QuestionWait>()
   let reviewChannel: { available: () => boolean; lifetime: AbortController } | undefined
-  const store = (): NonNullable<PiResources['conversations']> => {
-    return resources.conversations
-  }
   const cancel = async (sessionId?: string, status: 'cancelled' | 'unavailable' = 'cancelled'): Promise<void> => {
     try {
-      for (const identity of store()
-        .identities()
-        .filter((row) => !sessionId || row.id === sessionId)) {
-        const saved = store().find(identity.rootTaskId)!
+      for (const identity of resources.conversations.identities().filter((row) => !sessionId || row.id === sessionId)) {
+        const saved = resources.conversations.findById(identity.id)!
         if (!saved.questions?.some((row) => row.status === 'open' || row.status === 'pending')) continue
-        await store().update(identity.id, (state) => ({
+        await resources.conversations.update(identity.id, (state) => ({
           ...state,
           questions: state.questions?.map((row) => (row.status === 'open' || row.status === 'pending' ? { ...row, status, settledAt: Date.now() } : row)),
         }))
@@ -104,7 +84,7 @@ export const createUserQuestions = (
     const timeout = config.mode === 'timed' ? (request.timeout ?? config.timeout ?? 120) : -1
     if (timeout !== -1 && (!Number.isInteger(timeout) || timeout < 1 || timeout > 2_147_483))
       throw new ToolExecutionError('BAD_TIMEOUT', 'Timeout must be -1 or a positive integer up to 2147483 seconds.')
-    const session = await store().ensure(task)
+    const session = await resources.conversations.ensure(task)
     const questionId = randomUUID()
     const createdAt = Date.now()
     const question: UserQuestionState = {
@@ -136,7 +116,7 @@ export const createUserQuestions = (
     }
     signal.addEventListener('abort', abort, { once: true })
     try {
-      await store().update(session.id, (state) => {
+      await resources.conversations.update(session.id, (state) => {
         signal.throwIfAborted()
         if (state.questions?.some((row) => row.callId === callId)) throw new ToolExecutionError('DUPLICATE_WAIT', 'This call already has a question.')
         return { ...state, questions: [...(state.questions ?? []), question] }
@@ -149,7 +129,7 @@ export const createUserQuestions = (
       else if (question.deadline !== undefined)
         timer = setTimeout(
           (): void => {
-            void store()
+            void resources.conversations
               .update(session.id, (state) => ({
                 ...state,
                 questions: state.questions?.map((row) => (row.questionId === questionId && row.status === 'open' ? { ...row, status: 'pending', timedOutAt: Date.now() } : row)),
@@ -223,11 +203,11 @@ export const createUserQuestions = (
       const action = command.action
       if (action.kind !== 'submit_form') throw new Error('Expected a question answer')
       const answer = parseDto(UserQuestionAnswerSchema, action.values)
-      const session = store().find(task.taskId)
+      const session = resources.conversations.find(task.taskId)
       if (!session) throw new Error('Session unavailable')
       let receipt: TaskReceipt | undefined
       let settled: UserQuestionState | undefined
-      await store().update(session.id, (state) => {
+      await resources.conversations.update(session.id, (state) => {
         const previous = state.receipts.find((row) => row.command.command_id === command.command_id)
         if (previous) {
           if (canonicalJson(previous.command) !== canonicalJson(command)) throw new Error('Command id reused')

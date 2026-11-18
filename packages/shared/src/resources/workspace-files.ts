@@ -1,7 +1,8 @@
 import { Type, type Static } from 'typebox'
-import { LocalId } from '../common/local.js'
-import { BlobRefSchema } from '../tasks/task.js'
-import { ImageAttachmentRefSchema } from '../common/tools.js'
+import { ImageAttachmentRefSchema } from '../capabilities/tools.js'
+import { BlobRefSchema } from '../common/blob.js'
+import { LocalId } from '../common/identity.js'
+import { Sha256Schema } from '../common/hash.js'
 
 const exact = { additionalProperties: false }
 const path = Type.String({ minLength: 1, maxLength: 32768 })
@@ -15,8 +16,8 @@ export const workspaceToolSchemas = {
     { file_path: path, old_string: Type.String({ minLength: 1, maxLength: 10000000 }), new_string: Type.String({ maxLength: 10000000 }), replace_all: Type.Optional(Type.Boolean()) },
     exact,
   ),
-  glob: Type.Object({ pattern: Type.String({ minLength: 1, maxLength: 1000 }), path: Type.Optional(path) }, exact),
-  grep: Type.Object({ pattern: Type.String({ minLength: 1, maxLength: 1000 }), path: Type.Optional(path), include: Type.Optional(Type.String({ maxLength: 1000 })) }, exact),
+  glob: Type.Object({ pattern: Type.String({ minLength: 1 }), path: Type.Optional(path) }, exact),
+  grep: Type.Object({ pattern: Type.String({ minLength: 1 }), path: Type.Optional(path), include: Type.Optional(Type.String()) }, exact),
   working_directory: Type.Object({ path: Type.Optional(path) }, exact),
 } as const
 export type WorkspaceToolName = keyof typeof workspaceToolSchemas
@@ -53,6 +54,8 @@ export const WorkspaceMutationResultSchema = Type.Object(
 )
 export type WorkspaceMutationResult = Static<typeof WorkspaceMutationResultSchema>
 export const WorkspaceImageResultSchema = Type.Object({ target: WorkspaceTargetSchema, version, image: ImageAttachmentRefSchema }, exact)
+export const WorkspaceSearchOutputSchema = Type.Object({ target: WorkspaceTargetSchema, bytes: count }, exact)
+export type WorkspaceSearchOutput = Static<typeof WorkspaceSearchOutputSchema>
 export const WorkspaceSearchResultSchema = Type.Object(
   {
     cwd: path,
@@ -65,13 +68,26 @@ export const WorkspaceSearchResultSchema = Type.Object(
     limit: count,
     truncated: Type.Boolean(),
     incomplete: Type.Boolean(),
-    skipped: count,
-    visited: count,
+    skipped: Type.Optional(count),
+    visited: Type.Optional(count),
     limits: Type.Array(Type.String({ maxLength: 200 })),
+    contentHash: Type.Optional(Sha256Schema),
+    fullOutput: Type.Optional(WorkspaceSearchOutputSchema),
   },
   exact,
 )
 export type WorkspaceSearchResult = Static<typeof WorkspaceSearchResultSchema>
+/** Complete successful search values stay available to programs; histories use the bounded projection above. */
+export const WorkspaceSearchValueSchema = Type.Object(
+  {
+    ...WorkspaceSearchResultSchema.properties,
+    files: Type.Array(Type.Object({ path, target: WorkspaceTargetSchema }, exact)),
+    matches: Type.Array(Type.Object({ path, target: WorkspaceTargetSchema, line: Type.Integer({ minimum: 1 }), text: Type.String(), truncated: Type.Boolean() }, exact)),
+    contentHash: Sha256Schema,
+  },
+  exact,
+)
+export type WorkspaceSearchValue = Static<typeof WorkspaceSearchValueSchema>
 export const WorkspaceDirectoryResultSchema = Type.Object({ cwd: path }, exact)
 export const WorkspaceToolResultSchema = Type.Union([WorkspaceReadResultSchema, WorkspaceMutationResultSchema, WorkspaceImageResultSchema, WorkspaceSearchResultSchema, WorkspaceDirectoryResultSchema])
 
@@ -84,3 +100,5 @@ export const formatWorkspaceRead = (value: WorkspaceReadResult): string => {
       : `(End of file - total ${value.totalLines} lines)`
   return `<path>${value.target.path}</path>\n<type>file</type>\n<content>\n${value.lines.length ? `${value.lines.map((line) => `${line.number}: ${line.text}`).join('\n')}\n\n` : ''}${footer}\n</content>`
 }
+
+export type WorkspaceToolResult = Static<typeof WorkspaceToolResultSchema>

@@ -1,9 +1,10 @@
+import type { PrepareHtmlPreviewInput, ResourceReadRequest, ResourceScope } from '@workspace/shared'
+import { previewLimits, previewRelativePath } from '@workspace/shared/resources'
+import type { Protocol } from 'electron'
 import { randomUUID } from 'node:crypto'
-import type { BrowserWindow } from 'electron'
 import type { Static } from 'typebox'
-import { previewLimits, previewRelativePath, type PrepareHtmlPreviewInput, type ResourceReadRequest, type ResourceScope } from '@workspace/shared'
-import { resourceFileTarget, type ResourceResources } from '../workspace/resource-workspace.ts'
-import { readWorkspaceBytes, decodeWorkspaceText, probeWorkspaceFile, workspaceVersion } from '../workspace/workspace-fs.ts'
+import { resourceFileTarget, type ResourceResources } from '../resource-service.ts'
+import { decodeWorkspaceText, probeWorkspaceFile, readWorkspaceBytes, workspaceVersion } from '../workspace/workspace-fs.ts'
 import { FilePreviewError } from './file-preview-error.ts'
 
 export const previewRequestKey = (input: ResourceScope & { requestId?: string }): string =>
@@ -22,9 +23,8 @@ export interface PreviewDocuments {
 }
 
 /** A fresh origin per preview; its protocol serves only a complete, bounded package and has no file bridge. */
-export const createPreviewDocuments = (window: BrowserWindow, authorize: (input: ResourceReadRequest, version: string) => Promise<void>): PreviewDocuments => {
+export const createPreviewDocuments = (protocol: Pick<Protocol, 'handle' | 'unhandle'>, authorize: (input: ResourceReadRequest, version: string) => Promise<void>): PreviewDocuments => {
   const documents = new Map<string, PreviewDocument>()
-  const protocol = window.webContents.session.protocol
   protocol.handle('twilight-preview', async (request): Promise<Response> => {
     const url = new URL(request.url)
     const document = documents.get(url.hostname)

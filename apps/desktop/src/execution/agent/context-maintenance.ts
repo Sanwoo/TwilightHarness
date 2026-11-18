@@ -1,10 +1,10 @@
 import type { ModelSelection, TaskState } from '@workspace/shared'
-import type { ProfileResources } from '../../app/profile-services.ts'
+import type { ProfileResources } from '../../app/profile-resources.ts'
+import { verifyConversationHistory } from '../control/conversation-execution.ts'
+import { piModelRoute } from '../models/pi-model.ts'
 import { createContextCompactor, modelTranscript } from './context-compaction.ts'
 import { projectPiActor } from './pi-actor.ts'
 import { verifyPiInputs } from './pi-verifier.ts'
-import { verifyConversationHistory } from '../control/conversation-execution.ts'
-import { piModelRoute } from '../model/pi-model.ts'
 
 /** Maintenance borrows the controller's execution slot, with no new Turn, Step or Inbox claim. */
 export const compactTaskContext = async (resources: ProfileResources, task: TaskState, signal: AbortSignal, admit: () => Promise<void>, selection?: ModelSelection): Promise<void> => {

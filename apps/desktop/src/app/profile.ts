@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { parseDto, ProfileIdSchema } from '@workspace/shared'
+import { parseDto } from '@workspace/shared/common'
+import { ProfileIdSchema } from '@workspace/shared/shell'
 
 export interface LocalIdentity {
   profileId: string
@@ -16,18 +17,19 @@ export const hostProfile = (argv: string[]): LocalIdentity => ({
 
 export const localDirectory = (userData: string, identity: LocalIdentity): string => join(realpathSync(userData), 'profiles', createHash('sha256').update(identity.profileId).digest('hex'))
 
-/** Retire only named application stores. Directory grants and their source paths are never consulted. */
+/** Unknown stores must remain untouched until an explicit, versioned migration exists. */
 export const initializeProfile = (userData: string, identity: LocalIdentity): string => {
   mkdirSync(userData, { recursive: true, mode: 0o700 })
-  for (const name of ['local-v2', 'auth-secrets.bin', 'auth-secrets.bin.tmp', 'installation-device.json', 'shell-state.json', 'session', 'Cache', 'Code Cache', 'GPUCache'])
-    rmSync(join(userData, name), { recursive: true, force: true })
   const directory = localDirectory(userData, identity)
-  mkdirSync(directory, { recursive: true, mode: 0o700 })
   const format = join(directory, 'store-format')
-  if (!existsSync(format) || readFileSync(format, 'utf8') !== 'conversation-v1\n') {
-    for (const name of ['projects.json', 'ui-preferences.json', 'sessions-v2', 'exports.json', 'artifact-staging']) rmSync(join(directory, name), { recursive: true, force: true })
-    // Content blobs also hold attachments and transcripts; keep them outside business-store retirement.
-    writeFileSync(format, 'conversation-v1\n', { mode: 0o600, flush: true })
+  if (existsSync(format)) {
+    if (readFileSync(format, 'utf8') !== 'conversation-v1\n') throw new Error(`本地数据格式不兼容，原文件已保留：${directory}。请使用兼容版本或从已验证的备份恢复。`)
+    return directory
   }
+  const legacy = ['local-v2', 'auth-secrets.bin', 'auth-secrets.bin.tmp', 'installation-device.json', 'shell-state.json'].find((name) => existsSync(join(userData, name)))
+  if (legacy || (existsSync(directory) && readdirSync(directory).length))
+    throw new Error(`本地数据缺少受支持的格式标记，原文件已保留：${legacy ? join(userData, legacy) : directory}。请使用兼容版本或从已验证的备份恢复。`)
+  mkdirSync(directory, { recursive: true, mode: 0o700 })
+  writeFileSync(format, 'conversation-v1\n', { mode: 0o600, flag: 'wx', flush: true })
   return directory
 }

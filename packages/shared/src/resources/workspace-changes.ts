@@ -1,5 +1,5 @@
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision } from '../common/local.js'
+import { LocalId, Revision } from '../common/identity.js'
 
 const exact = { additionalProperties: false }
 /** Only the turn identity is durable; paths, contents and comparisons belong to the live Host. */

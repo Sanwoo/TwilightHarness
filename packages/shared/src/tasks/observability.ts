@@ -1,6 +1,6 @@
 import { Type } from 'typebox'
-import { LocalId, Revision } from '../common/local.js'
-import { ToolResultSchema } from '../common/tools.js'
+import { LocalId, Revision } from '../common/identity.js'
+import { ToolResultSchema } from '../capabilities/tools.js'
 
 const exact = { additionalProperties: false }
 export const TimingSchema = Type.Object({ runId: LocalId, startedAt: Revision, endedAt: Type.Optional(Revision) }, exact)

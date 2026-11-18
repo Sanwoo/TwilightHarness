@@ -1,6 +1,8 @@
-import { PiViewSchema, parseDto, type PiView, type TaskState } from '@workspace/shared'
+import type { PiView, TaskState } from '@workspace/shared'
+import { PiViewSchema } from '@workspace/shared/tasks'
+import { parseDto } from '@workspace/shared/common'
+import type { ProfileResources } from '../../app/profile-resources.ts'
 import { piMetrics } from '../agent/pi-observability.ts'
-import type { ProfileResources } from '../../app/profile-services.ts'
 
 /** Project the selected task's committed agent state without expanding transcript bodies. */
 export const projectPiView = (tasks: TaskState[], readArtifact: ProfileResources['readArtifact']): PiView =>

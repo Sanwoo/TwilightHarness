@@ -12,5 +12,13 @@
     "rewriteRelativeImportExtensions": true
   },
   "include": ["src"],
-  "exclude": ["src/preload.ts"]
+  "exclude": [
+    "src/preload.ts",
+    "src/platform/process/process-worker.ts",
+    "src/execution/ptc/ptc-worker.ts",
+    "src/automation/workflows/workflow-worker.ts",
+    "src/capabilities/speech/speech-worker.ts",
+    "src/platform/sandbox/windows/runner.ts",
+    "src/resources/preview/csv-preview-worker.ts"
+  ]
 }

@@ -10,15 +10,17 @@ const config: KnipConfig = {
       entry: ['scripts/*.{js,ts}'],
     },
     'apps/desktop': {
+      // Packaging invokes this CLI through the shared process runner.
+      ignoreDependencies: ['electron-builder'],
       entry: [
         'src/preload.ts',
-        'src/runtime-worker.ts',
-        'src/plugins/builtin-plugin.ts',
-        'src/process/process-worker.ts',
-        'src/ptc/ptc-process.ts',
-        'src/workflows/workflow-process.ts',
-        'src/speech/speech-worker.ts',
-        'src/sandbox/windows/runner.ts',
+        'src/execution/runtime/runtime-worker.ts',
+        'src/app/builtin-plugin.ts',
+        'src/platform/process/process-worker.ts',
+        'src/execution/ptc/ptc-worker.ts',
+        'src/automation/workflows/workflow-worker.ts',
+        'src/capabilities/speech/speech-worker.ts',
+        'src/platform/sandbox/windows/runner.ts',
         'src/resources/preview/csv-preview-worker.ts',
         'scripts/*.ts',
         'test/*.ts',
@@ -34,13 +36,11 @@ const config: KnipConfig = {
       entry: ['src/index.ts', 'test/*.test.ts', 'scripts/*.ts'],
     },
     'packages/shared': {
+      entry: ['test/*.test.ts'],
       // PreferencesSchema remains an intentional public compatibility alias.
       ignoreIssues: {
-        'src/common/local.ts': ['duplicates'],
+        'src/shell/local.ts': ['duplicates'],
       },
-    },
-    'packages/contracts': {
-      entry: ['test/*.test.ts'],
     },
     'packages/ui': {
       entry: ['src/components/*.tsx', 'src/hooks/*.ts', 'src/lib/*.ts'],

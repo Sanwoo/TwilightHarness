@@ -32,9 +32,11 @@ export const channels = {
 
 export * from './shell-state.js'
 import type { RuntimeStatus } from './shell-state.js'
+import type { QuitBridge } from './quit.js'
 
 export interface DesktopBridge
   extends
+    QuitBridge,
     ModelBridge,
     WebBridge,
     McpBridge,
@@ -58,6 +60,7 @@ export interface DesktopBridge
     ForgeBridge,
     SpeechBridge,
     NativeBridge {
+  readonly initialTheme: 'light' | 'dark' | 'system'
   getStatus: () => Promise<RuntimeStatus>
   startProbe: () => Promise<void>
   onStatus: (listener: (status: RuntimeStatus) => void) => () => void

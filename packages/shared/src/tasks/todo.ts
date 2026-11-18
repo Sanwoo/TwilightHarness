@@ -1,5 +1,5 @@
 import { Type, type Static } from 'typebox'
-import { LocalId } from '../common/local.js'
+import { LocalId } from '../common/identity.js'
 import type { LifecycleEvent } from './lifecycle.js'
 
 const exact = { additionalProperties: false }

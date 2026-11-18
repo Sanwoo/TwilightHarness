@@ -1,0 +1,367 @@
+import { act, type ReactElement } from 'react'
+import { MemoryRouter } from 'react-router'
+import { expect, test } from 'vitest'
+import { page, userEvent } from 'vitest/browser'
+import { defaultPreferences } from '@workspace/shared/shell'
+import { defaultPtcSettings } from '@workspace/shared/capabilities'
+import type { LocalSnapshot, TaskCommand, TaskViewRow, UserQuestionState } from '@workspace/shared'
+import { chatDocument } from '@workspace/shared/sessions'
+import { clickButton, mountBrowserTest, settleBrowserTest, workbenchSnapshot } from './fixture.tsx'
+import { TaskConversation } from '../../src/workbench/conversation/task-conversation.tsx'
+import { useWorkbench } from '../../src/workbench/workbench-state.ts'
+import { createSessionDraft, clearSessionDrafts } from '../../src/app/session-draft.ts'
+import { useLocalView } from '../../src/app/local-state.ts'
+import { ModelSettings } from '../../src/settings/model-settings.tsx'
+import { LocalResourcesSettings } from '../../src/settings/local-resources.tsx'
+import { SkillSettingsPanel } from '../../src/settings/skill-settings.tsx'
+import type { BuiltinPluginBridge, BuiltinSettingResults } from '../../src/plugins/builtin-plugin-types.ts'
+import { ParameterAnswer } from '../../src/workbench/execution/task-forms.tsx'
+import '../../src/styles/globals.css'
+
+const local: LocalSnapshot = {
+  scopeId: 'draft-test',
+  generation: 'one',
+  version: 1,
+  revision: 1,
+  sequence: 0,
+  projects: [],
+  protectedStorage: false,
+  models: { providers: [], selection: null },
+  executionSettings: { revision: 1, settings: { maxActiveSubagents: 8, maxDepth: 1 } },
+}
+
+test('drafts follow pristine reads, retain edits across unmounts and reject old scope callbacks', async () => {
+  const drafts = createSessionDraft<{ text: string }>()
+  let staleChange = (): void => {}
+  let finishSave = (): void => {}
+  const Editor = ({ initial }: { initial: string }): ReactElement => {
+    const draft = drafts.useDraft(local, 'entity', { text: initial })
+    staleChange = () => draft.change({ text: 'late' })
+    finishSave = () => draft.reset(draft.value)
+    return <input aria-label="draft" value={draft.value.text} onChange={(event) => draft.change({ text: event.target.value })} />
+  }
+  const fixture = mountBrowserTest()
+  try {
+    await settleBrowserTest(() => fixture.root.render(<Editor initial="first" />))
+    await settleBrowserTest(() => fixture.root.render(<Editor initial="refreshed" />))
+    expect(fixture.container.querySelector('input')!.value).toBe('refreshed')
+    await act(async () => {
+      await page.getByRole('textbox', { name: 'draft', exact: true }).fill('编辑中')
+    })
+    const oldSave = finishSave
+    await act(async () => {
+      await page.getByRole('textbox', { name: 'draft', exact: true }).fill('更新的编辑')
+    })
+    await settleBrowserTest(oldSave)
+    expect(fixture.container.querySelector('input')!.value).toBe('更新的编辑')
+    await settleBrowserTest(() => fixture.root.render(null))
+    await settleBrowserTest(() => fixture.root.render(<Editor initial="server changed" />))
+    expect(fixture.container.querySelector('input')!.value).toBe('更新的编辑')
+    const obsolete = staleChange
+    await settleBrowserTest(() => {
+      clearSessionDrafts()
+      obsolete()
+    })
+    expect(fixture.container.querySelector('input')!.value).toBe('server changed')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('recovering a failed submission lets the user keep or replace the current draft', async () => {
+  const scope = { scopeId: local.scopeId, generation: local.generation, projectId: 'project', conversationId: 'task', taskId: 'task' }
+  const row: TaskViewRow = {
+    task: { task_id: scope.taskId, project_id: scope.projectId, task_version: 1, revision: 1, attempt: 1, phase: 'completed', owner_device_id: 'owner', question_id: null, project_version: 1 },
+    current_project_version: 1,
+  }
+  const fixture = mountBrowserTest({
+    getReadingAnchor: async () => null,
+    saveReadingAnchor: async () => {},
+    getConversationHistory: async () => ({ messages: [], truncated: false, unavailable: false }),
+    getActivitySummary: async () => ({ jobs: { count: 0, active: 0 }, workflows: { count: 0, active: 0 } }),
+    getTaskStream: async () => null,
+    onTaskStream: () => () => {},
+    listPresentedTurns: async () => [],
+    loadChatDraft: async () => ({ revision: 1, document: chatDocument('当前草稿'), issues: [] }),
+    saveChatDraft: async ({ expectedRevision, document }) => ({ revision: expectedRevision + 1, document, issues: [] }),
+    getSpeechStatus: async () => ({
+      revision: 1,
+      config: { source: 'huggingface', offlineDirectory: '', language: 'auto' },
+      phase: 'unprepared',
+      worker: 'idle',
+      directory: '',
+      cacheDirectory: '',
+      platform: 'darwin-arm64',
+      stage: '',
+      completedBytes: 0,
+      totalBytes: 0,
+      error: null,
+      assets: [],
+    }),
+    onSpeechChanged: () => () => {},
+  })
+  try {
+    await settleBrowserTest(() => {
+      useWorkbench.setState({
+        snapshot: { ...workbenchSnapshot(scope, 1), control: { tasks: [row], commands: [] } },
+        details: {
+          ...scope,
+          pi: [],
+          failedSubmissions: [
+            {
+              command_id: 'failed',
+              expected_state: 'completed',
+              expected_revision: 1,
+              expires_at: 100,
+              task_id: scope.taskId,
+              task_version: 1,
+              action: { kind: 'edit_turn', text: '待恢复文本', turn_id: 'previous', turn_revision: 1 },
+            },
+          ],
+        },
+      })
+      fixture.root.render(
+        <MemoryRouter>
+          <TaskConversation scope={scope} row={row} visible detailsOpen={false} onDetailsOpenChange={() => {}} />
+        </MemoryRouter>,
+      )
+    })
+    const editor = page.getByRole('textbox', { name: '后续要求', exact: true })
+    await expect.element(editor).toHaveTextContent('当前草稿')
+    await clickButton('恢复失败草稿')
+    await expect.element(page.getByRole('button', { name: '保留当前草稿', exact: true })).toHaveFocus()
+    await clickButton('保留当前草稿')
+    await expect.element(editor).toHaveTextContent('当前草稿')
+    await clickButton('恢复失败草稿')
+    await clickButton('替换当前草稿')
+    await expect.element(editor).toHaveTextContent('待恢复文本')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('question drafts survive session switches, support radio keys and clear only on acceptance', async () => {
+  const question: UserQuestionState = {
+    questionId: 'question',
+    sessionId: 'session',
+    taskId: 'task',
+    version: 1,
+    callId: 'call',
+    tool: 'ask_user_question',
+    mode: 'legacy',
+    status: 'open',
+    createdAt: 1,
+    questions: [{ id: 'choice', question: '选择方案', options: [{ label: '方案甲' }, { label: '方案乙' }] }],
+  }
+  let accepted = false
+  const sent: TaskCommand['action'][] = []
+  const send = async (action: TaskCommand['action']): Promise<boolean> => {
+    sent.push(action)
+    return accepted
+  }
+  const fixture = mountBrowserTest()
+  const render = (sessionId: string): void => fixture.root.render(<ParameterAnswer key={sessionId} question={{ ...question, sessionId }} disabled={false} send={send} />)
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      render('session')
+    })
+    await act(async () => {
+      await page.getByRole('radio', { name: '方案甲' }).click()
+    })
+    await act(async () => {
+      await userEvent.keyboard('{ArrowDown>}')
+    })
+    await settleBrowserTest()
+    await act(async () => {
+      await userEvent.keyboard('{/ArrowDown}')
+    })
+    expect(document.querySelector('[role="radio"][aria-checked="true"]')?.getAttribute('value')).toBe('方案乙')
+    await act(async () => {
+      await page.getByRole('textbox', { name: '自定义回答' }).fill('中文回答')
+    })
+    await settleBrowserTest(() => render('other'))
+    expect(document.querySelector('textarea')!.value).toBe('')
+    await settleBrowserTest(() => render('session'))
+    expect(document.querySelector('textarea')!.value).toBe('中文回答')
+    await act(async () => {
+      await page.getByRole('button', { name: '提交回答' }).click()
+    })
+    expect(document.querySelector('textarea')!.value).toBe('中文回答')
+    accepted = true
+    await act(async () => {
+      await page.getByRole('button', { name: '提交回答' }).click()
+    })
+    expect(document.querySelector('textarea')!.value).toBe('')
+    expect(sent).toHaveLength(2)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('provider form identifies required and integer fields and keeps a failed key until confirmed save', async () => {
+  let accepted = false
+  let saves = 0
+  const fixture = mountBrowserTest({
+    saveModelProvider: async () => {
+      saves++
+      if (!accepted) throw new Error('写入失败')
+      return local.models
+    },
+    getLocalSnapshot: async () => local,
+    getLocalEvents: async () => ({ scopeId: local.scopeId, generation: local.generation, version: 1, events: [], sequence: 0, resyncRequired: false }),
+    loadUiPreferences: async () => ({ ...local, preferences: defaultPreferences() }),
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      fixture.root.render(
+        <MemoryRouter>
+          <ModelSettings snapshot={local} busy={false} />
+        </MemoryRouter>,
+      )
+    })
+    await act(async () => {
+      await page.getByRole('button', { name: '保存接口', exact: true }).click()
+    })
+    expect(fixture.container.querySelector('#provider-id')!.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement?.id).toBe('provider-id')
+    expect(saves).toBe(0)
+    for (const [label, value] of [
+      ['Provider ID', 'example'],
+      ['接口名称', '示例接口'],
+      ['Base URL', 'https://example.test/v1'],
+      ['API Key', 'session-only-key'],
+    ] as const) {
+      await act(async () => {
+        await page.getByLabelText(label, { exact: true }).fill(value)
+      })
+    }
+    await act(async () => {
+      await page.getByRole('button', { name: /添加.*模型/ }).click()
+    })
+    await act(async () => {
+      await page.getByRole('textbox', { name: '模型 ID 1', exact: true }).fill('model')
+    })
+    const context = fixture.container.querySelector<HTMLInputElement>('#model-context-0')!
+    await act(async () => {
+      await page.getByRole('spinbutton', { name: '上下文容量 1', exact: true }).fill('1.5')
+    })
+    await settleBrowserTest(() => fixture.container.querySelector('form')!.requestSubmit())
+    expect(context.validity.stepMismatch).toBe(true)
+    expect(context.getAttribute('aria-invalid')).toBe('true')
+    expect(saves).toBe(0)
+    await act(async () => {
+      await page.getByRole('spinbutton', { name: '上下文容量 1', exact: true }).fill('4096')
+    })
+    await settleBrowserTest(() => fixture.container.querySelector('form')!.requestSubmit())
+    expect([...fixture.container.querySelectorAll('input')].filter((input) => !input.validity.valid).map((input) => [input.id, input.validationMessage])).toEqual([])
+    expect(saves).toBe(1)
+    expect(fixture.container.querySelector<HTMLInputElement>('#provider-key')!.value).toBe('session-only-key')
+    accepted = true
+    await settleBrowserTest(() => fixture.container.querySelector('form')!.requestSubmit())
+    expect(saves).toBe(2)
+    expect(fixture.container.querySelector<HTMLInputElement>('#provider-key')!.value).toBe('')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('project drafts load before editing and allow explicit empty saves without losing failed input', async () => {
+  let saved = {
+    ...local,
+    projects: [{ id: 'project', name: '项目', version: 1, permissions: { fileAccess: false, modelSend: false, browserAccess: false }, grants: [], files: [], draftId: 'original' }],
+  }
+  const loaded = Promise.withResolvers<{ revision: number; draftId: string | null; text: string }>()
+  let text = '磁盘草稿'
+  let accepted = false
+  const fixture = mountBrowserTest({
+    loadDraft: () => (saved.projects[0]!.draftId === 'original' ? loaded.promise : Promise.resolve({ revision: saved.revision, draftId: saved.projects[0]!.draftId, text })),
+    saveDraft: async (input) => {
+      if (!accepted) throw new Error('写入失败')
+      text = input.text
+      saved = { ...saved, revision: 2, projects: [{ ...saved.projects[0]!, draftId: 'saved' }] }
+      return saved
+    },
+    loadUiPreferences: async () => ({ ...local, preferences: defaultPreferences() }),
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: saved })
+      fixture.root.render(<LocalResourcesSettings />)
+    })
+    expect(fixture.container.querySelector('textarea')).toBeNull()
+    await settleBrowserTest(() => fixture.container.querySelector<HTMLDetailsElement>('details:has(> summary)')!.querySelector('summary')!.click())
+    await expect.poll(() => fixture.container.querySelector('textarea')?.disabled).toBe(true)
+    await settleBrowserTest(() => loaded.resolve({ revision: 1, draftId: 'original', text }))
+    expect(fixture.container.querySelector('textarea')!.value).toBe('磁盘草稿')
+    expect([...fixture.container.querySelectorAll('button')].find((button) => button.textContent === '保存草稿')!.disabled).toBe(true)
+    await act(async () => {
+      await page.getByRole('textbox', { name: '项目草稿', exact: true }).fill('')
+    })
+    await act(async () => {
+      await page.getByRole('button', { name: '保存草稿', exact: true }).click()
+    })
+    expect(fixture.container.querySelector('textarea')!.value).toBe('')
+    expect(text).toBe('磁盘草稿')
+    accepted = true
+    await act(async () => {
+      await page.getByRole('button', { name: '保存草稿', exact: true }).click()
+    })
+    expect(text).toBe('')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('skill root edits stay with each entity and survive fresh server revisions', async () => {
+  const settings: BuiltinSettingResults = {
+    browser: { revision: 1, value: false },
+    parallel: { revision: 1, value: 1 },
+    ptc: { revision: 1, value: defaultPtcSettings() },
+    skills: {
+      revision: 1,
+      roots: [
+        { id: 'first', path: '/skills/first', scope: 'user', enabled: true },
+        { id: 'second', path: '/skills/second', scope: 'user', enabled: true },
+      ],
+    },
+  }
+  const unavailable = async (): Promise<never> => {
+    throw new Error('not used')
+  }
+  const bridge: BuiltinPluginBridge = { readSetting: async (id) => settings[id], readResource: unavailable, writeSetting: unavailable }
+  const fixture = mountBrowserTest({ getSkillCatalog: async () => ({ skills: [], diagnostics: [], complete: true }), onSkillsChanged: () => () => {} })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      fixture.root.render(<SkillSettingsPanel bridge={bridge} />)
+    })
+    const edit = async (index: number): Promise<void> => {
+      await act(async () => {
+        await page.getByRole('button', { name: '编辑', exact: true }).nth(index).click()
+      })
+    }
+    await edit(0)
+    await act(async () => {
+      await page.getByRole('textbox', { name: 'Skill 根绝对路径' }).fill('/未保存/目录')
+    })
+    await edit(1)
+    expect(fixture.container.querySelector<HTMLInputElement>('#skill-root-path')!.value).toBe('/skills/second')
+    await edit(0)
+    expect(fixture.container.querySelector<HTMLInputElement>('#skill-root-path')!.value).toBe('/未保存/目录')
+    settings.skills = { revision: 2, roots: settings.skills.roots.map((root) => ({ ...root, path: `${root.path}/latest` })) }
+    await act(async () => {
+      await page.getByRole('button', { name: '刷新 Skills' }).click()
+    })
+    expect(fixture.container.querySelector<HTMLInputElement>('#skill-root-path')!.value).toBe('/未保存/目录')
+    expect([...fixture.container.querySelectorAll('button')].find((button) => button.textContent === '保存根路径')!.disabled).toBe(true)
+    await act(async () => {
+      await page.getByRole('button', { name: '保留修改并采用最新版本' }).click()
+    })
+    expect(fixture.container.querySelector<HTMLInputElement>('#skill-root-path')!.value).toBe('/未保存/目录')
+    expect([...fixture.container.querySelectorAll('button')].find((button) => button.textContent === '保存根路径')!.disabled).toBe(false)
+  } finally {
+    await fixture.dispose()
+  }
+})

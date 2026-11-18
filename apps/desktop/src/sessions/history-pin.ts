@@ -1,6 +1,8 @@
+import type { HistoryPin, TaskState } from '@workspace/shared'
+import { BlobRefSchema, parseDto, Revision } from '@workspace/shared/common'
+import { LifecycleEventSchema, TaskStateSchema } from '@workspace/shared/tasks'
 import { Type } from 'typebox'
-import { parseDto, TaskStateSchema, LifecycleEventSchema, BlobRefSchema, Revision, type HistoryPin, type TaskState } from '@workspace/shared'
-import type { ProfileResources } from '../app/profile-services.ts'
+import type { ProfileResources } from '../app/profile-resources.ts'
 
 export const ForkSeedSchema = Type.Object({ boundary: Revision, inheritedEventCount: Revision, task: TaskStateSchema, events: Type.Array(LifecycleEventSchema) }, { additionalProperties: false })
 export const ForkRecordSchema = Type.Object(

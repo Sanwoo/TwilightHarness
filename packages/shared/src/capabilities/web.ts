@@ -1,7 +1,8 @@
-import type { IpcBridge } from '../common/ipc-contract.js'
+import { type IpcMethod, type IpcMethodsBridge, ScopeInput } from '../common/ipc-contract.js'
 import { Type, type Static } from 'typebox'
-import { ScopeInput, Revision } from '../common/local.js'
-import { ToolErrorSchema } from '../common/tools.js'
+
+import { Revision } from '../common/identity.js'
+import { ToolErrorSchema } from './tools.js'
 
 const exact = { additionalProperties: false }
 const url = Type.String({ minLength: 1, maxLength: 2048 })
@@ -52,27 +53,29 @@ export const WebSettingsSchema = Type.Object(
   exact,
 )
 export type WebSettings = Static<typeof WebSettingsSchema>
-export const webInputs = {
-  getWebSettings: ScopeInput,
-  saveWebSettings: Type.Object(
-    {
-      ...ScopeInput.properties,
-      expectedRevision: Revision,
-      config: WebSearchConfigSchema,
-      key: Type.Optional(Type.String({ minLength: 1, maxLength: 4096, pattern: '^[^\\s\\x00-\\x1f\\x7f]+$' })),
-      clearKey: Type.Optional(Type.Boolean()),
-      persistence: Type.Enum(['protected', 'memory']),
-    },
-    exact,
-  ),
-} as const
-export type WebInput<M extends keyof typeof webInputs> = Static<(typeof webInputs)[M]>
-export const webChannels = { getWebSettings: 'web:settings', saveWebSettings: 'web:save-settings' } as const
-export const webOutputs = {
-  getWebSettings: WebSettingsSchema,
-  saveWebSettings: WebSettingsSchema,
-} as const
-export type WebBridge = IpcBridge<typeof webInputs, typeof webOutputs>
+
+export type WebInput<M extends keyof typeof webMethods> = Static<(typeof webMethods)[M]['input']>
+
+export const webMethods = {
+  getWebSettings: { channel: 'web:settings', input: ScopeInput, output: WebSettingsSchema },
+  saveWebSettings: {
+    channel: 'web:save-settings',
+    input: Type.Object(
+      {
+        ...ScopeInput.properties,
+        expectedRevision: Revision,
+        config: WebSearchConfigSchema,
+        key: Type.Optional(Type.String({ minLength: 1, maxLength: 4096, pattern: '^[^\\s\\x00-\\x1f\\x7f]+$' })),
+        clearKey: Type.Optional(Type.Boolean()),
+        persistence: Type.Enum(['protected', 'memory']),
+      },
+      exact,
+    ),
+    output: WebSettingsSchema,
+  },
+} as const satisfies Record<string, IpcMethod>
+
+export type WebBridge = IpcMethodsBridge<typeof webMethods>
 
 export const webToolSchemas = {
   web_search: Type.Object({ queries: Type.Array(Type.String({ minLength: 1, maxLength: 2000, pattern: '\\S' }), { minItems: 1, maxItems: webDefaults.maxQueries }) }, exact),

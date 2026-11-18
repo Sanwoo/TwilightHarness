@@ -1,5 +1,8 @@
 import { Type, type Static } from 'typebox'
-import { JsonValueSchema, ImageAttachmentRefSchema } from '../common/tools.js'
+import { Sha256Schema } from '../common/hash.js'
+import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
+import { ImageAttachmentRefSchema } from './tools.js'
+import { JsonValueSchema } from '../common/json.js'
 import { ResourceScopeSchema } from '../resources/resource-workspace.js'
 
 const exact = { additionalProperties: false }
@@ -64,7 +67,7 @@ export const normalizeNativeKeyChord = (key: string, modifiers: readonly NativeK
 }
 
 export const NativeIdentitySchema = Type.Object(
-  { id: Type.String({ pattern: '^[a-f0-9]{64}$' }), name: Type.String({ maxLength: 4096 }), executablePath: Type.Optional(Type.String({ maxLength: 32768 })), persistable: Type.Boolean() },
+  { id: Sha256Schema, name: Type.String({ maxLength: 4096 }), executablePath: Type.Optional(Type.String({ maxLength: 32768 })), persistable: Type.Boolean() },
   exact,
 )
 export type NativeIdentity = Static<typeof NativeIdentitySchema>
@@ -77,7 +80,7 @@ const applicationPermission = Type.Object(
   { identity: NativeIdentitySchema, revoked: Type.Integer({ minimum: 0 }), always: Type.Boolean(), sessions: Type.Record(Type.String(), Type.Enum(['allow', 'deny'])) },
   exact,
 )
-export const NativePermissionsSchema = Type.Object({ revision: Type.Integer({ minimum: 0 }), applications: Type.Record(Type.String({ pattern: '^[a-f0-9]{64}$' }), applicationPermission) }, exact)
+export const NativePermissionsSchema = Type.Object({ revision: Type.Integer({ minimum: 0 }), applications: Type.Record(Sha256Schema, applicationPermission) }, exact)
 export type NativePermissions = Static<typeof NativePermissionsSchema>
 
 export const NativeBoundsSchema = Type.Object({ x: Type.Number(), y: Type.Number(), width: Type.Number({ minimum: 0 }), height: Type.Number({ minimum: 0 }) }, exact)
@@ -161,16 +164,18 @@ export const nativeChannels = {
   cancel: 'native:cancel',
   changed: 'native:changed',
 } as const
-export interface NativeBridge {
-  getNativeStatus: () => Promise<NativeStatus>
-  discoverNativeApps: (input: Static<typeof NativeDiscoverInput>) => Promise<NativeApps>
-  inspectNativeApp: (input: Static<typeof NativeInspectInput>) => Promise<NativeSelection>
-  decideNativeConsent: (input: Static<typeof NativeConsentInput>) => Promise<NativeStatus>
-  revokeNativeConsent: (input: Static<typeof NativeRevokeInput>) => Promise<NativeStatus>
-  setNativeOsPermission: (input: Static<typeof NativePermissionInput>) => Promise<NativeStatus>
-  executeNative: (input: Static<typeof NativeExecuteInput>) => Promise<NativeResult>
-  getNativeView: (input: Static<typeof ResourceScopeSchema>) => Promise<NativeSessionView>
-  getNativeImage: (input: Static<typeof NativeImageInput>) => Promise<Static<typeof NativeImageSchema>>
+export const nativeMethods = {
+  getNativeStatus: { channel: nativeChannels.status, input: Type.Object({}, exact), output: NativeStatusSchema, noInput: true },
+  discoverNativeApps: { channel: nativeChannels.discover, input: NativeDiscoverInput, output: NativeAppsSchema },
+  inspectNativeApp: { channel: nativeChannels.inspect, input: NativeInspectInput, output: NativeSelectionSchema },
+  decideNativeConsent: { channel: nativeChannels.consent, input: NativeConsentInput, output: NativeStatusSchema },
+  revokeNativeConsent: { channel: nativeChannels.revoke, input: NativeRevokeInput, output: NativeStatusSchema },
+  setNativeOsPermission: { channel: nativeChannels.permission, input: NativePermissionInput, output: NativeStatusSchema },
+  executeNative: { channel: nativeChannels.execute, input: NativeExecuteInput, output: NativeResultSchema },
+  getNativeView: { channel: nativeChannels.view, input: ResourceScopeSchema, output: NativeSessionViewSchema },
+  getNativeImage: { channel: nativeChannels.image, input: NativeImageInput, output: NativeImageSchema },
+} as const satisfies Record<string, IpcMethod>
+export type NativeBridge = IpcMethodsBridge<typeof nativeMethods> & {
   cancelNative: (input: Static<typeof ResourceScopeSchema>) => Promise<void>
   onNativeChanged: (listener: () => void) => () => void
 }

@@ -1,3 +1,4 @@
+import { containsPath } from '../../storage/path-containment.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   constants,
@@ -18,19 +19,15 @@ import {
   type BigIntStats,
 } from 'node:fs'
 import { open } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, sep, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, sep, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import type { WorkspaceTarget, WorkspaceReadResult } from '@workspace/shared'
-import type { DirectoryGrant } from '../../storage/local-schema.ts'
-import { ToolExecutionError } from '../../tools/tool-registry.ts'
+import type { DirectoryGrant } from '../../storage/profile-storage-schema.ts'
+import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
 
-export const workspaceLimits = { fileBytes: 10000000, readLines: 2000, lineChars: 2000, readBytes: 51200, searchEntries: 10000, searchBytes: 20000000, searchMs: 30000 } as const
+export const workspaceLimits = { fileBytes: 10000000, readLines: 2000, lineChars: 2000, readBytes: 51200 } as const
 export const missingFile = (error: unknown): boolean => error instanceof Error && 'code' in error && error.code === 'ENOENT'
 export const workspaceVersion = (stat: BigIntStats): string => `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`
-export const containsWorkspacePath = (root: string, path: string): boolean => {
-  const part = relative(root, path)
-  return part === '' || (!isAbsolute(part) && part !== '..' && !part.startsWith(`..${sep}`))
-}
 
 /** Preserve physical `symlink/..` traversal; an absent suffix is anchored to its real existing parent. */
 export const canonicalWorkspacePath = (cwd: string, input: string): { path: string; displayPath: string } => {
@@ -65,7 +62,7 @@ export const canonicalWorkspacePath = (cwd: string, input: string): { path: stri
 /** User filesystem policy is independent of private blob rules and does not exclude hidden/code files. */
 export const resolveWorkspaceTarget = (projectId: string, cwd: string, input: string, grants: readonly DirectoryGrant[]): WorkspaceTarget => {
   const resolved = canonicalWorkspacePath(cwd, input)
-  const grant = grants.find((grant) => grant.active && grant.kind === undefined && containsWorkspacePath(grant.root, resolved.path))
+  const grant = grants.find((grant) => grant.active && grant.kind === undefined && containsPath(grant.root, resolved.path))
   if (!grant) throw new ToolExecutionError('FS_ACCESS_DENIED', `File access denied: ${resolved.path}`)
   const root = lstatSync(grant.root, { bigint: true })
   if (!root.isDirectory() || root.isSymbolicLink() || realpathSync.native(grant.root) !== grant.root || String(root.dev) !== grant.device || String(root.ino) !== grant.inode)

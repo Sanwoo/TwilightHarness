@@ -5,6 +5,9 @@ import '@/styles/globals.css'
 
 import { AppRouter } from '@/app/router'
 import { PluginProvider } from './plugins/plugin-runtime.tsx'
+import { applyTheme } from './app/theme.ts'
+
+applyTheme(window.harness?.initialTheme ?? 'system')
 
 const rootElement = document.getElementById('root')
 

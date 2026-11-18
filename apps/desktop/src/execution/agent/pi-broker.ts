@@ -1,60 +1,47 @@
-import { createPiModelRequests } from '../model/pi-model-requests.ts'
+import { preparePlanStep } from '../control/plan-mode.ts'
+import { createPiModelRequests } from '../models/pi-model-requests.ts'
 import { createPiToolBatch } from './pi-tool-batch.ts'
 
+import { defaultPtcSettings, ptcToolParameters, type CapabilityState } from '@workspace/shared/capabilities'
+import { canonicalJson } from '@workspace/shared/common'
+import { projectTodos, projectTurnExecution, questionParameters, taskTerminal, teamToolSchemas, type BlobRef, type LifecycleEvent, type TaskState, type TurnOutcome } from '@workspace/shared/tasks'
 import { teamIdentity } from '../../sessions/agent-team.ts'
-import {
-  teamToolSchemas,
-  projectTurnExecution,
-  projectTodos,
-  type LifecycleEvent,
-  type TurnOutcome,
-  canonicalJson,
-  questionParameters,
-  selectPlanMode,
-  ptcToolParameters,
-  defaultPtcSettings,
-  taskTerminal,
-  type TaskState,
-  type CapabilityState,
-} from '@workspace/shared'
 
-import { goalHost } from '../../goals/goal-host.ts'
+import { goalHost } from '../../automation/goals/goal-host.ts'
+import { webCapabilities, webToolAvailable } from '../../capabilities/web/web-tools.ts'
 import { ContextCompactionError } from './context-compaction.ts'
-import { webCapabilities, webToolAvailable } from '../../web/web-tools.ts'
 
-import { inboxPiMessage } from '../../sessions/inbox-execution.ts'
+import { verifyInboxReferences } from '../../sessions/inbox-execution.ts'
 import { actorActivations } from './actor-activations.ts'
 
-import { userQuestions } from '../control/user-questions.ts'
-import { operationApprovals } from '../../approvals/operation-approvals.ts'
-import { claimConversationStep, verifyConversationHistory } from '../control/conversation-execution.ts'
-import { projectPiActor, applyPiActorChange, type PiActor, type PiActorState, type PiActorChange } from './pi-actor.ts'
-import type { PiLoad, PiOperation, PiReply, PiResponse } from '../runtime/runtime-protocol.ts'
-import { toolReply as reply } from '../../tools/pi-content-tools.ts'
-import { readReportedUsage } from './pi-observability.ts'
-import { browserAutomationPaused } from '../../browser/browser-handoff.ts'
-import { captureInputs } from './input-dependencies.ts'
 import { createHash, randomUUID } from 'node:crypto'
+import { operationApprovals } from '../approvals/operation-approvals.ts'
+import { browserAutomationPaused } from '../../capabilities/browser/browser-handoff.ts'
+import { toolReply as reply } from '../tools/pi-content-tools.ts'
+import { verifyConversationHistory } from '../control/conversation-execution.ts'
+import { userQuestions } from '../control/user-questions.ts'
+import type { PiLoad, PiOperation, PiReply, PiResponse } from '../runtime/runtime-protocol.ts'
+import { captureInputs } from './input-dependencies.ts'
+import { applyPiActorChange, projectPiActor, type PiActor, type PiActorChange, type PiActorState } from './pi-actor.ts'
 
 import type { PiResources } from './pi-resources.ts'
-import type { BlobRef } from '../../storage/local-schema.ts'
-import { allowedTools, initialCapabilities, verifyCapabilities, activeCapabilities, toolPin, type ToolName } from './pi-capabilities.ts'
-import type { SkillProvider } from '../../skills/skill-provider.ts'
-import type { TrustedSkills } from '../../skills/trusted-skills.ts'
-import type { BrowserSession } from '../../browser/browser-session.ts'
+
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
+import type { BrowserSession } from '../../capabilities/browser/browser-session.ts'
+import type { SkillProvider } from '../../extensions/skills/skill-provider.ts'
+import type { TrustedSkills } from '../../extensions/skills/trusted-skills.ts'
+import { activateStepCapabilities, activeCapabilities, allowedTools, initialCapabilities, refreshCapabilityCatalog, verifyCapabilities, type ToolName } from './pi-capabilities.ts'
 import { verifyPiCompletion, verifyPiInputs } from './pi-verifier.ts'
 
-import { parsePiTranscript, restorePiTranscript, committedPiTranscript, pendingPiCalls, piTranscriptSegments, hasUnknownPiEffects } from './pi-recovery.ts'
-import { repairPiTail } from './pi-tail-repair.ts'
-import type { ToolRegistry } from '../../tools/tool-registry.ts'
+import type { ToolRegistry } from '../tools/tool-registry.ts'
 import { createPiLifecycle, type PiLifecycle, type RequestLifecycleContext } from './pi-lifecycle.ts'
-import { subagentSettlementText } from './subagent-settlements.ts'
+import { committedPiTranscript, hasUnknownPiEffects, parsePiTranscript, pendingPiCalls, piTranscriptSegments, restorePiTranscript } from './pi-recovery.ts'
+import { repairPiTail } from './pi-tail-repair.ts'
 
-import { todoCapabilities, todoDescription } from '../../tools/todo-tool.ts'
+import { sameModelRoute } from '../models/model-route-snapshot.ts'
 import { ModelUnavailableError } from '../../storage/local-error.ts'
-import type { RetryTiming } from '../model/pi-request-retry.ts'
-import { sameModelRoute } from '../../models/model-route-snapshot.ts'
+import { todoCapabilities, todoDescription } from '../tools/todo-tool.ts'
+import type { RetryTiming } from '../models/pi-request-retry.ts'
 
 /** Evaluation-only policy injection; never exposed to Runtime, renderer or remote commands. */
 export interface PiEvaluationPolicy {
@@ -84,7 +71,11 @@ interface PiBrokerOptions {
   retryTiming?: RetryTiming
 }
 
-/** Bind one actor's model/tool requests to the main-owned task and durable commit boundary. */
+/**
+ * Pi Runtime 与 main 之间的执行边界，每个主代理或子代理绑定一个 Broker。
+ * Runtime 提出模型请求、工具意图和结果；Broker 核验当前任务与权限，并通过 main 的存储提交事实后回复。
+ * 修改执行策略、能力准入或恢复行为应从这里及其下属模块入手，不能只修改 Runtime 的提示词或工具声明。
+ */
 export const createPiBroker = ({
   resources,
   task,
@@ -103,13 +94,13 @@ export const createPiBroker = ({
   const closing = new AbortController()
   const signal = AbortSignal.any([ownerSignal, closing.signal])
   const runId = evaluation.runId ?? randomUUID()
-  const questionConfig = resources.executionSettings?.().settings.userQuestions ?? { mode: 'legacy' as const }
-  const allowParallelInProgress = resources.executionSettings?.().settings.allowParallelInProgress ?? true
+  const questionConfig = resources.executionSettings().settings.userQuestions ?? { mode: 'legacy' as const }
+  const allowParallelInProgress = resources.executionSettings().settings.allowParallelInProgress ?? true
   const activations = actorActivations(resources.scope)
   const initialChild = childId ? task.children.find((row): boolean => row.id === childId) : undefined
   if (childId && !initialChild?.work) throw new Error('Unknown child actor')
   const role = initialChild?.work?.role ?? 'main'
-  const conversation = childId ? undefined : resources.conversations?.find(task.taskId)
+  const conversation = childId ? undefined : resources.conversations.find(task.taskId)
   const sessionId = childId ? initialChild!.work!.agent.sessionId : (conversation?.id ?? task.conversation?.id ?? task.taskId)
   const previousExecution = initialChild?.work?.agent.execution
   const turnId = childId
@@ -137,11 +128,6 @@ export const createPiBroker = ({
   }
   /** Derive the current actor from one detached, generation-checked root snapshot. */
   const state = (): PiActorState => actor(rootState())
-  const inputText = (ref: BlobRef): string => {
-    const root = rootState()
-    const input = childId ? root.children.find((child) => child.id === childId)?.work?.inputs?.find((input) => input.content.id === ref.id) : undefined
-    return input?.settlement ? subagentSettlementText(resources, root, input.settlement, childId) : resources.readArtifact(task.projectId, ref)
-  }
   /** Commit a main-owned transition; keep elapsed execution time across answers and retries. */
   const save = async (update: (value: PiActorState) => PiActorChange, event?: Omit<LifecycleEvent, 'namespace' | 'id' | 'sessionId' | 'turnId'>, beforeCommit?: () => void): Promise<PiActorState> => {
     const now = Date.now()
@@ -172,7 +158,7 @@ export const createPiBroker = ({
   const endTurn = async (outcome: TurnOutcome): Promise<void> => {
     if (state().agent.execution?.turnId !== turnId || state().agent.execution?.outcome) return
     await record({ type: 'turn/end', outcome })
-    if (!childId && resources.conversations && ['error', 'length', 'empty'].includes(outcome)) {
+    if (!childId && ['error', 'length', 'empty'].includes(outcome)) {
       const session = resources.conversations.find(task.taskId)
       if (session) goalHost(resources.conversations).disarm(session.id)
     }
@@ -198,7 +184,7 @@ export const createPiBroker = ({
       file: permission?.fileAccess === true && authorization?.fileAccess !== false,
       browser:
         !!browserFactory &&
-        resources.executionSettings?.().settings.browserEnabled === true &&
+        resources.executionSettings().settings.browserEnabled === true &&
         permission?.browserAccess === true &&
         permission.fileAccess &&
         authorization?.browserAccess !== false &&
@@ -235,18 +221,9 @@ export const createPiBroker = ({
   }
   /** Recheck all pinned turns at admission and completion, including sources revoked during a model stream. */
   const verifyHistory = (root: TaskState): void => {
-    if (root.agent?.chatInputId) {
-      if (!resources.verifyChatInput) throw new Error('Chat reference verifier unavailable')
-      resources.verifyChatInput(root.projectId, root.agent.chatInputId)
-    }
-    for (const input of resources.conversations?.find(root.taskId)?.turns ?? []) {
-      if (input.step?.taskId !== root.taskId || input.step.version !== root.version || !input.chatInputId || !['claimed', 'consumed'].includes(input.status)) continue
-      if (!resources.verifyChatInput) throw new Error('Steering reference verifier unavailable')
-      resources.verifyChatInput(root.projectId, input.chatInputId)
-    }
+    verifyInboxReferences(resources, root)
     if (!root.conversation) return
-    if (!resources.readTaskVersion) throw new Error('Historical task reader unavailable')
-    verifyConversationHistory({ ...resources, readTaskVersion: resources.readTaskVersion }, root)
+    verifyConversationHistory(resources, root)
   }
   /** Check every authority boundary; only the Step receiver may continue a successfully stopped draft. */
   const gate = async (completedStep = false): Promise<void> => {
@@ -315,30 +292,10 @@ export const createPiBroker = ({
   const prepareStepCapabilities = async (commitPlan = false): Promise<PiReply> => {
     const observation = await skills.observe?.(signal)
     const pinned = await capabilities()
-    const admitted = { ...pinned, tools: pinned.tools.filter((pin) => !registry.isWithdrawn(pin) || (!registry.get(pin.name) && pinned.usedTools.includes(pin.name))) }
-    const current = observation
-      ? { ...admitted, skills: skills.summaries(role), skillsIncomplete: !observation.complete, skillDiagnostics: observation.diagnostics }
-      : { ...admitted, skills: activeCapabilities(pinned, registry, skills).skills }
-    let session = childId ? undefined : resources.conversations?.find(task.taskId)
-    if (commitPlan && session?.plan?.pending)
-      session = await resources.conversations!.update(
-        session.id,
-        (saved) => ({
-          ...saved,
-          plan: saved.plan?.pending ? selectPlanMode(saved.plan, !saved.plan.active, false) : saved.plan,
-        }),
-        () => signal.throwIfAborted(),
-      )
+    const current = refreshCapabilityCatalog(pinned, role, skills, registry, observation)
+    const plan = await preparePlanStep(resources, task.taskId, !!childId, commitPlan, signal)
     const access = permissions()
-    const added = initialChild?.work?.subagent
-      ? []
-      : allowedTools(role, access.file, access.browser, registry).filter((name) => (name !== 'exit_plan_mode' || session?.plan?.entered) && !current.tools.some((tool) => tool.name === name))
-    const next: CapabilityState = {
-      ...current,
-      tools: [...current.tools, ...added.map((name) => toolPin(name, registry))],
-      enabled: [...new Set([...current.enabled, ...current.pending, ...added.filter((name) => registry.get(name)?.initial)])].filter((name) => !!registry.get(name)),
-      pending: [],
-    }
+    const next = activateStepCapabilities(current, role, access.file, access.browser, registry, !!initialChild?.work?.subagent, plan?.entered ?? false)
     if (canonicalJson(pinned) !== canonicalJson(next))
       await save((value): PiActorState => ({
         ...value,
@@ -359,7 +316,7 @@ export const createPiBroker = ({
     const stepTools = tools.pinStepTools(visible.enabled)
     return {
       ...reply(JSON.stringify(todoCapabilities(visible, allowParallelInProgress))),
-      planActive: session?.plan?.active ?? false,
+      planActive: plan?.active ?? false,
       declarations: stepTools.map((tool) => ({
         name: tool.name,
         description: tool.name === 'todo_write' ? todoDescription(allowParallelInProgress) : tool.description,
@@ -368,7 +325,7 @@ export const createPiBroker = ({
             tool.name === 'ask_user_question'
               ? questionParameters(questionConfig)
               : tool.name === 'run_code'
-                ? ptcToolParameters(resources.executionSettings?.().settings.ptc ?? defaultPtcSettings())
+                ? ptcToolParameters(resources.executionSettings().settings.ptc ?? defaultPtcSettings())
                 : tool.parameters,
           ),
         ),
@@ -468,7 +425,7 @@ export const createPiBroker = ({
     await lifecycle.stage('modelSelection', { ...lifecycleContext(), stepId: operation.stepId, model: operation.model })
     await gate()
     const prepared = await prepareStepCapabilities(true)
-    if (!childId && resources.conversations && !(await goalHost(resources.conversations).admit(rootState(), operation.stepId, signal))) {
+    if (!childId && !(await goalHost(resources.conversations).admit(rootState(), operation.stepId, signal))) {
       await save((saved) => ({ ...saved, phase: 'cancelled', agent: { ...saved.agent, notice: '目标续轮已失效，未调用模型。' } }))
       await endTurn('cancelled')
       return reply('Goal reservation rejected', true, true)
@@ -501,85 +458,23 @@ export const createPiBroker = ({
     }))
     const saved = state()
     const agent = saved.agent!
-    const pendingBatch = agent.pendingInputs.slice(0, 64)
-    requests.loadInputs(pendingBatch)
-    // Inherited Session history does not mean this execution has submitted its own input.
-    const entryMode =
-      pendingBatch.length > 0 ||
-      !parsePiTranscript(
-        `[${saved.messages
-          .slice(initialChild?.work?.messageStart ?? 0)
-          .map((ref) => resources.readArtifact(task.projectId, ref))
-          .join('')
-          .split('\n')
-          .filter(Boolean)
-          .join(',')}]`,
-      ).some((message) => message.role === 'user')
-        ? 'prompt'
-        : 'continue'
-    const batch =
-      !childId && resources.conversations
-        ? await claimConversationStep({ conversations: resources.conversations, readTask: resources.readTask, revision: resources.revision, verifyChatInput: resources.verifyChatInput }, rootState())
-        : []
-    const primary = !childId
-      ? resources.conversations
-          ?.find(task.taskId)
-          ?.turns.find(
-            (input) =>
-              input.taskId === task.taskId &&
-              input.step?.taskId === task.taskId &&
-              input.step.version === task.version &&
-              input.step.attempt <= task.attempt &&
-              input.consumedAt === undefined &&
-              ['processing', 'claimed'].includes(input.status),
-          )
-      : undefined
-    const inputs = primary?.target === 'next-turn' ? [...batch, primary] : primary ? [primary, ...batch].sort((a, b) => a.queueOrder - b.queueOrder) : batch
-    const savedContext = agent.context.map((ref): string => resources.readArtifact(task.projectId, ref)).join('')
-    const messages = parsePiTranscript(savedContext)
-    const restoredInbox = new Map(messages.flatMap((message) => (message.role === 'user' && 'inboxId' in message && typeof message.inboxId === 'string' ? [[message.inboxId, message] as const] : [])))
-    const checked = inputs.map((input) => {
-      if (!resources.buildChatContext) throw new Error('Inbox content builder unavailable')
-      return {
-        id: input.id,
-        text: input.text,
-        timestamp: input.createdAt,
-        message: JSON.stringify(restoredInbox.get(input.id) ?? inboxPiMessage({ ...resources, buildChatContext: resources.buildChatContext }, rootState(), input)),
-      }
-    })
-    const incoming = checked.filter((input) => !restoredInbox.has(input.id))
-    const incomingInputIds = inputs.flatMap((input) =>
-      input.chatInputId && resources.buildChatContext ? resources.buildChatContext(task.projectId, input.chatInputId, agent.mode, agent.model).inputIds : [],
-    )
-    if (incomingInputIds.length && !permissions().file) throw new Error('Original task has no file authority')
-    if (incomingInputIds.length) {
-      for (const id of incomingInputIds) if (!allowedInputs.includes(id)) allowedInputs.push(id)
+    const inputs = await requests.prepareLoadInputs()
+    if (inputs.inputIds.length) {
+      for (const id of inputs.inputIds) if (!allowedInputs.includes(id)) allowedInputs.push(id)
       await save((value) => ({ ...value, agent: { ...value.agent, inputIds: [...allowedInputs], inputs: captureInputs(value, resources.projectSnapshot(task.projectId), allowedInputs) } }))
     }
-    requests.steer(checked)
-    const context = entryMode === 'continue' && incoming.length ? JSON.stringify([...messages, ...incoming.flatMap((input) => parsePiTranscript(`[${input.message}]`))]) : savedContext
-    if (context !== savedContext)
-      await save((value) => ({ ...value, agent: { ...value.agent, context: segments(context), checkpointMessages: value.messages.length, contextVersion: value.agent.contextVersion + 1 } }))
-    const prompt = pendingBatch.length
-      ? [...(childId ? [resources.readArtifact(task.projectId, agent.prompt)] : []), ...pendingBatch.map(inputText)].join('\n\n')
-      : resources.readArtifact(task.projectId, agent.prompt)
+    if (inputs.contextChanged)
+      await save((value) => ({ ...value, agent: { ...value.agent, context: segments(inputs.context), checkpointMessages: value.messages.length, contextVersion: value.agent.contextVersion + 1 } }))
     const files = resources
       .projectSnapshot(task.projectId)!
       .files.filter((row): boolean => row.readable && !row.mediaType && allowedInputs.includes(row.id))
       .map(({ id, name }) => ({ id, name }))
     return reply(
       JSON.stringify({
-        context,
-        entryMode,
-        ...(entryMode === 'prompt' && incoming.length
-          ? {
-              promptMessages: JSON.stringify([
-                ...incoming.flatMap((input) => parsePiTranscript(`[${input.message}]`)),
-                ...(!primary ? [{ role: 'user', content: prompt, timestamp: Date.now() }] : []),
-              ]),
-            }
-          : {}),
-        prompt: saved.browser?.status === 'active' ? `${prompt}\nbrowser_resumed: observe current page; discard every previous plan.` : prompt,
+        context: inputs.context,
+        entryMode: inputs.entryMode,
+        ...(inputs.promptMessages ? { promptMessages: inputs.promptMessages } : {}),
+        prompt: saved.browser?.status === 'active' ? `${inputs.prompt}\nbrowser_resumed: observe current page; discard every previous plan.` : inputs.prompt,
         files,
         ...(permissions().file && resources.workspace?.cwd(task.projectId, task.taskId, sessionId) ? { cwd: resources.workspace.cwd(task.projectId, task.taskId, sessionId) } : {}),
         ...(agent.mode === 'real' && resources.models
@@ -599,92 +494,13 @@ export const createPiBroker = ({
 
   const commitMessage = async (operation: Extract<PiOperation, { kind: 'message' }>): Promise<PiResponse> => {
     if (operation.requestId && Buffer.byteLength(operation.text) > 16000000) {
-      await save(
-        (value): PiActorState => ({
-          ...value,
-          phase: 'requires_review',
-          reservations: value.reservations?.map((row) => (row.requestId === operation.requestId ? { ...row, status: 'failed', outcome: 'length' } : row)),
-          agent: { ...value.agent!, status: 'stopped', notice: '模型输出超过硬上限；保留请求记录，停止后续工具。' },
-        }),
-        { type: 'step/end', stepId: state().agent.execution?.stepId, attemptId: operation.requestId, outcome: 'length' },
-      )
+      await requests.rejectOutput(operation.requestId)
       await endTurn('length')
       throw new Error('Model output limit exceeded')
     }
-    const usage = readReportedUsage(operation.text)
     const message = parsePiTranscript(`[${operation.text}]`)[0]!
     await tools.beforeMessage(message)
-    const committed =
-      committedPiTranscript([message]).length > 0 &&
-      !(signal.aborted && message.role === 'assistant') &&
-      (message.role !== 'toolResult' || pendingPiCalls(transcript(state())).some((call) => call.id === message.toolCallId && call.name === message.toolName))
-    const outcome: TurnOutcome =
-      signal.aborted || (message.role === 'assistant' && message.stopReason === 'aborted')
-        ? cancellationOutcome()
-        : message.role === 'assistant' && message.stopReason === 'length'
-          ? 'length'
-          : operation.failed
-            ? 'error'
-            : !committed
-              ? 'empty'
-              : 'completed'
-    const finalText =
-      !operation.failed && operation.requestId && message.role === 'assistant' && message.stopReason === 'stop'
-        ? message.content
-            .flatMap((part): string[] => (part.type === 'text' ? [part.text] : []))
-            .join('\n')
-            .trim()
-        : undefined
-    const response = finalText ? blob(finalText) : undefined
-    const refs = committed ? segments(operation.text + '\n') : []
-    const responseRecord = operation.requestId ? blob(operation.text) : undefined
-    const messageId = `${message.role === 'assistant' ? 'assistant' : 'message'}-${createHash('sha256').update(operation.text).digest('hex').slice(0, 32)}`
-    const previousReservation = state().reservations?.find((row) => row.requestId === operation.requestId && row.actorId === actorId)
-    const inputSource = message.role === 'user' && 'inboxId' in message ? resources.conversations?.find(task.taskId)?.turns.find((input) => input.id === message.inboxId)?.source : undefined
-    await save(
-      (saved): PiActorState => {
-        const reservation = saved.reservations?.find((row): boolean => row.requestId === operation.requestId && row.actorId === actorId)
-        const final = reservation?.status === 'reserved' && operation.outputTokens !== undefined
-        const tokens = operation.outputTokens ?? 0
-        return {
-          ...saved,
-          usage: { requests: saved.usage.requests, outputTokens: saved.usage.outputTokens + (final ? tokens : 0) },
-          reservations: saved.reservations?.map((row) =>
-            row === reservation && final
-              ? {
-                  ...row,
-                  ...(committed ? { messageId } : {}),
-                  ...(row.timing ? { timing: { ...row.timing, endedAt: Date.now() } } : {}),
-                  ...(usage ? { usage } : {}),
-                  response: responseRecord,
-                  outcome,
-                  status: committed ? ('completed' as const) : ('failed' as const),
-                }
-              : row,
-          ),
-          messages: [...saved.messages, ...refs],
-          agent: response && final && committed ? { ...saved.agent, draft: response } : saved.agent,
-        }
-      },
-      !committed && previousReservation?.status === 'failed'
-        ? undefined
-        : {
-            type: committed ? 'message/committed' : 'attempt/end',
-            stepId: state().agent.execution?.stepId,
-            attemptId: operation.requestId,
-            outcome: operation.requestId ? outcome : undefined,
-            messageId: committed ? messageId : undefined,
-            role: message.role,
-            source:
-              message.role === 'assistant'
-                ? 'model'
-                : message.role === 'toolResult'
-                  ? 'tool'
-                  : message.role === 'user' && (!inputSource || inputSource.kind === 'user' || inputSource.kind === 'user-question-reply')
-                    ? 'user'
-                    : 'runtime',
-          },
-    )
+    const committed = await requests.commitMessage(operation, message)
     if (committed && message.role === 'assistant') await tools.acceptAssistant(message)
     return { ...reply('Saved'), committed }
   }
@@ -702,61 +518,11 @@ export const createPiBroker = ({
   const settleBoundary = async (operation: Extract<PiOperation, { kind: 'turn' | 'settle' }>): Promise<PiResponse> => {
     const entered: NonNullable<PiReply['steering']> = []
     const enteredInputIds: string[] = []
-    if (operation.kind === 'turn' && !concluded && !operation.failed && !signal.aborted && !childId && resources.conversations) {
-      const conversation = resources.conversations.find(task.taskId)
-      if (conversation?.turns.some((input) => input.target === 'next-step' && !input.taskId && (input.status === 'waiting' || (input.status === 'claimed' && input.consumedAt === undefined)))) {
-        try {
-          await gate(true)
-        } catch {
-          return await blocked()
-        }
-        const batch = await claimConversationStep(
-          { conversations: resources.conversations, readTask: resources.readTask, revision: resources.revision, verifyChatInput: resources.verifyChatInput },
-          rootState(),
-        )
-        const messages = transcript(state())
-        for (const input of batch) {
-          if (!resources.buildChatContext) throw new Error('Inbox content builder unavailable')
-          const chat = input.chatInputId ? resources.buildChatContext(task.projectId, input.chatInputId, state().agent.mode, state().agent.model) : undefined
-          if (chat?.inputIds.length && !permissions().file) throw new Error('Original task has no file authority')
-          enteredInputIds.push(...(chat?.inputIds ?? []))
-          const existing = messages.find((message) => message.role === 'user' && 'inboxId' in message && message.inboxId === input.id)
-          const checked = {
-            id: input.id,
-            text: input.text,
-            timestamp: input.createdAt,
-            message: JSON.stringify(existing ?? inboxPiMessage({ ...resources, buildChatContext: resources.buildChatContext }, rootState(), input)),
-          }
-          requests.steer([checked])
-          if (!existing) entered.push(checked)
-        }
-      }
-    }
     if (operation.kind === 'turn' && !operation.failed && !signal.aborted) {
-      for (const ref of state()
-        .agent.pendingInputs.filter(
-          (ref) =>
-            !requests.hasLoadedInput(ref.id) &&
-            (!childId ||
-              rootState()
-                .children.find((child) => child.id === childId)
-                ?.work?.inputs?.find((input) => input.content.id === ref.id)?.delivery !== 'queue'),
-        )
-        .slice(0, Math.max(0, 200 - entered.length))) {
-        const input = childId
-          ? rootState()
-              .children.find((child) => child.id === childId)
-              ?.work?.inputs?.find((input) => input.content.id === ref.id)
-          : undefined
-        const timestamp = Date.now()
-        entered.push({
-          id: ref.id,
-          text: resources.readArtifact(task.projectId, ref),
-          timestamp,
-          ...(input?.settlement ? { message: JSON.stringify({ role: 'user', content: inputText(ref), timestamp, steeringId: ref.id }) } : {}),
-        })
-        requests.includeInput(ref.id)
-      }
+      const inputs = await requests.prepareStepInputs(!concluded)
+      if (inputs.kind === 'blocked') return inputs.reply
+      entered.push(...inputs.steering)
+      enteredInputIds.push(...inputs.inputIds)
     }
     let verificationFailed = false
     if (operation.kind === 'settle' && state().agent!.draft) {
@@ -770,16 +536,7 @@ export const createPiBroker = ({
       }
     }
     if (operation.kind === 'turn') {
-      const outcome: TurnOutcome =
-        signal.aborted || operation.stopReason === 'aborted'
-          ? cancellationOutcome()
-          : operation.stopReason === 'length'
-            ? 'length'
-            : operation.failed
-              ? 'error'
-              : operation.noProgress && !state().agent.draft
-                ? 'empty'
-                : 'completed'
+      const outcome = boundaryTurnOutcome(operation, signal.aborted, cancellationOutcome(), !!state().agent.draft)
       await record({ type: 'step/end', stepId: state().agent.execution?.stepId, outcome })
     }
     const context = operation.kind === 'turn' ? segments(JSON.stringify(committedPiTranscript(transcript(state())))) : null
@@ -787,7 +544,7 @@ export const createPiBroker = ({
       if (operation.kind === 'settle' && value.agent.pendingInputs.length && value.phase === 'running') return { ...value, agent: { ...value.agent, status: 'idle', draft: null } }
       const ownChildren = value.children.filter((child) => child.work?.parentId === actorId && (!childId || child.work.parentAttempt === actorAttempt) && (childId || !child.work.subagent))
       const waitingForChildren =
-        ownChildren.some((child) => !['completed', 'cancelled', 'requires_review'].includes(child.phase) && !(child.work?.subagent && child.phase === 'paused')) ||
+        ownChildren.some((child) => !taskTerminal(child.phase) && !(child.work?.subagent && child.phase === 'paused')) ||
         (!!initialChild?.work?.subagent && activations.awaitingChildren(value, actorId)) ||
         value.delegation?.batches.some((batch) => batch.children.length > 0 && !batch.join)
       if ((operation.kind === 'settle' || (operation.kind === 'turn' && operation.noProgress)) && !operation.failed && !signal.aborted && waitingForChildren)
@@ -797,7 +554,6 @@ export const createPiBroker = ({
           agent: { ...value.agent, status: 'waiting_children', ...(context ? { context, checkpointMessages: value.messages.length, contextVersion: value.agent.contextVersion + 1 } : {}) },
           runs: value.runs?.map((run) => (run.runId === runId ? { ...run, endedAt: Date.now(), status: 'waiting_children' } : run)),
         }
-      const unfinished = value.phase === 'running' && (value.agent!.status !== 'waiting_children' || !waitingForChildren)
       if (operation.kind === 'settle' && value.agent!.draft && !verificationFailed) {
         try {
           verifyHistory(rootState())
@@ -806,9 +562,13 @@ export const createPiBroker = ({
           verificationFailed = true
         }
       }
-      const completed = operation.kind === 'settle' && (!!value.agent!.draft || concluded) && !operation.failed && !verificationFailed && !signal.aborted
-      const failed =
-        verificationFailed || operation.failed || (operation.kind === 'turn' && operation.noProgress && !entered.length && !value.agent!.draft) || (operation.kind === 'settle' && !completed)
+      const boundary = boundarySettlement(value, operation, {
+        concluded,
+        verificationFailed,
+        aborted: signal.aborted,
+        entered: entered.length > 0,
+        waitingForChildren,
+      })
       return {
         ...value,
         runs:
@@ -818,22 +578,16 @@ export const createPiBroker = ({
                   ? {
                       ...run,
                       endedAt: Date.now(),
-                      status: completed
-                        ? 'completed'
-                        : ['waiting_children', 'waiting_input', 'waiting_human'].includes(value.agent!.status)
-                          ? value.agent!.status
-                          : failed
-                            ? 'error'
-                            : value.agent!.status,
+                      status: boundary.runStatus,
                     }
                   : run,
               )
             : value.runs,
-        phase: unfinished && completed ? 'completed' : unfinished && failed ? 'requires_review' : value.phase,
+        phase: boundary.phase,
         agent: {
           ...value.agent!,
-          ...(operation.kind === 'settle' && (completed || failed) && !['waiting_input', 'waiting_human'].includes(value.agent.status) ? { status: 'idle' as const } : {}),
-          ...(entered.length ? { draft: null, status: 'running' as const } : {}),
+          status: boundary.status,
+          ...(entered.length ? { draft: null } : {}),
           ...(enteredInputIds.length
             ? {
                 inputIds: [...new Set([...allowedInputs, ...enteredInputIds])],
@@ -845,14 +599,14 @@ export const createPiBroker = ({
             ? {
                 completion: {
                   modelEnded: true,
-                  subtasksTerminal: value.children.every((child): boolean => ['completed', 'cancelled', 'requires_review'].includes(child.phase)),
-                  verified: completed,
+                  subtasksTerminal: value.children.every((child): boolean => taskTerminal(child.phase)),
+                  verified: boundary.completed,
                   delivery: 'unconfirmed' as const,
                 },
               }
             : {}),
           notice:
-            unfinished && failed
+            boundary.unfinished && boundary.failed
               ? operation.failed && value.agent!.mode === 'real'
                 ? value.agent.notice || value.agent.compaction?.error || '模型调用失败，请检查模型、Key 或网络后重试。文件与历史仍可使用。'
                 : '本次 Run 未产生有效回复，请检查错误或补充任务要求；不会把 agent_end 当作成功。'
@@ -885,7 +639,7 @@ export const createPiBroker = ({
       const cancelled = signal.aborted || tools.active() || requests.recovering() || force
       closing.abort()
       requests.stopObserving()
-      if (!childId && resources.conversations && (cancelled || userQuestions(resources).waiting(sessionId))) await userQuestions(resources).cancel(sessionId, cancelled ? 'cancelled' : 'unavailable')
+      if (!childId && (cancelled || userQuestions(resources).waiting(sessionId))) await userQuestions(resources).cancel(sessionId, cancelled ? 'cancelled' : 'unavailable')
       await tools.drain()
       if (cancelled) await resources.ptc?.invalidate({ sessionId })
       await requests.drain()
@@ -925,5 +679,28 @@ export const createPiBroker = ({
         throw error
       }
     },
+  }
+}
+
+const boundaryTurnOutcome = (operation: Extract<PiOperation, { kind: 'turn' }>, aborted: boolean, cancellation: TurnOutcome, hasDraft: boolean): TurnOutcome =>
+  aborted || operation.stopReason === 'aborted' ? cancellation : operation.stopReason === 'length' ? 'length' : operation.failed ? 'error' : operation.noProgress && !hasDraft ? 'empty' : 'completed'
+
+/** Derive publication state only after the caller has reverified the current commit candidate. */
+const boundarySettlement = (
+  value: PiActorState,
+  operation: Extract<PiOperation, { kind: 'turn' | 'settle' }>,
+  context: { concluded: boolean; verificationFailed: boolean; aborted: boolean; entered: boolean; waitingForChildren: boolean | undefined },
+): { completed: boolean; failed: boolean; unfinished: boolean; phase: PiActorState['phase']; status: PiActorState['agent']['status']; runStatus: string } => {
+  const unfinished = value.phase === 'running' && (value.agent.status !== 'waiting_children' || !context.waitingForChildren)
+  const completed = operation.kind === 'settle' && (!!value.agent.draft || context.concluded) && !operation.failed && !context.verificationFailed && !context.aborted
+  const failed =
+    context.verificationFailed || operation.failed || (operation.kind === 'turn' && operation.noProgress && !context.entered && !value.agent.draft) || (operation.kind === 'settle' && !completed)
+  return {
+    completed,
+    failed,
+    unfinished,
+    phase: unfinished && completed ? 'completed' : unfinished && failed ? 'requires_review' : value.phase,
+    status: context.entered ? 'running' : operation.kind === 'settle' && (completed || failed) && !['waiting_input', 'waiting_human'].includes(value.agent.status) ? 'idle' : value.agent.status,
+    runStatus: completed ? 'completed' : ['waiting_children', 'waiting_input', 'waiting_human'].includes(value.agent.status) ? value.agent.status : failed ? 'error' : value.agent.status,
   }
 }

@@ -1,12 +1,13 @@
+import type { WorkspaceChangedFile, WorkspaceChangesSummary, WorkspaceFileDiff } from '@workspace/shared'
 import { createHash } from 'node:crypto'
 import { lstat, mkdtemp, open, readFile, readlink, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join, relative, resolve, sep } from 'node:path'
-import type { WorkspaceChangesSummary, WorkspaceChangedFile, WorkspaceFileDiff } from '@workspace/shared'
-import type { ProfileResources } from '../../app/profile-services.ts'
+import type { ProfileResources } from '../../app/profile-resources.ts'
 import type { RequestLifecycleContext } from '../../execution/agent/pi-lifecycle.ts'
-import { canonicalWorkspacePath, containsWorkspacePath, missingFile } from './workspace-fs.ts'
+import { containsPath } from '../../storage/path-containment.ts'
 import { changeFileBytes, openWorkspaceChangesGit, type ChangeBlob, type ChangeTree, type WorkspaceChangesGit } from './workspace-changes-git.ts'
+import { canonicalWorkspacePath, missingFile } from './workspace-fs.ts'
 
 type Capture = { kind: 'absent' } | { kind: 'file'; file: string; bytes: number; binary: boolean } | { kind: 'oversized'; bytes: number } | { kind: 'unavailable'; reason: string }
 type Side = Capture | { kind: 'git'; blob: ChangeBlob; git: WorkspaceChangesGit }
@@ -166,8 +167,8 @@ export const createWorkspaceChanges = (resources: ProfileResources): WorkspaceCh
         let tree: ChangeTree | undefined
         let ignored = new Set<string>()
         const display = (path: string): string => {
-          if (turn.cwd && (containsWorkspacePath(turn.cwd, path) || (turn.baseline && containsWorkspacePath(turn.baseline.git.root, path)))) return relative(turn.cwd, path).split(sep).join('/')
-          return containsWorkspacePath(homedir(), path) ? `~/${relative(homedir(), path).split(sep).join('/')}` : path
+          if (turn.cwd && (containsPath(turn.cwd, path) || (turn.baseline && containsPath(turn.baseline.git.root, path)))) return relative(turn.cwd, path).split(sep).join('/')
+          return containsPath(homedir(), path) ? `~/${relative(homedir(), path).split(sep).join('/')}` : path
         }
         const add = (path: string, before: Side, after: Side, added: number, deleted: number, reason?: string, git?: Comparison['git']): void => {
           listed.set(path, {
@@ -197,7 +198,7 @@ export const createWorkspaceChanges = (resources: ProfileResources): WorkspaceCh
             const links = [...before.links, ...after.links]
             ignored = await git.ignored(
               [...turn.captures.keys()]
-                .filter((path) => !changed.has(path) && containsWorkspacePath(git.root, path) && !links.some((link) => containsWorkspacePath(resolve(git.root, link), path)))
+                .filter((path) => !changed.has(path) && containsPath(git.root, path) && !links.some((link) => containsPath(resolve(git.root, link), path)))
                 .map((path) => relative(git.root, path).split(sep).join('/')),
             )
             changes.forEach((change): void => {
@@ -226,9 +227,9 @@ export const createWorkspaceChanges = (resources: ProfileResources): WorkspaceCh
         for (const [path, captured] of turn.captures) {
           if (listed.has(path)) continue
           // Unchanged Git-covered paths are authoritative too; a tool capture may start after a Shell edit.
-          if (coverage === 'git' && root && containsWorkspacePath(root, path) && !ignored.has(relative(root, path).split(sep).join('/'))) continue
-          if (turn.baseline && root && [...turn.baseline.tree.links, ...(tree?.links ?? [])].some((link) => containsWorkspacePath(resolve(root, link), path))) continue
-          if (root && !containsWorkspacePath(root, path) && temporaryRoots.some((temporary) => containsWorkspacePath(temporary, path))) continue
+          if (coverage === 'git' && root && containsPath(root, path) && !ignored.has(relative(root, path).split(sep).join('/'))) continue
+          if (turn.baseline && root && [...turn.baseline.tree.links, ...(tree?.links ?? [])].some((link) => containsPath(resolve(root, link), path))) continue
+          if (root && !containsPath(root, path) && temporaryRoots.some((temporary) => containsPath(temporary, path))) continue
           const before = await captured,
             after = await capture(turn, path)
           if ((before.kind === 'absent' && after.kind === 'absent') || (before.kind === 'file' && after.kind === 'file' && before.file === after.file)) continue
