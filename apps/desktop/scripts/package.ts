@@ -13,10 +13,13 @@ import { preparePrimaryRuntime } from './prepare-primary-runtime.ts'
 import { stageBrowser } from './stage-browser.ts'
 
 const reportFailure = (error: unknown): void => {
-  const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
-  console.error(error)
-  console.log(`::error::${message.replaceAll(/\s+/gu, ' ').slice(0, 1500)}`)
-  process.exit(1)
+  const record = error as { name?: unknown; message?: unknown; stderr?: unknown; stdout?: unknown }
+  const detail = [record.stderr, record.stdout, record.message]
+    .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+    .join(' | ')
+    .replaceAll(/\s+/gu, ' ')
+    .slice(-800)
+  process.stdout.write(`::error::${String(record.name ?? 'Error')}: ${detail}\n`, () => process.exit(1))
 }
 process.on('uncaughtException', reportFailure)
 process.on('unhandledRejection', reportFailure)
