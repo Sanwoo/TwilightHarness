@@ -18,14 +18,12 @@ import { auditPackagedImages } from './audit-packaged-images.ts'
 import { auditPackagedPty } from './audit-packaged-pty.ts'
 import { auditPackagedSearch } from './audit-packaged-search.ts'
 import { packagedTarget } from './packaged-target.ts'
+import { packagingPlatform } from './packaging-target.ts'
 
 /** Fail packaging if production entries, dependency pins, renderer isolation or excluded resources drift. */
 export const auditPackage = async (root: string): Promise<void> => {
   const native = packagedTarget(process.platform, process.arch)
-  const resources =
-    process.platform === 'darwin'
-      ? join(root, `release/mac${process.arch === 'arm64' ? '-arm64' : ''}/Twilight Harness.app/Contents/Resources`)
-      : join(root, `release/${process.platform === 'win32' ? `win${process.arch === 'arm64' ? '-arm64' : ''}` : `linux${process.arch === 'x64' ? '' : `-${process.arch}`}`}-unpacked/resources`)
+  const resources = packagingPlatform(process.platform, process.arch).resourcesPath(root, process.arch)
   const path = join(resources, 'app.asar')
   const archive = (name: string): Buffer => extractFile(path, name.replaceAll('/', sep))
   const files = listPackage(path, { isPack: false }).map((name): string => name.replaceAll('\\', '/').replace(/^\//, ''))
