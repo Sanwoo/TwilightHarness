@@ -184,7 +184,7 @@ process.on('message', (message: unknown): void => {
   }
   if (command.type === 'input') {
     if (!ending && !cancelled) {
-      if (terminal) terminal.write(command.text)
+      if (terminal) terminal.write(process.platform === 'win32' ? command.text.replaceAll(/\r?\n/gu, '\r') : command.text)
       else child?.stdin?.write(command.text)
     }
     return
