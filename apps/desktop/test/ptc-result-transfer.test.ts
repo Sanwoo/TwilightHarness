@@ -55,6 +55,7 @@ const createFixture = (
       })
       const channel = child.stdio.at(7)
       assert.ok(channel instanceof Duplex)
+      channel.on('error', () => {})
       let stderr = ''
       child.stderr!.on('data', (chunk: Buffer): void => {
         stderr += chunk.toString()
