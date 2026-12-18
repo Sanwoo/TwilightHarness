@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { access, readFile, readdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { browserExecutable } from '../src/capabilities/browser/browser-binary.ts'
 import { verifyRuntimePayload } from '../src/platform/primary-runtime/payload.ts'
 import { trustedSkillManifest } from '../src/extensions/skills/trusted-skill-manifest.ts'
@@ -27,6 +27,7 @@ export const auditPackage = async (root: string): Promise<void> => {
       ? join(root, `release/mac${process.arch === 'arm64' ? '-arm64' : ''}/Twilight Harness.app/Contents/Resources`)
       : join(root, `release/${process.platform === 'win32' ? `win${process.arch === 'arm64' ? '-arm64' : ''}` : `linux${process.arch === 'x64' ? '' : `-${process.arch}`}`}-unpacked/resources`)
   const path = join(resources, 'app.asar')
+  const archive = (name: string): Buffer => extractFile(path, name.replaceAll('/', sep))
   const files = listPackage(path, { isPack: false }).map((name): string => name.replaceAll('\\', '/').replace(/^\//, ''))
   for (const required of [
     'dist/main.js',
@@ -47,8 +48,8 @@ export const auditPackage = async (root: string): Promise<void> => {
   ])
     assert.ok(files.includes(required), `Missing production resource: ${required}`)
   for (const name of await readdir(join(root, 'apps/desktop/public')))
-    assert.deepEqual(extractFile(path, `dist/public/${name}`), await readFile(join(root, 'apps/desktop/public', name)), `Packaged icon changed: ${name}`)
-  assert.deepEqual(extractFile(path, 'renderer/icon.png'), await readFile(join(root, 'apps/renderer/public/icon.png')), 'Renderer icon differs from source')
+    assert.deepEqual(archive(`dist/public/${name}`), await readFile(join(root, 'apps/desktop/public', name)), `Packaged icon changed: ${name}`)
+  assert.deepEqual(archive('renderer/icon.png'), await readFile(join(root, 'apps/renderer/public/icon.png')), 'Renderer icon differs from source')
   createTrustedSkills(join(resources, 'app.asar.unpacked/dist/trusted-skills'), [...trustedSkillManifest]).summaries('main')
   await auditExecutionResources(files, join(resources, 'app.asar.unpacked'))
   assert.ok(
@@ -91,7 +92,7 @@ export const auditPackage = async (root: string): Promise<void> => {
   )
   const unpacked = join(resources, 'app.asar.unpacked')
   for (const name of ['@vscode/ripgrep', native.ripgrepPackage]) {
-    const pkg = JSON.parse(extractFile(path, `node_modules/${name}/package.json`).toString()) as { version: string }
+    const pkg = JSON.parse(archive(`node_modules/${name}/package.json`).toString()) as { version: string }
     assert.equal(pkg.version, '1.18.0', `Unexpected search engine pin: ${name}`)
   }
   assert.ok(
@@ -116,7 +117,7 @@ export const auditPackage = async (root: string): Promise<void> => {
       createHash('sha256')
         .update(await readFile(join(unpacked, 'dist/native/manifest.json')))
         .digest('hex'),
-      extractFile(path, 'dist/native.sha256').toString().trim(),
+      archive('dist/native.sha256').toString().trim(),
     )
     await access(binary, constants.X_OK)
     assert.equal(manifest.protocol, 1)
@@ -137,7 +138,7 @@ export const auditPackage = async (root: string): Promise<void> => {
   } else assert.ok(!nativeAssets.some((asset) => files.includes(asset)), 'Native macOS helper packaged on unsupported platform')
   const speechNative = native.speechPackage
   for (const name of ['sherpa-onnx-node', speechNative]) {
-    const pkg = JSON.parse(extractFile(path, `node_modules/${name}/package.json`).toString()) as { version: string }
+    const pkg = JSON.parse(archive(`node_modules/${name}/package.json`).toString()) as { version: string }
     assert.equal(pkg.version, '1.13.8', `Unexpected speech engine pin: ${name}`)
   }
   assert.ok(
@@ -152,7 +153,7 @@ export const auditPackage = async (root: string): Promise<void> => {
   )
   const imagePackages = native.imagePackages
   for (const [name, version] of imagePackages) {
-    const pkg = JSON.parse(extractFile(path, `node_modules/${name}/package.json`).toString()) as { version: string }
+    const pkg = JSON.parse(archive(`node_modules/${name}/package.json`).toString()) as { version: string }
     assert.equal(pkg.version, version, `Unexpected image engine pin: ${name}`)
   }
   assert.ok(
@@ -184,12 +185,11 @@ export const auditPackage = async (root: string): Promise<void> => {
   await assert.rejects(access(join(pty, 'third_party')), { code: 'ENOENT' })
   assert.deepEqual(await readdir(join(pty, 'prebuilds')), [native.target], 'Foreign PTY native resource packaged')
   await auditPackagedPty(resources)
-  const preload = extractFile(path, 'dist/preload.cjs').toString()
+  const preload = archive('dist/preload.cjs').toString()
   for (const match of preload.matchAll(/require\(["']([^"']+)["']\)/g)) assert.equal(match[1], 'electron')
   assert.doesNotMatch(preload, /electron-store|node:fs|fs\/promises/)
-  for (const file of files.filter((name): boolean => name.startsWith('renderer/') && name.endsWith('.js')))
-    assert.doesNotMatch(extractFile(path, file).toString(), /electron-store|node:fs|fs\/promises/)
-  const runtimeDigest = extractFile(path, 'dist/primary-runtime.sha256').toString().trim()
+  for (const file of files.filter((name): boolean => name.startsWith('renderer/') && name.endsWith('.js'))) assert.doesNotMatch(archive(file).toString(), /electron-store|node:fs|fs\/promises/)
+  const runtimeDigest = archive('dist/primary-runtime.sha256').toString().trim()
   const runtime = await verifyRuntimePayload(join(resources, 'primary-runtime'), runtimeDigest, process.platform, process.arch)
   const speechCheck = await execa(
     join(resources, 'primary-runtime/dependencies/node/bin', process.platform === 'win32' ? 'node.exe' : 'node'),
@@ -223,7 +223,7 @@ export const auditPackage = async (root: string): Promise<void> => {
   const dependencies: { name: string; version: string; license: unknown }[] = []
   const manifests = [...files.filter((name): boolean => /^node_modules\/(?:@[^/]+\/)?[^/]+\/package.json$/.test(name)), 'node_modules/node-pty/package.json']
   for (const file of manifests) {
-    const pkg = JSON.parse(file === 'node_modules/node-pty/package.json' ? await readFile(join(resources, file), 'utf8') : extractFile(path, file).toString()) as {
+    const pkg = JSON.parse(file === 'node_modules/node-pty/package.json' ? await readFile(join(resources, file), 'utf8') : archive(file).toString()) as {
       name: string
       version: string
       license?: unknown

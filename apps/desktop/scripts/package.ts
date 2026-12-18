@@ -12,15 +12,6 @@ import { packagedTarget } from './packaged-target.ts'
 import { preparePrimaryRuntime } from './prepare-primary-runtime.ts'
 import { stageBrowser } from './stage-browser.ts'
 
-const reportFailure = (error: unknown): void => {
-  const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
-  console.error(error)
-  console.log(`::error::${message.replaceAll(/\s+/gu, ' ').slice(0, 1500)}`)
-  process.exit(1)
-}
-process.on('uncaughtException', reportFailure)
-process.on('unhandledRejection', reportFailure)
-
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const stage = join(root, '.desktop-stage')
 const { version: electronVersion } = createRequire(import.meta.url)('electron/package.json') as { version: string }

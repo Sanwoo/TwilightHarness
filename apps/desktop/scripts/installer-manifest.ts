@@ -13,7 +13,8 @@ const target = async (root: string): Promise<{ version: string; name: string; ma
   const targets: Partial<Record<NodeJS.Platform, readonly [string, string]>> = { darwin: ['mac', 'dmg'], win32: ['win', 'exe'], linux: ['linux', 'AppImage'] }
   const platform = targets[process.platform]
   if (!platform) throw new Error('Unsupported installer platform')
-  return { version, name: `Twilight-Harness-${version}-${platform[0]}-${process.arch}-unsigned.${platform[1]}`, manifest: join(root, `release/delivery-${process.platform}-${process.arch}.json`) }
+  const arch = process.platform === 'linux' && process.arch === 'x64' ? 'x86_64' : process.arch
+  return { version, name: `Twilight-Harness-${version}-${platform[0]}-${arch}-unsigned.${platform[1]}`, manifest: join(root, `release/delivery-${process.platform}-${process.arch}.json`) }
 }
 
 /** Attach the exact freshly built installer digest to the existing generated delivery manifest. */
