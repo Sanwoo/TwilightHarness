@@ -211,12 +211,14 @@ process.on('message', (message: unknown): void => {
       const pty = await import('node-pty')
       if (cancelled) return finish()
       terminal = pty.spawn(command.executable, command.args, { cwd: launch.cwd, env: { ...command.env, TERM: 'xterm-256color' }, cols: 100, rows: 30, name: 'xterm-256color' })
-      rootPid = terminal.pid
       terminal.onData((text) => receive('terminal', text))
       terminal.onExit(({ exitCode, signal }) => {
         rootExit = { exitCode, signal: signal ? String(signal) : null }
         void finish()
       })
+      // Windows ConPTY assigns the terminal pid asynchronously after the agent connects.
+      while (!terminal.pid && !cancelled && !rootExit) await timers.setTimeout(10)
+      rootPid = terminal.pid || undefined
     } else {
       child = spawn(command.executable, command.args, {
         cwd: launch.cwd,
