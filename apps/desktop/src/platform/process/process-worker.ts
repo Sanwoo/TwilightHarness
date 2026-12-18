@@ -221,6 +221,8 @@ process.on('message', (message: unknown): void => {
       // Windows ConPTY assigns the terminal pid asynchronously after the agent connects.
       while (!terminal.pid && !cancelled && !rootExit) await timers.setTimeout(10)
       rootPid = terminal.pid || undefined
+      // node-pty defers Windows writes until first output; flush writes once the ConPTY pipe is ready.
+      if (process.platform === 'win32' && rootPid) (terminal as unknown as { _isReady?: boolean })._isReady = true
     } else {
       child = spawn(command.executable, command.args, {
         cwd: launch.cwd,
