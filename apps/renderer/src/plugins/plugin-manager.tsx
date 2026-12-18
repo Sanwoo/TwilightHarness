@@ -6,6 +6,7 @@ import { Button } from '@workspace/ui/components/button'
 import { Input } from '@workspace/ui/components/input'
 import type { PluginAction, PluginInspection, PluginManagerView, PluginReceipt, PluginRecord } from '@workspace/shared'
 import { useLocalView } from '../app/local-state.ts'
+import { ipcErrorMessage } from '../app/ipc-error.ts'
 
 const sourceDrafts = createSessionDraft<{ source: string }>()
 
@@ -63,7 +64,7 @@ export const PluginManagerPanel = (): ReactElement => {
       setView(await window.harness.getPluginManager({ scopeId, generation }))
       setReadError(null)
     } catch (error: unknown) {
-      setError(error instanceof Error ? error.message : '插件操作未确认，请查看操作记录后再重试')
+      setError(ipcErrorMessage(error, '插件操作未确认，请查看操作记录后再重试'))
     } finally {
       setBusy(null)
     }

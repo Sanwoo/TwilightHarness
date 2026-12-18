@@ -10,6 +10,8 @@ import { committedPiTranscript, pendingPiCalls, piTranscriptSegments, restorePiT
 import { materializePiTailResults, planPiTailRepair } from '../execution/agent/pi-tail-plan.ts'
 import { verifyPiInputs } from '../execution/agent/pi-verifier.ts'
 import { verifyConversationHistory } from '../execution/control/conversation-execution.ts'
+import { transcriptHasImages } from '../execution/agent/context-compaction.ts'
+import { LocalOperationError } from '../storage/local-error.ts'
 import { ForkSeedSchema, readHistoryPin } from './history-pin.ts'
 import { readForkPrefix } from './session-fork-prefix.ts'
 
@@ -66,7 +68,8 @@ export const createForkTask = async (
     children: [],
     tools: [],
     messages: [],
-    authorization: { ...project.permissions, modelSend: agent.mode === 'real' && agent.confirmModelSend },
+    // Main-owned confirmation authorizes real-model sends before creation; keep the captured authority least-privileged.
+    authorization: { ...project.permissions, modelSend: agent.mode === 'real' && project.permissions.modelSend },
     usage: { requests: 0, outputTokens: 0 },
     control: { project_version: projectVersion, question_id: null, in_flight: false, receipts: [] },
   }
@@ -74,6 +77,11 @@ export const createForkTask = async (
   verifyPiInputs(resources.registry, source, source.agent!, project)
   const messages = committedPiTranscript(restorePiTranscript(source.agent!, source.messages, (ref) => resources.readArtifact(projectId, ref))).filter((message) => message.role !== 'system')
   if (pendingPiCalls(messages).length) throw new Error('分支工具历史尚未闭合。')
+  if (agent.mode === 'real') {
+    const selection = agent.model ?? resources.models.view().selection
+    if (selection && !resources.models.resolve(selection).model.input.includes('image') && transcriptHasImages(resources, projectPiActor(source, { kind: 'main' })))
+      throw new LocalOperationError('MODEL_IMAGE_UNSUPPORTED: 当前上下文包含图片，请选择支持图片的模型。')
+  }
   const contextText = JSON.stringify(messages)
   if (Buffer.byteLength(contextText) > 128000) throw new Error('分支历史超过上下文额度。')
   const context = piTranscriptSegments(contextText, (text) => resources.writeArtifact({ ...resources.scope, projectId }, Buffer.from(text)))

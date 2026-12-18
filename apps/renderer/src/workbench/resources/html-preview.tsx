@@ -2,9 +2,10 @@ import type { HtmlPreviewAsset, Resource, ResourceContent, ResourceScope } from 
 import { previewLimits, previewRelativePath, resourceKey } from '@workspace/shared/resources'
 import { Button } from '@workspace/ui/components/button'
 import { Checkbox } from '@workspace/ui/components/checkbox'
-import { useEffect, useEffectEvent, useId, useRef, useState, type ReactElement } from 'react'
-import { startResourceRead } from './resource-read.ts'
-import { resourceFailureMessage } from './resource-state.ts'
+import { useEffect, useId, useRef, useState, type ReactElement } from 'react'
+import { ipcErrorMessage } from '../../app/ipc-error.ts'
+import { cancelHtmlPreview, previewWindowOpenedMessage, type ActiveHtmlPreview } from './preview-window.ts'
+import { PreviewWindowButton, PreviewWindowStatus } from './preview-window.tsx'
 
 type HtmlContent = Extract<ResourceContent, { kind: 'html' }>
 
@@ -33,62 +34,111 @@ const htmlAssets = (source: string, interactive: boolean): HtmlPreviewAsset[] =>
   return assets
 }
 
-/** Main publishes a CSP response at a fresh origin; sandbox never includes allow-same-origin. */
-export const HtmlPreview = ({ scope, resource, content, onSource }: { scope: ResourceScope; resource: Resource; content: HtmlContent; onSource: () => void }): ReactElement => {
+interface HtmlPreviewProps {
+  scope: ResourceScope
+  resource: Resource
+  content: HtmlContent
+  onSource: () => void
+  retainedActive?: ActiveHtmlPreview | null
+  onActiveChange?: (entry: ActiveHtmlPreview | null) => void
+}
+
+/** Authored HTML never mounts inside the privileged workbench document; main opens a separate no-bridge WebContents. */
+export const HtmlPreview = ({ scope, resource, content, onSource, retainedActive, onActiveChange }: HtmlPreviewProps): ReactElement => {
   const interactiveId = useId()
   const [interactive, setInteractive] = useState(false)
-  const [result, setResult] = useState({ key: '', url: '', error: '' })
-  const cancel = useRef<(() => void) | null>(null)
-  const key = JSON.stringify([scope.scopeId, scope.generation, scope.projectId, scope.conversationId, scope.taskId, resourceKey(resource), content.version, interactive])
-  const prepare = useEffectEvent((): (() => void) => {
-    const stop = startResourceRead(scope, {
-      lifetime: 'preview',
-      read: (input) => window.harness!.prepareHtmlPreview({ ...input, resource, version: content.version, interactive, assets: htmlAssets(content.source, interactive) }),
-      onSuccess: ({ url }) => setResult({ key, url, error: '' }),
-      onError: (error) => setResult({ key, url: '', error: resourceFailureMessage(error) }),
-    })
-    cancel.current = stop
-    return stop
-  })
-  useEffect(() => prepare(), [key])
-  const current = result.key === key
+  const [busy, setBusy] = useState(false)
+  const [messageState, setMessageState] = useState<{ lifecycleKey: string; text: string }>({ lifecycleKey: '', text: '' })
+  const active = useRef<ActiveHtmlPreview | null>(retainedActive ?? null)
+  const epoch = useRef(0)
+  const lock = useRef(false)
+  const scopeKey = JSON.stringify(scope)
+  const identity = resourceKey(resource)
+  const version = content.version
+  const lifecycleKey = JSON.stringify([scopeKey, identity, version, interactive])
+  const message = messageState.lifecycleKey === lifecycleKey ? messageState.text : ''
+  const setActive = (entry: ActiveHtmlPreview | null): void => {
+    active.current = entry
+    onActiveChange?.(entry)
+  }
+  const cancelActive = (entry: ActiveHtmlPreview | null): void => {
+    if (!entry) return
+    if (active.current === entry) setActive(null)
+    cancelHtmlPreview(entry)
+  }
+  const releaseLifecycle = (owned: number, cancel: boolean): void => {
+    if (epoch.current === owned) epoch.current++
+    if (cancel) cancelActive(active.current)
+  }
+  useEffect(() => {
+    const owned = ++epoch.current
+    setMessageState((current) => (current.text === '' ? current : { lifecycleKey: '', text: '' })) // eslint-disable-line react-hooks/set-state-in-effect
+    if (!onActiveChange) return (): void => releaseLifecycle(owned, true)
+    const current = active.current
+    if (current && (JSON.stringify(current.scope) !== scopeKey || current.resourceKey !== identity || current.version !== version || current.interactive !== interactive)) cancelActive(current)
+    return (): void => releaseLifecycle(owned, false)
+  }, [scopeKey, identity, version, interactive]) // eslint-disable-line react-hooks/exhaustive-deps
+  const open = async (): Promise<void> => {
+    if (lock.current) return
+    lock.current = true
+    setBusy(true)
+    setMessageState({ lifecycleKey, text: '' })
+    const owned = epoch.current
+    const requestScope = scope
+    try {
+      const current = active.current
+      if (current && current.resourceKey === identity && current.version === version && current.interactive === interactive && current.url) {
+        try {
+          await window.harness!.openPreviewWindow({ url: current.url })
+          if (epoch.current !== owned) return
+          setMessageState({ lifecycleKey, text: previewWindowOpenedMessage })
+          return
+        } catch {
+          if (epoch.current !== owned) return
+          cancelActive(current)
+        }
+      } else if (current) cancelActive(current)
+      const requestId = crypto.randomUUID()
+      const entry: ActiveHtmlPreview = { scope: requestScope, requestId, resourceKey: identity, version, interactive }
+      setActive(entry)
+      const { url } = await window.harness!.prepareHtmlPreview({
+        ...scope,
+        resource,
+        requestId,
+        version: content.version,
+        interactive,
+        assets: htmlAssets(content.source, interactive),
+      })
+      if (epoch.current !== owned) {
+        cancelHtmlPreview(entry)
+        return
+      }
+      entry.url = url
+      await window.harness!.openPreviewWindow({ url })
+      if (epoch.current !== owned) return
+      setMessageState({ lifecycleKey, text: previewWindowOpenedMessage })
+    } catch (error: unknown) {
+      if (epoch.current !== owned) return
+      cancelActive(active.current)
+      setMessageState({ lifecycleKey, text: ipcErrorMessage(error, '预览未打开：请检查授权、文件版本与资产限额后重试。') })
+    } finally {
+      lock.current = false
+      setBusy(false)
+    }
+  }
   return (
     <div className="grid min-w-0 gap-2">
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <label htmlFor={interactiveId} className="flex min-w-0 items-center gap-2">
-          <Checkbox id={interactiveId} checked={interactive} onCheckedChange={(checked): void => setInteractive(checked === true)} />
+          <Checkbox id={interactiveId} checked={interactive} disabled={busy} onCheckedChange={(checked): void => setInteractive(checked === true)} />
           Coding Tools：允许交互预览
         </label>
-        <Button size="sm" variant="ghost" onClick={onSource}>
+        <PreviewWindowButton busy={busy} onOpen={(): void => void open()} />
+        <Button size="sm" variant="ghost" disabled={busy} onClick={onSource}>
           查看源码
         </Button>
-        {!current ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={(): void => {
-              cancel.current?.()
-              setResult({ key, url: '', error: '预览已取消，可重新加载。' })
-            }}
-          >
-            取消预览
-          </Button>
-        ) : null}
       </div>
-      {current && result.error ? (
-        <p role="alert">{result.error}</p>
-      ) : !current ? (
-        <p role="status">正在渲染文档…</p>
-      ) : (
-        <iframe
-          key={result.url}
-          title={`HTML 预览：${content.name}`}
-          className="h-[70vh] w-full rounded border bg-white"
-          src={result.url}
-          sandbox={interactive ? 'allow-scripts' : ''}
-          referrerPolicy="no-referrer"
-        />
-      )}
+      <PreviewWindowStatus className="text-sm">{message || 'HTML 不在主工作台内渲染；预览将在没有 preload 与 window.harness 桥的独立沙箱窗口中打开。'}</PreviewWindowStatus>
     </div>
   )
 }

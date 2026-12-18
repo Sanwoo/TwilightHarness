@@ -162,8 +162,6 @@ export const TaskStateSchema = Type.Object(
     attempt: Revision,
     generation: LocalId,
     phase: taskPhase,
-    // Read compatibility for task journals written before independent child sessions.
-    parentTaskId: Type.Optional(Type.Null()),
     children: Type.Array(ChildStateSchema),
     delegation: Type.Optional(DelegationStateSchema),
     reservations: Type.Optional(
@@ -187,8 +185,6 @@ export const TaskStateSchema = Type.Object(
             actorId: LocalId,
             attempt: Revision,
             context: Type.Array(BlobRefSchema),
-            // Legacy reservation accounting; new records use model.maxTokens and usage.output.
-            tokens: Type.Optional(Revision),
             status: Type.Union([Type.Literal('reserved'), Type.Literal('completed'), Type.Literal('failed')]),
           },
           exact,

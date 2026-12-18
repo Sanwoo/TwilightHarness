@@ -32,6 +32,22 @@ interface CompactionHost {
 export const modelTranscript = (resources: Pick<PiResources, 'readArtifact'>, state: PiActorState): AgentMessage[] =>
   committedPiTranscript(restorePiTranscript(state.agent, state.messages, (ref) => resources.readArtifact(state.projectId, ref)))
 
+export const transcriptHasImages = (resources: Pick<PiResources, 'readArtifact'>, state: PiActorState): boolean =>
+  modelTranscript(resources, state).some(
+    (message) => (message.role === 'user' || message.role === 'toolResult') && Array.isArray(message.content) && message.content.some((part) => part.type === 'image'),
+  )
+
+export interface ConfirmedCompactionRoute {
+  provider: string
+  model: string
+  baseURL: string
+  api: string
+  summary: { provider: string; model: string; baseURL?: string; api?: string }
+}
+
+const matchesConfirmedRoute = (route: Pick<ModelRoute, 'provider' | 'id' | 'baseURL' | 'api'>, expected: { provider: string; model: string; baseURL?: string; api?: string }): boolean =>
+  route.provider === expected.provider && route.id === expected.model && route.baseURL === expected.baseURL && route.api === expected.api
+
 /** Pi's local heuristic counts tool declarations and images; it never uses provider usage as a bill. */
 export const contextTokens = (messages: AgentMessage[]): number => messages.reduce((sum, message) => sum + estimateMessageTokens(message as Message), 0)
 
@@ -61,7 +77,7 @@ const summaryInstruction = `Create a concise checkpoint of the conversation abov
 export const createContextCompactor = (
   host: CompactionHost,
 ): {
-  compact: (context: AgentMessage[], target: ModelRoute, source: CompactionEvent['source'], protectedInputs?: Set<string>) => Promise<AgentMessage[]>
+  compact: (context: AgentMessage[], target: ModelRoute, source: CompactionEvent['source'], protectedInputs?: Set<string>, confirmedRoute?: ConfirmedCompactionRoute) => Promise<AgentMessage[]>
 } => {
   const { resources, state, save, boundary, signal, sessionId, turnId, actorId } = host
   const blob = (text: string): BlobRef => resources.writeArtifact({ ...resources.scope, projectId: state().projectId }, Buffer.from(text))
@@ -69,7 +85,8 @@ export const createContextCompactor = (
   const check = (): void => signal.throwIfAborted()
 
   return {
-    compact: async (input, target, source, protectedInputs = new Set()) => {
+    compact: async (input, target, source, protectedInputs = new Set(), confirmedRoute) => {
+      const pinned = source === 'model-switch' && state().agent.mode === 'real' ? confirmedRoute : undefined
       const beforeTokens = contextTokens(input)
       let event: CompactionEvent = {
         namespace: 'harness.compaction',
@@ -125,7 +142,15 @@ export const createContextCompactor = (
 
       try {
         await boundary()
-        const policy = resolveCompactionPolicy(target)
+        if (pinned) {
+          if (!matchesConfirmedRoute(target, pinned)) throw new LocalOperationError('模型端点已改变，请重新确认。')
+          if (state().agent.mode === 'real' && resources.models) {
+            const live = resources.models.resolve({ provider: target.provider, model: target.id }).model
+            if (!matchesConfirmedRoute(live, pinned)) throw new LocalOperationError('模型端点已改变，请重新确认。')
+          }
+        }
+        const currentTarget = state().agent.mode === 'real' && resources.models ? (pinned ? target : resources.models.resolve({ provider: target.provider, model: target.id }).model) : target
+        const policy = resolveCompactionPolicy(currentTarget)
         if ((source === 'pressure' || source === 'model-switch') && beforeTokens < policy.thresholdTokens) return input
         await save((current) => {
           stable(current)
@@ -179,10 +204,8 @@ export const createContextCompactor = (
 
         if (!forced && contextTokens(messages.filter((message) => message.role === 'system')) >= policy.thresholdTokens)
           throw new LocalOperationError('系统指引和工具声明已超过上下文预算，无法通过历史摘要缩减。')
-        const previous = state().agent.requestModel
-        const origin = resources.models?.resolve(previous ? { provider: previous.provider, model: previous.id } : state().agent.model).model ?? target
-        const summaryTarget = origin.compaction?.summaryTarget ?? { provider: origin.provider, model: origin.id }
-        const maxTokens = origin.compaction?.maxTokens ?? origin.compaction?.headroomTokens ?? 65536
+        const summaryTarget = currentTarget.compaction?.summaryTarget ?? { provider: currentTarget.provider, model: currentTarget.id }
+        const maxTokens = policy.maxTokens
         for (let attempt = 0; attempt <= (forced ? 0 : policy.compactionRetries); attempt++) {
           const end = compactableEnd(messages, forced ? 0 : policy.retainTokens, protectedInputs)
           const start = messages.findIndex((message) => message.role !== 'system')
@@ -193,9 +216,14 @@ export const createContextCompactor = (
           }
           if (contextTokens([...messages.slice(0, start), ...selected.filter((message) => message.role === 'system'), ...messages.slice(end)]) >= policy.thresholdTokens)
             throw new LocalOperationError('上下文压缩无进展：必须保留的系统前缀或完整工具调用单元已超过预算。')
-          if (state().agent.mode !== 'real' || !resources.models) throw new LocalOperationError('摘要需要可用的真实模型路由；模拟模式不能生成可靠摘要。')
-          const route = resources.models.resolve(summaryTarget).model
+          const models = resources.models
+          if (state().agent.mode !== 'real' || !models) throw new LocalOperationError('摘要需要可用的真实模型路由；模拟模式不能生成可靠摘要。')
+          const route = models.resolve(summaryTarget).model
+          if (pinned && !matchesConfirmedRoute(route, pinned.summary)) throw new LocalOperationError('摘要模型配置已改变。')
           const summaryModel = { ...route, maxTokens }
+          const assertSummaryRoute = (): void => {
+            if (canonicalJson(models.resolve(summaryTarget).model) !== canonicalJson(route)) throw new LocalOperationError('摘要模型配置已改变。')
+          }
           const system = getCurrentSystemMessage(messages as Message[])
           const summaryContext = normalizeContext({
             messages: [...(system ? [system] : []), ...selected.filter((message) => message.role !== 'system'), { role: 'user', content: summaryInstruction, timestamp: Date.now() }] as Message[],
@@ -239,7 +267,7 @@ export const createContextCompactor = (
             await boundary()
             const key = await resources.runtimeKey(resources.scope, state().projectId, summaryTarget)
             await boundary()
-            if (canonicalJson(resources.models.resolve(summaryTarget).model) !== canonicalJson(route)) throw new LocalOperationError('摘要模型配置已改变。')
+            assertSummaryRoute()
             // This replay has its own validated budget; streamSimple would reprice it using historical usage.
             const projected = { ...summaryContext, messages: (await projectRequestImages(resources, state().projectId, summaryContext.messages, summaryModel, signal)) as Message[] }
             const stream = api.stream(runtimeModel(summaryModel), projected, {
@@ -252,11 +280,23 @@ export const createContextCompactor = (
               fetch: async (url, init): Promise<Response> => {
                 await boundary()
                 if (state().reservations?.find((row) => row.requestId === requestId)?.dispatchedAt !== undefined) throw new Error('Implicit summary retry refused')
-                await resources.runtimeKey(resources.scope, state().projectId, summaryTarget)
+                assertSummaryRoute()
+                const freshKey = await resources.runtimeKey(resources.scope, state().projectId, summaryTarget)
+                assertSummaryRoute()
                 await boundary()
+                assertSummaryRoute()
                 await save((current) => ({ ...current, reservations: current.reservations?.map((row) => (row.requestId === requestId ? { ...row, dispatchedAt: Date.now() } : row)) }), check)
                 check()
-                return fetch(url, { ...init, redirect: 'error' })
+                assertSummaryRoute()
+                const headers = new Headers(init?.headers)
+                if (route.api === 'anthropic-messages' && route.provider !== 'github-copilot' && !freshKey.includes('sk-ant-oat')) {
+                  headers.delete('authorization')
+                  headers.set('x-api-key', freshKey)
+                } else {
+                  headers.delete('x-api-key')
+                  headers.set('authorization', `Bearer ${freshKey}`)
+                }
+                return fetch(url, { ...init, headers, redirect: 'error' })
               },
             })
             response = await stream.result()

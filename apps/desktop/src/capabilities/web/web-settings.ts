@@ -15,6 +15,21 @@ const StateSchema = Type.Object(
   },
   { additionalProperties: false },
 )
+export const webSearchCredentialBinding = (config: Pick<WebSearchConfig, 'baseURL' | 'credentialRef'>): string => JSON.stringify([config.baseURL, config.credentialRef])
+
+/** Validate and canonicalize the user-editable endpoint before any trusted confirmation. */
+export const normalizeWebSearchConfig = (config: WebSearchConfig): WebSearchConfig => {
+  let endpoint: URL
+  try {
+    endpoint = new URL(config.baseURL)
+  } catch {
+    throw new LocalOperationError('请输入有效的搜索 Messages API Base URL。')
+  }
+  if (!['https:', 'http:'].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash || endpoint.href.includes('?') || endpoint.href.includes('#'))
+    throw new LocalOperationError('搜索端点必须是无凭据、查询参数或片段的 HTTP(S) Base URL。')
+  return { ...config, baseURL: endpoint.href.replace(/\/+$/, '') }
+}
+
 export interface WebSettingsStore {
   view: () => WebSettings
   resolve: () => Promise<WebSearchConfig & { key: string }>
@@ -36,7 +51,7 @@ export const openWebSettings = async (directory: string, crypto: SecretCrypto, p
     onWriteFailure: freeze,
   })
   let closed = false
-  const binding = (config: WebSearchConfig): string => JSON.stringify([config.baseURL, config.credentialRef])
+  const binding = webSearchCredentialBinding
   const resolve = async (): Promise<WebSearchConfig & { key: string }> => {
     if (closed) throw new ToolExecutionError('WEB_PROVIDER_ERROR', '网页搜索设置已关闭。')
     const state = store.read()
@@ -80,15 +95,7 @@ export const openWebSettings = async (directory: string, crypto: SecretCrypto, p
     resolve,
     save: async (input) => {
       if (closed) throw new LocalOperationError('网页搜索设置已关闭。')
-      let endpoint: URL
-      try {
-        endpoint = new URL(input.config.baseURL)
-      } catch {
-        throw new LocalOperationError('请输入有效的搜索 Messages API Base URL。')
-      }
-      if (!['https:', 'http:'].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash)
-        throw new LocalOperationError('搜索端点必须是无凭据、查询参数或片段的 HTTP(S) Base URL。')
-      const config = { ...input.config, baseURL: endpoint.href.replace(/\/$/, '') }
+      const config = normalizeWebSearchConfig(input.config)
       const previous = store.read()
       const changed = binding(previous.config) !== binding(config)
       if (input.key && input.clearKey) throw new LocalOperationError('不能同时保存和撤销凭据。')

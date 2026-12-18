@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import type { LocalSnapshot, PluginCatalog, PluginRecord } from '@workspace/shared'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { PluginProvider, PluginSettings } from '../../src/plugins/plugin-runtime.tsx'
+import { loadPluginClient } from '../../src/plugins/plugin-client-module.ts'
 import { PluginManagerPanel } from '../../src/plugins/plugin-manager.tsx'
 import { LocalResourcesSettings } from '../../src/settings/local-resources.tsx'
 import { clickButton, mountBrowserTest, settleBrowserTest } from './fixture.tsx'
@@ -112,4 +113,14 @@ test('local settings display one catalog error and scope changes cannot publish 
   } finally {
     await fixture.dispose()
   }
+})
+
+test('plugin client loader permits only the precompiled built-in general client', async () => {
+  const base = { id: 'evil', version: '1', settings: [], resources: [] }
+  await expect(loadPluginClient({ ...base, clientEntry: 'twilight-plugin://evil/client.js' })).rejects.toThrow('External plugin client modules cannot run in the privileged workbench renderer')
+  await expect(loadPluginClient({ ...base, clientEntry: 'evil/client.js' })).rejects.toThrow('External plugin client modules cannot run in the privileged workbench renderer')
+  const builtin = await loadPluginClient({ id: 'general', version: '1', clientEntry: 'general/client.js', settings: [], resources: [] })
+  expect(typeof builtin.activate).toBe('function')
+  const empty = await loadPluginClient({ id: 'general', version: '1', settings: [], resources: [] })
+  expect(typeof empty.activate).toBe('function')
 })

@@ -25,12 +25,20 @@ const StateSchema = Type.Object(
   },
   { additionalProperties: false },
 )
+export interface ModelSelectionPlan {
+  selection: ModelSelection
+  route: Pick<ModelRoute, 'provider' | 'id' | 'baseURL' | 'api'>
+}
 export interface ModelRegistry {
   view: () => ModelSettings
   save: (input: ModelInput<'saveModelProvider'>) => Promise<ModelSettings>
   remove: (id: string) => Promise<ModelSettings>
-  select: (selection: ModelSelection) => Promise<ModelSettings>
+  select: (selection: ModelSelection, guard?: () => void) => Promise<ModelSettings>
+  /** Commit a previously prepared selection only when its current route still matches the confirmed route. */
+  selectPrepared: (selection: ModelSelection, expected: Pick<ModelRoute, 'provider' | 'id' | 'baseURL' | 'api'>, guard?: () => void) => Promise<ModelSettings>
   resolve: (selection?: ModelSelection) => { model: ModelRoute }
+  /** Compute a route from saved configuration without loading credentials or fetching a catalog. */
+  planSelection: (selection?: ModelSelection) => ModelSelectionPlan
   readKey: (selection?: ModelSelection) => Promise<string>
   prepare: (selection?: ModelSelection) => Promise<{ model: ModelRoute }>
   catalog: (id: string, refresh?: boolean) => Promise<Omit<ModelCatalogChange, 'scopeId' | 'generation'>>
@@ -122,11 +130,28 @@ export const openModelRegistry = async (
     const provider = providerView(savedProvider(id))
     if (!provider) throw new ModelUnavailableError('模型接口已删除，请重新选择模型。')
     if (provider.listing !== false) await cache(id).read(refresh)
+    if (closed) throw new LocalOperationError('模型目录已关闭。')
     return change(id)
   }
   const view = (): ModelSettings => {
     const saved = store.read()
     return { selection: saved.selection, providers: saved.providers.map((provider) => providerView(provider)!) }
+  }
+  const planSelection: ModelRegistry['planSelection'] = (selection) => {
+    if (closed) throw new LocalOperationError('模型目录已关闭。')
+    const saved = store.read()
+    const resolved = selection ?? saved.selection ?? undefined
+    if (!resolved) throw new ModelUnavailableError('请选择可用的模型。')
+    const record = saved.providers.find((row) => row.id === resolved.provider)
+    if (!record) throw new ModelUnavailableError(`模型 ${resolved.provider} / ${resolved.model} 已不可用，请刷新目录或重新选择模型。`)
+    modelEndpoint(record.baseURL)
+    const provider = providerView(record)
+    if (!provider) throw new ModelUnavailableError('模型接口已删除，请重新选择模型。')
+    const known = provider.catalog.models.find((row) => row.id === resolved.model)
+    if (!known && (record.listing === false || provider.catalog.status === 'ready'))
+      throw new ModelUnavailableError(`模型 ${resolved.provider} / ${resolved.model} 已不可用，请刷新目录或重新选择模型。`)
+    if (known && resolved.reasoningEffort && !known.reasoning) throw new LocalOperationError('所选模型未声明推理能力。')
+    return { selection: resolved, route: { provider: record.id, id: resolved.model, baseURL: record.baseURL, api: record.api } }
   }
   const resolve = (selection?: ModelSelection): { model: ModelRoute } => {
     if (closed) throw new LocalOperationError('模型目录已关闭。')
@@ -162,6 +187,7 @@ export const openModelRegistry = async (
   return {
     view,
     resolve,
+    planSelection,
     readKey: async (selection) => key(resolve(selection).model.provider),
     prepare,
     catalog,
@@ -193,7 +219,9 @@ export const openModelRegistry = async (
     remove: async (id) => {
       await store.commit(
         store.revision(),
-        (): void => {},
+        (): void => {
+          if (closed) throw new LocalOperationError('模型目录已关闭。')
+        },
         (saved) => ({ ...saved, revision: saved.revision + 1, providers: saved.providers.filter((row) => row.id !== id) }),
       )
       const owned = caches.get(id)
@@ -205,11 +233,30 @@ export const openModelRegistry = async (
       credentials.remove(id)
       return view()
     },
-    select: async (selection) => {
+    select: async (selection, guard) => {
+      if (closed) throw new LocalOperationError('模型目录已关闭。')
       await prepare(selection)
       await store.commit(
         store.revision(),
-        (): void => {},
+        (): void => {
+          if (closed) throw new LocalOperationError('模型目录已关闭。')
+          guard?.()
+        },
+        (saved) => ({ ...saved, revision: saved.revision + 1, selection }),
+      )
+      return view()
+    },
+    selectPrepared: async (selection, expected, guard) => {
+      if (closed) throw new LocalOperationError('模型目录已关闭。')
+      await store.commit(
+        store.revision(),
+        (): void => {
+          if (closed) throw new LocalOperationError('模型目录已关闭。')
+          const current = resolve(selection).model
+          if (current.provider !== expected.provider || current.id !== expected.id || current.baseURL !== expected.baseURL || current.api !== expected.api)
+            throw new LocalOperationError('Model endpoint changed during confirmation')
+          guard?.()
+        },
         (saved) => ({ ...saved, revision: saved.revision + 1, selection }),
       )
       return view()

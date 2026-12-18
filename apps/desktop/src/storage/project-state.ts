@@ -1,19 +1,17 @@
-import type { LocalCommitInput, LocalEvent, LocalFile, LocalInput, LocalOutput, LocalProject, LocalScopeInput, LocalSnapshot } from '@workspace/shared'
+import type { LocalCommitInput, LocalFile, LocalInput, LocalOutput, LocalProject, LocalScopeInput, LocalSnapshot } from '@workspace/shared'
 import { canonicalJson } from '@workspace/shared/common'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { ProfileResources } from '../app/profile-resources.ts'
 import { operationApprovals } from '../execution/approvals/operation-approvals.ts'
 import { type ReadonlyState } from './durable-store.ts'
-import { grantDirectory, importGrant, readBlob, writeBlob } from './local-files.ts'
+import { grantDirectory, importGrant, readBlob, writeBlob, type DirectoryGrantTarget } from './local-files.ts'
 import type { ProjectState, ProjectsState } from './profile-storage-schema.ts'
-/** Apply a domain change and its bounded event to the caller's single durable-store candidate. */
-export const changeProjectState = (state: ProjectsState, event: Pick<LocalEvent, 'kind' | 'projectId'>, update: (state: ProjectsState) => void): ProjectsState => {
+/** Apply a domain change to the caller's single durable-store candidate. */
+export const changeProjectState = (state: ProjectsState, update: (state: ProjectsState) => void): ProjectsState => {
   update(state)
   state.revision++
   state.sequence++
-  state.events.push({ ...event, version: 1, revision: state.revision, sequence: state.sequence })
-  state.events = state.events.slice(-128)
   return state
 }
 
@@ -41,7 +39,7 @@ export const createProjectOperations = ({
   guard: (input: LocalScopeInput) => void
   readProject: (id: string) => ProjectState
   project: (state: ProjectsState, id: string) => ProjectState
-  change: (input: LocalCommitInput, kind: LocalEvent['kind'], projectId: string | null, update: (state: ProjectsState) => void) => Promise<LocalSnapshot>
+  change: (input: LocalCommitInput, update: (state: ProjectsState) => void) => Promise<LocalSnapshot>
   snapshot: () => LocalSnapshot
   owner: () => ProfileResources
 }): Pick<ProfileResources, 'createProject' | 'chooseDirectory' | 'importDirectory' | 'revokeDirectory' | 'permissions' | 'loadDraft' | 'saveDraft'> => ({
@@ -52,18 +50,18 @@ export const createProjectOperations = ({
   },
   /** Create a locally owned project with a main-generated ID and all external permissions off. */
   createProject: (input: LocalInput<'createLocalProject'>): Promise<LocalSnapshot> =>
-    change(input, 'project', null, (state: ProjectsState): void => {
+    change(input, (state: ProjectsState): void => {
       state.projects.push(newLocalProject(input.name))
     }),
   /** Grant only a native dialog selection and recheck scope/revision after the dialog returns. */
-  chooseDirectory: async (input: LocalInput<'chooseDirectory'>, choose: () => Promise<string | undefined>): Promise<LocalSnapshot> => {
+  chooseDirectory: async (input: LocalInput<'chooseDirectory'>, choose: () => Promise<string | undefined>, expected?: DirectoryGrantTarget): Promise<LocalSnapshot> => {
     guard(input)
     readProject(input.projectId)
     const selected = await choose()
     guard(input)
     if (!selected) return snapshot()
-    const grant = grantDirectory(selected)
-    return change(input, 'grant', input.projectId, (state: ProjectsState): void => {
+    const grant = grantDirectory(selected, expected)
+    return change(input, (state: ProjectsState): void => {
       const row = project(state, input.projectId)
       row.grants.push(grant)
       row.permissions.fileAccess = true
@@ -71,7 +69,7 @@ export const createProjectOperations = ({
   },
   /** Import only an owned active grant; completed artifact writes precede the snapshot reference. */
   importDirectory: (input: LocalInput<'importDirectory'>): Promise<LocalSnapshot> =>
-    change(input, 'import', input.projectId, (state: ProjectsState): void => {
+    change(input, (state: ProjectsState): void => {
       const row = project(state, input.projectId)
       const grant = row.grants.find((value): boolean => value.id === input.grantId && value.active)
       if (!grant || grant.kind !== undefined || !row.permissions.fileAccess) throw new Error('File access is not authorized')
@@ -79,7 +77,7 @@ export const createProjectOperations = ({
     }),
   /** Revoke a grant durably; retained immutable copies cannot be accessed or sent afterward. */
   revokeDirectory: async (input: LocalInput<'revokeDirectory'>): Promise<LocalSnapshot> => {
-    const snapshot = await change(input, 'grant', input.projectId, (state: ProjectsState): void => {
+    const snapshot = await change(input, (state: ProjectsState): void => {
       const row = project(state, input.projectId)
       const grant = row.grants.find((value): boolean => value.id === input.grantId)
       if (!grant) throw new Error('Unknown directory grant')
@@ -97,7 +95,7 @@ export const createProjectOperations = ({
   /** Store four independent permissions without performing network or browser operations. */
   permissions: async (input: LocalInput<'setLocalPermissions'>): Promise<LocalSnapshot> => {
     const previous = readProject(input.projectId).permissions
-    const snapshot = await change(input, 'permissions', input.projectId, (state: ProjectsState): void => {
+    const snapshot = await change(input, (state: ProjectsState): void => {
       project(state, input.projectId).permissions = input.permissions
     })
     await Promise.all([
@@ -112,7 +110,7 @@ export const createProjectOperations = ({
   },
   /** Save long draft bytes first, then reference them only from the project store. */
   saveDraft: (input: LocalInput<'saveDraft'>): Promise<LocalSnapshot> =>
-    change(input, 'draft', input.projectId, (state: ProjectsState): void => {
+    change(input, (state: ProjectsState): void => {
       const owner = project(state, input.projectId)
       owner.draft = writeBlob(join(artifacts, input.projectId), Buffer.from(input.text, 'utf8'))
     }),

@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { moduleResources } from './app/packaged-resources.ts'
 import { createBuiltinPlugins, type PluginRuntime } from './app/plugin-runtime.ts'
 import { installWindowPolicy, parseDevUrl, shouldHideOnClose } from './app/policy.ts'
+import { createTrustedConfirmation } from './app/trusted-confirmation.ts'
 import { registerBrowserIpc } from './capabilities/browser/browser-ipc.ts'
 import { startRuntime, type RuntimeHost } from './execution/runtime/runtime-process-host.ts'
 import { createQuitPreparation } from './app/quit-preparation.ts'
@@ -41,10 +42,7 @@ import { openSpeechService, type SpeechService } from './capabilities/speech/spe
 const here = fileURLToPath(new URL('.', import.meta.url))
 const iconPlatform = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux'
 const appIcon = join(here, 'public', `icon-${iconPlatform}.png`)
-protocol.registerSchemesAsPrivileged([
-  { scheme: 'twilight-preview', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
-  { scheme: 'twilight-plugin', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
-])
+protocol.registerSchemesAsPrivileged([{ scheme: 'twilight-preview', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }])
 const testPath = process.argv.find((argument: string): boolean => argument.startsWith('--test-user-data='))?.slice('--test-user-data='.length)
 const desktopSmoke = process.argv.includes('--desktop-smoke')
 const profile = hostProfile(process.argv)
@@ -204,15 +202,6 @@ const start = async (): Promise<void> => {
   })
   plugins = await openPluginManager({ directory: profileDirectory!, host: pluginHost, processes, runtime: primaryRuntime })
   releasePluginTool = registerPluginManagerTool(toolRegistry)
-  protocol.handle('twilight-plugin', (request) => {
-    try {
-      const path = pluginHost.clientFile(request.url)
-      const type = path.endsWith('.js') || path.endsWith('.mjs') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : 'application/octet-stream'
-      return new Response(readFileSync(path), { headers: { 'Content-Type': type, 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } })
-    } catch {
-      return new Response('Plugin resource unavailable', { status: 403 })
-    }
-  })
   const devUrl = parseDevUrl(process.env.TWILIGHT_RENDERER_URL, app.isPackaged)
   const rendererPath = app.isPackaged ? join(app.getAppPath(), 'renderer/index.html') : resolve(here, '../../renderer/dist/index.html')
   const documentUrl = devUrl ?? pathToFileURL(rendererPath).href
@@ -278,6 +267,8 @@ const start = async (): Promise<void> => {
     void local?.resume().catch((): void => {})
   })
   await local.use((): void => {})
+  /** Main-owned native confirmation; renderer content can request but never synthesize or approve it. */
+  const trustedConfirmation = createTrustedConfirmation(() => (window && !window.isDestroyed() ? window : undefined))
   /** Replace only the sandboxed window and its sender bindings; main stores and Runtime outlive it. */
   createWindow = async (): Promise<void> => {
     await disposeWindowIpc()
@@ -292,7 +283,17 @@ const start = async (): Promise<void> => {
       minHeight: 480,
       show: true,
       backgroundColor: dark ? '#1c1c1e' : '#fdfdfd',
-      webPreferences: { preload: preloadPath, contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, plugins: true, additionalArguments: [`--twilight-theme=${theme}`] },
+      webPreferences: {
+        preload: preloadPath,
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+        nodeIntegrationInSubFrames: false,
+        webSecurity: true,
+        webviewTag: false,
+        plugins: true,
+        additionalArguments: [`--twilight-theme=${theme}`],
+      },
     })
     installWindowPolicy(window, { documentUrl, rendererPath, devUrl })
     /** Hide only if the user retains a working recovery entry. */
@@ -317,10 +318,10 @@ const start = async (): Promise<void> => {
     quitPreparation = preparation
     registration.method(quitMethods.completeQuitPreparation, preparation.complete)
     const disposeDomains = [
-      registerNativeIpc(native!, local!, window, documentUrl),
+      registerNativeIpc(native!, local!, window, documentUrl, trustedConfirmation),
       registerSpeechIpc(speech!, local!, window, documentUrl),
-      registerMcpIpc(local!, window, documentUrl),
-      registerResourceIpc(local!, window, documentUrl, primaryRuntime!),
+      registerMcpIpc(local!, window, documentUrl, trustedConfirmation),
+      registerResourceIpc(local!, window, documentUrl, primaryRuntime!, trustedConfirmation),
       registerBrowserIpc(local!, window, documentUrl),
       registerLocalIpc(
         local!,
@@ -328,8 +329,9 @@ const start = async (): Promise<void> => {
         documentUrl,
         (taskId, version, attempt) => runtime?.taskStream(taskId, version, attempt) ?? null,
         (listener): (() => void) => runtime?.onTaskStream(listener) ?? ((): void => {}),
+        trustedConfirmation,
       ),
-      registerTaskIpc(local!, window, documentUrl),
+      registerTaskIpc(local!, window, documentUrl, trustedConfirmation),
     ]
     disposeWindowIpc = async (): Promise<void> => {
       preparation.dispose()

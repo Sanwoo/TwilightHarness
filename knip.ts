@@ -8,6 +8,8 @@ const config: KnipConfig = {
   workspaces: {
     '.': {
       entry: ['scripts/*.{js,ts}'],
+      // Root tsconfig extends the shared config; Prettier loads Tailwind from the repository root.
+      ignoreDependencies: ['@workspace/typescript-config', 'tailwindcss'],
     },
     'apps/desktop': {
       // Packaging invokes this CLI through the shared process runner.
@@ -29,18 +31,9 @@ const config: KnipConfig = {
     'apps/renderer': {
       entry: ['test/**/*.{ts,tsx}'],
       project: ['src/**/*.{ts,tsx,css}', 'test/**/*.{ts,tsx}'],
-      // The Vite compiler consumes Tailwind through @workspace/ui/globals.css.
-      ignoreDependencies: ['tailwindcss'],
-    },
-    'apps/server': {
-      entry: ['src/index.ts', 'test/*.test.ts', 'scripts/*.ts'],
     },
     'packages/shared': {
       entry: ['test/*.test.ts'],
-      // PreferencesSchema remains an intentional public compatibility alias.
-      ignoreIssues: {
-        'src/shell/local.ts': ['duplicates'],
-      },
     },
     'packages/ui': {
       entry: ['src/components/*.tsx', 'src/hooks/*.ts', 'src/lib/*.ts'],

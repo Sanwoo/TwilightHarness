@@ -2,7 +2,7 @@
 
 TwilightHarness 是一个以本机 Profile 为数据与权限边界的 Electron AI 工作台。用户在项目中管理文件和会话，使用 Pi 驱动模型与工具循环；项目、草稿、附件和执行记录保存在本机。
 
-接手时先跑通**离线探针 → 模拟会话 → 自动检查**，再按要修改的功能阅读代码。真实模型需要在应用内配置接口与 Key。当前 `apps/server` 仅提供健康检查，桌面应用无需启动它，也无需 PostgreSQL、Mailpit 或邮箱登录。
+接手时先跑通**离线探针 → 模拟会话 → 自动检查**，再按要修改的功能阅读代码。真实模型需要在应用内配置接口与 Key。桌面应用无需 PostgreSQL、Mailpit 或邮箱登录。
 
 ## 阅读导航
 
@@ -31,11 +31,11 @@ TwilightHarness 是一个以本机 Profile 为数据与权限边界的 Electron 
 node --version
 pnpm --version
 pnpm install --frozen-lockfile
-pnpm --filter react-template exec playwright install chromium
+pnpm --filter @workspace/renderer exec playwright install chromium
 pnpm dev
 ```
 
-依赖安装会通过 `postinstall` 准备 Electron，首次安装和 Chromium 下载需要网络。Linux 的系统依赖与无显示器环境配置参考 [交付工作流](.github/workflows/delivery.yml)。
+依赖安装完成后，Electron 二进制会在首次运行 Electron 时按需下载；Chromium 也需单独下载，首次准备需要网络。Linux 的系统依赖与无显示器环境配置参考 [交付工作流](.github/workflows/delivery.yml)。
 
 `pnpm dev` 同时启动 Renderer 的 Vite 和 Desktop 开发脚本。Desktop 等待 `http://127.0.0.1:5173/` 就绪，构建共享包和桌面资源后启动 Electron。看到工作台窗口才表示桌面链路已启动；单独打开 Vite 地址只能预览界面。
 
@@ -50,7 +50,7 @@ pnpm dev
 
 ### 3. 按需连接真实模型
 
-进入“本机设置 → 模型接口”，填写 Provider ID、接口名称、Base URL、API 协议和 Key，获取模型列表或手动填写模型 ID，保存并选择模型。在新会话中切换到“真实模型”，勾选本次任务的模型发送授权后提交。
+进入“本机设置 → 模型接口”，填写 Provider ID、接口名称、Base URL、API 协议和 Key，获取模型列表或手动填写模型 ID，保存并选择模型。在新会话中切换到“真实模型”，提交时由主进程原生确认窗口确认本次模型发送。
 
 模型配置由桌面服务管理，不通过服务端 `.env` 配置。受保护存储不可用时，设置页支持仅在内存中保存 Key。
 
@@ -65,8 +65,7 @@ Renderer 修改由 Vite 更新；Desktop 或 shared 等被监听输入修改后�
 | 路径 / package name                                    | 职责                                                   | 先读这里                                                                                                                                 |
 | ------------------------------------------------------ | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/desktop` / `@workspace/desktop`                  | Electron main、preload、执行控制、持久化、工具与安装包 | [main.ts](apps/desktop/src/main.ts)                                                                                                      |
-| `apps/renderer` / `react-template`                     | React 工作台、设置、会话与资源预览                     | [main.tsx](apps/renderer/src/main.tsx) → [router.tsx](apps/renderer/src/app/router.tsx) → [layout.tsx](apps/renderer/src/app/layout.tsx) |
-| `apps/server` / `@workspace/server`                    | 独立的健康检查服务                                     | [app.ts](apps/server/src/app.ts)、[config.ts](apps/server/src/config.ts)                                                                 |
+| `apps/renderer` / `@workspace/renderer`                | React 工作台、设置、会话与资源预览                     | [main.tsx](apps/renderer/src/main.tsx) → [router.tsx](apps/renderer/src/app/router.tsx) → [layout.tsx](apps/renderer/src/app/layout.tsx) |
 | `packages/shared` / `@workspace/shared`                | 跨进程协议、TypeBox schema、类型及公共逻辑             | [公开入口](packages/shared/src/index.ts)、[导出配置](packages/shared/package.json)                                                       |
 | `packages/ui` / `@workspace/ui`                        | 共享 UI 组件、样式与 hooks                             | [组件目录](packages/ui/src/components)、[导出配置](packages/ui/package.json)                                                             |
 | `packages/eslint-config`、`packages/typescript-config` | 共享检查配置                                           | 各目录内的 README 与配置文件                                                                                                             |
@@ -116,16 +115,16 @@ flowchart LR
 
 ## 按改动查找入口
 
-| 想改什么                   | 实现入口                                                                                                                                                                                                                                | 相关测试                                                                                                                                                                                             |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 工作台布局、页面与导航     | Renderer 的 `app/`、`workbench/`、`workbench/conversation/`                                                                                                                                                                                           | [浏览器交互测试](apps/renderer/test/browser)                                                                                                                                                         |
-| 输入、重试、停止与任务状态 | Renderer 的 `workbench/execution/`；Desktop 的 `execution/control/`；shared 的 `tasks/`                                                                                                                                                           | [task-submission](apps/renderer/test/task-submission.test.ts)、[broker-boundaries](apps/desktop/test/broker-boundaries.test.ts)、[task-control](packages/shared/test/task-control.test.ts) |
-| 新增或修改桌面桥方法       | shared 对应领域的 `methods`；Desktop 的领域 IPC 与 preload 适配                                                                                                                                                                         | [ipc-contracts](apps/desktop/test/ipc-contracts.test.ts)                                                                             |
-| 工具能力、审批与执行       | [内置插件](apps/desktop/src/app/builtin-plugin.ts)、[工具注册表](apps/desktop/src/execution/tools/tool-registry.ts)、[能力准入](apps/desktop/src/execution/agent/pi-capabilities.ts)、[工具执行](apps/desktop/src/execution/tools/pi-tool-execution.ts) | [broker-boundaries](apps/desktop/test/broker-boundaries.test.ts)                   |
-| 模型接口、目录与请求重试   | Desktop 的 `execution/models/`；Renderer 的 `settings/model-settings.tsx`                                                                                                                                                     | [pi-agent-runtime](apps/desktop/test/pi-agent-runtime.test.ts)、[profile-storage](apps/desktop/test/profile-storage.test.ts)                                                                   |
-| 会话历史、Fork、备份与恢复 | Desktop 的 `sessions/`、`storage/`                                                                                                                                                                                                      | [session-journal](apps/desktop/test/session-journal.test.ts)、[profile-storage](apps/desktop/test/profile-storage.test.ts)、`pnpm test:storage`                                                    |
-| 文件授权、附件与预览       | Desktop 的 `resources/`；Renderer 的 `workbench/resources/`                                                                                                                                                                                       | [resources](apps/desktop/test/resources.test.ts)、[资源预览](apps/renderer/test/browser/resources.test.tsx)            |
-| 构建资源与安装包           | [构建顺序](apps/desktop/scripts/build-steps.ts)、[资源清单](apps/desktop/src/app/packaged-resources.ts)、[打包脚本](apps/desktop/scripts/package.ts)                                                                                    | [包内容审计](apps/desktop/scripts/audit-package.ts)                                                                 |
+| 想改什么                   | 实现入口                                                                                                                                                                                                                                                | 相关测试                                                                                                                                                                                   |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 工作台布局、页面与导航     | Renderer 的 `app/`、`workbench/`、`workbench/conversation/`                                                                                                                                                                                             | [浏览器交互测试](apps/renderer/test/browser)                                                                                                                                               |
+| 输入、重试、停止与任务状态 | Renderer 的 `workbench/execution/`；Desktop 的 `execution/control/`；shared 的 `tasks/`                                                                                                                                                                 | [task-submission](apps/renderer/test/task-submission.test.ts)、[broker-boundaries](apps/desktop/test/broker-boundaries.test.ts)、[task-control](packages/shared/test/task-control.test.ts) |
+| 新增或修改桌面桥方法       | shared 对应领域的 `methods`；Desktop 的领域 IPC 与 preload 适配                                                                                                                                                                                         | [ipc-contracts](apps/desktop/test/ipc-contracts.test.ts)                                                                                                                                   |
+| 工具能力、审批与执行       | [内置插件](apps/desktop/src/app/builtin-plugin.ts)、[工具注册表](apps/desktop/src/execution/tools/tool-registry.ts)、[能力准入](apps/desktop/src/execution/agent/pi-capabilities.ts)、[工具执行](apps/desktop/src/execution/tools/pi-tool-execution.ts) | [broker-boundaries](apps/desktop/test/broker-boundaries.test.ts)                                                                                                                           |
+| 模型接口、目录与请求重试   | Desktop 的 `execution/models/`；Renderer 的 `settings/model-settings.tsx`                                                                                                                                                                               | [pi-agent-runtime](apps/desktop/test/pi-agent-runtime.test.ts)、[profile-storage](apps/desktop/test/profile-storage.test.ts)                                                               |
+| 会话历史、Fork、备份与恢复 | Desktop 的 `sessions/`、`storage/`                                                                                                                                                                                                                      | [session-journal](apps/desktop/test/session-journal.test.ts)、[profile-storage](apps/desktop/test/profile-storage.test.ts)、`pnpm test:storage`                                            |
+| 文件授权、附件与预览       | Desktop 的 `resources/`；Renderer 的 `workbench/resources/`                                                                                                                                                                                             | [resources](apps/desktop/test/resources.test.ts)、[资源预览](apps/renderer/test/browser/resources.test.tsx)                                                                                |
+| 构建资源与安装包           | [构建顺序](apps/desktop/scripts/build-steps.ts)、[资源清单](apps/desktop/src/app/packaged-resources.ts)、[打包脚本](apps/desktop/scripts/package.ts)                                                                                                    | [包内容审计](apps/desktop/scripts/audit-package.ts)                                                                                                                                        |
 
 新增 IPC 方法时先改 shared 契约，再接 main 的处理器和 preload 桥，最后接界面与对应测试。新增工具还需检查注册、能力准入、实际授权和结果投影；仅增加模型可见的工具声明不足以完成接入。
 
@@ -148,11 +147,13 @@ flowchart LR
   cache/                        可重建缓存
 ```
 
-这里只列主要业务数据。模型凭据、插件与运行资源由各自服务管理；Profile 内的所有文件并不都属于备份范围。空目录在首次启动时初始化；已有数据缺少或不匹配 `store-format`，或检测到旧位置业务存储时，启动会保留原文件并提示路径，不自动删除或转换数据。当前没有历史格式迁移规则，请使用兼容版本读取旧数据，或从已验证的备份恢复。
+这里只列主要业务数据。模型凭据、插件与运行资源由各自服务管理；Profile 内的所有文件并不都属于备份范围。空目录在首次启动时初始化；`conversation-v1` 是已废弃格式，启动时会将该 Profile 目录重命名为同级的备份目录并重新初始化；其他未知格式或缺少格式标记的已有数据会保留原文件并提示路径。当前不提供其他历史格式迁移，旧备份需使用兼容版本读取或恢复。
 
 ### 修改时必须保留的约束
 
 - **按实际操作授权。** IPC 校验调用来源和参数；领域服务再核验当前 Profile、项目授权、任务与资源身份。文件读取、模型发送、浏览器和原生操作各自检查所需许可。
+- **Renderer 不能自审批或自提权。** `window.harness` 不提供审批决策或原生同意决策方法；操作审批（展示完整命令与参数）、`permissionPreset: danger-full-access`、`approvalPolicy: never`、扩大项目授权（展示目标项目）、原生应用同意和系统权限请求、打开外部链接/系统应用文件、真实模型任务发送及模型端点切换、Forge 远端 PR 操作、外部插件安装/更新/启用、MCP 服务器启用/已启用配置修改与密钥变更、内置 PTC/浏览器能力设置及新增技能根目录，都由 main 持有的系统原生确认窗口完成；Renderer 只能请求或降低权限，不能凭自证字段授权。用户取消或拒绝确认时不会授予权限或提交受保护变更，取消会返回明确的已取消结果。未经确认的提权在 main 侧拒绝。
+- **不可信内容不进入带桥文档。** preload 只向主 frame 暴露固定桥；HTML/PDF 预览由 main 打开独立、无 preload 的沙箱窗口；外部插件客户端代码不会导入主工作台文档，子 frame 导航和 `window.open` 保持禁用。
 - **以持久确认作为成功依据。** 配置存储在提交队列内核验 revision，写入确认后才发布新状态。会话日志记录事实，索引可重建；存储冻结后需要显式核对恢复。
 - **未确认提交保留原身份。** IPC 失败时 main 可能已保存命令；重试复用原始命令，回执只能清空与原提交一致的输入，避免丢掉用户后来编辑的内容。
 - **重建状态不重放副作用。** 冷恢复不自动重新点击浏览器、执行工具或恢复登录状态；未知外部效果需要核验。Fork 复制截点历史，不还原工作区文件。
@@ -167,7 +168,7 @@ flowchart LR
 
 ### 备份和恢复包含什么
 
-[local-backup.ts](apps/desktop/src/storage/local-backup.ts) 使用 format 4，复制已提交状态及其引用的 Blob、图片对象和必要来源记录，并校验大小、哈希、归属与引用闭合。草稿与已发送输入中的图片也纳入；缺失或损坏的图片会使校验失败。
+[local-backup.ts](apps/desktop/src/storage/local-backup.ts) 使用 format 5，复制已提交状态及其引用的 Blob、图片对象和必要来源记录，并校验大小、哈希、归属与引用闭合。草稿与已发送输入中的图片也纳入；缺失或损坏的图片会使校验失败。
 
 备份不包含模型凭据、可重建图片缓存或授权目录中的全部原始文件。恢复只写入新的隔离目录并生成待审查标记，不自动激活目录授权或执行所有权，也不迁移旧格式。
 
@@ -187,19 +188,15 @@ Jobs 与 Workflow 通过作用域通知更新摘要，只在活动面板展开�
 
 以下均在仓库根目录执行，实际定义见 [package.json](package.json) 和 [turbo.json](turbo.json)。
 
-| 命令                                               | 用途                                                    |
-| -------------------------------------------------- | ------------------------------------------------------- |
-| `pnpm dev`                                         | 完整桌面开发环境                                        |
-| `pnpm --filter @workspace/shared build`，再执行 `pnpm --filter react-template dev` | 只运行 Renderer；桌面功能需要 preload 桥 |
-| `pnpm --filter @workspace/server build`，再执行 `pnpm --filter @workspace/server start` | 构建并启动健康服务 |
-| `pnpm exec turbo watch dev:server --filter=@workspace/server` | 监听、重建并重启健康服务 |
-| `pnpm --filter @workspace/desktop runtime:prepare` | 准备工具使用的 Primary Runtime；可能下载固定资源        |
-| `pnpm test:storage`                                | 使用隔离 Electron Profile 验证真实持久化与重启          |
-| `pnpm test:workbench`                              | Electron 工作台交互检查                                 |
-| `pnpm --filter @workspace/server test`              | 健康服务的真实 HTTP 检查                                |
-| `pnpm check:unused`                                | Knip 未使用代码检查，CI 也会执行                        |
-
-健康服务默认监听 `127.0.0.1:4318`，`GET /health` 返回 `{ "ok": true }`。`SERVER_HOST`、`SERVER_PORT` 读取进程环境，示例见 [.env.example](apps/server/.env.example)；当前启动脚本不会自动加载该文件。
+| 命令                                                                                    | 用途                                                           |
+| --------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `pnpm dev`                                                                              | 完整桌面开发环境                                               |
+| `pnpm --filter @workspace/shared build`，再执行 `pnpm --filter @workspace/renderer dev` | 只运行 Renderer；桌面功能需要 preload 桥                       |
+| `pnpm --filter @workspace/desktop runtime:prepare`                                      | 准备工具使用的 Primary Runtime；可能下载固定资源               |
+| `pnpm test:storage`                                                                     | 使用隔离 Electron Profile 验证真实持久化与重启                 |
+| `pnpm test:workbench`                                                                   | Electron 工作台交互检查                                        |
+| `pnpm test:live`                                                                        | 可选真实 Provider 冒烟（需 `PI_LIVE=1` 及目标地址、模型、Key） |
+| `pnpm check:unused`                                                                     | Knip 未使用代码检查，CI 也会执行                               |
 
 ### 开发中先检查受影响部分
 
@@ -213,6 +210,8 @@ pnpm --filter @workspace/desktop exec node --test test/ipc-contracts.test.ts
 
 工作区通过导出入口消费 shared 的 `dist`，直接执行测试前若协议有改动，先运行 `pnpm --filter @workspace/shared build`。修改共享包后还需验证使用它的应用。
 
+真实 Provider 冒烟需显式设置 `PI_LIVE=1`、`PI_LIVE_BASE_URL`、`PI_LIVE_MODEL`、`PI_LIVE_API_KEY`；可选 `PI_LIVE_API`（`openai-completions` / `openai-responses` / `anthropic-messages`，默认 `openai-completions`）与 `PI_LIVE_PROVIDER`。未设置时脚本会输出跳过提示并正常退出。
+
 ### 交付前从根目录依次执行
 
 ```bash
@@ -222,7 +221,7 @@ pnpm test
 pnpm build
 ```
 
-`pnpm test` 包含 Desktop、shared、server 的核心 Node 测试，以及 Renderer 的提交、权限与 Chromium 核心交互测试；真实 Electron 存储与工作台检查是独立命令。需要绕过 Turbo 缓存实际重跑时，为相应命令设置 `TURBO_FORCE=true`。
+`pnpm test` 包含 Desktop、shared 的核心 Node 测试，以及 Renderer 的提交、权限与 Chromium 核心交互测试；真实 Electron 存储与工作台检查是独立命令。需要绕过 Turbo 缓存实际重跑时，为相应命令设置 `TURBO_FORCE=true`。
 
 提交前检查最终 Diff。`.husky/pre-commit` 对暂存文件运行 `lint-staged`，可能自动修复 ESLint 与格式；`.husky/commit-msg` 使用 commitlint。提交信息遵循 Conventional Commits，例如 `docs: improve developer onboarding`，具体规则见根 `package.json`。Hook 不替代完整检查；协作规范见 [AGENTS.md](AGENTS.md)。
 
@@ -233,7 +232,6 @@ pnpm build
 ```bash
 pnpm package:installer  # 当前平台安装包
 pnpm exec turbo run package --filter=@workspace/desktop  # 当前平台目录包，并审计包内容
-pnpm --filter @workspace/server build && pnpm --filter @workspace/server exec node scripts/package.ts  # 独立健康服务产物
 ```
 
 Desktop 产物位于根目录 `release/`。打包需要对应平台的 Electron、Chromium、固定运行资源及原生工具链，资源缺失时可能需要网络；脚本使用 `--publish never` 禁止自动发布。跨平台交付流程见 [.github/workflows/delivery.yml](.github/workflows/delivery.yml)。
@@ -242,16 +240,16 @@ Desktop 产物位于根目录 `release/`。打包需要对应平台的 Electron�
 
 ## 常见问题
 
-| 现象                                           | 先检查什么                                                                                           |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| 浏览器能打开界面，但项目、设置或执行功能不可用 | Vite 页面没有 Electron 的 `window.harness`；通过 `pnpm dev` 启动并使用桌面窗口                       |
-| Vite 提示 5173 被占用，或 Desktop 等待后退出   | 端口固定且启用 `strictPort`，先停止占用进程；桌面脚本等待 Vite 最长约 30 秒                          |
-| Electron 缺失或安装不完整                      | 执行 `pnpm --filter @workspace/desktop exec install-electron`，检查下载网络与代理；安装时由根 `postinstall` 自动调用 |
-| macOS 构建在 `swift` 或 `codesign` 阶段失败    | 检查 Swift 6 和 Xcode 命令行工具；Desktop 构建包含原生辅助程序                                       |
-| `pnpm test` 提示缺少 Chromium                  | 执行 `pnpm --filter react-template exec playwright install chromium`；Linux 额外系统依赖参考 CI      |
-| Desktop 更新后仍是旧界面或旧行为               | 查看开发终端是否构建失败；失败时会保留旧 Electron 实例，修复错误后保存以触发重建                     |
-| 退出开发后 Key、项目与会话消失                 | 开发 Profile 是退出即清理的临时目录；跨重启持久化验证使用 `pnpm test:storage`                        |
-| 真实模型无法发送                               | 检查已保存的接口、Key、当前模型、项目许可及本次任务的模型发送授权                                    |
-| 工具运行提示 Primary Runtime 不可用            | 在“本机设置 → 本地资源”检查准备状态；开发时可运行 `pnpm --filter @workspace/desktop runtime:prepare` |
-| 操作提示版本变化、作用域过期或保存未确认       | 刷新并读取已保存状态；保留原输入，按错误信息核验权限或存储，重试未确认命令时保留其身份               |
-| 关闭窗口后应用仍运行                           | 关闭通常隐藏到托盘或 Dock；从应用菜单选择“退出”才结束 Runtime                                        |
+| 现象                                           | 先检查什么                                                                                                                         |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| 浏览器能打开界面，但项目、设置或执行功能不可用 | Vite 页面没有 Electron 的 `window.harness`；通过 `pnpm dev` 启动并使用桌面窗口                                                     |
+| Vite 提示 5173 被占用，或 Desktop 等待后退出   | 端口固定且启用 `strictPort`，先停止占用进程；桌面脚本等待 Vite 最长约 30 秒                                                        |
+| Electron 缺失或安装不完整                      | 执行 `pnpm --filter @workspace/desktop exec install-electron`，检查下载网络与代理；Electron 二进制会在首次运行 Electron 时按需下载 |
+| macOS 构建在 `swift` 或 `codesign` 阶段失败    | 检查 Swift 6 和 Xcode 命令行工具；Desktop 构建包含原生辅助程序                                                                     |
+| `pnpm test` 提示缺少 Chromium                  | 执行 `pnpm --filter @workspace/renderer exec playwright install chromium`；Linux 额外系统依赖参考 CI                               |
+| Desktop 更新后仍是旧界面或旧行为               | 查看开发终端是否构建失败；失败时会保留旧 Electron 实例，修复错误后保存以触发重建                                                   |
+| 退出开发后 Key、项目与会话消失                 | 开发 Profile 是退出即清理的临时目录；跨重启持久化验证使用 `pnpm test:storage`                                                      |
+| 真实模型无法发送                               | 检查已保存的接口、Key、当前模型、项目许可以及主进程原生确认窗口中的本次模型发送确认                                                |
+| 工具运行提示 Primary Runtime 不可用            | 在“本机设置 → 本地资源”检查准备状态；开发时可运行 `pnpm --filter @workspace/desktop runtime:prepare`                               |
+| 操作提示版本变化、作用域过期或保存未确认       | 刷新并读取已保存状态；保留原输入，按错误信息核验权限或存储，重试未确认命令时保留其身份                                             |
+| 关闭窗口后应用仍运行                           | 关闭通常隐藏到托盘或 Dock；从应用菜单选择“退出”才结束 Runtime                                                                      |

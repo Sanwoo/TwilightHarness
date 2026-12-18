@@ -1,7 +1,7 @@
 import { createSerialQueue } from '@workspace/shared/common'
-import Conf from 'conf'
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
+import { cleanupJsonPartials, writeJsonFile } from './atomic-json.ts'
 import { RevisionConflict, StorageRecoveryError } from './local-error.ts'
 interface StorageValue<T> {
   state: T
@@ -43,6 +43,7 @@ export const openDurableStore = async <T extends { revision: number }>(options: 
   mkdirSync(options.directory, { recursive: true, mode: 0o700 })
   if (lstatSync(options.directory).isSymbolicLink()) throw new Error('Store directory must not be a symlink')
   const directory = realpathSync(options.directory)
+  cleanupJsonPartials(directory, name)
   const path = join(directory, `${name}.json`)
   if (opened.has(path)) throw new Error('Store already open')
   opened.add(path)
@@ -64,7 +65,6 @@ export const openDurableStore = async <T extends { revision: number }>(options: 
     }
     const initial = readDisk()
     let firstWrite = initial === null
-    const disk = new Conf<{ snapshot: StorageValue<T> }>({ cwd: directory, configName: name, clearInvalidConfig: false, serialize: (value: Record<string, unknown>): string => JSON.stringify(value) })
     let frozen = false
     let closed = false
     let confirmed = structuredClone(validate(initial ? initial.state : options.initial))
@@ -72,7 +72,7 @@ export const openDurableStore = async <T extends { revision: number }>(options: 
     const write = (next: T): T => {
       const snapshot = { state: next, version }
       try {
-        disk.store = { snapshot }
+        writeJsonFile(path, { snapshot })
         const actual = readDisk()
         if (!actual || JSON.stringify(actual) !== JSON.stringify(snapshot)) throw new Error('Disk verification failed')
         return structuredClone(validate(actual.state))

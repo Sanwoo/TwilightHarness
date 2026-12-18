@@ -24,7 +24,7 @@ const fixture = async (context: TestContext): Promise<Fixture> => {
     await rm(directory, { recursive: true, force: true })
   })
   const project = (await profile.resources.createProject({ ...profile.resources.scope, expectedRevision: 0, name: 'Inbox' })).projects[0]!
-  const { taskId } = await profile.controller.create(project.id, { mode: 'fake', prompt: 'Initial input', confirmModelSend: false })
+  const { taskId } = await profile.controller.create(project.id, { mode: 'fake', prompt: 'Initial input' })
   return {
     ...profile,
     taskId,

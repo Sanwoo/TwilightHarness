@@ -40,7 +40,6 @@ export const auditPackage = async (root: string): Promise<void> => {
     'node_modules/@workspace/shared/dist/index.js',
     'node_modules/@vscode/ripgrep/package.json',
     'node_modules/papaparse/package.json',
-    'node_modules/conf/package.json',
     'node_modules/koffi/package.json',
     'node_modules/sharp/package.json',
     'node_modules/sherpa-onnx-node/package.json',
@@ -259,6 +258,6 @@ export const auditPackage = async (root: string): Promise<void> => {
     ),
   )
   console.log(
-    `PACKAGE_CONTENTS_OK ${dependencies.length} pinned production dependencies; primary runtime and target Office engine verified; ESM, preload, shared contracts, Profile and Skills present; server SQL excluded`,
+    `PACKAGE_CONTENTS_OK ${dependencies.length} pinned production dependencies; primary runtime and target Office engine verified; ESM, preload, shared contracts, Profile and Skills present; retired SQLite/server artifacts absent`,
   )
 }

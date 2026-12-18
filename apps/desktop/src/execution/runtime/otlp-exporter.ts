@@ -8,12 +8,10 @@ interface OtlpOptions {
 }
 interface OtlpExporter {
   send: (task: TaskState, runId: string) => void
-  drain: () => Promise<void>
-  stats: () => { sent: number; failed: number; dropped: number }
 }
 
 /** Optional generic OTLP/HTTP JSON export; allowlist metadata, pseudonymize identities, never block execution. */
-export const createOtlpExporter = (options: OtlpOptions): OtlpExporter => {
+const createOtlpExporter = (options: OtlpOptions): OtlpExporter => {
   const url = new URL(options.endpoint)
   if (
     options.consent !== 'redacted-metadata-only' ||
@@ -26,7 +24,6 @@ export const createOtlpExporter = (options: OtlpOptions): OtlpExporter => {
     throw new Error('Explicit metadata consent and a secure OTLP endpoint are required')
   const salt = randomBytes(32)
   const pending = new Set<Promise<void>>()
-  const stats = { sent: 0, failed: 0, dropped: 0 }
   /** Keep relationships within this process without exporting account, device, source IDs or content hashes. */
   const id = (value: string, length = 32): string => createHmac('sha256', salt).update(value).digest('hex').slice(0, length)
   /** Convert fixed scalar attributes to OTLP AnyValue without accepting arbitrary caller fields. */
@@ -35,10 +32,7 @@ export const createOtlpExporter = (options: OtlpOptions): OtlpExporter => {
   return {
     /** Drop excess observations and use a bounded network timeout; no disk queue or implicit retry. */
     send: (task, runId): void => {
-      if (pending.size >= 8) {
-        stats.dropped++
-        return
-      }
+      if (pending.size >= 8) return
       const spans = (task.runs ?? [])
         .filter((run): boolean => run.runId === runId && run.endedAt !== undefined)
         .map((run) => {
@@ -87,21 +81,13 @@ export const createOtlpExporter = (options: OtlpOptions): OtlpExporter => {
       })
         .then(async (response): Promise<void> => {
           await response.body?.cancel()
-          if (response.ok) stats.sent++
-          else stats.failed++
         })
-        .catch((): void => {
-          stats.failed++
-        })
+        .catch((): void => undefined)
         .finally((): void => {
           pending.delete(job)
         })
       pending.add(job)
     },
-    drain: async (): Promise<void> => {
-      await Promise.allSettled(pending)
-    },
-    stats: (): ReturnType<OtlpExporter['stats']> => ({ ...stats }),
   }
 }
 

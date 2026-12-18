@@ -6,6 +6,7 @@ import {
   localChannels,
   localMethods,
   taskMethods,
+  resourceMethods,
   mcpMethods,
   workbenchMethods,
   type BrowserBridge,
@@ -13,6 +14,7 @@ import {
   type LocalBridge,
   type McpBridge,
   type TaskBridge,
+  type ResourceBridge,
 } from '@workspace/shared'
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
 import { build } from 'esbuild'
@@ -29,6 +31,7 @@ interface Bridges {
   browserBridge: BrowserBridge
   mcpBridge: McpBridge
   taskBridge: TaskBridge
+  resourceBridge: ResourceBridge
   workbenchBridge: Pick<import('@workspace/shared').WorkbenchBridge, keyof typeof workbenchMethods>
 }
 
@@ -55,9 +58,9 @@ test('real preload bindings and main registration share DTO validation, arity an
   const calls: { channel: string; args: unknown[] }[] = []
   const listeners = new Map<string, (event: unknown, value: unknown) => void>()
   const scope = { scopeId: 'scope', generation: 'generation' }
-  const events = { ...scope, version: 1, sequence: 0, resyncRequired: false, events: [] }
+  const events = { ...scope, version: 1, sequence: 0, resyncRequired: false }
   let response: unknown = events
-  registration.input(localMethods.getLocalEvents.channel, localMethods.getLocalEvents.input, () => response)
+  registration.input(localMethods.checkLocalSequence.channel, localMethods.checkLocalSequence.input, () => response)
   registration.input(localMethods.getLocalSnapshot.channel, localMethods.getLocalSnapshot.input, () => response, 0)
   registration.method(mcpMethods.cancelMcpResource, () => false)
   registration.input(taskMethods.confirmTaskSubmission.channel, taskMethods.confirmTaskSubmission.input, () => null)
@@ -71,10 +74,11 @@ test('real preload bindings and main registration share DTO validation, arity an
     downloads: [],
     screenshots: [],
   }))
+  registration.method(resourceMethods.openPreviewWindow, () => ({ opened: true as const }))
   registration.method(workbenchMethods.copyMessage, (): void => {})
   const bundled = await build({
     stdin: {
-      contents: `export { browserBridge, mcpBridge, taskBridge, workbenchBridge } from './app/ipc/declarative-preload.ts'
+      contents: `export { browserBridge, mcpBridge, resourceBridge, taskBridge, workbenchBridge } from './app/ipc/declarative-preload.ts'
       export { localBridge } from './app/ipc/local-preload.ts'
       export { quitBridge } from './app/ipc/quit-preload.ts'`,
       resolveDir: fileURLToPath(new URL('../src', import.meta.url)),
@@ -117,9 +121,16 @@ test('real preload bindings and main registration share DTO validation, arity an
   try {
     assert.equal(await bridges.workbenchBridge.copyMessage({ text: 'selected text' }), undefined)
     assert.equal(calls.at(-1)?.channel, 'workbench:copy-message')
-    assert.deepEqual(await bridges.localBridge.getLocalEvents({ ...scope, after: 0 }), events)
-    assert.equal(calls.at(-1)?.channel, 'local:events')
-    const listener = handlers.get(localMethods.getLocalEvents.channel)!
+    const previewUrl = 'twilight-preview://00000000-0000-4000-8000-000000000001/document.html'
+    assert.deepEqual(await bridges.resourceBridge.openPreviewWindow({ url: previewUrl }), { opened: true })
+    assert.equal(calls.at(-1)?.channel, resourceMethods.openPreviewWindow.channel)
+    const previewCalls = calls.length
+    await assert.rejects(bridges.resourceBridge.openPreviewWindow({ url: 'about:blank#first' }))
+    await assert.rejects(bridges.resourceBridge.openPreviewWindow({ url: 'twilight-preview://preview-1/document.html' }))
+    assert.equal(calls.length, previewCalls, 'preview URL shape is validated before transport')
+    assert.deepEqual(await bridges.localBridge.checkLocalSequence({ ...scope, after: 0 }), events)
+    assert.equal(calls.at(-1)?.channel, 'local:sequence')
+    const listener = handlers.get(localMethods.checkLocalSequence.channel)!
     await assert.rejects(listener(event, { ...scope, after: 0, path: '/private' }))
     await assert.rejects(listener(event, { ...scope, after: 0 }, 'extra'))
     await assert.rejects(listener({ ...event, sender: {} } as unknown as IpcMainInvokeEvent, { ...scope, after: 0 }))
@@ -128,10 +139,10 @@ test('real preload bindings and main registration share DTO validation, arity an
     await assert.rejects(listener(event, { ...scope, after: 0 }))
     frame.url = url
     const before = calls.length
-    await assert.rejects(bridges.localBridge.getLocalEvents({ ...scope, after: -1 }))
+    await assert.rejects(bridges.localBridge.checkLocalSequence({ ...scope, after: -1 }))
     assert.equal(calls.length, before, 'preload rejects invalid input before transport')
     response = { ...events, privatePath: '/private' }
-    await assert.rejects(bridges.localBridge.getLocalEvents({ ...scope, after: 0 }), /Invalid request or response/)
+    await assert.rejects(bridges.localBridge.checkLocalSequence({ ...scope, after: 0 }), /Invalid request or response/)
     await assert.rejects(bridges.localBridge.getLocalSnapshot(), /Invalid request or response/)
     assert.deepEqual(calls.at(-1)?.args, [], 'zero-argument operations retain their transport arity')
     await assert.rejects(handlers.get(localMethods.getLocalSnapshot.channel)!(event, {}))

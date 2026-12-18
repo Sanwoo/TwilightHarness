@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createPiBroker, type PiBroker } from '../src/execution/agent/pi-broker.ts'
+import { parsePiTranscript } from '../src/execution/agent/pi-recovery.ts'
 import { createFakeModel, piModelRoute } from '../src/execution/models/pi-model.ts'
 import { createPiRuntimeHost, releasePiAgent } from '../src/execution/runtime/pi-agent-runtime.ts'
 import { type PiOperation, type PiReply } from '../src/execution/runtime/runtime-protocol.ts'
@@ -39,6 +40,67 @@ test('Broker batches retain durable ACKs after cancellation without repeating to
     f.abort.abort()
     for (const [callId, result] of replies) assert.deepEqual(await broker.handle({ kind: 'result', callId }), result)
     assert.equal(f.controls.readCount, 2, 'ACK replay must read the committed result, never execute again')
+  } finally {
+    await broker.close()
+    releasePiAgent(f.current().agent!.sessionId)
+  }
+})
+
+test('aborting a tool batch records one result per call without replaying effects', { timeout: 15000 }, async (): Promise<void> => {
+  const f = await createPiFixture()
+  const broker = createPiBroker({ resources: f.resources, task: f.current(), admit: async (): Promise<void> => {}, signal: f.abort.signal })
+  const callIds: string[] = []
+  const readText = f.resources.readText
+  f.resources.readText = (project, id): string => {
+    const text = readText(project, id)
+    f.abort.abort()
+    return text
+  }
+  try {
+    await createPiRuntimeHost({
+      mode: 'fake',
+      signal: f.abort.signal,
+      stream: createFakeModel([
+        {
+          calls: [
+            { name: 'read_text', args: { fileId: 'file', offset: 0, length: 10 } },
+            { name: 'read_text', args: { fileId: 'file', offset: 10, length: 10 } },
+          ],
+        },
+      ]),
+      partial: (): void => {},
+      request: async (operation) => {
+        if (operation.kind === 'intent') callIds.push(operation.callId)
+        return broker.handle(operation)
+      },
+    }).run()
+    const saved = f.current()
+    assert.equal(saved.agent!.execution!.outcome, 'cancelled')
+    assert.notEqual(saved.phase, 'running')
+    assert.equal(f.controls.readCount, 1)
+    assert.equal(callIds.length, 2)
+    assert.equal(new Set(callIds).size, 2)
+    assert.equal(saved.tools.length, 2)
+    const messages = parsePiTranscript(
+      `[${saved.messages
+        .map((ref) => f.resources.readArtifact(saved.projectId, ref))
+        .join('')
+        .trim()
+        .split('\n')
+        .join(',')}]`,
+    )
+    const results = messages.filter((message) => message.role === 'toolResult')
+    const executed = results.filter((result) => result.toolCallId === callIds[0])
+    const aborted = results.filter((result) => result.toolCallId === callIds[1])
+    assert.equal(executed.length, 1)
+    assert.equal(executed[0]!.isError, false)
+    assert.equal(aborted.length, 1)
+    assert.equal(aborted[0]!.isError, true)
+    assert.equal(
+      results.some((result) => result.content.some((part) => part.type === 'text' && part.text === 'Run stopped; tool was not executed.')),
+      false,
+      'Pi abort results must not be duplicated by the synthetic fallback',
+    )
   } finally {
     await broker.close()
     releasePiAgent(f.current().agent!.sessionId)

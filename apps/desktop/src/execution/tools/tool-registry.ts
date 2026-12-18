@@ -38,7 +38,7 @@ export interface ToolContext {
   readonly projectId: string
   readonly signal: AbortSignal
   readonly plugins?: {
-    approval: (args: PluginAction) => OperationApprovalScope | undefined
+    approval: (args: PluginAction) => OperationApprovalScope | undefined | Promise<OperationApprovalScope | undefined>
     execute: (args: PluginAction) => Promise<PluginReceipt>
   }
   readonly native?: NativeBinding
@@ -78,7 +78,7 @@ export interface ToolDefinition {
   execute: (args: unknown, context: ToolContext) => Promise<unknown>
   authorize?: (args: unknown, context: ToolContext) => Promise<void>
   /** Code-owned presentation of a protected operation; model arguments cannot grant it. */
-  approval?: (args: unknown, context: ToolContext) => OperationApprovalScope | undefined
+  approval?: (args: unknown, context: ToolContext) => OperationApprovalScope | undefined | Promise<OperationApprovalScope | undefined>
   isConcurrencySafe?: (args: unknown) => boolean
   roles: readonly CapabilityRole[]
   permission?: 'file' | 'browser'
@@ -207,7 +207,7 @@ export const defineTool = <I extends TSchema, O extends TSchema>(
     execute: (args: Static<I>, context: ToolContext) => Promise<Static<O>>
     authorize?: (args: Static<I>, context: ToolContext) => Promise<void>
     isConcurrencySafe?: (args: Static<I>) => boolean
-    approval?: (args: Static<I>, context: ToolContext) => OperationApprovalScope | undefined
+    approval?: (args: Static<I>, context: ToolContext) => OperationApprovalScope | undefined | Promise<OperationApprovalScope | undefined>
   },
 ): ToolDefinition => definition as unknown as ToolDefinition
 

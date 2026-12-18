@@ -3,7 +3,7 @@ import { SchedulesButton } from '../automation/schedules-button.tsx'
 import { sessionWatermark } from './sessions/session-watermark.ts'
 import { useEffect, useState, type ReactElement } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router'
-import { ChevronDown, Folder, Pin, Plus, Search, Settings, SquarePen, UserRound } from 'lucide-react'
+import { ChevronDown, Folder, Pin, Plus, Search, Settings, SquarePen } from 'lucide-react'
 import { InputGroup, InputGroupInput, InputGroupAddon } from '@workspace/ui/components/input-group'
 import { Button } from '@workspace/ui/components/button'
 import {
@@ -26,7 +26,6 @@ import {
 } from '@workspace/ui/components/sidebar'
 import { useLocalView } from '../app/local-state.ts'
 import { resolveWorkbenchSelection, useWorkbench, refreshWorkbench } from './workbench-state.ts'
-import { useProfileView } from '../app/profile-state.ts'
 import { newConversation, openWorkspaceSession, useWorkspaceShell } from './workspace-shell.ts'
 import type { SessionAction, SessionEntry } from '@workspace/shared'
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectGroup, SelectItem } from '@workspace/ui/components/select'
@@ -36,7 +35,6 @@ import { createSessionSearchController, type SearchView } from './sessions/sessi
 /** Keep workspace navigation available across chat and settings, with a drawer on small viewports. */
 const SessionSidebar = (): ReactElement => {
   const local = useLocalView(useShallow((state) => (state.snapshot ? { scopeId: state.snapshot.scopeId, generation: state.snapshot.generation, projects: state.snapshot.projects } : null)))
-  const profileId = useProfileView((state) => state.profile?.id)
   const view = useWorkbench(
     useShallow((state) => {
       const selection = resolveWorkbenchSelection(state.snapshot, state)
@@ -334,23 +332,6 @@ const SessionSidebar = (): ReactElement => {
                 <Settings />
                 <span>本机设置</span>
               </NavLink>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              size="lg"
-              onClick={(): void => {
-                setOpenMobile(false)
-                void navigate('/settings?tab=general', { viewTransition: pathname !== '/settings' })
-              }}
-            >
-              <UserRound />
-              <span className="flex min-w-0 flex-col">
-                <span className="truncate" data-testid="profile-name">
-                  {profileId ?? '本机工作区'}
-                </span>
-                <span className="text-muted-foreground text-xs">本机 Profile</span>
-              </span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>

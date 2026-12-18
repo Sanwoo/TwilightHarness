@@ -11,6 +11,7 @@ import { localQueries, localQueryKey, useLocalQuery } from '../app/query-client.
 import { useMergeState } from '../hooks/use-merge-state.ts'
 import { usePageVisible } from '../hooks/use-page-visible.ts'
 import { createSessionDraft } from '../app/session-draft.ts'
+import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { DraftConflict } from '../app/draft-conflict.tsx'
 
 const webDrafts = createSessionDraft<{ config: WebSearchConfig; key: string; memory: boolean; revision: number }>()
@@ -50,7 +51,7 @@ const WebSettingsForm = ({ scopeId, generation }: LocalScopeInput): ReactElement
       if (!clearKey) draft.reset(draft.value)
       update({ message: clearKey ? '搜索凭据已撤销。' : '网页检索配置已保存。' })
     } catch (error: unknown) {
-      update({ error: error instanceof Error ? error.message : '配置未保存，请重试。' })
+      update({ error: ipcErrorMessage(error, '配置未保存，请重试。') })
     } finally {
       update({ busy: false })
     }

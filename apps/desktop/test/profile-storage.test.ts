@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -46,7 +46,46 @@ test('project drafts round-trip through owned blobs, including empty text and re
   }
 })
 
-test('Conf reads the existing envelope and retains verified writes, freezing and explicit recovery', async (context): Promise<void> => {
+test('DurableStore removes only its own stale partial files when opened', async (context): Promise<void> => {
+  const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-store-partials-'))
+  context.after(() => rm(directory, { recursive: true, force: true }))
+  const stale = join(directory, 'existing.json.00000000-0000-4000-8000-000000000000.partial')
+  const unrelated = join(directory, 'other.json.00000000-0000-4000-8000-000000000000.partial')
+  await Promise.all([writeFile(stale, 'stale'), writeFile(unrelated, 'keep')])
+  const validate = (value: unknown): { revision: number; value: string } => {
+    assert.ok(value && typeof value === 'object' && 'revision' in value && typeof value.revision === 'number' && 'value' in value && typeof value.value === 'string')
+    return { revision: value.revision, value: value.value }
+  }
+  const store = await openDurableStore({ directory, name: 'existing', limit: 4096, initial: { revision: 0, value: '' }, validate })
+  try {
+    assert.deepEqual(await readdir(directory), ['other.json.00000000-0000-4000-8000-000000000000.partial'])
+  } finally {
+    await store.close()
+  }
+})
+
+test('local sequence checks require resync after a durable sequence advance', async (): Promise<void> => {
+  const { openInboxProfile } = await import('./fixtures/inbox.ts')
+  const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-sequence-'))
+  const opened = await openInboxProfile(directory)
+  try {
+    const scope = opened.resources.scope
+    const initial = opened.resources.checkSequence({ ...scope, after: opened.resources.snapshot().sequence })
+    assert.equal(initial.resyncRequired, false)
+    const created = await opened.resources.createProject({ ...scope, expectedRevision: opened.resources.revision(), name: 'Sequence' })
+    assert.ok(created.sequence > initial.sequence)
+    const stale = opened.resources.checkSequence({ ...scope, after: initial.sequence })
+    assert.equal(stale.resyncRequired, true)
+    assert.equal(stale.sequence, created.sequence)
+    const current = opened.resources.checkSequence({ ...scope, after: created.sequence })
+    assert.equal(current.resyncRequired, false)
+  } finally {
+    await opened.close()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('DurableStore reads the existing envelope and retains verified writes, freezing and explicit recovery', async (context): Promise<void> => {
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-store-'))
   context.after(() => rm(directory, { recursive: true, force: true }))
   const path = join(directory, 'existing.json')
@@ -104,16 +143,57 @@ test('weak safeStorage backend is memory only with no plaintext fallback', async
   await assert.rejects(storage.read('provider', null), /closed/)
 })
 
-test('Profile startup initializes only empty stores and never overwrites incompatible data', async (context): Promise<void> => {
+test('backup manifests reject legacy formats explicitly and accept the current format', async (context): Promise<void> => {
+  const { verifyBackup, UnsupportedBackupError } = await import('../src/storage/local-backup.ts')
+  const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-backup-format-'))
+  context.after(() => rm(directory, { recursive: true, force: true }))
+  const manifest = { format: 5, appVersion: 'test', createdAt: 1, identity: { profileId: 'profile', deviceId: 'device' }, files: [] }
+  await writeFile(join(directory, 'manifest.json'), JSON.stringify({ ...manifest, format: 4 }))
+  assert.throws(
+    () => verifyBackup(directory, 'test'),
+    (error: unknown) => error instanceof UnsupportedBackupError,
+  )
+  await writeFile(join(directory, 'manifest.json'), JSON.stringify(manifest))
+  assert.deepEqual(verifyBackup(directory, 'test'), manifest)
+})
+
+test('Profile startup archives v1 stores and never overwrites unknown data', async (context): Promise<void> => {
   const { initializeProfile, localDirectory } = await import('../src/app/profile.ts')
   const { mkdir } = await import('node:fs/promises')
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-profile-format-'))
   context.after(() => rm(directory, { recursive: true, force: true }))
   const identity = { profileId: 'default', deviceId: 'local' }
   const current = initializeProfile(directory, identity)
-  assert.equal(await readFile(join(current, 'store-format'), 'utf8'), 'conversation-v1\n')
+  assert.equal(await readFile(join(current, 'store-format'), 'utf8'), 'conversation-v2\n')
   await writeFile(join(current, 'projects.json'), 'valuable')
   assert.equal(initializeProfile(directory, identity), current)
+  assert.equal(await readFile(join(current, 'projects.json'), 'utf8'), 'valuable')
+
+  await writeFile(join(current, 'store-format'), 'conversation-v1\n')
+  assert.equal(initializeProfile(directory, identity), current)
+  assert.equal(await readFile(join(current, 'store-format'), 'utf8'), 'conversation-v2\n')
+  await assert.rejects(readFile(join(current, 'projects.json')))
+  const backups = (await readdir(join(directory, 'profiles'))).filter((name) => name.includes('.conversation-v1-backup-'))
+  assert.equal(backups.length, 1)
+  assert.equal(await readFile(join(directory, 'profiles', backups[0]!, 'projects.json'), 'utf8'), 'valuable')
+
+  // A valid v1 profile may coexist with pre-profile legacy files at the old userData root; it still archives normally.
+  const mixed = join(directory, 'mixed')
+  await mkdir(mixed, { recursive: true })
+  const mixedProfile = initializeProfile(mixed, identity)
+  await writeFile(join(mixedProfile, 'projects.json'), 'mixed')
+  await writeFile(join(mixedProfile, 'store-format'), 'conversation-v1\n')
+  await mkdir(join(mixed, 'local-v2'), { recursive: true })
+  await writeFile(join(mixed, 'local-v2', 'data'), 'legacy')
+  assert.equal(initializeProfile(mixed, identity), mixedProfile)
+  assert.equal(await readFile(join(mixedProfile, 'store-format'), 'utf8'), 'conversation-v2\n')
+  await assert.rejects(readFile(join(mixedProfile, 'projects.json')))
+  assert.equal(await readFile(join(mixed, 'local-v2', 'data'), 'utf8'), 'legacy')
+  const mixedBackups = (await readdir(join(mixed, 'profiles'))).filter((name) => name.includes('.conversation-v1-backup-'))
+  assert.equal(mixedBackups.length, 1)
+  assert.equal(await readFile(join(mixed, 'profiles', mixedBackups[0]!, 'projects.json'), 'utf8'), 'mixed')
+
+  await writeFile(join(current, 'projects.json'), 'valuable')
   for (const marker of ['conversation-v999\n', 'damaged', null]) {
     if (marker === null) await rm(join(current, 'store-format'))
     else await writeFile(join(current, 'store-format'), marker)

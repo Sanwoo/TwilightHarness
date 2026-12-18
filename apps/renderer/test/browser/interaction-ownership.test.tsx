@@ -5,7 +5,7 @@ import { page, userEvent } from 'vitest/browser'
 import type { ConversationTurnDisplay, DesktopBridge, ForgeView, LocalSnapshot, McpSettings, NativeSessionView, SessionEntry, SubagentDirectory } from '@workspace/shared'
 import { SidebarProvider } from '@workspace/ui/components/sidebar'
 import { mountBrowserTest, settleBrowserTest, workbenchSnapshot } from './fixture.tsx'
-import { useLocalView } from '../../src/app/local-state.ts'
+import { refreshLocalView, useLocalView } from '../../src/app/local-state.ts'
 import { useWorkbench } from '../../src/workbench/workbench-state.ts'
 import { useWorkspaceShell } from '../../src/workbench/workspace-shell.ts'
 import { defaultPreferences } from '@workspace/shared/shell'
@@ -679,7 +679,7 @@ test('initial profile failure leaves workspace hydration independent and profile
       snapshots++
       return local
     },
-    getLocalEvents: async () => ({ ...local, events: [], resyncRequired: false }),
+    checkLocalSequence: async () => ({ ...local, resyncRequired: false }),
     getWorkbenchSnapshot: async () => snapshot(),
     loadUiPreferences: async () => ({ ...local, preferences: defaultPreferences() }),
     onModelCatalogChange: () => () => {},
@@ -888,6 +888,50 @@ test('session search follows the range for titles and sends the same range to th
     expect(fixture.container.textContent).not.toContain('没有匹配的会话')
     reply.resolve({ ...scope, query: '无匹配', results: [], hasMore: false, unavailable: 0 })
     await expect.element(page.getByText('没有匹配的会话')).toBeVisible()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('local refresh rereads the snapshot when main advanced its sequence during the check', async () => {
+  const first = { ...local, revision: 2, sequence: 1 }
+  const second = { ...local, revision: 4, sequence: 3 }
+  const third = { ...local, revision: 6, sequence: 5 }
+  let snapshots = 0
+  let current = first
+  let next = second
+  let resyncRequired = true
+  const sequenceChecks: number[] = []
+  const fixture = mountBrowserTest({
+    getLocalSnapshot: async () => {
+      snapshots++
+      return snapshots % 2 === 1 ? current : next
+    },
+    checkLocalSequence: async ({ after }) => {
+      sequenceChecks.push(after)
+      return { scopeId: local.scopeId, generation: local.generation, version: 1, sequence: next.sequence, resyncRequired }
+    },
+    loadUiPreferences: async () => ({ ...local, preferences: defaultPreferences() }),
+  })
+  try {
+    await settleBrowserTest(() => useLocalView.setState({ snapshot: first }))
+    await act(async () => {
+      await refreshLocalView()
+    })
+    expect(snapshots).toBe(2)
+    expect(sequenceChecks).toEqual([1])
+    expect(useLocalView.getState().snapshot?.sequence).toBe(3)
+    expect(useLocalView.getState().snapshot?.revision).toBe(4)
+    current = second
+    next = third
+    resyncRequired = false
+    await act(async () => {
+      await refreshLocalView()
+    })
+    expect(snapshots).toBe(4)
+    expect(sequenceChecks).toEqual([1, 3])
+    expect(useLocalView.getState().snapshot?.sequence).toBe(5)
+    expect(useLocalView.getState().snapshot?.revision).toBe(6)
   } finally {
     await fixture.dispose()
   }

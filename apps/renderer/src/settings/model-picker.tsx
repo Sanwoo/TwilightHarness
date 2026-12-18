@@ -7,6 +7,7 @@ import { useEffect, useId, useState, type ReactElement, type ReactNode } from 'r
 import { Link, useLocation } from 'react-router'
 import { useShallow } from 'zustand/react/shallow'
 import { acceptModelCatalogChange, refreshLocalView, useLocalView } from '../app/local-state.ts'
+import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { refreshWorkbench } from '../workbench/workbench-state.ts'
 
 const reasoningEfforts = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
@@ -116,8 +117,8 @@ export const ModelPicker = ({ task, showSettingsLink = true }: { task?: { task_i
       if (task) await window.harness!.selectTaskModel({ ...scope, taskId: task.task_id, expectedModel: task.model, selection })
       else await window.harness!.setDefaultModel({ ...scope, selection })
       await Promise.all([refreshLocalView(), refreshWorkbench(scope)])
-    } catch {
-      setError('模型选择未确认，请刷新后重试。')
+    } catch (error: unknown) {
+      setError(ipcErrorMessage(error, '模型选择未确认，请刷新后重试。'))
     } finally {
       setPending(false)
     }

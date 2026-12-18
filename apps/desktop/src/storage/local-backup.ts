@@ -24,7 +24,7 @@ import { PreferencesStateSchema, ProjectsStateSchema } from './profile-storage-s
 const exact = { additionalProperties: false }
 const ManifestSchema = Type.Object(
   {
-    format: Type.Literal(4),
+    format: Type.Literal(5),
     appVersion: Type.String({ maxLength: 64 }),
     createdAt: Revision,
     identity: Type.Object({ profileId: Type.String(), deviceId: Type.String() }, exact),
@@ -76,7 +76,7 @@ const collectBackup = (directory: string, visit: (path: string, bytes: Buffer) =
     retain(name, bytes)
     return value
   }
-  const projects = parseDto(ProjectsStateSchema, existsSync(join(directory, 'projects.json')) ? store('projects.json', ProjectsStateSchema, 2) : { revision: 0, sequence: 0, projects: [], events: [] })
+  const projects = parseDto(ProjectsStateSchema, existsSync(join(directory, 'projects.json')) ? store('projects.json', ProjectsStateSchema, 2) : { revision: 0, sequence: 0, projects: [] })
   if (existsSync(join(directory, 'schedules.json'))) {
     const bytes = readBounded(directory, 'schedules.json', 16 * 1024 * 1024)
     validateSchedules(state(bytes, ScheduleStateSchema, 1))
@@ -226,7 +226,7 @@ export const writeBackup = (directory: string, parent: string, identity: LocalId
     )
     if (expected) verifyFiles(expected, files)
     const manifest = {
-      format: 4,
+      format: 5,
       appVersion,
       createdAt: Date.now(),
       identity,
@@ -244,7 +244,7 @@ export const writeBackup = (directory: string, parent: string, identity: LocalId
 
 export class UnsupportedBackupError extends Error {
   constructor() {
-    super('旧备份格式不兼容当前会话存储，请使用新格式备份。')
+    super('旧备份格式不兼容当前版本的数据结构，请使用兼容版本读取或生成新格式备份。')
   }
 }
 
@@ -252,7 +252,7 @@ export class UnsupportedBackupError extends Error {
 export const verifyBackup = (directory: string, appVersion: string): Manifest => {
   directory = realpathSync(directory)
   const encoded: unknown = JSON.parse(readBounded(directory, 'manifest.json', 8 * 1024 * 1024).toString('utf8'))
-  if (!encoded || typeof encoded !== 'object' || !('format' in encoded) || encoded.format !== 4) throw new UnsupportedBackupError()
+  if (!encoded || typeof encoded !== 'object' || !('format' in encoded) || encoded.format !== 5) throw new UnsupportedBackupError()
   const manifest = parseDto(ManifestSchema, encoded)
   if (manifest.appVersion !== appVersion) throw new Error('Unsupported backup application version')
   verifyFiles(manifest, collectBackup(directory))

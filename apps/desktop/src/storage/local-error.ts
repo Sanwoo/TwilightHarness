@@ -1,6 +1,14 @@
 /** Mark a deliberately public local-operation message; backend errors and causes stay private. */
 export class LocalOperationError extends Error {}
 
+/** User declined or cancelled a trusted confirmation; safe to surface as a normal cancelled action. */
+export class OperationCancelledError extends LocalOperationError {
+  constructor() {
+    super('操作已取消。')
+    this.name = 'OperationCancelledError'
+  }
+}
+
 export class ModelUnavailableError extends LocalOperationError {}
 
 export class RevisionConflict extends LocalOperationError {

@@ -24,6 +24,7 @@ import { ipcMain, type BrowserWindow } from 'electron'
 
 import type { ProfileController } from '../profile-controller.ts'
 import type { RuntimeHost } from '../../execution/runtime/runtime-process-host.ts'
+import type { TrustedConfirmation } from '../authorization-policy.ts'
 
 /** Recover the workspace from committed main snapshots, with a separately identified service connection. */
 export const registerWorkbenchIpc = (
@@ -32,15 +33,16 @@ export const registerWorkbenchIpc = (
   url: string,
   readStream: RuntimeHost['taskStream'],
   watchStream: RuntimeHost['onTaskStream'],
-): (() => void) => {
+  trusted: TrustedConfirmation,
+): (() => Promise<void>) => {
   const registration = createIpcRegistration(ipcMain, window, url)
   const domains = {
     chat: registerChatIpc(controller, window, url),
-    schedules: registerScheduleIpc(controller, window, url),
+    schedules: registerScheduleIpc(controller, window, url, trusted),
     teams: registerTeamIpc(controller, window, url),
     workflows: registerWorkflowIpc(controller, window, url),
     jobs: registerJobIpc(controller, window, url),
-    approvals: registerOperationApprovalIpc(controller, window, url),
+    approvals: registerOperationApprovalIpc(controller, window, url, trusted),
   }
   const history = createConversationHistory()
   const disposeSessions = registerSessionIpc(controller, window, url, history)
@@ -201,6 +203,19 @@ export const registerWorkbenchIpc = (
       return readStream(task.taskId, task.version, task.attempt)
     }),
   )
-  const disposers = [() => history.dispose(), domains.teams, domains.workflows, domains.jobs, domains.schedules, domains.approvals, domains.chat, disposeStream, disposeSessions, registration.dispose]
-  return (): void => disposers.forEach((dispose): void => dispose())
+  const disposers: (() => void | Promise<void>)[] = [
+    () => history.dispose(),
+    domains.teams,
+    domains.workflows,
+    domains.jobs,
+    domains.schedules,
+    domains.approvals,
+    domains.chat,
+    disposeStream,
+    disposeSessions,
+    registration.dispose,
+  ]
+  return async (): Promise<void> => {
+    for (const dispose of disposers) await dispose()
+  }
 }

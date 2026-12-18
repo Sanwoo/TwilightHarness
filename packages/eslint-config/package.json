@@ -3,9 +3,6 @@
   "version": "0.0.0",
   "type": "module",
   "private": true,
-  "scripts": {
-    "clean": "node ../../scripts/clean.js --package"
-  },
   "exports": {
     "./base": "./base.js",
     "./react": "./react.js"
@@ -17,6 +14,7 @@
     "eslint-plugin-react-refresh": "catalog:",
     "eslint-plugin-turbo": "catalog:",
     "globals": "catalog:",
+    "typescript": "catalog:",
     "typescript-eslint": "catalog:"
   }
 }

@@ -32,7 +32,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm check:unused
       - run: pnpm typecheck
-      - run: pnpm --filter react-template exec playwright install --with-deps chromium
+      - run: pnpm --filter @workspace/renderer exec playwright install --with-deps chromium
       # Hosted Ubuntu's AppArmor user-namespace restriction prevents Chromium's sandbox.
       # Keep chromiumSandbox:true; this adjustment applies only to the disposable CI host.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0

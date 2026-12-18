@@ -1,6 +1,6 @@
 import type { Checkpoint, StoredSnapshot } from '@workspace/shared'
 import { createSerialQueue } from '@workspace/shared/common'
-import { defaultPreferences, parseStoredSnapshot } from '@workspace/shared/shell'
+import { parseStoredSnapshot } from '@workspace/shared/shell'
 
 interface SnapshotBackend {
   read: () => unknown
@@ -12,10 +12,10 @@ export interface RuntimeProbeStorage {
   drain: () => Promise<void>
 }
 
-/** Retain the v1 envelope, including legacy preferences, and publish only disk-confirmed checkpoints. */
+/** Retain the v2 envelope and publish only disk-confirmed checkpoints. */
 export const createRuntimeProbeStorage = async (backend: SnapshotBackend): Promise<RuntimeProbeStorage> => {
   const stored = backend.read()
-  let confirmed = stored === undefined ? { version: 1 as const, state: { preferences: defaultPreferences(), checkpoint: { completedProbes: 0 } } } : structuredClone(parseStoredSnapshot(stored))
+  let confirmed = stored === undefined ? { version: 2 as const, state: { checkpoint: { completedProbes: 0 } } } : structuredClone(parseStoredSnapshot(stored))
   const queue = createSerialQueue()
   let saveError: unknown
   return {
@@ -26,7 +26,7 @@ export const createRuntimeProbeStorage = async (backend: SnapshotBackend): Promi
         try {
           const previous = confirmed.state.checkpoint.completedProbes
           if (checkpoint.completedProbes !== previous && checkpoint.completedProbes !== previous + 1) throw new Error('Checkpoint is out of sequence')
-          const next = parseStoredSnapshot({ version: 1, state: { ...confirmed.state, checkpoint } })
+          const next = parseStoredSnapshot({ version: 2, state: { checkpoint } })
           backend.write(next)
           confirmed = next
           saveError = undefined

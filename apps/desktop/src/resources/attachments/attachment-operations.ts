@@ -1,4 +1,4 @@
-import type { BlobRef, ChatFile, ImageAttachmentRef, LocalCommitInput, LocalEvent, LocalScopeInput, LocalSnapshot } from '@workspace/shared'
+import type { BlobRef, ChatFile, ImageAttachmentRef, LocalCommitInput, LocalScopeInput, LocalSnapshot } from '@workspace/shared'
 import { BlobRefSchema, parseDto } from '@workspace/shared/common'
 import { imageAdmissionLimits, imageMediaTypeForName } from '@workspace/shared/resources'
 import { basename, join } from 'node:path'
@@ -31,7 +31,7 @@ export const createAttachmentOperations = ({
   guard: (input: LocalScopeInput) => void
   readProject: (id: string) => ProjectState
   project: (state: ProjectsState, id: string) => ProjectState
-  change: (input: LocalCommitInput, kind: LocalEvent['kind'], projectId: string | null, update: (state: ProjectsState) => void) => Promise<LocalSnapshot>
+  change: (input: LocalCommitInput, update: (state: ProjectsState) => void) => Promise<LocalSnapshot>
   images: ImageAttachments
   imagePaths: Map<string, ImageAttachmentRef>
   authorizeImage: (projectId: string, ref: ImageAttachmentRef) => void
@@ -42,6 +42,7 @@ export const createAttachmentOperations = ({
   ProfileResources,
   | 'readImageAttachment'
   | 'readImageSourceBytes'
+  | 'readImageSourceLabel'
   | 'requestImageAttachment'
   | 'imageExecutionPath'
   | 'importChatImages'
@@ -63,6 +64,10 @@ export const createAttachmentOperations = ({
     authorizeImage(projectId, ref)
     return images.sourceBytes(ref, source)
   },
+  readImageSourceLabel: (projectId, ref, source) => {
+    authorizeImage(projectId, ref)
+    return images.sourceName(ref, source)
+  },
   requestImageAttachment: async (projectId, ref, route, signal) => {
     authorizeImage(projectId, ref)
     const output = await images.request(ref, route, signal)
@@ -82,10 +87,10 @@ export const createAttachmentOperations = ({
     const refs = await images.save(input.projectId, uploads)
     guard(input)
     if (!readProject(input.projectId).permissions.fileAccess) throw new LocalOperationError('项目文件授权已改变。')
-    return refs.map(({ image, source }, index) => ({
+    return refs.map(({ image, source, name }) => ({
       kind: 'file',
       id: image.fileId,
-      label: uploads[index]!.name,
+      label: name,
       version: image.version,
       hash: image.hash,
       bytes: image.bytes,
@@ -146,7 +151,7 @@ export const createAttachmentOperations = ({
       return chatFile(file)
     })
     if (files.length !== current.files.length)
-      await change({ ...input, expectedRevision: revision }, 'import', input.projectId, (state): void => {
+      await change({ ...input, expectedRevision: revision }, (state): void => {
         const row = project(state, input.projectId)
         if (!row.permissions.fileAccess) throw new LocalOperationError('项目文件授权已改变。')
         row.files = files

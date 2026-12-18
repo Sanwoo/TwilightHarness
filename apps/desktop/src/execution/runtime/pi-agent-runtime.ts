@@ -8,6 +8,7 @@ import type { TSchema } from 'typebox'
 import { PiCredentialSchema, PiLoadSchema, type PiOperation, type PiResponse } from './runtime-protocol.ts'
 
 import {
+  cleanupSessionResources,
   createAssistantMessageEventStream,
   createInitialSystemMessage,
   getCurrentSystemMessage,
@@ -33,6 +34,7 @@ export const releasePiAgent = (sessionId: string): void => {
   const agent = residentAgents.get(sessionId)
   if (agent?.signal) throw new Error('Cannot release an executing Agent')
   residentAgents.delete(sessionId)
+  cleanupSessionResources(sessionId)
 }
 const inactiveStream: StreamFn = (): never => {
   throw new Error('Agent has no active request bridge')
@@ -57,7 +59,6 @@ export const createPiRuntimeHost = (options: PiRuntimeOptions): PiRuntimeHost =>
   run: async (): Promise<void> => {
     let fatal = false
     let stopped = false
-    let streaming = false
     let key: string | undefined
     let requestNumber = 0
     let requestId: string | undefined
@@ -142,7 +143,6 @@ export const createPiRuntimeHost = (options: PiRuntimeOptions): PiRuntimeHost =>
       streamFn: async (_model, context, settings): Promise<AssistantMessageEventStream> => {
         await messagesCommitted
         if (stopped || options.signal.aborted) throw new Error('Run stopped')
-        streaming = true
         const output = createAssistantMessageEventStream()
         let started = false
         let partial: AssistantMessage | undefined
@@ -190,6 +190,7 @@ export const createPiRuntimeHost = (options: PiRuntimeOptions): PiRuntimeHost =>
                     maxTokens: credential.model.maxTokens,
                     maxRetries: 0,
                     timeoutMs: 60000,
+                    disableContinuation: true,
                     fetch: async (input, init): Promise<Response> => {
                       // Pi's bounded compatibility fallback is a separate billed attempt, without policy recovery.
                       if (dispatched) {
@@ -278,9 +279,8 @@ export const createPiRuntimeHost = (options: PiRuntimeOptions): PiRuntimeHost =>
         stopped ||= result.stop
         return result.stop || result.isError ? { block: true, reason: result.text, terminate: result.stop } : undefined
       },
-      /** End mixed batches explicitly: a single terminate flag does not stop Pi 1.4.0's normal scheduling. */
+      /** End mixed batches explicitly: a single terminate flag does not stop Pi's normal scheduling. */
       finishTurn: async ({ context, message, toolResults }): Promise<AgentTurnDecision | undefined> => {
-        streaming = false
         await messagesCommitted
         // Pi abort may skip remaining tool calls. Complete their transcript outcomes without executing them.
         const finished = new Set(toolResults.map((result): string => result.toolCallId))
@@ -339,15 +339,14 @@ export const createPiRuntimeHost = (options: PiRuntimeOptions): PiRuntimeHost =>
     agent.finishTurn = configuration.finishTurn
     agent.prepareRequest = configuration.prepareRequest
     residentAgents.set(loaded.sessionId, agent)
-    /** Abort Pi's active model stream while retaining main's in-flight result commits. */
+    /** Abort Pi's active stream or tool batch while retaining main's in-flight result commits. */
     const abort = (): void => {
       stopped = true
-      if (streaming) agent.abort()
+      agent.abort()
     }
     options.signal.addEventListener('abort', abort, { once: true })
     const unsubscribe = agent.subscribe((event): void => {
       if (fatal) return
-      if (event.type === 'message_end' && event.message.role === 'assistant') streaming = false
       if (event.type === 'message_end') {
         const operation: PiOperation = {
           kind: 'message',

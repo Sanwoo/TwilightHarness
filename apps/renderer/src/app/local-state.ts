@@ -6,6 +6,7 @@ import { clearResources } from '../workbench/resources/resource-state.ts'
 import { clearWorkbench, acceptTaskNotice } from '../workbench/workbench-state.ts'
 import { create } from 'zustand'
 import { clearSessionDrafts } from './session-draft.ts'
+import { ipcErrorMessage } from './ipc-error.ts'
 
 import { clearPreferences, hydratePreferences } from '../settings/preferences.ts'
 
@@ -79,7 +80,7 @@ export const acceptLocalNotice = (notice: LocalNotice): void => {
 }
 
 /**
- * 先读持久快照，再检查快照之后的事件；期间若有新提交或事件已淘汰，则重新读取快照。
+ * 先读持久快照，再核对 sequence 是否已被新提交推进；期间发生变化则重新读取快照。
  * 推送只用于提示刷新，因此窗口隐藏、重建或错过通知后仍能恢复到 main 已确认的状态。
  */
 export const refreshLocalView = (): Promise<boolean> => {
@@ -90,9 +91,9 @@ export const refreshLocalView = (): Promise<boolean> => {
     const bridge = window.harness!
     let snapshot = await bridge.getLocalSnapshot()
     if (ownedEpoch !== epoch) return snapshot
-    const events = await bridge.getLocalEvents({ scopeId: snapshot.scopeId, generation: snapshot.generation, after: snapshot.sequence })
+    const sequence = await bridge.checkLocalSequence({ scopeId: snapshot.scopeId, generation: snapshot.generation, after: snapshot.sequence })
     if (ownedEpoch !== epoch) return snapshot
-    if (events.resyncRequired || events.sequence > snapshot.sequence) snapshot = await bridge.getLocalSnapshot()
+    if (sequence.resyncRequired || sequence.sequence > snapshot.sequence) snapshot = await bridge.getLocalSnapshot()
     return snapshot
   })
   queuedRefresh = task
@@ -127,7 +128,7 @@ export const runLocal = (operation: () => Promise<LocalSnapshot>): Promise<boole
       await hydratePreferences({ scopeId: next.scopeId, generation: next.generation })
       return ownedEpoch === epoch
     } catch (error: unknown) {
-      if (ownedEpoch === epoch) useLocalView.setState({ error: error instanceof Error ? error.message : '本地操作失败。' })
+      if (ownedEpoch === epoch) useLocalView.setState({ error: ipcErrorMessage(error, '本地操作失败。') })
       return false
     } finally {
       if (ownedEpoch === epoch) useLocalView.setState({ busy: false })

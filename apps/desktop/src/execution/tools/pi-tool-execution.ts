@@ -98,7 +98,7 @@ export const preparePiTool = async (prepared: PreparedTool, skip: boolean, optio
     await tool.authorize?.(prepared.args, context)
     await gate()
     if (!permits(call.name) || registry.get(call.name) !== tool) throw new Error('Tool permission changed before approval')
-    const approval = tool.approval?.(prepared.args, context)
+    const approval = await tool.approval?.(prepared.args, context)
     if (approval) {
       prepared.approvalRequired = true
       prepared.approvalPolicyId = operationApprovals(resources).policy(task.taskId, sessionId)?.id

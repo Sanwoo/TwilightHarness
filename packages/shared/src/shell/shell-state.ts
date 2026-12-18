@@ -1,13 +1,9 @@
-import { StoredUiPreferencesSchema, UiPreferencesSchema, projectPreferences } from './local.js'
 import { Type, type Static } from 'typebox'
 import { Value } from 'typebox/value'
 
 export const CheckpointSchema = Type.Object({ completedProbes: Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }) }, { additionalProperties: false })
-export const SnapshotSchema = Type.Object({ preferences: UiPreferencesSchema, checkpoint: CheckpointSchema }, { additionalProperties: false })
-export const StoredSnapshotSchema = Type.Object(
-  { state: Type.Object({ ...SnapshotSchema.properties, preferences: StoredUiPreferencesSchema }, { additionalProperties: false }), version: Type.Literal(1) },
-  { additionalProperties: false },
-)
+export const SnapshotSchema = Type.Object({ checkpoint: CheckpointSchema }, { additionalProperties: false })
+export const StoredSnapshotSchema = Type.Object({ state: SnapshotSchema, version: Type.Literal(2) }, { additionalProperties: false })
 export type Checkpoint = Static<typeof CheckpointSchema>
 export type Snapshot = Static<typeof SnapshotSchema>
 export type StoredSnapshot = Static<typeof StoredSnapshotSchema>
@@ -28,7 +24,7 @@ export type RuntimeStatus = Static<typeof RuntimeStatusSchema>
 /** Validate the exact versioned disk envelope, failing closed on unknown versions. */
 export const parseStoredSnapshot = (value: unknown): StoredSnapshot => {
   if (!Value.Check(StoredSnapshotSchema, value)) throw new Error('Invalid stored snapshot')
-  return { version: 1, state: { preferences: projectPreferences(value.state.preferences), checkpoint: { completedProbes: value.state.checkpoint.completedProbes } } }
+  return { version: 2, state: { checkpoint: { completedProbes: value.state.checkpoint.completedProbes } } }
 }
 
 /** Validate untrusted IPC status and return its finite DTO or throw. */

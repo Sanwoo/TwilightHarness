@@ -11,7 +11,7 @@ import { TimedAskUserQuestionSchema, ReviewSchema } from './user-questions.js'
 const exact = { additionalProperties: false }
 export const PiModeSchema = Type.Union([Type.Literal('fake'), Type.Literal('real')])
 export const PiCreateSchema = Type.Object(
-  { mode: PiModeSchema, model: Type.Optional(ModelSelectionSchema), prompt: Type.String({ minLength: 1, maxLength: 8000 }), confirmModelSend: Type.Boolean(), chatInputId: Type.Optional(LocalId) },
+  { mode: PiModeSchema, model: Type.Optional(ModelSelectionSchema), prompt: Type.String({ minLength: 1, maxLength: 8000 }), chatInputId: Type.Optional(LocalId) },
   exact,
 )
 export const piToolSchemas = {

@@ -1,4 +1,5 @@
 import { Type } from 'typebox'
+import { lstatSync, realpathSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import type { McpServer, McpSettings, McpInput } from '@workspace/shared'
 import { canonicalJson, parseDto } from '@workspace/shared/common'
@@ -6,6 +7,44 @@ import { McpServerSchema, McpSecretRefSchema } from '@workspace/shared/capabilit
 import { createCredentials, type SecretCrypto } from '../../storage/credential-storage.ts'
 import { openDurableStore } from '../../storage/durable-store.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
+
+const unsafeControlChar = (value: string): boolean =>
+  [...value].some((char) => {
+    const code = char.codePointAt(0)!
+    return (
+      code < 0x20 ||
+      (code >= 0x7f && code <= 0x9f) ||
+      code === 0x061c ||
+      code === 0x200e ||
+      code === 0x200f ||
+      code === 0x2028 ||
+      code === 0x2029 ||
+      (code >= 0x202a && code <= 0x202e) ||
+      (code >= 0x2066 && code <= 0x2069)
+    )
+  })
+
+export const canonicalMcpCwd = (cwd: string): string => {
+  if (unsafeControlChar(cwd)) throw new LocalOperationError('MCP 工作目录不得包含控制字符。')
+  if (!isAbsolute(cwd)) throw new LocalOperationError('MCP 工作目录必须是绝对路径。')
+  let root: string
+  try {
+    root = realpathSync(cwd)
+  } catch {
+    throw new LocalOperationError('MCP 工作目录不存在或不可访问。')
+  }
+  if (!lstatSync(root).isDirectory()) throw new LocalOperationError('MCP 工作目录必须是目录。')
+  return root
+}
+
+export const normalizeMcpServers = (servers: readonly McpServer[]): McpServer[] =>
+  servers.map((server): McpServer => {
+    if (server.transport !== 'stdio' || !server.cwd) return server
+    if (server.enabled) return { ...server, cwd: canonicalMcpCwd(server.cwd) }
+    if (unsafeControlChar(server.cwd)) throw new LocalOperationError('MCP 工作目录不得包含控制字符。')
+    if (!isAbsolute(server.cwd)) throw new LocalOperationError('MCP 工作目录必须是绝对路径。')
+    return server
+  })
 
 const StateSchema = Type.Object(
   {
@@ -18,6 +57,8 @@ const StateSchema = Type.Object(
 export interface McpSettingsStore {
   view: () => Omit<McpSettings, 'connections'>
   resolve: (server: McpServer) => Promise<Record<string, string>>
+  /** Main-only preview for trusted confirmation prompts; never returned over IPC. */
+  previewSecrets: (refs: string[]) => Promise<Record<string, string>>
   save: (input: McpInput<'saveMcpSettings'>) => Promise<void>
   drain: () => Promise<void>
   recover: () => Promise<void>
@@ -51,25 +92,43 @@ export const openMcpSettings = async (directory: string, crypto: SecretCrypto, p
           if ('value' in binding) return [key, binding.value]
           let value: string
           try {
-            value = await credentials.read(binding.secretRef, state.encrypted[binding.secretRef] ?? null)
+            value = await credentials.read(binding.secretRef, Object.hasOwn(state.encrypted, binding.secretRef) ? (state.encrypted[binding.secretRef] ?? null) : null)
           } catch {
             throw new LocalOperationError('MCP 凭据无法解密，请在本机设置中重新保存。')
           }
           if (!value) throw new LocalOperationError('MCP 凭据引用不可用，请在本机设置中重新保存。')
-          if (server.transport === 'streamable-http' && /[\r\n\0]/.test(value)) throw new LocalOperationError('MCP 请求头秘密值不得包含控制字符。')
+          if (server.transport === 'streamable-http' && unsafeControlChar(value)) throw new LocalOperationError('MCP 请求头秘密值不得包含控制字符。')
           return [key, value]
         }),
       )
       if (closed || store.revision() !== state.revision) throw new LocalOperationError('MCP 配置已更新或关闭，请重试。')
       return Object.fromEntries(entries)
     },
+    previewSecrets: async (refs) => {
+      if (closed) throw new LocalOperationError('MCP 设置已关闭。')
+      const state = store.read()
+      const values: [string, string][] = []
+      for (const ref of new Set(refs)) {
+        try {
+          const value = await credentials.read(ref, Object.hasOwn(state.encrypted, ref) ? (state.encrypted[ref] ?? null) : null)
+          if (value) values.push([ref, value])
+        } catch {
+          /* Missing/unreadable secrets are shown as unresolved in the confirmation prompt. */
+        }
+      }
+      if (closed) throw new LocalOperationError('MCP 设置已关闭。')
+      return Object.fromEntries(values)
+    },
     save: async (input) => {
       if (closed) throw new LocalOperationError('MCP 设置已关闭。')
       if (new Set(input.servers.map((server) => server.serverName)).size !== input.servers.length) throw new LocalOperationError('MCP serverName 必须唯一。')
       input.servers.forEach((server) => {
+        if (unsafeControlChar(server.serverName)) throw new LocalOperationError('MCP serverName 不得包含控制字符。')
         if (server.transport === 'stdio') {
+          if ([server.command, ...server.args, server.cwd ?? ''].some(unsafeControlChar)) throw new LocalOperationError('MCP 命令、参数与工作目录不得包含控制字符。')
           if (server.cwd && !isAbsolute(server.cwd)) throw new LocalOperationError('MCP 工作目录必须是绝对路径。')
         } else {
+          if (unsafeControlChar(server.url)) throw new LocalOperationError('MCP URL 不得包含控制字符。')
           let url: URL
           try {
             url = new URL(server.url)
@@ -83,9 +142,10 @@ export const openMcpSettings = async (directory: string, crypto: SecretCrypto, p
           if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(key)) throw new LocalOperationError('MCP 环境变量或请求头名称无效。')
           if (/(?:token|secret|password|credential|api[_-]?key|authorization|cookie)/i.test(key) && 'value' in value)
             throw new LocalOperationError('MCP 凭据必须使用 secretRef，不能明文保存在配置中。')
-          if ('value' in value && /[\r\n\0]/.test(value.value)) throw new LocalOperationError('MCP 配置值不得包含控制字符。')
+          if ('value' in value && unsafeControlChar(value.value)) throw new LocalOperationError('MCP 配置值不得包含控制字符。')
         })
       })
+      const servers = normalizeMcpServers(input.servers)
       const encrypted = { ...store.read().encrypted }
       await Promise.all(
         Object.entries(input.secrets).map(async ([ref, value]) => {
@@ -103,7 +163,7 @@ export const openMcpSettings = async (directory: string, crypto: SecretCrypto, p
         () => {
           if (closed) throw new Error('MCP settings closed')
         },
-        (state) => ({ revision: state.revision + 1, servers: input.servers, encrypted }),
+        (state) => ({ revision: state.revision + 1, servers, encrypted }),
       )
       Object.entries(input.secrets).forEach(([ref, value]) => {
         credentials.remove(ref)

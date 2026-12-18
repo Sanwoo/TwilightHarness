@@ -120,10 +120,10 @@ export const ResourceLayoutViewSchema = Type.Object({ layout: Type.Union([Resour
 export const SaveResourceLayoutInput = Type.Object({ ...ResourceScopeSchema.properties, layout: ResourceLayoutSchema }, exact)
 export const resourceChannels = {
   list: 'resources:list',
-  presented: 'resources:presented',
   presentedTurns: 'resources:presented-turns',
   read: 'resources:read',
   html: 'resources:prepare-html',
+  openPreview: 'resources:open-preview',
   cancel: 'resources:cancel',
   openSource: 'resources:open-source',
   load: 'resources:load-layout',
@@ -134,12 +134,12 @@ export type ResourceBridge = IpcMethodsBridge<typeof resourceMethods>
 
 export const resourceMethods = {
   prepareHtmlPreview: { channel: resourceChannels.html, input: PrepareHtmlPreviewInput, output: PreviewLocationSchema },
+  openPreviewWindow: { channel: resourceChannels.openPreview, input: PreviewLocationSchema, output: OpenWebLinkResult },
   listPresentedTurns: {
     channel: resourceChannels.presentedTurns,
     input: PresentedTurnsInput,
     output: Type.Array(Type.Object({ turnId: LocalId, files: ResourceListSchema }, exact), { maxItems: presentedTurnBatchSize }),
   },
-  listPresentedFiles: { channel: resourceChannels.presented, input: PresentedFilesInput, output: ResourceListSchema },
   openSourceFile: { channel: resourceChannels.openSource, input: OpenSourceFileInput, output: OpenWebLinkResult },
   cancelResourceRead: { channel: resourceChannels.cancel, input: ResourceCancelInput, output: ResourceCancelResult },
   openWebLink: { channel: resourceChannels.openWeb, input: OpenWebLinkInput, output: OpenWebLinkResult },

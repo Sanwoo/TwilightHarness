@@ -15,7 +15,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@workspace/ui/componen
 import { useMediaQuery } from '@workspace/ui/hooks/use-media-query'
 import { useSearchParams } from 'react-router'
 import { refreshLocalView, useLocalView } from '../app/local-state.ts'
-import { useProfileView } from '../app/profile-state.ts'
 import { RuntimeResourcesPanel } from '../workbench/resources/runtime-resources.tsx'
 import { LocalResourcesSettings } from './local-resources.tsx'
 import { ModelSettings } from './model-settings.tsx'
@@ -51,7 +50,6 @@ export const SettingsPage = (): ReactElement => {
   const tab = categories.find((category) => category.id === params.get('tab'))?.id ?? 'resources'
   const local = useLocalView((state) => state.snapshot)
   const localError = useLocalView((state) => state.error)
-  const profile = useProfileView((state) => state.profile)
   const preferences = usePreferences()
   const hydrated = usePreferencesReady()
   const vertical = useMediaQuery('(min-width: 1100px)')
@@ -140,13 +138,6 @@ export const SettingsPage = (): ReactElement => {
         <h1 className="text-sm font-medium">本机设置</h1>
       </header>
       <div className="settings-content">
-        {profile ? (
-          <header className="settings-heading">
-            <p className="settings-profile">
-              Profile <code>{profile.id}</code>
-            </p>
-          </header>
-        ) : null}
         <Tabs
           key={JSON.stringify([local?.scopeId, local?.generation])}
           value={tab}
@@ -281,9 +272,6 @@ export const SettingsPage = (): ReactElement => {
                     </p>
                   ) : null}
                 </section>
-                <p className="text-muted-foreground text-xs">
-                  切换 Profile：退出应用后，使用 <code>--profile=&lt;名称&gt;</code> 启动。
-                </p>
               </details>
             </ContentBoundary>
           </TabsContent>

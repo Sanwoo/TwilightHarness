@@ -14,7 +14,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { isAbsolute, join } from 'node:path'
+import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseDocument } from 'yaml'
 import { runtimeVersions, type RuntimePaths } from '../../platform/primary-runtime/runtime-definition.ts'
@@ -23,16 +23,30 @@ import type { ProcessHost } from '../../platform/process/process-host.ts'
 import { openDurableStore } from '../../storage/durable-store.ts'
 import type { HostPluginContext, PluginHost } from './plugin-host.ts'
 import { preparePluginInstallation, readPluginBuildState, readPluginPublication, savePluginFile, type PluginInstallation } from './plugin-installation.ts'
-import { PackageMetadataSchema, installedPackageManifest, packageFile, pluginCompatibility, readPluginPackage } from './plugin-package.ts'
+import {
+  PackageMetadataSchema,
+  detachLocalPackageCopy,
+  inspectLocalPluginSource,
+  installedPackageManifest,
+  packageFile,
+  pluginCompatibility,
+  readLocalPackageTree,
+  readPluginPackage,
+} from './plugin-package.ts'
 
 export interface PluginOperationAuthority {
   signal: AbortSignal
   guard: () => Promise<void>
   approveBuilds: (builds: string[], signal: AbortSignal) => Promise<boolean>
+  /** Bind the operation to the exact installed record shown in the trusted prompt. */
+  expectedRecord?: PluginRecord | null
+  /** Bind install/update confirmation to the exact inspected package shown in the trusted prompt. */
+  expectedInspection?: Pick<PluginInspection, 'source' | 'packageName' | 'manifest' | 'contentDigest'>
 }
 export interface PluginManager {
   view: () => PluginManagerView
   operate: (operationId: string, action: PluginAction, authority: PluginOperationAuthority) => Promise<PluginReceipt>
+  inspectSource: (operationId: string, source: string, authority: Pick<PluginOperationAuthority, 'signal' | 'guard'>) => Promise<PluginInspection>
   cancel: (operationId: string) => Promise<void>
   subscribe: (listener: () => void) => () => void
   close: () => Promise<void>
@@ -85,7 +99,32 @@ export const openPluginManager = async (options: { directory: string; host: Plug
   options.host.setWithdrawnCapabilities(store.read().withdrawnCapabilities ?? [])
   const queue = createSerialQueue()
   const listeners = createChangeNotifier()
-  const running = new Map<string, { abort: AbortController; work: Promise<PluginReceipt>; request: PluginAction }>()
+  const running = new Map<string, { abort: AbortController; work: Promise<unknown>; request: PluginAction; kind: 'operate' | 'inspect' }>()
+  const trackOperation = <T>(operationId: string, request: PluginAction, kind: 'operate' | 'inspect', abort: AbortController, signal: AbortSignal, execute: () => Promise<T>): Promise<T> => {
+    let started = false
+    let rejectQueued: (error: Error) => void = () => {}
+    const cancelledBeforeStart = new Promise<never>((_, reject): void => {
+      rejectQueued = reject
+    })
+    const cancelWhileQueued = (): void => {
+      if (!started) rejectQueued(new Error('Package operation cancelled before start'))
+    }
+    signal.addEventListener('abort', cancelWhileQueued, { once: true })
+    if (signal.aborted) cancelWhileQueued()
+    const underlying = queue.run(async (): Promise<T> => {
+      started = true
+      signal.removeEventListener('abort', cancelWhileQueued)
+      return execute()
+    })
+    const work = Promise.race([underlying, cancelledBeforeStart])
+    running.set(operationId, { abort, work, request, kind })
+    const release = (): void => {
+      if (running.get(operationId)?.abort === abort) running.delete(operationId)
+    }
+    void underlying.finally(release).catch((): void => {})
+    void work.then(release, release)
+    return work
+  }
   const loaded = new Set<string>()
   const restart = new Set<string>()
   const unsafeDisposals = new Set<string>()
@@ -235,15 +274,10 @@ export const openPluginManager = async (options: { directory: string; host: Plug
       await handle.release()
     }
   }
-  const inspect = async (source: string, authority: PluginOperationAuthority, receipt: PluginReceipt): Promise<PluginInspection> => {
-    const path = source.startsWith('file:') ? source.slice(5) : source
-    const kind = isAbsolute(path) ? 'local' : 'registry'
-    if (kind === 'local') {
-      const root = realpathSync(path)
-      const metadata = readPluginPackage(root)
-      const reason = pluginCompatibility(metadata.manifest)
-      return { source: `file:${root}`, kind, ...metadata, compatible: !reason, reason }
-    }
+  const inspect = async (source: string, authority: PluginOperationAuthority, receipt: PluginReceipt, computeDigest = true): Promise<PluginInspection> => {
+    const local = await inspectLocalPluginSource(source, authority.signal, computeDigest)
+    if (local) return local
+    const kind = 'registry'
     if (!/^(?:@[a-z0-9_-]+\/)?[a-z0-9][a-z0-9._-]*(?:@[a-zA-Z0-9.*^~<>=| -]+)?$/.test(source) || source.startsWith('-'))
       throw new Error('Use an absolute local package directory or a registry package spec; URLs, Git sources and executable text are not admitted')
     await run(['view', source, 'name', 'version', 'twilight', '--json'], authority, receipt)
@@ -252,6 +286,39 @@ export const openPluginManager = async (options: { directory: string; host: Plug
     if (!('version' in raw) || raw.version !== manifest.version) throw new Error('Package and plugin versions must match')
     const reason = pluginCompatibility(manifest)
     return { source: `${raw.name}@${manifest.version}`, kind, packageName: raw.name, manifest, compatible: !reason, reason }
+  }
+  const inspectSource: PluginManager['inspectSource'] = (operationId, source, authority) => {
+    if (closed) return Promise.reject(new Error('Plugin manager is closed'))
+    const request = parseDto(PluginActionSchema, { action: 'inspect', source })
+    const active = running.get(operationId)
+    if (active) {
+      if (active.kind === 'inspect' && canonicalJson(active.request) === canonicalJson(request)) return active.work as Promise<PluginInspection>
+      return Promise.reject(new Error('Operation id is already bound to another request'))
+    }
+    const abort = new AbortController()
+    const bound = { signal: AbortSignal.any([authority.signal, abort.signal]), guard: authority.guard }
+    const receipt: PluginReceipt = {
+      operationId,
+      request,
+      phase: 'started',
+      startedAt: Date.now(),
+      changed: false,
+      application: 'unchanged',
+      stage: 'inspect',
+      error: null,
+      packageResult: null,
+      pendingBuilds: [],
+    }
+    const work = trackOperation(operationId, request, 'inspect', abort, bound.signal, async (): Promise<PluginInspection> => {
+      if (closed) throw new Error('Plugin manager is closed')
+      await bound.guard()
+      bound.signal.throwIfAborted()
+      const inspection = await inspect(source, { signal: bound.signal, guard: bound.guard, approveBuilds: async (): Promise<boolean> => false }, receipt)
+      await bound.guard()
+      bound.signal.throwIfAborted()
+      return inspection
+    })
+    return work
   }
   const fingerprint = (): string =>
     createHash('sha256')
@@ -293,6 +360,25 @@ export const openPluginManager = async (options: { directory: string; host: Plug
     if (!request.source || (action === 'update' && !record)) throw new Error('Source and installed update target required')
     const inspected = await inspect(request.source, authority, receipt)
     receipt.inspection = inspected
+    if (authority.expectedInspection) {
+      const expected = authority.expectedInspection
+      if (
+        inspected.source !== expected.source ||
+        inspected.packageName !== expected.packageName ||
+        canonicalJson(inspected.manifest) !== canonicalJson(expected.manifest) ||
+        inspected.contentDigest !== expected.contentDigest
+      )
+        throw new Error('Plugin package changed during confirmation; refresh and retry')
+    }
+    let localFiles: Awaited<ReturnType<typeof readLocalPackageTree>>['files'] | undefined
+    if (inspected.kind === 'local') {
+      if (!inspected.contentDigest) throw new Error('Local plugin inspection is missing its content digest')
+      await authority.guard()
+      authority.signal.throwIfAborted()
+      const tree = await readLocalPackageTree(inspected.source.slice(5), authority.signal)
+      if (tree.digest !== inspected.contentDigest) throw new Error('Plugin package changed during confirmation; refresh and retry')
+      localFiles = tree.files
+    }
     if (!inspected.compatible) throw new Error(inspected.reason!)
     if (protectedIds.includes(inspected.manifest.id)) throw new Error('Protected plugin identity')
     if (action === 'install' && store.read().plugins.some((row) => row.manifest.id === inspected.manifest.id || row.packageName === inspected.packageName))
@@ -304,6 +390,18 @@ export const openPluginManager = async (options: { directory: string; host: Plug
     context.packageOperation = true
     await run(['add', inspected.source, '--save-exact', '--ignore-scripts', '--config.confirm-modules-purge=false'], authority, receipt, context.installation.directory)
     const stagedRoot = realpathSync(join(context.installation.directory, 'node_modules', inspected.packageName))
+    if (localFiles) {
+      await authority.guard()
+      authority.signal.throwIfAborted()
+      await detachLocalPackageCopy(
+        stagedRoot,
+        localFiles,
+        ['package.json', inspected.manifest.hostEntry, ...(inspected.manifest.clientEntry ? [inspected.manifest.clientEntry] : [])],
+        authority.signal,
+      )
+      await authority.guard()
+      authority.signal.throwIfAborted()
+    }
     const actual = readPluginPackage(stagedRoot)
     if (actual.packageName !== inspected.packageName || canonicalJson(actual.manifest) !== canonicalJson(inspected.manifest)) throw new Error('Installed metadata differs from inspection')
     packageFile(stagedRoot, actual.manifest.hostEntry)
@@ -498,7 +596,9 @@ export const openPluginManager = async (options: { directory: string; host: Plug
       const action = request.action
       if (processUnsettled && action !== 'list' && action !== 'inspect') throw new Error('Previous process did not acknowledge cleanup; restart and reconcile before modifying this scope')
       if (request.pluginId && protectedIds.includes(request.pluginId)) throw new Error('Application and plugin manager modules are protected')
-      const record = store.read().plugins.find((row) => row.manifest.id === request.pluginId)
+      const record = request.action === 'install' ? undefined : store.read().plugins.find((row) => row.manifest.id === request.pluginId)
+      if (authority.expectedRecord !== undefined && canonicalJson(record ?? null) !== canonicalJson(authority.expectedRecord))
+        throw new Error('Plugin record changed during confirmation; refresh and retry')
       if (request.pluginId && unsafeDisposals.has(request.pluginId)) {
         receipt.application = 'restart-required'
         throw new Error('Plugin disposal did not finish; restart before changing it again')
@@ -510,7 +610,7 @@ export const openPluginManager = async (options: { directory: string; host: Plug
       } else if (action === 'inspect') {
         receipt.stage = 'inspect'
         if (!request.source) throw new Error('Installation source required')
-        receipt.inspection = await inspect(request.source, authority, receipt)
+        receipt.inspection = await inspect(request.source, authority, receipt, false)
       } else if (action === 'install' || action === 'update') {
         await installOrUpdate(context, record, action)
       } else {
@@ -624,22 +724,23 @@ export const openPluginManager = async (options: { directory: string; host: Plug
   }
   return {
     view: () => ({ ...store.read(), active: options.host.catalog(), protectedIds, restartRequired: [...restart] }),
+    inspectSource,
     subscribe: listeners.subscribe,
     operate: (operationId, action, authority) => {
       if (closed) return Promise.reject(new Error('Plugin manager is closed'))
       const active = running.get(operationId)
-      if (active) return canonicalJson(active.request) === canonicalJson(action) ? active.work : Promise.reject(new Error('Operation id is already bound to another request'))
+      if (active)
+        return active.kind === 'operate' && canonicalJson(active.request) === canonicalJson(action)
+          ? (active.work as Promise<PluginReceipt>)
+          : Promise.reject(new Error('Operation id is already bound to another request'))
       const abort = new AbortController()
       const bound = { ...authority, signal: AbortSignal.any([authority.signal, abort.signal]) }
-      const work = queue.run(() => perform(operationId, action, bound))
-      running.set(operationId, { abort, work, request: structuredClone(action) })
-      void work.finally(() => running.delete(operationId)).catch(() => {})
-      return work
+      return trackOperation(operationId, structuredClone(action), 'operate', abort, bound.signal, () => perform(operationId, action, bound))
     },
     cancel: async (id) => {
       const operation = running.get(id)
       operation?.abort.abort()
-      await operation?.work
+      await operation?.work.catch((): void => {})
     },
     close: async () => {
       closed = true

@@ -12,8 +12,8 @@ import {
   type LexicalNode,
   type NodeKey,
   type SerializedTextNode,
-  type SerializedLexicalNode,
 } from 'lexical'
+import type { BaseSerializedNode } from '@lexical/clipboard'
 import type { ChatDocument, ChatReference } from '@workspace/shared'
 import { ChatReferenceSchema } from '@workspace/shared/sessions'
 import { parseDto } from '@workspace/shared/common'
@@ -94,11 +94,11 @@ export const $readParts = (): ChatDocument['parts'] => {
   return parts
 }
 /** Decode a selected Lexical fragment into our own clipboard schema, discarding all styling. */
-export const clipboardParts = (nodes: SerializedLexicalNode[]): ChatDocument['parts'] =>
+export const clipboardParts = (nodes: BaseSerializedNode[]): ChatDocument['parts'] =>
   nodes.flatMap((node): ChatDocument['parts'] => {
     if (node.type === 'twilight-reference' && 'reference' in node) return [parseDto(ChatReferenceSchema, node.reference)]
     if (node.type === 'text' && 'text' in node && typeof node.text === 'string') return [{ kind: 'text', text: node.text }]
     if (node.type === 'linebreak') return [{ kind: 'text', text: '\n' }]
-    if ('children' in node && Array.isArray(node.children)) return [...clipboardParts(node.children as SerializedLexicalNode[]), { kind: 'text', text: '\n' }]
+    if (Array.isArray(node.children)) return [...clipboardParts(node.children), { kind: 'text', text: '\n' }]
     return []
   })

@@ -24,6 +24,10 @@ export const runWorkbenchChecks = async (): Promise<void> => {
       env: desktopEnvironment(),
     })
     const page = await app.firstWindow()
+    // Main-owned native confirmations are real OS dialogs; this smoke test answers the test's own permission expansion.
+    await app.evaluate(({ dialog }) => {
+      dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as typeof dialog.showMessageBox
+    })
     await page.context().setOffline(true)
     page.setDefaultTimeout(20000)
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -34,7 +38,7 @@ export const runWorkbenchChecks = async (): Promise<void> => {
         return window.harness.getTaskView({ scopeId, generation })
       })
     await page.getByRole('button', { name: '使用模拟模式', exact: true }).click()
-    await expect(page.getByTestId('profile-name')).toHaveText('A')
+    expect((await page.evaluate(() => window.harness.getProfile())).id).toBe('A')
     await page.getByRole('button', { name: '创建项目', exact: true }).first().click()
     await page.getByRole('dialog').getByLabel('项目名称').fill('核心工作台验收')
     await page.getByRole('dialog').getByRole('button', { name: '创建项目', exact: true }).click()
@@ -56,7 +60,7 @@ export const runWorkbenchChecks = async (): Promise<void> => {
         generation: local.generation,
         projectId: project.id,
         confirmLocalInputs: true,
-        agent: { mode: 'fake', prompt: '请读取文本并回复', confirmModelSend: false },
+        agent: { mode: 'fake', prompt: '请读取文本并回复' },
       })
       const row = (await window.harness.getTaskView({ scopeId: local.scopeId, generation: local.generation })).tasks.find((row) => row.task.task_id === task.taskId)!
       await window.harness.sendTaskCommand({
@@ -93,7 +97,6 @@ export const runWorkbenchChecks = async (): Promise<void> => {
       .toBe(true)
     await expect(page.getByRole('region', { name: '对话记录' })).toContainText(followup)
     const original = await page.evaluate(() => window.harness.getLocalSnapshot())
-    const originalEvents = await page.evaluate((scope) => window.harness.getLocalEvents({ ...scope, after: 0 }), { scopeId: original.scopeId, generation: original.generation })
     await page.evaluate(async () => {
       const { scopeId, generation } = await window.harness.getLocalSnapshot()
       const saved = await window.harness.loadUiPreferences({ scopeId, generation })
@@ -109,7 +112,7 @@ export const runWorkbenchChecks = async (): Promise<void> => {
     const other = await app.firstWindow()
     await other.context().setOffline(true)
     await other.getByRole('button', { name: '使用模拟模式', exact: true }).click()
-    await expect(other.getByTestId('profile-name')).toHaveText('B')
+    expect((await other.evaluate(() => window.harness.getProfile())).id).toBe('B')
     const isolated = await other.evaluate(async () => {
       const snapshot = await window.harness.getLocalSnapshot()
       return {
@@ -123,7 +126,7 @@ export const runWorkbenchChecks = async (): Promise<void> => {
     expect(isolated.tasks.tasks).toEqual([])
     expect(isolated.preferences.preferences.resources ?? []).toEqual([])
     expect(isolated.preferences.preferences.theme).toBe('system')
-    await expect(other.evaluate((scope) => window.harness.getLocalEvents({ ...scope, after: 0 }), { scopeId: original.scopeId, generation: original.generation })).rejects.toThrow()
+    await expect(other.evaluate((scope) => window.harness.checkLocalSequence({ ...scope, after: 0 }), { scopeId: original.scopeId, generation: original.generation })).rejects.toThrow()
     await other.evaluate(async () => {
       const { scopeId, generation, revision } = await window.harness.getLocalSnapshot()
       await window.harness.createLocalProject({ scopeId, generation, expectedRevision: revision, name: 'B 独立项目' })
@@ -144,12 +147,17 @@ export const runWorkbenchChecks = async (): Promise<void> => {
     await restored.getByRole('button', { name: '使用模拟模式', exact: true }).click()
     await expect(restored.getByRole('button', { name: '核心工作台验收', exact: true })).toBeVisible()
     await expect(restored.getByRole('button', { name: 'B 独立项目', exact: true })).toHaveCount(0)
-    const recovered = await restored.evaluate(async () => {
-      const { scopeId, generation } = await window.harness.getLocalSnapshot()
-      return { tasks: await window.harness.getTaskView({ scopeId, generation }), events: await window.harness.getLocalEvents({ scopeId, generation, after: 0 }) }
-    })
+    const recovered = await restored.evaluate(async (originalSequence) => {
+      const snapshot = await window.harness.getLocalSnapshot()
+      return {
+        snapshot,
+        sequence: await window.harness.checkLocalSequence({ scopeId: snapshot.scopeId, generation: snapshot.generation, after: originalSequence }),
+        tasks: await window.harness.getTaskView({ scopeId: snapshot.scopeId, generation: snapshot.generation }),
+      }
+    }, original.sequence)
     expect(recovered.tasks.tasks.find((row) => row.task.task_id === taskId)?.task.conversation?.turns.some((turn) => turn.text === followup && turn.status === 'completed')).toBe(true)
-    expect(recovered.events.events).toEqual(originalEvents.events)
+    expect(recovered.snapshot.sequence).toBe(original.sequence)
+    expect(recovered.sequence).toMatchObject({ version: 1, sequence: original.sequence, resyncRequired: false })
     console.log('WORKBENCH_ELECTRON_OK B01 project, Pi input, continuation, A/B/A persistence, isolation and startup theme')
   } finally {
     try {

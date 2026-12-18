@@ -1,19 +1,19 @@
 {
-  "name": "my-turborepo-with-tailwindcssv4",
+  "name": "twilight-harness",
   "version": "0.0.1",
   "type": "module",
   "private": true,
   "scripts": {
     "build": "turbo build",
-    "dev": "turbo run dev --filter=@workspace/desktop --filter=react-template",
+    "dev": "turbo run dev --filter=@workspace/desktop --filter=@workspace/renderer",
     "lint": "turbo lint && eslint scripts --max-warnings 0",
     "clean": "node scripts/clean.js",
     "prepare": "husky",
     "typecheck": "turbo run check-types",
     "test": "turbo run test",
-    "postinstall": "pnpm --filter @workspace/desktop exec install-electron",
     "test:storage": "turbo run storage-smoke --filter=@workspace/desktop",
     "test:workbench": "turbo run test:workbench --filter=@workspace/desktop",
+    "test:live": "pnpm --filter @workspace/desktop test:live",
     "package:installer": "turbo run installer --filter=@workspace/desktop",
     "check:unused": "knip"
   },
@@ -28,9 +28,6 @@
     "prettier": "catalog:",
     "prettier-plugin-tailwindcss": "catalog:",
     "turbo": "catalog:",
-    "typescript": "catalog:",
-    "@types/node": "catalog:",
-    "@types/react": "catalog:",
     "tailwindcss": "catalog:",
     "knip": "catalog:"
   },

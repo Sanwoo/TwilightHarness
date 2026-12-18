@@ -4,7 +4,7 @@ import { baseConfig } from '@workspace/eslint-config/base'
 const config = [
   ...baseConfig,
   {
-    ignores: ['apps/**', 'packages/**', 'node_modules/**', 'dist/**', 'build/**', '.turbo/**'],
+    ignores: ['apps/**', 'packages/**', 'node_modules/**', 'dist/**', 'build/**', 'coverage/**', 'release/**', '.desktop-stage/**', '.runtime/**', '.pnpm-store/**', '.turbo/**'],
   },
 ]
 

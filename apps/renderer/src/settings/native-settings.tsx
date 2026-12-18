@@ -1,5 +1,6 @@
 import { createSessionDraft } from '../app/session-draft.ts'
 import { useLocalView } from '../app/local-state.ts'
+import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { useMutation } from '@tanstack/react-query'
 import type { NativeApps, NativeSelection, NativeStatus } from '@workspace/shared'
 import { Alert, AlertDescription } from '@workspace/ui/components/alert'
@@ -36,7 +37,7 @@ export const NativeSettings = (): ReactElement => {
           }
         })
         .catch((error: unknown): void => {
-          if (active) setReadError(String(error))
+          if (active) setReadError(ipcErrorMessage(error, '原生权限读取失败。'))
         })
     }
     const unsubscribe = window.harness?.onNativeChanged(refresh)
@@ -50,7 +51,7 @@ export const NativeSettings = (): ReactElement => {
     {
       mutationFn: (operation: () => Promise<void>): Promise<void> => operation(),
       onMutate: (): void => setError(''),
-      onError: (error: unknown): void => setError(error instanceof Error ? error.message : '原生应用设置失败。'),
+      onError: (error: unknown): void => setError(ipcErrorMessage(error, '原生应用设置失败。')),
       retry: false,
       networkMode: 'always',
     },
@@ -73,7 +74,7 @@ export const NativeSettings = (): ReactElement => {
                 setStatus(value)
                 setReadError('')
               },
-              (error: unknown): void => setReadError(error instanceof Error ? error.message : '原生权限读取失败。'),
+              (error: unknown): void => setReadError(ipcErrorMessage(error, '原生权限读取失败。')),
             )
           }}
         >
@@ -96,7 +97,7 @@ export const NativeSettings = (): ReactElement => {
                 disabled={!ready || busy || status?.os[permission]}
                 onClick={() =>
                   void run(async () => {
-                    setStatus(await window.harness!.setNativeOsPermission({ permission, action: 'request' }))
+                    setStatus(await window.harness!.requestNativeOsPermission({ permission, action: 'request' }))
                   })
                 }
               >
@@ -108,7 +109,7 @@ export const NativeSettings = (): ReactElement => {
                 disabled={!ready || busy}
                 onClick={() =>
                   void run(async () => {
-                    setStatus(await window.harness!.setNativeOsPermission({ permission, action: 'settings' }))
+                    setStatus(await window.harness!.requestNativeOsPermission({ permission, action: 'settings' }))
                   })
                 }
               >
@@ -204,7 +205,7 @@ export const NativeSettings = (): ReactElement => {
               disabled={busy}
               onClick={() =>
                 void run(async () => {
-                  setStatus(await window.harness!.decideNativeConsent({ selectionId: selection.selectionId, decision: 'always' }))
+                  setStatus(await window.harness!.requestNativeConsent({ selectionId: selection.selectionId, decision: 'always' }))
                   setSelection(null)
                 })
               }
@@ -216,7 +217,7 @@ export const NativeSettings = (): ReactElement => {
               disabled={busy}
               onClick={() =>
                 void run(async () => {
-                  setStatus(await window.harness!.decideNativeConsent({ selectionId: selection.selectionId, decision: 'deny' }))
+                  setStatus(await window.harness!.requestNativeConsent({ selectionId: selection.selectionId, decision: 'deny' }))
                   setSelection(null)
                 })
               }

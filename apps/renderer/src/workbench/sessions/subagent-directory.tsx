@@ -4,7 +4,6 @@ import type { ReactElement } from 'react'
 import { Button } from '@workspace/ui/components/button'
 import { Badge } from '@workspace/ui/components/badge'
 import { resourceKey } from '@workspace/shared/resources'
-import { transitionConversation } from '../resources/conversation-navigation.ts'
 import { openResource } from '../resources/resource-state.ts'
 import { useSubagentDirectory } from './use-subagent-directory.ts'
 import { roleLabels } from './task-label.ts'
@@ -62,7 +61,7 @@ export const SubagentDirectory = ({
                   variant="outline"
                   size="sm"
                   data-child-opener={resourceKey({ kind: 'subagent', taskId: turn.taskId, taskVersion: turn.taskVersion, id: child.id, attempt: child.attempt })}
-                  onClick={() => transitionConversation(() => openResource(workspace, { kind: 'subagent', taskId: turn.taskId, taskVersion: turn.taskVersion, id: child.id, attempt: child.attempt }))}
+                  onClick={() => openResource(workspace, { kind: 'subagent', taskId: turn.taskId, taskVersion: turn.taskVersion, id: child.id, attempt: child.attempt })}
                 >
                   查看{roleLabels[child.role]}对话
                 </Button>

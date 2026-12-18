@@ -14,6 +14,7 @@
     "check-types": "tsc -p tsconfig.check.json",
     "lint": "eslint . --max-warnings 0",
     "test": "node --test test/*.test.ts",
+    "test:live": "node scripts/live-provider-smoke.ts",
     "package": "node scripts/package.ts",
     "runtime:prepare": "node scripts/prepare-primary-runtime.ts",
     "installer": "node scripts/package.ts --installer",
@@ -42,10 +43,10 @@
     "yaml": "catalog:",
     "lru-cache": "catalog:",
     "magic-string": "catalog:",
-    "split2": "catalog:",
-    "conf": "catalog:"
+    "split2": "catalog:"
   },
   "devDependencies": {
+    "@earendil-works/pi-schema": "catalog:",
     "@playwright/test": "catalog:",
     "@types/node": "catalog:",
     "@types/papaparse": "catalog:",

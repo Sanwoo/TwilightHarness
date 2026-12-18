@@ -10,27 +10,24 @@ import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { ChatAttachmentButton, ChatAttachmentList, ChatFilePreview } from './editor/chat-attachments.tsx'
 import { useStructuredDraft } from './editor/structured-drafts.ts'
 
-import { Checkbox } from '@workspace/ui/components/checkbox'
-import { Field, FieldLabel } from '@workspace/ui/components/field'
 import { useLocalView } from '../../app/local-state.ts'
+import { ipcErrorMessage } from '../../app/ipc-error.ts'
 import { refreshWorkbench, selectWorkbench, useWorkbench, workbenchNavigation } from '../workbench-state.ts'
 import { useWorkspaceShell } from '../workspace-shell.ts'
 import { useMergeState } from '../../hooks/use-merge-state.ts'
 import { createSessionDraft } from '../../app/session-draft.ts'
 import { TaskComposer } from './task-composer.tsx'
 interface NewTaskState {
-  confirmed: boolean
   busy: boolean
   message: string
 }
 const workspaceDrafts = createSessionDraft<{ worktree: CreateWorktree | undefined }>()
 
-/** Create an independent task with local inputs, execution mode and explicit per-task consent. */
+/** Create an independent task with local inputs and execution mode; main owns real-model confirmation. */
 export const NewTask = ({ scope, projectId, sessionId, onCreated }: { sessionId: string; scope: LocalScopeInput; projectId: string; onCreated: () => void }): ReactElement => {
   const initialPrompt = useWorkspaceShell((state): string => state.draft)
   const sourceMode = useWorkbench((state) => state.snapshot?.sessions.entries.find((entry) => entry.id === sessionId)?.source?.mode)
-  const [{ confirmed, busy, message }, setPanel] = useMergeState((): NewTaskState => ({
-    confirmed: false,
+  const [{ busy, message }, setPanel] = useMergeState((): NewTaskState => ({
     busy: false,
     message: '',
   }))
@@ -58,7 +55,7 @@ export const NewTask = ({ scope, projectId, sessionId, onCreated }: { sessionId:
     try {
       await operation()
     } catch (error: unknown) {
-      setPanel({ message: error instanceof Error ? error.message : '操作未完成，内容已保留。请检查模型配置、授权和本机存储。' })
+      setPanel({ message: ipcErrorMessage(error, '操作未完成，内容已保留。请检查模型配置、授权和本机存储。') })
     } finally {
       lock.current = false
       setPanel({ busy: false })
@@ -81,7 +78,7 @@ export const NewTask = ({ scope, projectId, sessionId, onCreated }: { sessionId:
         ...scope,
         projectId,
         confirmLocalInputs: true,
-        agent: { mode, prompt: prepared.text, confirmModelSend: confirmed, chatInputId: prepared.id },
+        agent: { mode, prompt: prepared.text, chatInputId: prepared.id },
         sessionId,
         ...(worktree ? { worktree } : {}),
       })
@@ -120,22 +117,14 @@ export const NewTask = ({ scope, projectId, sessionId, onCreated }: { sessionId:
         }
         mode={mode}
         onModeChange={(mode: 'fake' | 'real'): void => {
-          setPanel({ confirmed: false })
           draft.change({ ...draft.document, mode })
         }}
         onSubmit={(): void => {
           void createTask()
         }}
         busy={busy || !draft.ready}
-        disabled={(!!worktree && (!worktree.repository.trim() || !worktree.from.trim())) || !draft.ready || attachmentsPending || (mode === 'real' && !confirmed)}
-      >
-        {mode === 'real' ? (
-          <Field orientation="horizontal" className="mt-4">
-            <Checkbox id="model-consent" checked={confirmed} disabled={busy} onCheckedChange={(value): void => setPanel({ confirmed: value === true })} />
-            <FieldLabel htmlFor="model-consent">授权本次任务使用本机 Key 并发送已授权上下文</FieldLabel>
-          </Field>
-        ) : null}
-      </TaskComposer>
+        disabled={(!!worktree && (!worktree.repository.trim() || !worktree.from.trim())) || !draft.ready || attachmentsPending}
+      />
       <p className="composer-caption">
         PNG、JPEG、WebP、GIF · 单张 ≤ {imageAdmissionLimits.fileBytes / 1024 ** 2} MiB · 每条最多 {imageAdmissionLimits.count} 张 / {imageAdmissionLimits.messageBytes / 1024 ** 2} MiB
       </p>

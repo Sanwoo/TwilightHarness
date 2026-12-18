@@ -8,12 +8,12 @@ import { Input } from '@workspace/ui/components/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { cancelInactiveLocalQuery, localQueries, localQueryKey, readLocalQuery, refreshLocalQuery } from '../../app/query-client.ts'
+import { ipcErrorMessage } from '../../app/ipc-error.ts'
 import { useMergeState } from '../../hooks/use-merge-state.ts'
 import { useResourceAccess } from './resource-catalog.ts'
 import { useDialogReturnFocus } from '../../hooks/use-dialog-return-focus.ts'
 
 const methodNames: Record<ForgeMethod, string> = { squash: 'Squash', merge: 'Merge commit', rebase: 'Rebase' }
-const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : 'Forge 请求未完成，请刷新。')
 
 /** A static resource slot owns its subscription only while visible; no model request is used for polling. */
 export const ForgePanel = ({ scope, visible }: { scope: ResourceScope; visible: boolean }): ReactElement => {
@@ -73,7 +73,7 @@ const ForgePanelView = ({ scope, visible, access }: { scope: ResourceScope; visi
       const value = await window.harness!.readForgeFile({ ...target, bindingId: binding.id, headSha: snapshot.headSha, path: file.path, side, commit })
       if (fileRequest.current === request) setFileText({ key: identity, label: `${side === 'head' ? file.path : (file.previousPath ?? file.path)} @ ${commit}`, value })
     } catch (error: unknown) {
-      if (fileRequest.current === request) setFileRead({ key: fileKey, busy: false, error: errorMessage(error) })
+      if (fileRequest.current === request) setFileRead({ key: fileKey, busy: false, error: ipcErrorMessage(error, 'Forge 请求未完成，请刷新。') })
     } finally {
       if (fileRequest.current === request) {
         fileRequest.current = null
@@ -97,7 +97,7 @@ const ForgePanelView = ({ scope, visible, access }: { scope: ResourceScope; visi
         setReadError('')
       } else if (result.isError) {
         setView(null)
-        setReadError(errorMessage(result.error))
+        setReadError(ipcErrorMessage(result.error, 'Forge 请求未完成，请刷新。'))
       }
     })
     const read = (): void => refreshLocalQuery(observer.getCurrentQuery())
@@ -117,7 +117,7 @@ const ForgePanelView = ({ scope, visible, access }: { scope: ResourceScope; visi
     update({ busy: true, error: '' })
     void action()
       .catch((error: unknown) => {
-        if (binding === lastBinding.current) update({ error: errorMessage(error) })
+        if (binding === lastBinding.current) update({ error: ipcErrorMessage(error, 'Forge 请求未完成，请刷新。') })
       })
       .finally(() => update({ busy: false }))
   }
@@ -135,7 +135,6 @@ const ForgePanelView = ({ scope, visible, access }: { scope: ResourceScope; visi
       action,
       headSha: snapshot.headSha,
       ...(action === 'merge' ? { method: snapshot.methods.includes(method) ? method : snapshot.methods[0] } : {}),
-      confirm: 'execute-once',
     })
   }
   return (

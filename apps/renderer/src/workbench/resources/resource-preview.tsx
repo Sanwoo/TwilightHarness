@@ -5,12 +5,14 @@ import { Alert, AlertDescription } from '@workspace/ui/components/alert'
 import { Button } from '@workspace/ui/components/button'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { MarkdownCode } from '../markdown/markdown-code.tsx'
 import { MarkdownFileContext } from '../markdown/markdown-file-context.ts'
 import { SafeMarkdown } from '../markdown/safe-markdown.tsx'
 import { PluginResource } from '../../plugins/plugin-runtime.tsx'
 import { HtmlPreview } from './html-preview.tsx'
+import { cancelHtmlPreview, usePreviewWindowOpen, type ActiveHtmlPreview } from './preview-window.ts'
+import { PreviewWindowButton, PreviewWindowStatus } from './preview-window.tsx'
 import { PresentedFileActions } from './presented-files.tsx'
 import { useResourceAccess } from './resource-catalog.ts'
 import { startResourceRead } from './resource-read.ts'
@@ -28,6 +30,21 @@ export const ResourcePreview = ({ scope, resource, sourcePath, visible }: { scop
   const body = useRef<HTMLDivElement>(null)
   const formatId = useId()
   const access = useResourceAccess(scope.projectId)
+  const [htmlActive, setHtmlActive] = useState<ActiveHtmlPreview | null>(null)
+  const htmlActiveRef = useRef<ActiveHtmlPreview | null>(null)
+  const retainHtmlActive = useCallback((entry: ActiveHtmlPreview | null): void => {
+    htmlActiveRef.current = entry
+    setHtmlActive(entry)
+  }, [])
+  const previewWindowLifecycle = JSON.stringify([scope, resourceKey(resource), access])
+  useEffect(() => {
+    setHtmlActive(null) // eslint-disable-line react-hooks/set-state-in-effect
+    return (): void => {
+      const entry = htmlActiveRef.current
+      htmlActiveRef.current = null
+      if (entry) cancelHtmlPreview(entry)
+    }
+  }, [previewWindowLifecycle])
   const [result, setResult] = useState<PreviewResult | null>(null)
   const [retry, setRetry] = useState(0)
   const setOffsets = (offsets: number[]): void => retain({ offsets })
@@ -40,27 +57,19 @@ export const ResourcePreview = ({ scope, resource, sourcePath, visible }: { scop
   const valid = !!content && (content.kind !== 'pdf' || visible)
   const error = current && 'error' in current ? current.error : ''
   const busy = !valid && !error
-  useEffect((): (() => void) | undefined => {
-    if (!visible) return
-    let publishedPdf: PreviewResult | undefined
+  useEffect((): (() => void) => {
     const stop = startResourceRead(scope, {
       lifetime: 'preview',
       read: (input) => window.harness!.readResource({ ...input, resource, offset, format }),
-      onSuccess: (content) => {
-        const next = { query, content }
-        if (content.kind === 'pdf') publishedPdf = next
-        setResult(next)
-      },
+      onSuccess: (content) => setResult({ query, content }),
       onError: (error) => setResult({ query, error: resourceFailureMessage(error) }),
     })
     cancel.current = stop
     return (): void => {
       stop()
       cancel.current = null
-      // Only PDF content points at a document owned by this read. HTML owns its iframe separately.
-      if (publishedPdf) setResult((current) => (current === publishedPdf ? null : current))
     }
-  }, [scope, resource, offset, query, format, visible])
+  }, [scope, resource, offset, query, format])
   useLayoutEffect(() => {
     const container = body.current?.closest<HTMLElement>('.resource-body')
     if (visible && valid && container) container.scrollTop = useResourceState.getState().views[resourceViewKey(scope, resource)]?.scroll ?? 0
@@ -133,7 +142,19 @@ export const ResourcePreview = ({ scope, resource, sourcePath, visible }: { scop
       ) : !valid ? (
         <p role="status">正在渲染文档…</p>
       ) : null}
-      {valid && content ? <LoadedResource scope={scope} resource={resource} sourcePath={sourcePath} content={content} offsets={offsets} setOffsets={setOffsets} selectFormat={selectFormat} /> : null}
+      {valid && content ? (
+        <LoadedResource
+          scope={scope}
+          resource={resource}
+          sourcePath={sourcePath}
+          content={content}
+          offsets={offsets}
+          setOffsets={setOffsets}
+          selectFormat={selectFormat}
+          retainedHtmlActive={htmlActive}
+          onHtmlActiveChange={retainHtmlActive}
+        />
+      ) : null}
     </div>
   )
 }
@@ -147,6 +168,8 @@ const LoadedResource = ({
   offsets,
   setOffsets,
   selectFormat,
+  retainedHtmlActive,
+  onHtmlActiveChange,
 }: {
   scope: ResourceScope
   resource: Resource
@@ -155,30 +178,28 @@ const LoadedResource = ({
   offsets: number[]
   setOffsets: (offsets: number[]) => void
   selectFormat: (format: PreviewFormat) => void
+  retainedHtmlActive: ActiveHtmlPreview | null
+  onHtmlActiveChange: (entry: ActiveHtmlPreview | null) => void
 }): ReactElement => {
   switch (content.kind) {
     case 'image':
       return <PreviewImage content={content} />
     case 'html':
-      return <HtmlPreview scope={scope} resource={resource} content={content} onSource={(): void => selectFormat('code')} />
+      return (
+        <HtmlPreview
+          key={content.version}
+          scope={scope}
+          resource={resource}
+          content={content}
+          onSource={(): void => selectFormat('code')}
+          retainedActive={retainedHtmlActive}
+          onActiveChange={onHtmlActiveChange}
+        />
+      )
     case 'spreadsheet':
       return <SpreadsheetFilePreview workbook={content.workbook} />
     case 'pdf':
-      return (
-        <>
-          {content.missingFonts.length ? (
-            <details className="text-sm">
-              <summary>缺少 {content.missingFonts.length} 种字体，排版可能变化</summary>
-              <ul>
-                {content.missingFonts.map((font): ReactElement => (
-                  <li key={font}>{font}</li>
-                ))}
-              </ul>
-            </details>
-          ) : null}
-          <iframe title={`PDF 预览：${content.name}`} src={content.url} className="h-[70vh] w-full rounded border" />
-        </>
-      )
+      return <PdfPreview key={content.url} content={content} />
     case 'unsupported':
       return (
         <p role="status">
@@ -243,6 +264,29 @@ const LoadedResource = ({
         </>
       )
   }
+}
+
+/** PDF documents are untrusted bytes; main opens them in a sandboxed window without preload or bridge. */
+const PdfPreview = ({ content }: { content: Extract<ResourceContent, { kind: 'pdf' }> }): ReactElement => {
+  const { busy, message, open } = usePreviewWindowOpen(content.url, 'PDF 预览未打开：请重新加载已授权的文档后重试。')
+  return (
+    <>
+      {content.missingFonts.length ? (
+        <details className="text-sm">
+          <summary>缺少 {content.missingFonts.length} 种字体，排版可能变化</summary>
+          <ul>
+            {content.missingFonts.map((font): ReactElement => (
+              <li key={font}>{font}</li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <PreviewWindowButton busy={busy} onOpen={(): void => void open()} />
+        <PreviewWindowStatus>{message || 'PDF 不在主工作台内嵌渲染；预览将在没有 preload 与 window.harness 桥的独立沙箱窗口中打开。'}</PreviewWindowStatus>
+      </div>
+    </>
+  )
 }
 
 const FilePagination = ({ offsets, next, onChange }: { offsets: number[]; next: number | null; onChange: (offsets: number[]) => void }): ReactElement => (

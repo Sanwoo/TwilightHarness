@@ -95,6 +95,7 @@ export interface NativeService {
   status: () => Promise<NativeStatus>
   discover: (query?: string) => Promise<NativeApps>
   inspect: (selector: string) => Promise<NativeSelection>
+  describe: (selectionId: string) => NativeSelection | undefined
   consent: (selectionId: string, decision: 'always' | 'deny') => Promise<NativeStatus>
   revoke: (id: string) => Promise<NativeStatus>
   permission: (permission: 'accessibility' | 'screenRecording', action: 'request' | 'settings') => Promise<NativeStatus>
@@ -449,6 +450,10 @@ export const openNativeService = async (options: { directory: string; processes:
         const owner = await session('catalog')
         return (await select(owner, selector, owner.abort.signal)).value
       }),
+    describe: (selectionId) => {
+      const selected = candidates.get(selectionId)
+      return selected ? structuredClone(selected.value) : undefined
+    },
     consent: (selectionId, decision) =>
       queue.run(async () => {
         const selected = candidates.get(selectionId)

@@ -1,7 +1,6 @@
 import type { CapabilityPin, JsonValue, PluginCatalog, PluginManifest, PluginWithdrawal } from '@workspace/shared'
 import { pluginAbiVersion, PluginManifestSchema } from '@workspace/shared/capabilities'
 import { createChangeNotifier, parseDto, snapshotJsonValue } from '@workspace/shared/common'
-import { randomUUID } from 'node:crypto'
 import { lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -32,8 +31,6 @@ export interface PluginHost {
   subscribe: (listener: () => void) => () => void
   activate: (manifest: PluginManifest, activate: (context: HostPluginContext) => { dispose: () => void | Promise<void> }, directory?: string) => () => Promise<void>
   catalog: () => PluginCatalog
-  resolveClient: (pluginId: string, entry: string) => string
-  clientFile: (url: string) => string
   retireClient: (pluginId: string) => void
   retire: (pluginId: string) => void
   canDispose: (pluginId: string) => boolean
@@ -46,7 +43,7 @@ const clientResources = new Map([['general/client.js', 'src/plugins/builtin-plug
 const rendererRoot = fileURLToPath(new URL(import.meta.url.includes('app.asar/') ? '../../../renderer/' : '../../../../renderer/dist/', import.meta.url))
 
 export const createPluginHost = (registry: ToolRegistry, trustedSkills: TrustedSkills = createTrustedSkills()): PluginHost => {
-  const modules = new Map<string, { manifest: PluginManifest; dispose: () => Promise<void>; retire: () => void; directory?: string; token: string; capabilities: () => PluginWithdrawal }>()
+  const modules = new Map<string, { manifest: PluginManifest; dispose: () => Promise<void>; retire: () => void; directory?: string; capabilities: () => PluginWithdrawal }>()
   const settings = new Map<string, SettingSlot>()
   const resources = new Map<string, ResourceSlot>()
   const skills = new Set<string>()
@@ -62,13 +59,11 @@ export const createPluginHost = (registry: ToolRegistry, trustedSkills: TrustedS
     return snapshotJsonValue(slot.read())
   }
   const resolveClient = (pluginId: string, entry: string): string => {
-    const installed = modules.get(pluginId)?.manifest
     const module = modules.get(pluginId)
-    if (module?.directory && installed?.clientEntry === entry && !retiredClients.has(pluginId)) {
-      return `twilight-plugin://${pluginId}/${module.token}/${entry}`
-    }
+    const installed = module?.manifest
     const resource = clientResources.get(entry)
-    if (!installed || installed.clientEntry !== entry || !resource || !entry.startsWith(`${pluginId}/`)) throw new Error('Unregistered or out-of-scope client resource')
+    if (!installed || module.directory || installed.clientEntry !== entry || !resource || !entry.startsWith(`${pluginId}/`) || retiredClients.has(pluginId))
+      throw new Error('Unregistered or out-of-scope client resource')
     const build = JSON.parse(readFileSync(join(rendererRoot, '.vite/manifest.json'), 'utf8')) as Record<string, { file: string }>
     const file = build[resource]?.file
     if (typeof file !== 'string' || !/^assets\/[a-zA-Z0-9_-]+\.js$/.test(file)) throw new Error('Client resource is absent from the local build')
@@ -181,7 +176,6 @@ export const createPluginHost = (registry: ToolRegistry, trustedSkills: TrustedS
         dispose,
         retire,
         ...(directory ? { directory } : {}),
-        token: randomUUID(),
         capabilities: () => ({
           pluginId: manifest.id,
           tools: tools
@@ -201,10 +195,12 @@ export const createPluginHost = (registry: ToolRegistry, trustedSkills: TrustedS
     catalog: () =>
       [...modules.values()]
         .filter(({ manifest }) => !retiredModules.has(manifest.id))
-        .map(({ manifest }) => ({
+        .map(({ manifest, directory }) => ({
           id: manifest.id,
           version: manifest.version,
-          ...(manifest.clientEntry && !retiredClients.has(manifest.id) ? { clientEntry: resolveClient(manifest.id, manifest.clientEntry) } : {}),
+          // Only the precompiled built-in client may execute inside the privileged workbench renderer.
+          // Installed third-party client modules have no isolated host yet, so never advertise them into it.
+          ...(manifest.clientEntry && !retiredClients.has(manifest.id) && !directory ? { clientEntry: resolveClient(manifest.id, manifest.clientEntry) } : {}),
           settings: [...manifest.settings],
           settingSchemas: manifest.settings.flatMap((id) => {
             const slot = settings.get(`${manifest.id}:${id}`)
@@ -212,21 +208,12 @@ export const createPluginHost = (registry: ToolRegistry, trustedSkills: TrustedS
           }),
           resources: [...manifest.resources],
         })),
-    resolveClient,
     canDispose: (id) => modules.get(id)?.manifest.hotReload !== false,
     retireClient: (id) => {
       retiredClients.add(id)
       changed()
     },
     retire: (id) => modules.get(id)?.retire(),
-    clientFile: (input) => {
-      const url = new URL(input)
-      const module = modules.get(url.hostname)
-      const [token, ...parts] = decodeURIComponent(url.pathname).slice(1).split('/')
-      if (url.protocol !== 'twilight-plugin:' || !module?.directory || module.token !== token || retiredClients.has(url.hostname) || !module.manifest.clientEntry || url.search || url.hash)
-        throw new Error('Inactive client resource')
-      return packageFile(module.directory, parts.join('/'))
-    },
     readResource,
     read: (host, pluginId, kind, id) => {
       if (kind === 'resources') return readResource(pluginId, id)

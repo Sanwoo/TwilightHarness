@@ -1,13 +1,13 @@
 import { useState, type ReactElement } from 'react'
 import type { ApprovalPolicyFact, LocalScopeInput, OperationApproval } from '@workspace/shared'
-import { Button } from '@workspace/ui/components/button'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
 import { refreshWorkbench } from '../workbench-state.ts'
 
 const outcomeLabels = { 'allowed-once': '已允许一次', rejected: '已拒绝', cancelled: '已取消', unavailable: '审批通道不可用' } as const
 
-const ApprovalCard = ({ approval, disabled, decide }: { approval: OperationApproval; disabled: boolean; decide: (outcome: 'allowed-once' | 'rejected' | 'cancelled') => void }): ReactElement => (
+/** Renderer displays approval state only; decisions require main-owned trusted confirmation. */
+const ApprovalCard = ({ approval }: { approval: OperationApproval }): ReactElement => (
   <article className="operation-approval-card" aria-label={`操作审批：${approval.request.operation}`}>
     <h4>{approval.request.operation}</h4>
     <dl>
@@ -26,7 +26,7 @@ const ApprovalCard = ({ approval, disabled, decide }: { approval: OperationAppro
         <pre className="break-all whitespace-pre-wrap">{JSON.stringify(approval.request.execution, null, 2)}</pre>
       </details>
     ) : null}
-    <p role="status">{approval.decision ? outcomeLabels[approval.decision.outcome] : '等待操作审批'}</p>
+    <p role="status">{approval.decision ? outcomeLabels[approval.decision.outcome] : '等待主进程安全确认窗口中的真人确认'}</p>
     <p className="operation-approval-attribution">
       工具 {approval.toolName} · 调用 {approval.callId} · Session {approval.sessionId.slice(0, 8)}
       {approval.decision ? ` · ${new Date(approval.decision.decidedAt).toLocaleString()}` : ''}
@@ -41,23 +41,10 @@ const ApprovalCard = ({ approval, disabled, decide }: { approval: OperationAppro
       </p>
       <pre>{JSON.stringify(approval.arguments, null, 2)}</pre>
     </details>
-    {!approval.decision ? (
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={disabled} onClick={(): void => decide('allowed-once')}>
-          允许本次操作
-        </Button>
-        <Button disabled={disabled} variant="outline" onClick={(): void => decide('rejected')}>
-          拒绝操作
-        </Button>
-        <Button disabled={disabled} variant="ghost" onClick={(): void => decide('cancelled')}>
-          取消审批
-        </Button>
-      </div>
-    ) : null}
   </article>
 )
 
-/** Permission decisions use their own exact IPC DTO, independently of answers and text reviews. */
+/** The panel renders approval state and safe policy changes; decisions stay in main-owned trusted confirmation. */
 export const OperationApprovalPanel = ({
   scope,
   projectId,
@@ -85,7 +72,7 @@ export const OperationApprovalPanel = ({
       await operation()
       await refreshWorkbench(scope)
     } catch {
-      setError('审批操作未确认，请刷新后核对请求是否已结束。')
+      setError('审批策略变更未确认，请刷新后核对当前策略。')
     } finally {
       setBusy(false)
     }
@@ -118,39 +105,13 @@ export const OperationApprovalPanel = ({
         </Field>
       ) : null}
       {pending.map((approval) => (
-        <ApprovalCard
-          key={approval.id}
-          approval={approval}
-          disabled={disabled || busy}
-          decide={(outcome): void => {
-            void submit(() =>
-              window.harness!.decideOperationApproval({
-                ...scope,
-                kind: 'operation-approval-decision',
-                projectId,
-                conversationId,
-                requestId: approval.id,
-                sessionId: approval.sessionId,
-                taskId: approval.taskId,
-                taskVersion: approval.taskVersion,
-                actorId: approval.actorId,
-                attempt: approval.attempt,
-                turnId: approval.turnId,
-                stepId: approval.stepId,
-                callId: approval.callId,
-                toolId: approval.toolId,
-                bindingHash: approval.bindingHash,
-                outcome,
-              }),
-            )
-          }}
-        />
+        <ApprovalCard key={approval.id} approval={approval} />
       ))}
       {history.length ? (
         <details>
           <summary>审批历史（最近 {history.length} 项）</summary>
           {history.toReversed().map((approval) => (
-            <ApprovalCard key={approval.id} approval={approval} disabled decide={(): void => {}} />
+            <ApprovalCard key={approval.id} approval={approval} />
           ))}
         </details>
       ) : null}

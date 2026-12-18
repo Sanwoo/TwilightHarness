@@ -5,7 +5,7 @@ import { canAdmitPiRun } from '../agent/pi-policy.ts'
 import { createPiRuntimeHost, releasePiAgent } from './pi-agent-runtime.ts'
 import { isRuntimeCommand, type PiOperation, type PiResponse, type PiRun, type RuntimeEvent } from './runtime-protocol.ts'
 
-import { PI_AI_VERSION } from '@earendil-works/pi-ai'
+import { cleanupSessionResources, PI_AI_VERSION } from '@earendil-works/pi-ai'
 import { initialStatus, type Checkpoint, type RuntimeStatus } from '@workspace/shared/shell'
 
 const closeOutboundProxy = await installOutboundProxy(resolveOutboundProxy(outboundProxyEnvironment()))
@@ -89,6 +89,7 @@ const stop = async (): Promise<void> => {
   for (const run of piRuns.values()) run.abort.abort()
   await Promise.all([...piRuns.values()].map((run): Promise<void> | undefined => run.work))
   await work
+  cleanupSessionResources()
   await commit(candidate)
   status = { ...status, completedProbes: candidate.completedProbes, probeRunning: false }
   publish()

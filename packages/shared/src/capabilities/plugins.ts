@@ -64,7 +64,15 @@ export const PluginPackageResultSchema = Type.Object(
   exact,
 )
 export const PluginInspectionSchema = Type.Object(
-  { source, kind: Type.Enum(['local', 'registry']), packageName: Type.String(), manifest: PluginManifestSchema, compatible: Type.Boolean(), reason: Type.Union([Type.String(), Type.Null()]) },
+  {
+    source,
+    kind: Type.Enum(['local', 'registry']),
+    packageName: Type.String(),
+    manifest: PluginManifestSchema,
+    contentDigest: Type.Optional(Type.String({ pattern: '^[0-9a-f]{64}$' })),
+    compatible: Type.Boolean(),
+    reason: Type.Union([Type.String(), Type.Null()]),
+  },
   exact,
 )
 export type PluginInspection = Static<typeof PluginInspectionSchema>

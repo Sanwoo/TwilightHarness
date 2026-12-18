@@ -1,4 +1,4 @@
-import type { CreatedTask, CreateWorktree, InboxReceipt, InboxSend, PiCreate, TaskCommand, TaskReceipt, TaskState, TaskView } from '@workspace/shared'
+import type { CreatedTask, CreateWorktree, InboxReceipt, InboxSend, ModelRoute, ModelSelection, PiCreate, TaskCommand, TaskReceipt, TaskState, TaskView } from '@workspace/shared'
 import { canonicalJson, createSerialQueue } from '@workspace/shared/common'
 import { commandBoundaryRejection, isCompactCommand, isTaskCommandRetry, parsePlanCommand, safeCommandText, selectPlanMode, taskTerminal } from '@workspace/shared/tasks'
 import { chatInputContent, isConversationAction } from '@workspace/shared/sessions'
@@ -10,8 +10,10 @@ import { receiveInbox, startInboxTurn } from '../../sessions/inbox-execution.ts'
 import { createForkTask } from '../../sessions/session-fork.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
 import { actorActivations } from '../agent/actor-activations.ts'
+import { transcriptHasImages } from '../agent/context-compaction.ts'
 import { compactTaskContext } from '../agent/context-maintenance.ts'
 import { receiveSubagentContinuation } from '../agent/managed-subagent-continuation.ts'
+import { projectPiActor } from '../agent/pi-actor.ts'
 import { hasUnknownPiEffects } from '../agent/pi-recovery.ts'
 import { authorizeSubagent, childContinuationReason } from '../agent/subagent-access.ts'
 import { SubagentError, subagentHost, verifySubagentResume, type SubagentHost } from '../agent/subagent-host.ts'
@@ -23,8 +25,15 @@ import { userQuestions } from './user-questions.ts'
 
 import { stopChildren } from '../agent/pi-delegation.ts'
 
+import { modelRouteState, type ModelRouteState } from '../../app/authorization-policy.ts'
 import type { ProfileResources } from '../../app/profile-resources.ts'
 
+export interface ConfirmedModelSelection {
+  selection: ModelSelection
+  route: ModelRoute
+  binding?: ModelRouteState
+  chatDocument?: string | null
+}
 export interface TaskController {
   maintain: <T>(taskId: string, action: (task: TaskState, signal: AbortSignal, admit: () => Promise<void>) => Promise<T>, purpose?: 'workspace') => Promise<T>
   subagents: SubagentHost
@@ -33,7 +42,7 @@ export interface TaskController {
   sendTeam: (sessionId: string, input: InboxSend) => Promise<InboxReceipt>
   confirmed: () => boolean
   view: (taskId?: string) => Promise<TaskView>
-  create: (projectId: string, agent: PiCreate, forkId?: string, worktree?: CreateWorktree, sessionId?: string) => Promise<CreatedTask>
+  create: (projectId: string, agent: PiCreate, forkId?: string, worktree?: CreateWorktree, sessionId?: string, prepared?: ConfirmedModelSelection) => Promise<CreatedTask>
   submit: (command: TaskCommand, retain?: boolean) => Promise<TaskReceipt>
   confirmSubmission: (commandId: string, rejected: boolean) => Promise<null>
   reconnect: () => Promise<TaskView>
@@ -225,7 +234,12 @@ export const createTaskController = (options: Options): TaskController => {
           await resources.conversations.update(session.id, (saved) => goals.resumeState(saved, retired))
         }
       }
-      if (compact && receipt.status === 'applied') void maintenance(resources.readTask(state.taskId), (task, signal, admit) => compactTaskContext(resources, task, signal, admit)).catch((): void => {})
+      if (compact && receipt.status === 'applied') {
+        const compactScope = { ...resources.scope }
+        void maintenance(resources.readTask(state.taskId), (task, signal, admit) =>
+          compactTaskContext(resources, task, signal, admit, undefined, undefined, () => resources.assertScope(compactScope)),
+        ).catch((): void => {})
+      }
       return
     }
     const previous = state.control!.receipts.find((row) => row.command.command_id === command.command_id)
@@ -445,7 +459,7 @@ export const createTaskController = (options: Options): TaskController => {
         return observe(taskId)
       }),
     /** Explicitly create a new local task with fresh local permissions; linked history grants no capabilities. */
-    create: (projectId, agent, forkId, worktree, sessionId): Promise<CreatedTask> =>
+    create: (projectId, agent, forkId, worktree, sessionId, prepared): Promise<CreatedTask> =>
       serial(async (): Promise<CreatedTask> => {
         await options.verify()
         if (!resources.projectSnapshot(projectId)) throw new Error('Local project required')
@@ -457,11 +471,19 @@ export const createTaskController = (options: Options): TaskController => {
         const branchId = forkId ?? (entry?.source ? entry.id : undefined)
         const head = { version: resources.revision() }
         if (agent.mode === 'real') {
-          if (!agent.confirmModelSend) throw new Error('Explicit per-task model consent required')
-          await resources.models.prepare(agent.model)
+          // Main IPC confirms the exact real-model send before calling create(); this mode is not an authority boundary.
+          if (prepared) {
+            if (canonicalJson(agent.model ?? null) !== canonicalJson(prepared.selection)) throw new LocalOperationError('模型选择与已确认配置不一致。')
+            const providers = resources.models.view().providers
+            const current = resources.models.resolve(prepared.selection).model
+            const expected = prepared.binding ?? modelRouteState(providers, prepared.route)
+            if (canonicalJson(modelRouteState(providers, current)) !== canonicalJson(expected)) throw new LocalOperationError('Model endpoint changed during confirmation')
+          } else await resources.models.prepare(agent.model)
           await resources.runtimeKey(resources.scope, projectId, agent.model)
         }
         const chat = agent.chatInputId ? readChatSubmission(resources, projectId, agent.chatInputId, id ?? 'new', agent.prompt) : undefined
+        if (prepared?.chatDocument !== undefined && (prepared.chatDocument ?? null) !== (chat ? canonicalJson(chat.document) : null))
+          throw new LocalOperationError('会话结构化输入上下文已变化，请刷新后重新确认。')
         const existing = branchId ? undefined : session ? resources.findTask(session.rootTaskId) : chat ? resources.findTask(chat.taskId) : undefined
         if (session && !branchId && chat && chat.taskId !== session.rootTaskId) throw new Error('Submission session identity changed')
         if (session && !branchId && !existing && session.turns.length) throw new Error('此会话已经受理输入，请打开原会话。')
@@ -506,6 +528,13 @@ export const createTaskController = (options: Options): TaskController => {
         if (!branchId && !state.agent) {
           const prompt = resources.writeArtifact({ ...resources.scope, projectId }, Buffer.from(agent.prompt))
           state = await resources.updateTask(state.taskId, (saved): TaskState => initializeTaskAgent(resources, saved, agent, prompt, chatContext, !!modeOnly))
+        } else if (agent.mode === 'real' && state.agent && state.phase === 'ready') {
+          const selection = agent.model ?? resources.models.view().selection
+          if (selection && canonicalJson(state.agent.model ?? null) !== canonicalJson(selection)) {
+            if (!resources.models.resolve(selection).model.input.includes('image') && transcriptHasImages(resources, projectPiActor(state, { kind: 'main' })))
+              throw new LocalOperationError('MODEL_IMAGE_UNSUPPORTED: 当前上下文包含图片，请选择支持图片的模型。')
+            state = await resources.updateTask(state.taskId, (saved): TaskState => ({ ...saved, agent: { ...saved.agent!, model: selection } }))
+          }
         }
         if (state.agent) {
           const conversation = await resources.conversations.ensure(state)

@@ -1,4 +1,4 @@
-import type { ApprovalOutcome, ApprovalPolicyFact, DecideOperationApproval, OperationApproval, OperationApprovalScope, SetApprovalPolicy, TaskState } from '@workspace/shared'
+import type { ApprovalOutcome, ApprovalPolicyFact, OperationApproval, OperationApprovalScope, SetApprovalPolicy, TaskState } from '@workspace/shared'
 import { canonicalJson, parseDto, snapshotJsonValue } from '@workspace/shared/common'
 import { OperationApprovalSchema, permissionPresets } from '@workspace/shared/tasks'
 import { createHash, randomUUID } from 'node:crypto'
@@ -24,25 +24,29 @@ interface ApprovalWait {
   request: OperationApproval
   settle: (outcome: ApprovalOutcome) => Promise<OperationApproval>
 }
+export interface ApprovalConfirmation {
+  available: () => boolean
+  confirm: (approval: OperationApproval, signal: AbortSignal) => Promise<'allowed-once' | 'rejected' | 'unavailable'>
+}
+
 export interface OperationApprovals {
   initialize: (task: TaskState, sessionId: string, delegated: boolean) => Promise<void>
   policy: (taskId: string, sessionId: string) => ApprovalPolicyFact | undefined
+  policyForConversation: (conversationId: string, sessionId: string) => ApprovalPolicyFact | undefined
   request: (input: ApprovalRequest) => Promise<ApprovalOutcome>
-  decide: (input: DecideOperationApproval) => Promise<OperationApproval>
   setPolicy: (input: SetApprovalPolicy) => Promise<ApprovalPolicyFact>
-  attach: (available: () => boolean) => () => Promise<void>
+  attach: (confirmation: ApprovalConfirmation) => () => Promise<void>
   cancel: (sessionId?: string, outcome?: 'cancelled' | 'unavailable' | 'rejected', projectId?: string) => Promise<void>
 }
 
-const approvalBindingFields = ['sessionId', 'taskId', 'taskVersion', 'actorId', 'attempt', 'turnId', 'stepId', 'callId', 'toolId'] as const satisfies readonly (keyof DecideOperationApproval &
-  keyof OperationApproval)[]
-
-/** One Profile owns the audit history; only live, exact-call waits can consume a decision. */
+/** One Profile owns the audit history; only live, exact-call waits can consume a decision from main-owned confirmation. */
 const createOperationApprovals = (resources: Resources): OperationApprovals => {
   const waits = new Map<string, ApprovalWait>()
-  let channel: (() => boolean) | undefined
+  let confirmation: ApprovalConfirmation | undefined
   const policy = (taskId: string, sessionId: string): ApprovalPolicyFact | undefined => resources.conversations.find(taskId)?.approvalPolicies?.findLast((row) => row.sessionId === sessionId)
-  const guard = (input: DecideOperationApproval | SetApprovalPolicy): void => {
+  const policyForConversation = (conversationId: string, sessionId: string): ApprovalPolicyFact | undefined =>
+    resources.conversations.findById(conversationId)?.approvalPolicies?.findLast((row) => row.sessionId === sessionId)
+  const guard = (input: SetApprovalPolicy): void => {
     if (input.scopeId !== resources.scope.scopeId || input.generation !== resources.scope.generation) throw new Error('Approval Profile expired')
     const identity = resources.conversations.identities().find((row) => row.id === input.conversationId && row.projectId === input.projectId)
     if (!identity || !resources.projectSnapshot(input.projectId)) throw new Error('Approval Session mismatch')
@@ -83,6 +87,7 @@ const createOperationApprovals = (resources: Resources): OperationApprovals => {
       }))
     },
     policy,
+    policyForConversation,
     request: async (input): Promise<ApprovalOutcome> => {
       const session = resources.conversations.find(input.task.taskId)
       const live = resources.readTask(input.task.taskId)
@@ -115,11 +120,14 @@ const createOperationApprovals = (resources: Resources): OperationApprovals => {
           ?.settle('cancelled')
           .catch((): void => {})
       }
+      const dialog = new AbortController()
+      const dialogSignal = AbortSignal.any([input.signal, dialog.signal])
       return new Promise<ApprovalOutcome>((resolve, reject) => {
         let settlement: Promise<OperationApproval> | undefined
         const settle = (outcome: ApprovalOutcome): Promise<OperationApproval> => {
           if (settlement) return settlement
           // Claim synchronously: Stop, channel teardown and a click compete for the same slot.
+          dialog.abort()
           settlement = asked
             .then(() =>
               resources.conversations.update(session.id, (state) => {
@@ -129,7 +137,7 @@ const createOperationApprovals = (resources: Resources): OperationApprovals => {
                   ? 'cancelled'
                   : outcome === 'allowed-once' && state.approvalPolicies?.findLast((row) => row.sessionId === request.sessionId)?.policy !== 'ask'
                     ? 'rejected'
-                    : outcome === 'allowed-once' && !channel?.()
+                    : outcome === 'allowed-once' && !confirmation?.available()
                       ? 'unavailable'
                       : outcome
                 state.operationApprovals = state.operationApprovals!.map((row) => (row.id === request.id ? { ...row, decision: { outcome: effective, decidedAt: Date.now() } } : row))
@@ -147,27 +155,30 @@ const createOperationApprovals = (resources: Resources): OperationApprovals => {
           .then((): void => {
             if (input.signal.aborted) onAbort()
             else if (policy(input.task.taskId, input.sessionId)?.policy !== 'ask') void settle('rejected').catch((): void => {})
-            else if (!channel?.()) void settle('unavailable').catch((): void => {})
+            else {
+              const active = confirmation
+              if (!active || !active.available()) {
+                void settle('unavailable').catch((): void => {})
+                return
+              }
+              // Only main-owned trusted confirmation can authorize an exact pending approval.
+              void active
+                .confirm(request, dialogSignal)
+                .then((outcome): void => {
+                  if (input.signal.aborted || dialog.signal.aborted) return
+                  void settle(outcome).catch((): void => {})
+                })
+                .catch((): void => {
+                  if (!input.signal.aborted && !dialog.signal.aborted) void settle('unavailable').catch((): void => {})
+                })
+            }
           })
           .catch(reject)
       }).finally((): void => {
         input.signal.removeEventListener('abort', onAbort)
         waits.delete(request.id)
+        dialog.abort()
       })
-    },
-    decide: async (input): Promise<OperationApproval> => {
-      guard(input)
-      const wait = waits.get(input.requestId)
-      if (!wait) throw new Error('Approval is no longer pending')
-      const request = wait.request
-      if (
-        input.projectId !== request.projectId ||
-        input.conversationId !== request.conversationId ||
-        input.bindingHash !== request.bindingHash ||
-        approvalBindingFields.some((key) => input[key] !== request[key])
-      )
-        throw new Error('Approval call binding mismatch')
-      return wait.settle(input.outcome)
     },
     setPolicy: async (input): Promise<ApprovalPolicyFact> => {
       guard(input)
@@ -185,12 +196,12 @@ const createOperationApprovals = (resources: Resources): OperationApprovals => {
       await Promise.all([resources.ptc?.invalidate({ sessionId: input.sessionId }), input.policy === 'never' ? cancel(input.sessionId, 'rejected') : undefined])
       return fact!
     },
-    attach: (available) => {
-      if (channel) throw new Error('An approval channel is already attached')
-      channel = available
+    attach: (next) => {
+      if (confirmation) throw new Error('An approval confirmation channel is already attached')
+      confirmation = next
       return async (): Promise<void> => {
-        if (channel !== available) return
-        channel = undefined
+        if (confirmation !== next) return
+        confirmation = undefined
         await cancel(undefined, 'unavailable')
       }
     },

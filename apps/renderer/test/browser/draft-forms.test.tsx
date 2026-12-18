@@ -209,7 +209,7 @@ test('provider form identifies required and integer fields and keeps a failed ke
       return local.models
     },
     getLocalSnapshot: async () => local,
-    getLocalEvents: async () => ({ scopeId: local.scopeId, generation: local.generation, version: 1, events: [], sequence: 0, resyncRequired: false }),
+    checkLocalSequence: async () => ({ scopeId: local.scopeId, generation: local.generation, version: 1, sequence: 0, resyncRequired: false }),
     loadUiPreferences: async () => ({ ...local, preferences: defaultPreferences() }),
   })
   try {

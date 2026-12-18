@@ -8,6 +8,7 @@ import { emptyClientState, PluginClientContext, usePluginClientState, type Plugi
 import type { PluginCatalog, LocalScopeInput, ToolResult, JsonValue } from '@workspace/shared'
 import { createChangeNotifier } from '@workspace/shared/common'
 import { useLocalView, refreshLocalView } from '../app/local-state.ts'
+import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { Button } from '@workspace/ui/components/button'
 import { Textarea } from '@workspace/ui/components/textarea'
 
@@ -314,7 +315,7 @@ const DeclarativeSetting = ({ pluginId, id, scope }: { pluginId: string; id: str
       editor.reset(editor.value)
       setMessage('已保存')
     } catch (error: unknown) {
-      setMessage(error instanceof Error ? error.message : '设置保存失败')
+      setMessage(ipcErrorMessage(error, '设置保存失败'))
       setAttempt((value) => value + 1)
     } finally {
       setBusy(false)

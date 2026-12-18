@@ -1,19 +1,28 @@
 import { operationApprovalMethods } from '@workspace/shared/tasks'
 import { ipcMain, type BrowserWindow } from 'electron'
+import { operationApprovalConfirmation, type TrustedConfirmation } from '../../app/authorization-policy.ts'
 import { isTrustedDocument } from '../../app/policy.ts'
 import type { ProfileController } from '../../app/profile-controller.ts'
 import { createIpcRegistration } from '../../app/ipc/ipc-registration.ts'
+import { setApprovalPolicyGuarded } from '../../app/privileged-actions.ts'
 import { operationApprovals } from './operation-approvals.ts'
 
-/** The trusted desktop document is an answerer; its absence never grants permission. */
-export const registerOperationApprovalIpc = (controller: ProfileController, window: BrowserWindow, url: string): (() => void) => {
+/** Main-owned confirmation answers approval requests; the renderer can only request safe policy changes. */
+export const registerOperationApprovalIpc = (controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation): (() => Promise<void>) => {
   const registration = createIpcRegistration(ipcMain, window, url)
   let ready = isTrustedDocument(window.webContents.getURL(), url)
+  const available = (): boolean => ready && !window.isDestroyed() && !window.webContents.isDestroyed() && isTrustedDocument(window.webContents.getURL(), url)
   const attached = controller.use((resources) =>
-    operationApprovals(resources).attach(() => ready && !window.isDestroyed() && !window.webContents.isDestroyed() && isTrustedDocument(window.webContents.getURL(), url)),
+    operationApprovals(resources).attach({
+      available,
+      confirm: async (approval, signal) => {
+        if (!available()) return 'unavailable'
+        const approved = await trusted.confirm(operationApprovalConfirmation(approval), { signal })
+        return approved ? 'allowed-once' : available() ? 'rejected' : 'unavailable'
+      },
+    }),
   )
-  registration.method(operationApprovalMethods.decideOperationApproval, (input) => controller.use((resources) => operationApprovals(resources).decide(input)))
-  registration.method(operationApprovalMethods.setApprovalPolicy, (input) => controller.use((resources) => operationApprovals(resources).setPolicy(input)))
+  registration.method(operationApprovalMethods.setApprovalPolicy, (input) => setApprovalPolicyGuarded(controller, trusted, input))
   const unavailable = (): void => {
     ready = false
     void controller.use((resources) => operationApprovals(resources).cancel(undefined, 'unavailable')).catch((): void => {})
@@ -28,7 +37,9 @@ export const registerOperationApprovalIpc = (controller: ProfileController, wind
   window.webContents.on('did-finish-load', loaded)
   window.webContents.on('render-process-gone', unavailable)
   window.webContents.on('destroyed', unavailable)
-  return (): void => {
+  let disposal: Promise<void> | undefined
+  return (): Promise<void> => {
+    if (disposal) return disposal
     registration.dispose()
     ready = false
     if (!window.isDestroyed()) {
@@ -37,6 +48,6 @@ export const registerOperationApprovalIpc = (controller: ProfileController, wind
       window.webContents.removeListener('render-process-gone', unavailable)
       window.webContents.removeListener('destroyed', unavailable)
     }
-    void attached.then((release) => release()).catch((): void => {})
+    return (disposal = attached.then((release) => release()).catch((): void => {}))
   }
 }

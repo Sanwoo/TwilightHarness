@@ -6,8 +6,7 @@
   "scripts": {
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",
-    "check-types": "tsc --noEmit",
-    "clean": "node ../../scripts/clean.js --package"
+    "check-types": "tsc --noEmit"
   },
   "dependencies": {
     "class-variance-authority": "catalog:",
@@ -20,9 +19,12 @@
     "tailwind-merge": "catalog:"
   },
   "devDependencies": {
+    "@types/react": "catalog:",
     "@workspace/eslint-config": "workspace:*",
     "@workspace/typescript-config": "workspace:*",
-    "tw-animate-css": "catalog:"
+    "tailwindcss": "catalog:",
+    "tw-animate-css": "catalog:",
+    "typescript": "catalog:"
   },
   "exports": {
     "./globals.css": "./src/styles/globals.css",

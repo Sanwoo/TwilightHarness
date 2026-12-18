@@ -39,7 +39,6 @@
   ],
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc",
-    "dev": "tsc --watch --preserveWatchOutput",
     "check-types": "tsc -p tsconfig.check.json",
     "lint": "eslint . --max-warnings 0",
     "test": "node --test test/*.test.ts"

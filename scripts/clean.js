@@ -4,14 +4,12 @@ import process from 'node:process'
 
 const root = process.cwd()
 const directories = [root]
-if (!process.argv.includes('--package')) {
-  for (const group of ['apps', 'packages', 'turbo']) {
-    const parent = join(root, group)
-    if (!existsSync(parent)) continue
-    for (const entry of readdirSync(parent, { withFileTypes: true })) {
-      const directory = join(parent, entry.name)
-      if (entry.isDirectory() && existsSync(join(directory, 'package.json'))) directories.push(directory)
-    }
+for (const group of ['apps', 'packages', 'turbo']) {
+  const parent = join(root, group)
+  if (!existsSync(parent)) continue
+  for (const entry of readdirSync(parent, { withFileTypes: true })) {
+    const directory = join(parent, entry.name)
+    if (entry.isDirectory() && existsSync(join(directory, 'package.json'))) directories.push(directory)
   }
 }
 

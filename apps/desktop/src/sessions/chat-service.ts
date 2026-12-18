@@ -1,5 +1,6 @@
 import type { ImageContent, TextContent } from '@earendil-works/pi-ai'
 import { type LocalFile } from '@workspace/shared/shell'
+import { canonicalJson } from '@workspace/shared/common'
 import { imageAdmissionLimits } from '@workspace/shared/resources'
 import {
   chatDocument,
@@ -45,6 +46,22 @@ export const chatFile = (file: LocalFile): ChatFile => ({
   ...(file.mediaType ? { mediaType: file.mediaType } : {}),
   bytes: file.bytes,
 })
+/** Compare logical submission content without Host-owned display labels that can change between retries. */
+const chatDocumentIdentity = (document: ChatDocument): string =>
+  canonicalJson({
+    version: document.version,
+    mode: document.mode ?? 'fake',
+    parts: document.parts.map((part): ChatDocument['parts'][number] => {
+      if (part.kind === 'text') return part
+      if (part.kind === 'folder') return { ...part, label: '', files: part.files.map((file): ChatFile => ({ ...file, label: '' })) }
+      return { ...part, label: '' }
+    }),
+    attachments: document.attachments.map((item): ChatDocument['attachments'][number] => ({
+      ...item,
+      name: '',
+      ...(item.file ? { file: { ...item.file, label: '' } } : {}),
+    })),
+  })
 /** Check immutable source inputs before exposing a completed local turn as reference context. */
 const checkedSession = (resources: ProfileResources, projectId: string, reference: Extract<ChatReference, { kind: 'session' }>): TaskState => {
   const identity = resources.conversations.identities().find((row): boolean => row.id === reference.id && row.projectId === projectId)
@@ -68,8 +85,9 @@ const checkChatReference = (resources: ProfileResources, projectId: string, refe
       const image = reference.image
       if (reference.id !== image.fileId || reference.hash !== image.hash || reference.version !== image.version || reference.mediaType !== image.mediaType || reference.bytes !== image.bytes)
         throw new LocalOperationError('图片引用身份不一致。')
-      resources.readImageAttachment(projectId, image)
-      return reference
+      if (!reference.imageSource) throw new ImageAttachmentError('INVALID_ATTACHMENT_REF', '图片缺少可信源信息，请重新添加图片。')
+      if (readSnapshot) resources.readImageAttachment(projectId, image)
+      return { ...reference, label: resources.readImageSourceLabel(projectId, image, reference.imageSource) }
     }
     const file = project.files.find(
       (file): boolean => file.id === reference.id && file.version === reference.version && file.hash === reference.hash && file.readable && file.mediaType === reference.mediaType,
@@ -88,17 +106,23 @@ const checkChatReference = (resources: ProfileResources, projectId: string, refe
     return { ...reference, label: grant.name, files: reference.files.map((file): ChatFile => checkChatReference(resources, projectId, file, readSnapshot) as ChatFile) }
   }
   checkedSession(resources, projectId, reference)
-  return { ...reference, label: resources.conversations.catalog().entries.find((entry): boolean => entry.id === reference.id)?.title ?? reference.label }
+  return { ...reference, label: resources.conversations.catalog().entries.find((entry): boolean => entry.id === reference.id)?.title ?? `会话 ${reference.id.slice(0, 8)}` }
 }
 /** Restore durable editor data while retaining invalid references for explicit removal or retry. */
-export const validateChatDraft = (resources: ProfileResources, projectId: string, value: ChatDocument, restoring = false): Omit<ChatDraft, 'revision'> => {
+export const validateChatDraft = (
+  resources: ProfileResources,
+  projectId: string,
+  value: ChatDocument,
+  restoring = false,
+  readSnapshot = true,
+  markInvalidAttachments = true,
+): Omit<ChatDraft, 'revision'> => {
   const document = structuredClone(value)
   const issues: string[] = []
   document.parts = document.parts.map((part): ChatDocument['parts'][number] => {
     if (part.kind === 'text') return part
     try {
-      checkChatReference(resources, projectId, part)
-      return part
+      return checkChatReference(resources, projectId, part, readSnapshot)
     } catch {
       issues.push(`引用「${part.label}」不可用，请核验权限后重试或移除。`)
       return part
@@ -111,10 +135,11 @@ export const validateChatDraft = (resources: ProfileResources, projectId: string
       return item
     }
     try {
-      return { ...item, file: checkChatReference(resources, projectId, item.file) as ChatFile }
+      const file = checkChatReference(resources, projectId, item.file, readSnapshot) as ChatFile
+      return { ...item, name: file.label, file }
     } catch {
       issues.push(`附件「${item.name}」已撤权或不可用。`)
-      return { ...item, state: 'failed' as const, error: '文件已撤权或快照不可用，请核验后重试。' }
+      return markInvalidAttachments ? { ...item, state: 'failed' as const, error: '文件已撤权或快照不可用，请核验后重试。' } : item
     }
   })
   return { document, issues }
@@ -167,13 +192,13 @@ export const readChatSubmission = (resources: ProfileResources, projectId: strin
   if (!saved) throw new Error('本机结构化输入不可用。')
   const document = parseChatDocument(JSON.parse(resources.readArtifact(projectId, saved.blob)) as unknown)
   if (text !== undefined && chatText(document) !== text) throw new Error('输入正文与提交身份不一致。')
-  return { ...saved, document }
+  return { ...saved, document: validateChatDraft(resources, projectId, document, false, false, false).document }
 }
 /** Recheck references at each admission; no cached context may bypass revoked sources. */
-const verifyChatDocument = (resources: ProfileResources, { document, projectId, id }: ChatInput, visited = new Set([id])): void => {
+const verifyChatDocument = (resources: ProfileResources, { document, projectId, id }: ChatInput, visited = new Set([id])): ChatDocument => {
   const result = validateChatDraft(resources, projectId, document)
   if (result.issues.length) throw new Error(result.issues[0])
-  for (const ref of document.parts)
+  for (const ref of result.document.parts)
     if (ref.kind === 'session') {
       const source = checkedSession(resources, projectId, ref)
       for (const task of [source, ...(source.conversation?.history ?? []).map((pin): TaskState => readHistoryPin(resources, projectId, pin))])
@@ -183,8 +208,11 @@ const verifyChatDocument = (resources: ProfileResources, { document, projectId, 
           verifyChatDocument(resources, readChatSubmission(resources, projectId, task.agent.chatInputId), visited)
         }
     }
+  return result.document
 }
-export const verifyChatInput = (resources: ProfileResources, projectId: string, id: string): void => verifyChatDocument(resources, readChatSubmission(resources, projectId, id))
+export const verifyChatInput = (resources: ProfileResources, projectId: string, id: string): void => {
+  verifyChatDocument(resources, readChatSubmission(resources, projectId, id))
+}
 
 /** Check new-message quotas before reserving the input, task or command. History only rebuilds context. */
 export const admitChatInput = (resources: ProfileResources, input: ChatInput, mode?: 'fake' | 'real', selection?: import('@workspace/shared').ModelSelection): ReturnType<typeof buildChatContext> => {
@@ -205,8 +233,8 @@ export const buildChatContext = (
   mode: 'fake' | 'real' = 'fake',
   selection?: import('@workspace/shared').ModelSelection,
 ): { context: BlobRef[]; inputIds: string[]; content: (TextContent | ImageContent)[] } => {
-  verifyChatDocument(resources, input)
-  const { projectId, document } = input
+  const { projectId } = input
+  const document = verifyChatDocument(resources, input)
   const parts = chatInputContent(document)
   const files = parts.flatMap((part) => (part.kind === 'file' ? [part] : part.kind === 'folder' ? part.files : []))
   const inputIds = [...new Set(files.filter((file) => !file.image).map((file) => file.id))]
@@ -249,9 +277,11 @@ export const buildChatContext = (
 /** Reserve immutable input before any business command; retries keep its preallocated identity. */
 export const prepareChatInput = async (resources: ProfileResources, input: ChatScope & { id: string; document: ChatDocument; mode?: 'fake' | 'real' }): Promise<{ id: string; text: string }> => {
   checkChatScope(resources, input)
-  const document = parseChatDocument(input.document)
-  if (document.submissionId && document.submissionId !== input.id) throw new Error('草稿与提交身份不一致。')
-  if (document.mode && document.mode !== (input.mode ?? 'fake')) throw new Error('草稿执行模式已改变。')
+  const parsed = parseChatDocument(input.document)
+  if (parsed.submissionId && parsed.submissionId !== input.id) throw new Error('草稿与提交身份不一致。')
+  const mode = input.mode ?? 'fake'
+  if (parsed.mode && parsed.mode !== mode) throw new Error('草稿执行模式已改变。')
+  const document = parseChatDocument({ ...validateChatDraft(resources, input.projectId, parsed, false, false, false).document, mode })
   const text = chatText(document)
   if (!text.trim()) throw new Error('请输入任务要求。')
   const identity = resources.conversations.identities().find((row) => row.id === input.conversationId)
@@ -259,7 +289,14 @@ export const prepareChatInput = async (resources: ProfileResources, input: ChatS
   const firstInput = input.conversationId === 'new' || (!!identity && ((!root && !resources.conversations.findById(identity.id)!.turns.length) || root?.agent?.chatInputId === input.id))
   if (!firstInput && text.length > 2000) throw new Error('后续要求最多 2000 字。')
   const selection = identity ? resources.findTask(identity.latestTaskId)?.agent?.model : undefined
-  admitChatInput(resources, input, input.mode, selection)
+  admitChatInput(resources, { ...input, document }, mode, selection)
+  const existing = resources.conversations.chatInputs().find((row): boolean => row.id === input.id)
+  if (existing) {
+    if (existing.projectId !== input.projectId || existing.conversationId !== input.conversationId) throw new Error('Submission identity changed')
+    const stored = parseChatDocument(JSON.parse(resources.readArtifact(input.projectId, existing.blob)) as unknown)
+    if ((stored.mode ?? 'fake') !== mode || chatDocumentIdentity(stored) !== chatDocumentIdentity(document)) throw new Error('Submission identity changed')
+    return { id: input.id, text: chatText(stored) }
+  }
   const blob = resources.writeArtifact(input, Buffer.from(JSON.stringify(document)))
   await resources.conversations.saveChatInput({
     id: input.id,

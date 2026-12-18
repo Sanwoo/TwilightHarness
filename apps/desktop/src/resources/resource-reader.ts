@@ -23,11 +23,18 @@ interface Options {
   use: <T>(operation: (resources: ResourceResources) => T | Promise<T>) => Promise<T>
   runtime: Pick<RuntimeResolver, 'resolve'>
   protocol: Pick<Protocol, 'handle' | 'unhandle'>
+  onPreviewRelease?: (url: string) => void
 }
 export interface ResourceReader {
   read: (input: ResourceReadRequest) => Promise<ResourceContent>
   prepareHtml: (input: Static<typeof PrepareHtmlPreviewInput>) => Promise<Static<typeof PreviewLocationSchema>>
+  /** Check that a preview URL belongs to an active, bounded package owned by this reader. */
+  hasPreview: (url: string) => boolean
+  authorizePreview: (url: string) => Promise<void>
+  releasePreview: (url: string, windowOnly?: boolean) => boolean
   cancel: (input: Static<typeof ResourceCancelInput>) => { cancelled: boolean }
+  /** Drop renderer-owned reads and preview documents without closing the session protocol; used on reload/crash. */
+  reset: () => void
   close: () => Promise<void>
 }
 
@@ -56,6 +63,7 @@ export const createResourceReader = (options: Options): ResourceReader => {
         const current = probeWorkspaceFile(target.path)
         if (!current || workspaceVersion(current) !== version) throw new FilePreviewError('源文件已变化，请重新加载预览。')
       }),
+    (url) => options.onPreviewRelease?.(url),
   )
   let closing: Promise<void> | undefined
 
@@ -75,7 +83,7 @@ export const createResourceReader = (options: Options): ResourceReader => {
       try {
         return await operation(request, signal)
       } catch (error) {
-        documents.release(key)
+        if (reads.get(key) === abort) documents.release(key)
         throw error
       } finally {
         if (reads.get(key) === abort) reads.delete(key)
@@ -109,12 +117,20 @@ export const createResourceReader = (options: Options): ResourceReader => {
         })
       }),
     prepareHtml: (input) => run(input, (request, signal) => options.use((resources) => ({ url: documents.html(resources, request, signal) }))),
+    hasPreview: (url) => documents.has(url),
+    authorizePreview: (url) => documents.authorize(url),
+    releasePreview: (url, windowOnly = false) => documents.releaseUrl(url, windowOnly),
     cancel: (input) => {
       const key = previewRequestKey(input)
       const read = reads.get(key)
       read?.abort()
       const released = documents.release(key)
       return { cancelled: !!read || released }
+    },
+    reset: (): void => {
+      reads.forEach((abort) => abort.abort())
+      reads.clear()
+      documents.clear()
     },
     close: (): Promise<void> => {
       if (closing) return closing

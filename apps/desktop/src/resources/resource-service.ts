@@ -35,6 +35,7 @@ import { ToolExecutionError } from '../execution/tools/tool-registry.ts'
 import { findPresentedFile, presentedRows } from './presented-files.ts'
 import { readFilePreview, type FilePreviewServices } from './preview/file-preview.ts'
 import { workspaceChangesExpired } from './workspace/workspace-changes.ts'
+import { inspectWorkspaceFile, probeWorkspaceFile, workspaceVersion } from './workspace/workspace-fs.ts'
 
 export type ResourceResources = Pick<ProfileResources, 'scope' | 'projectSnapshot' | 'findTask' | 'readTask' | 'readTaskVersion' | 'readText' | 'readArtifact' | 'writeArtifact'> & {
   readChatImage?: ProfileResources['readChatImage']
@@ -147,11 +148,6 @@ export const resourceTaskIds = (resources: PresentedResources, input: ResourceSc
 const readResourceTasks = (resources: PresentedResources, input: ResourceScope, ids: Iterable<string>, known: ReadonlyMap<string, TaskState> = new Map()): Map<string, TaskState> =>
   new Map([...ids].map((taskId) => [taskId, known.get(taskId) ?? readConversationTask(resources, { ...input, taskId }).task]))
 
-export const listPresentedFiles = (resources: PresentedResources, input: Static<typeof PresentedFilesInput>): ResourceList => {
-  const ids = resourceTaskIds(resources, input)
-  return presentedFiles(resources, input, input.child ? new Map() : readResourceTasks(resources, input, ids))
-}
-
 const presentedFiles = (resources: PresentedResources, input: Static<typeof PresentedFilesInput>, tasks: Map<string, TaskState>): ResourceList => {
   return presentedRows(presentedEvents(resources, input, tasks), input.turnId)
 }
@@ -212,6 +208,15 @@ export const resourceFileTarget = (resources: ResourceResources, input: Resource
   }
   resources.workspace.check(input.projectId, issued.target)
   return issued.target
+}
+
+/** Resolve an already-issued regular file and the immutable version shown in trusted confirmation. */
+export const resourceOpenTarget = (resources: ResourceResources, input: ResourceScope, resource: Resource): { path: string; version: string } => {
+  const target = resourceFileTarget(resources, input, resource)
+  inspectWorkspaceFile({ ...target, displayPath: target.path })
+  const stat = probeWorkspaceFile(target.path)
+  if (!stat || stat.isSymbolicLink() || !stat.isFile()) throw new ToolExecutionError('FS_NOT_REGULAR_FILE', 'Source must be a regular file, not a directory or final symbolic link')
+  return { path: target.path, version: workspaceVersion(stat) }
 }
 
 /** List finite resource identities; listing never reads raw input or sends it to a model/cloud. */

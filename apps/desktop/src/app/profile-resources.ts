@@ -1,12 +1,11 @@
 import { validatePtcSettings, type BrowserDownload, type ImageAttachmentRef, type ModelCatalogChange, type ModelRoute, type ModelSelection } from '@workspace/shared/capabilities'
-import { canonicalJson, parseDto } from '@workspace/shared/common'
+import { canonicalJson, createSerialQueue, parseDto } from '@workspace/shared/common'
 import {
   defaultPreferences,
-  LocalEventsSchema,
+  LocalSequenceSchema,
   LocalSnapshotSchema,
   type LocalCommitInput,
-  type LocalEvent,
-  type LocalEvents,
+  type LocalSequence,
   type LocalInput,
   type LocalOutput,
   type LocalNotice,
@@ -75,7 +74,7 @@ import { openTaskCheckpoints, type TaskApi } from '../sessions/task-checkpoints.
 import { createWorkspaceFiles, type WorkspaceFiles } from '../resources/workspace/workspace-tools.ts'
 
 import { hasProtectedStorage, type SecretCrypto } from '../storage/credential-storage.ts'
-import { importLimits, readBlob } from '../storage/local-files.ts'
+import { importLimits, readBlob, type DirectoryGrantTarget } from '../storage/local-files.ts'
 import { PreferencesStateSchema, ProjectsStateSchema, type PreferencesState, type ProjectsState, type ProjectState } from '../storage/profile-storage-schema.ts'
 
 import { createPiLifecycle, type PiLifecycle } from '../execution/agent/pi-lifecycle.ts'
@@ -111,6 +110,8 @@ export interface ProfileResources extends PluginRuntime, TaskApi {
   webSettings: WebSettingsStore
   web: WebProviders
   models: ModelRegistry
+  /** Serialize provider route changes with the task/default model switch transaction. */
+  modelTransaction?: <T>(operation: () => T | Promise<T>) => Promise<T>
   scope: LocalScopeInput
   verifyChatInput: (projectId: string, id: string) => void
   buildChatContext: (projectId: string, id: string, mode: 'fake' | 'real', selection?: ModelSelection) => ReturnType<typeof buildChatContext>
@@ -119,12 +120,13 @@ export interface ProfileResources extends PluginRuntime, TaskApi {
   snapshot: () => LocalSnapshot
   revision: () => number
   projectSnapshot: (id: string) => LocalProject | undefined
-  events: (input: LocalInput<'getLocalEvents'>) => LocalEvents
+  checkSequence: (input: LocalInput<'checkLocalSequence'>) => LocalSequence
   createProject: (input: LocalInput<'createLocalProject'>) => Promise<LocalSnapshot>
-  chooseDirectory: (input: LocalInput<'chooseDirectory'>, choose: () => Promise<string | undefined>) => Promise<LocalSnapshot>
+  chooseDirectory: (input: LocalInput<'chooseDirectory'>, choose: () => Promise<string | undefined>, expected?: DirectoryGrantTarget) => Promise<LocalSnapshot>
   readChatImage: (projectId: string, id: string) => { data: string; mediaType: ChatImageType; width: number; height: number }
   readImageAttachment: (projectId: string, ref: ImageAttachmentRef) => NormalizedImage
   readImageSourceBytes: (projectId: string, ref: ImageAttachmentRef, source: ChatImageSource) => number
+  readImageSourceLabel: (projectId: string, ref: ImageAttachmentRef, source: ChatImageSource) => string
   requestImageAttachment: (projectId: string, ref: ImageAttachmentRef, route: ModelRoute, signal?: AbortSignal) => Promise<NormalizedImage>
   imageExecutionPath: (projectId: string, ref: ImageAttachmentRef) => string
   importChatImages: (input: LocalScopeInput & { projectId: string }, images: Parameters<ImageAttachments['save']>[1]) => Promise<ChatFile[]>
@@ -170,6 +172,7 @@ export const openProfileResources = async (
   const directory = localDirectory(userData, identity)
   const artifacts = join(directory, 'artifacts')
   const scope = { scopeId: randomUUID(), generation: randomUUID() }
+  const modelTransactions = createSerialQueue()
   let active = true
   let recoveryRequired = false
   let disposed = false
@@ -186,7 +189,7 @@ export const openProfileResources = async (
       name: 'projects',
       version: 2,
       limit: 1024 * 1024,
-      initial: { revision: 0, sequence: 0, projects: [], events: [] } as ProjectsState,
+      initial: { revision: 0, sequence: 0, projects: [] } as ProjectsState,
       validate: (value: unknown): ProjectsState => parseDto(ProjectsStateSchema, value),
     })
     handles.push(projects)
@@ -327,12 +330,12 @@ export const openProfileResources = async (
         protectedStorage,
       })
     }
-    /** Add a durable bounded event in the same commit as its project state change. */
-    const change = async (input: LocalCommitInput, kind: LocalEvent['kind'], projectId: string | null, update: (state: ProjectsState) => void): Promise<LocalSnapshot> => {
+    /** Commit a project state change and publish its new sequence. */
+    const change = async (input: LocalCommitInput, update: (state: ProjectsState) => void): Promise<LocalSnapshot> => {
       const next = await projects.commit(
         input.expectedRevision,
         (): void => guard(input),
-        (state: ProjectsState): ProjectsState => changeProjectState(state, { kind, projectId }, update),
+        (state: ProjectsState): ProjectsState => changeProjectState(state, update),
       )
       publish({ ...scope, version: 1, sequence: next.sequence })
       return snapshot()
@@ -426,6 +429,7 @@ export const openProfileResources = async (
       lifecycle,
       conversations,
       models,
+      modelTransaction: modelTransactions.run,
       skills,
       mcpCatalog,
       mcpSettings,
@@ -440,17 +444,15 @@ export const openProfileResources = async (
       projectSnapshot: readProjectSnapshot,
       assertScope: guard,
       loadPreferences,
-      /** Replay stable sequence numbers or require a fresh snapshot after ring-buffer truncation. */
-      events: (input: LocalInput<'getLocalEvents'>): LocalEvents => {
+      /** Require a fresh snapshot whenever the caller has not observed the current sequence. */
+      checkSequence: (input: LocalInput<'checkLocalSequence'>): LocalSequence => {
         guard(input)
         const state = projects.read()
-        const resyncRequired = input.after > state.sequence || input.after < (state.events[0]?.sequence ?? state.sequence + 1) - 1
-        return parseDto(LocalEventsSchema, {
+        return parseDto(LocalSequenceSchema, {
           ...scope,
           version: 1,
           sequence: state.sequence,
-          resyncRequired,
-          events: resyncRequired ? [] : state.events.filter((event: LocalEvent): boolean => event.sequence > input.after),
+          resyncRequired: input.after !== state.sequence,
         })
       },
       ...createProjectOperations({ artifacts, guard, readProject, project, change, snapshot, owner: () => resources }),

@@ -205,9 +205,6 @@
   color: var(--muted-foreground);
   font-size: 12px;
 }
-.completion-text {
-  margin: 16px 0;
-}
 .execution-consent {
   margin: 16px 0;
   display: flex;

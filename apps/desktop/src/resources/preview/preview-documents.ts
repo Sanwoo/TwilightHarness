@@ -12,19 +12,41 @@ export const previewRequestKey = (input: ResourceScope & { requestId?: string })
 interface PreviewDocument {
   input: ResourceReadRequest
   version: string
+  documentUrl: string
   files: Map<string, { bytes: Buffer; mediaType: string }>
   interactive: boolean
+  /** HTML documents belong to one preview window and release on close; PDF documents belong to the resource read lifecycle. */
+  windowOwned: boolean
 }
 export interface PreviewDocuments {
   pdf: (input: ResourceReadRequest, version: string, bytes: Buffer) => string
   html: (resources: ResourceResources, input: Static<typeof PrepareHtmlPreviewInput>, signal: AbortSignal) => string
+  has: (url: string) => boolean
+  authorize: (url: string) => Promise<void>
   release: (key: string) => boolean
+  releaseUrl: (url: string, windowOnly?: boolean) => boolean
+  clear: () => void
   close: () => void
 }
 
 /** A fresh origin per preview; its protocol serves only a complete, bounded package and has no file bridge. */
-export const createPreviewDocuments = (protocol: Pick<Protocol, 'handle' | 'unhandle'>, authorize: (input: ResourceReadRequest, version: string) => Promise<void>): PreviewDocuments => {
+export const createPreviewDocuments = (
+  protocol: Pick<Protocol, 'handle' | 'unhandle'>,
+  authorize: (input: ResourceReadRequest, version: string) => Promise<void>,
+  onRelease?: (url: string) => void,
+): PreviewDocuments => {
   const documents = new Map<string, PreviewDocument>()
+  /** Resolve only the exact document URL issued by publish, never an asset URL under the same origin. */
+  const findDocument = (url: string): { id: string; document: PreviewDocument } | undefined => {
+    try {
+      const parsed = new URL(url)
+      if (parsed.protocol !== 'twilight-preview:') return undefined
+      const document = documents.get(parsed.hostname)
+      return document?.documentUrl === parsed.href ? { id: parsed.hostname, document } : undefined
+    } catch {
+      return undefined
+    }
+  }
   protocol.handle('twilight-preview', async (request): Promise<Response> => {
     const url = new URL(request.url)
     const document = documents.get(url.hostname)
@@ -33,6 +55,7 @@ export const createPreviewDocuments = (protocol: Pick<Protocol, 'handle' | 'unha
       await authorize(document.input, document.version)
     } catch {
       documents.delete(url.hostname)
+      onRelease?.(document.documentUrl)
       return new Response('来源授权或版本已变化，请重新加载。', { status: 403, headers: { 'content-type': 'text/plain; charset=utf-8' } })
     }
     if (documents.get(url.hostname) !== document) return new Response(null, { status: 410 })
@@ -63,14 +86,17 @@ export const createPreviewDocuments = (protocol: Pick<Protocol, 'handle' | 'unha
     version: string,
     bytes: Buffer,
     mediaType: string,
-    interactive = false,
-    assets: { reference: string; bytes: Buffer; mediaType: string }[] = [],
+    options: {
+      interactive?: boolean
+      assets?: { reference: string; bytes: Buffer; mediaType: string }[]
+      windowOwned?: boolean
+    } = {},
   ): string => {
     if (documents.size >= 24) throw new FilePreviewError('临时预览数量已达上限，请关闭部分资源后重试。')
     const id = randomUUID()
     const url = `twilight-preview://${id}/document.${mediaType === 'application/pdf' ? 'pdf' : 'html'}`
-    const files = new Map([[url, { bytes, mediaType }], ...assets.map((asset): [string, { bytes: Buffer; mediaType: string }] => [new URL(asset.reference, url).href, asset])])
-    documents.set(id, { input, version, files, interactive })
+    const files = new Map([[url, { bytes, mediaType }], ...(options.assets ?? []).map((asset): [string, { bytes: Buffer; mediaType: string }] => [new URL(asset.reference, url).href, asset])])
+    documents.set(id, { input, version, documentUrl: url, files, interactive: options.interactive === true, windowOwned: options.windowOwned === true })
     return url
   }
   return {
@@ -98,20 +124,51 @@ export const createPreviewDocuments = (protocol: Pick<Protocol, 'handle' | 'unha
       const current = probeWorkspaceFile(target.path)
       if (!current || workspaceVersion(current) !== source.version) throw new FilePreviewError('源文件已变化，请重新加载预览。')
       signal.throwIfAborted()
-      return publish(input, source.version, source.bytes, 'text/html; charset=utf-8', input.interactive, assets)
+      return publish(input, source.version, source.bytes, 'text/html; charset=utf-8', { interactive: input.interactive, assets, windowOwned: true })
+    },
+    /** Only main-resolved document URLs issued by this reader may open a dedicated no-bridge window. */
+    has: (url) => !!findDocument(url),
+    authorize: async (url) => {
+      const found = findDocument(url)
+      if (!found) throw new FilePreviewError('预览文档已失效或不属于当前授权范围，请重新加载。')
+      try {
+        await authorize(found.document.input, found.document.version)
+      } catch (error: unknown) {
+        if (documents.get(found.id) === found.document) {
+          documents.delete(found.id)
+          onRelease?.(found.document.documentUrl)
+        }
+        throw error
+      }
+      if (documents.get(found.id) !== found.document) throw new FilePreviewError('预览文档已失效或不属于当前授权范围，请重新加载。')
     },
     release: (key) => {
       let released = false
       documents.forEach((document, id): void => {
         if (previewRequestKey(document.input) === key) {
           documents.delete(id)
+          onRelease?.(document.documentUrl)
           released = true
         }
       })
       return released
     },
-    close: (): void => {
+    releaseUrl: (url, windowOnly = false) => {
+      const found = findDocument(url)
+      if (!found || (windowOnly && !found.document.windowOwned)) return false
+      documents.delete(found.id)
+      onRelease?.(found.document.documentUrl)
+      return true
+    },
+    clear: (): void => {
+      const urls = [...documents.values()].map((document) => document.documentUrl)
       documents.clear()
+      urls.forEach((url) => onRelease?.(url))
+    },
+    close: (): void => {
+      const urls = [...documents.values()].map((document) => document.documentUrl)
+      documents.clear()
+      urls.forEach((url) => onRelease?.(url))
       protocol.unhandle('twilight-preview')
     },
   }

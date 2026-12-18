@@ -1,15 +1,36 @@
 import type { PluginManager } from './plugin-manager.ts'
 import type { PluginAction, OperationApprovalScope } from '@workspace/shared'
-import { PluginActionSchema, PluginReceiptSchema } from '@workspace/shared/capabilities'
+import { canonicalJson } from '@workspace/shared/common'
+import { PluginActionSchema, PluginReceiptSchema, type PluginInspection, type PluginRecord } from '@workspace/shared/capabilities'
 import { ToolExecutionError, type ToolContext, type ToolRegistry } from '../../execution/tools/tool-registry.ts'
 
-export const pluginManagementApproval = (args: PluginAction): OperationApprovalScope => ({
-  operation: `插件管理 · ${args.action}`,
-  target: args.source ?? args.pluginId ?? '当前 Profile 插件',
-  scope: '当前本机 Profile 的全部 Session',
-  permissions: ['plugin:manage'],
-  reason: 'Host 插件是受信任应用代码，在应用宿主权限下执行，不受工作区沙箱隔离。此次许可不包含依赖构建脚本或插件工具操作。',
-})
+interface PluginToolBinding {
+  inspection?: Pick<PluginInspection, 'source' | 'packageName' | 'manifest' | 'contentDigest'>
+  record?: PluginRecord | null
+}
+
+export const pluginManagementApproval = (args: PluginAction, binding?: PluginToolBinding): OperationApprovalScope => {
+  const inspected = binding?.inspection
+  const record = binding?.record
+  const reason = [
+    'Host 插件是受信任应用代码，在应用宿主权限下执行，不受工作区沙箱隔离。此次许可不包含依赖构建脚本或插件工具操作。',
+    ...(inspected
+      ? [
+          `目标插件：${inspected.manifest.id} · 包名：${inspected.packageName} · 版本：${inspected.manifest.version} · 宿主入口：${inspected.manifest.hostEntry}${
+            inspected.contentDigest ? ` · 内容摘要：${inspected.contentDigest}` : ' · 来源包未提供内容摘要'
+          }`,
+        ]
+      : []),
+    ...(record ? [`当前已安装：${record.packageName}@${record.manifest.version}`] : []),
+  ].join('；')
+  return {
+    operation: `插件管理 · ${args.action}`,
+    target: inspected ? `${inspected.packageName}@${inspected.manifest.version}（${inspected.source}）` : (args.source ?? args.pluginId ?? '当前 Profile 插件'),
+    scope: '当前本机 Profile 的全部 Session',
+    permissions: ['plugin:manage'],
+    reason: reason.slice(0, 2000),
+  }
+}
 export const registerPluginManagerTool = (registry: Pick<ToolRegistry, 'register'>): (() => void) =>
   registry.register({
     name: 'plugin_manager',
@@ -36,25 +57,59 @@ export const bindPluginManagement = (
     authorize: () => Promise<boolean>
     approve: (args: PluginAction, request: OperationApprovalScope, signal: AbortSignal) => Promise<boolean>
   },
-): NonNullable<ToolContext['plugins']> => ({
-  approval: (args) => (options.unrestricted ? undefined : pluginManagementApproval(args)),
-  execute: (args) =>
-    manager.operate(options.operationId, args, {
-      signal: options.signal,
-      guard: async () => {
-        if (!(await options.authorize())) throw new ToolExecutionError('APPROVAL_REJECTED', 'Plugin management authority changed')
-      },
-      approveBuilds: (builds, signal) =>
-        options.approve(
-          args,
-          {
-            operation: '运行指定依赖安装脚本',
-            target: builds.join(', '),
-            scope: '仅本次插件构建',
-            permissions: ['plugin:build-scripts'],
-            reason: '构建脚本具有应用宿主权限；管理操作许可不能授权这些脚本。此次批准完成后清除。',
-          },
-          signal,
-        ),
-    }),
-})
+): NonNullable<ToolContext['plugins']> => {
+  let cached: { key: string; promise: Promise<PluginToolBinding> } | undefined
+  const guard = async (): Promise<void> => {
+    if (!(await options.authorize())) throw new ToolExecutionError('APPROVAL_REJECTED', 'Plugin management authority changed')
+  }
+  const prepare = (args: PluginAction): Promise<PluginToolBinding> => {
+    const key = canonicalJson(args)
+    if (cached?.key === key) return cached.promise
+    const promise = (async (): Promise<PluginToolBinding> => {
+      const inspects = args.action === 'install' || args.action === 'update'
+      if (inspects && !args.source) throw new Error('Installation source required')
+      const inspection = inspects && args.source ? await manager.inspectSource(options.operationId, args.source, { signal: options.signal, guard }) : undefined
+      const record =
+        args.action === 'enable' || args.action === 'update' || args.action === 'approve-builds' ? (manager.view().plugins.find((row) => row.manifest.id === args.pluginId) ?? null) : undefined
+      return {
+        ...(inspection
+          ? {
+              inspection: {
+                source: inspection.source,
+                packageName: inspection.packageName,
+                manifest: inspection.manifest,
+                ...(inspection.contentDigest ? { contentDigest: inspection.contentDigest } : {}),
+              },
+            }
+          : {}),
+        ...(record !== undefined ? { record } : {}),
+      }
+    })()
+    cached = { key, promise }
+    return promise
+  }
+  return {
+    approval: async (args) => (options.unrestricted ? undefined : pluginManagementApproval(args, await prepare(args))),
+    execute: async (args) => {
+      const binding = await prepare(args)
+      return manager.operate(options.operationId, args, {
+        signal: options.signal,
+        guard,
+        approveBuilds: (builds, signal) =>
+          options.approve(
+            args,
+            {
+              operation: '运行指定依赖安装脚本',
+              target: builds.join(', '),
+              scope: '仅本次插件构建',
+              permissions: ['plugin:build-scripts'],
+              reason: '构建脚本具有应用宿主权限；管理操作许可不能授权这些脚本。此次批准完成后清除。',
+            },
+            signal,
+          ),
+        ...(binding.record !== undefined ? { expectedRecord: binding.record } : {}),
+        ...(binding.inspection ? { expectedInspection: binding.inspection } : {}),
+      })
+    },
+  }
+}

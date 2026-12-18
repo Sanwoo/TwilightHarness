@@ -45,6 +45,14 @@ const fill = async (name: string, value: string): Promise<void> => {
   })
 }
 
+const typeText = async (name: string, value: string): Promise<void> => {
+  await act(async () => {
+    const input = page.getByLabelText(name, { exact: true })
+    await userEvent.clear(input)
+    await userEvent.type(input, value)
+  })
+}
+
 test('complete commands submit and empty candidates preserve normal keyboard behavior', async () => {
   const sent: string[] = []
   const Editor = (): ReactElement => {
@@ -86,7 +94,7 @@ test('complete commands submit and empty candidates preserve normal keyboard beh
     expect(fixture.container.querySelector('[role="textbox"]')!.textContent).toBe('/pl')
     expect(fixture.container.querySelector('[role="textbox"] br')).not.toBeNull()
     expect(sent).toHaveLength(1)
-    await fill('后续要求', '/comp')
+    await typeText('后续要求', '/comp')
     await act(async () => {
       await userEvent.keyboard('{Enter}')
     })
@@ -353,7 +361,7 @@ test('native identity inspection locks selectors and background reads preserve o
     },
     discoverNativeApps: async () => [{ id: 'sample', displayName: 'Sample', isRunning: false }],
     inspectNativeApp: () => inspected.promise,
-    decideNativeConsent: async () => {
+    requestNativeConsent: async () => {
       throw new Error('授权保存失败')
     },
   })
@@ -540,6 +548,51 @@ test('new schedules use the local IANA zone and existing schedules retain their 
     await clickButton('编辑日程')
     expect(document.querySelector<HTMLInputElement>('#schedule-zone')!.value).toBe('Europe/London')
     expect(document.querySelector('[role="dialog"]')!.textContent).toContain('日程时区 Europe/London')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('native settings strip Electron IPC wrappers from read and consent cancellation errors', async () => {
+  const status: NativeStatus = {
+    phase: 'ready',
+    platform: 'darwin',
+    helper: '',
+    signing: 'development-adhoc',
+    message: 'Ready',
+    os: { accessibility: false, screenRecording: false, details: null },
+    applications: [],
+  }
+  const selection: NativeSelection = {
+    selectionId: 'selection',
+    identity: { id: 'b'.repeat(64), name: 'Sample', persistable: true },
+    pid: null,
+  }
+  let reads = 0
+  const fixture = mountBrowserTest({
+    getNativeStatus: async () => {
+      reads++
+      if (reads === 1) throw new Error("Error invoking remote method 'native:status': Error: 原生权限读取失败。")
+      return status
+    },
+    onNativeChanged: () => () => {},
+    discoverNativeApps: async () => [],
+    inspectNativeApp: async () => selection,
+    requestNativeConsent: async () => {
+      throw new Error("Error invoking remote method 'native:consent': Error: 操作已取消。")
+    },
+  })
+  try {
+    await settleBrowserTest(() => fixture.root.render(<NativeSettings />))
+    expect(fixture.container.querySelector('[role="alert"]')?.textContent).toBe('原生权限读取失败。')
+    expect(fixture.container.textContent).not.toContain('Error invoking remote method')
+    await clickButton('刷新权限')
+    await fill('应用名称、Bundle ID 或绝对路径', 'sample')
+    await clickButton('核对应用身份')
+    await clickButton('始终允许此应用')
+    expect(fixture.container.querySelector('[role="alert"]')?.textContent).toBe('操作已取消。')
+    expect(fixture.container.textContent).not.toContain('Error invoking remote method')
+    expect(fixture.container.textContent).not.toContain('OperationCancelledError')
   } finally {
     await fixture.dispose()
   }

@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import type { Protocol } from 'electron'
 import { presentedResource } from '../src/resources/presented-files.ts'
 import { createResourceReader } from '../src/resources/resource-reader.ts'
-import type { ResourceResources } from '../src/resources/resource-service.ts'
+import { resourceOpenTarget, type ResourceResources } from '../src/resources/resource-service.ts'
 import { createWorkspaceFiles } from '../src/resources/workspace/workspace-tools.ts'
 import { newLocalProject } from '../src/storage/project-state.ts'
 import { createPiFixture } from './fixtures/pi.ts'
@@ -64,6 +64,7 @@ test('HTML packages keep bounded relative assets, isolated CSP and per-access au
   }
   const scope: ResourceScope = { ...resources.scope, projectId: task.projectId, taskId: task.taskId, conversationId: task.agent!.sessionId }
   let handler: Parameters<Protocol['handle']>[1] | undefined
+  const released: string[] = []
   const reader = createResourceReader({
     use: async (operation) => operation(resources),
     runtime: {
@@ -80,6 +81,7 @@ test('HTML packages keep bounded relative assets, isolated CSP and per-access au
         handler = undefined
       },
     },
+    onPreviewRelease: (url) => released.push(url),
   })
   const fetch = async (url: string): Promise<Response> => {
     assert.ok(handler)
@@ -89,6 +91,9 @@ test('HTML packages keep bounded relative assets, isolated CSP and per-access au
   try {
     const content = await reader.read(input)
     assert.ok(content.kind === 'html')
+    const openTarget = resourceOpenTarget(resources, scope, input.resource)
+    assert.equal(openTarget.path, join(directory, 'page.html'))
+    assert.match(openTarget.version, /^\d+:\d+:\d+:/)
     const prepared = {
       ...input,
       requestId: 'html-package',
@@ -107,16 +112,71 @@ test('HTML packages keep bounded relative assets, isolated CSP and per-access au
     const script = new URL('script.js', location.url).href
     assert.equal(await (await fetch(script)).text(), 'document.title = "Preview"')
     assert.equal((await fetch(script)).headers.get('content-type'), 'text/javascript; charset=utf-8')
+    assert.equal(reader.hasPreview(location.url), true)
+    assert.equal(reader.hasPreview(script), false, 'asset URLs must not open preview windows')
     await assert.rejects(reader.prepareHtml({ ...prepared, requestId: 'unsafe', assets: [{ kind: 'stylesheet', reference: '../outside.css' }] }), { code: 'FS_ACCESS_DENIED' })
     await assert.rejects(reader.prepareHtml({ ...prepared, requestId: 'static', interactive: false }), /HTML 仅允许/)
     const staticLocation = await reader.prepareHtml({ ...prepared, requestId: 'static', interactive: false, assets: [{ kind: 'stylesheet', reference: 'style.css' }] })
     assert.match((await fetch(staticLocation.url)).headers.get('content-security-policy')!, /script-src 'none'/)
     assert.deepEqual(reader.cancel({ ...scope, requestId: 'static' }), { cancelled: true })
+    assert.deepEqual(released, [staticLocation.url])
     assert.equal((await fetch(staticLocation.url)).status, 404)
     assert.equal((await fetch(location.url)).status, 200)
+    const releasedDocument = await reader.prepareHtml({ ...prepared, requestId: 'release-document', interactive: false, assets: [] })
+    const variantUrl = releasedDocument.url.replace('twilight-preview:', 'TWILIGHT-PREVIEW:')
+    assert.equal(reader.hasPreview(variantUrl), true)
+    assert.equal(reader.releasePreview(variantUrl, true), true)
+    assert.deepEqual(released, [staticLocation.url, releasedDocument.url], 'release callbacks use the canonical document URL')
+    assert.equal((await fetch(releasedDocument.url)).status, 404)
     project.grants[0]!.active = false
     assert.equal((await fetch(script)).status, 403)
     assert.equal((await fetch(location.url)).status, 404)
+    assert.ok(released.includes(location.url), 'authorization failure releases active preview windows')
+    project.grants[0]!.active = true
+    const resetDocument = await reader.prepareHtml({ ...prepared, requestId: 'reset-document', interactive: false, assets: [] })
+    reader.reset()
+    assert.equal(reader.hasPreview(resetDocument.url), false)
+    assert.ok(released.includes(resetDocument.url))
+    assert.equal((await fetch(resetDocument.url)).status, 404)
+
+    let firstUse = true
+    const late = Promise.withResolvers<ResourceResources>()
+    const racingReleased: string[] = []
+    let racingHandler: Parameters<Protocol['handle']>[1] | undefined
+    const racing = createResourceReader({
+      use: async (operation) => {
+        if (firstUse) {
+          firstUse = false
+          return operation(await late.promise)
+        }
+        return operation(resources)
+      },
+      runtime: {
+        resolve: async (): Promise<never> => {
+          throw new Error('HTML preview must not start an Office converter')
+        },
+      },
+      protocol: {
+        handle: (_scheme, next): void => {
+          racingHandler = next
+        },
+        unhandle: (): void => {
+          racingHandler = undefined
+        },
+      },
+      onPreviewRelease: (url) => racingReleased.push(url),
+    })
+    const racingInput = { ...prepared, requestId: 'reset-race', interactive: false, assets: [] }
+    const stale = racing.prepareHtml(racingInput)
+    racing.reset()
+    const replacement = await racing.prepareHtml(racingInput)
+    late.reject(new Error('late read failure'))
+    await assert.rejects(stale, /late read failure/)
+    assert.equal(racing.hasPreview(replacement.url), true)
+    assert.deepEqual(racingReleased, [])
+    assert.ok(racingHandler)
+    assert.equal((await racingHandler(new Request(replacement.url))).status, 200)
+    await racing.close()
   } finally {
     await reader.close()
     rmSync(directory, { recursive: true, force: true })

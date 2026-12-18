@@ -1,13 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { chmodSync, closeSync, constants, existsSync, fsyncSync, linkSync, mkdirSync, openSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, parse } from 'node:path'
 import { Type } from 'typebox'
 import type { ChatImageSource, ImageAttachmentRef, ImagePolicy, ModelRoute } from '@workspace/shared'
 import { ImageAttachmentRefSchema } from '@workspace/shared/capabilities'
 import { ChatImageSourceSchema } from '@workspace/shared/sessions'
-import { parseDto, canonicalJson, waitWithAbort } from '@workspace/shared/common'
+import { parseDto, canonicalJson, LocalName, waitWithAbort } from '@workspace/shared/common'
 import { imageAdmissionLimits, imageNormalization, requestImageDimensions } from '@workspace/shared/resources'
 import { readBounded, writeBlob } from '../../storage/local-files.ts'
+import { syncDirectory } from '../../storage/fs-sync.ts'
 import {
   ImageAttachmentError,
   imageEngineVersion,
@@ -26,10 +27,11 @@ interface ImageUpload {
   name: string
 }
 export interface ImageAttachments {
-  save: (projectId: string, images: ImageUpload[]) => Promise<{ image: ImageAttachmentRef; source: ChatImageSource }[]>
+  save: (projectId: string, images: ImageUpload[]) => Promise<{ image: ImageAttachmentRef; source: ChatImageSource; name: string }[]>
   read: (ref: ImageAttachmentRef) => NormalizedImage
   resolve: (ref: ImageAttachmentRef) => NormalizedImage & { path: string }
   exportSource: (ref: ImageAttachmentRef, source: ChatImageSource) => { path: string; data: Buffer }
+  sourceName: (ref: ImageAttachmentRef, source: ChatImageSource) => string
   sourceBytes: (ref: ImageAttachmentRef, source: ChatImageSource) => number
   hostPath: (ref: ImageAttachmentRef) => string
   request: (ref: ImageAttachmentRef, route: ModelRoute, signal?: AbortSignal) => Promise<NormalizedImage>
@@ -37,16 +39,10 @@ export interface ImageAttachments {
 const digest = (data: Buffer | string): string => createHash('sha256').update(data).digest('hex')
 const synced = new Set<string>()
 const CacheRecordSchema = Type.Pick(ImageAttachmentRefSchema, ['hash', 'bytes', 'mediaType', 'width', 'height'])
-const SourceRecordSchema = Type.Object({ image: ImageAttachmentRefSchema, bytes: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }) }, { additionalProperties: false })
-const syncDirectory = (directory: string): void => {
-  if (process.platform === 'win32') return
-  const fd = openSync(directory, constants.O_RDONLY)
-  try {
-    fsyncSync(fd)
-  } finally {
-    closeSync(fd)
-  }
-}
+const SourceRecordSchema = Type.Object(
+  { image: ImageAttachmentRefSchema, bytes: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }), name: Type.Optional(LocalName) },
+  { additionalProperties: false },
+)
 /** Sync new directory entries up to a boundary proven by this process. */
 const prepareDirectory = (directory: string): string => {
   mkdirSync(directory, { recursive: true, mode: 0o700 })
@@ -98,7 +94,7 @@ export const createImageAttachments = (root: string, cache: string): ImageAttach
       throw new ImageAttachmentError('ATTACHMENT_READ_FAILED', '持久图片缺失、被替换或无法读取，请恢复本机图片存储。')
     }
   }
-  const exportSource: ImageAttachments['exportSource'] = (ref, source) => {
+  const readSource = (ref: ImageAttachmentRef, source: ChatImageSource): { path: string; data: Buffer; name?: string } => {
     parseDto(ChatImageSourceSchema, source)
     try {
       const data = readBounded(join(root, 'sources'), source.id, 2048)
@@ -106,15 +102,20 @@ export const createImageAttachments = (root: string, cache: string): ImageAttach
       const record = parseDto(SourceRecordSchema, JSON.parse(data.toString()) as unknown)
       if (record.bytes !== source.bytes || canonicalJson({ ...record.image, originalDimensions: undefined }) !== canonicalJson({ ...ref, originalDimensions: undefined }))
         throw new Error('Image source identity mismatch')
-      return { path: join(root, 'sources', source.id), data }
+      return { path: join(root, 'sources', source.id), data, ...(record.name ? { name: record.name } : {}) }
     } catch {
       throw new ImageAttachmentError('INVALID_ATTACHMENT_REF', '图片源信息缺失或不一致，请重新添加图片。')
     }
+  }
+  const exportSource: ImageAttachments['exportSource'] = (ref, source) => {
+    const { path, data } = readSource(ref, source)
+    return { path, data }
   }
   return {
     read,
     resolve: (ref) => ({ ...read(ref), path: objectPath(ref) }),
     exportSource,
+    sourceName: (ref, source) => readSource(ref, source).name ?? `图片 ${ref.hash.slice(0, 8)}`,
     sourceBytes: (ref, source) => {
       exportSource(ref, source)
       return source.bytes
@@ -125,9 +126,14 @@ export const createImageAttachments = (root: string, cache: string): ImageAttach
       if (images.length > imageAdmissionLimits.count) throw new ImageAttachmentError('TOO_MANY_IMAGES', '每条消息最多 20 张图片。')
       if (images.reduce((sum, image) => sum + image.data.length, 0) > imageAdmissionLimits.messageBytes) throw new ImageAttachmentError('MESSAGE_IMAGES_TOO_LARGE', '图片源文件合计最多 200 MiB。')
       // Validate and normalize the whole batch before publishing any object or user message.
-      const pending = await Promise.all(images.map(async (image) => ({ output: await normalizeChatImage(image.data, image.mediaType), sourceBytes: image.data.byteLength })))
-      return pending.map(({ output, sourceBytes }) => {
+      const pending = await Promise.all(images.map(async (image) => ({ output: await normalizeChatImage(image.data, image.mediaType), sourceBytes: image.data.byteLength, name: image.name })))
+      return pending.map(({ output, sourceBytes, name: uploadedName }) => {
         const hash = digest(output.data)
+        const name =
+          uploadedName
+            .replace(/[\p{Cc}/\\]/gu, '_')
+            .slice(0, 160)
+            .trim() || `图片 ${hash.slice(0, 8)}`
         const ref: ImageAttachmentRef = {
           kind: 'image',
           projectId,
@@ -163,9 +169,9 @@ export const createImageAttachments = (root: string, cache: string): ImageAttach
         // Source size belongs to this upload, even when its normalized object already exists.
         try {
           const sources = prepareDirectory(join(root, 'sources'))
-          const receipt = writeBlob(sources, Buffer.from(JSON.stringify({ image: ref, bytes: sourceBytes })))
+          const receipt = writeBlob(sources, Buffer.from(JSON.stringify({ image: ref, bytes: sourceBytes, name })))
           syncDirectory(sources)
-          return { image: ref, source: { id: receipt.id, hash: receipt.hash, bytes: sourceBytes } }
+          return { image: ref, source: { id: receipt.id, hash: receipt.hash, bytes: sourceBytes }, name }
         } catch {
           throw new ImageAttachmentError('ATTACHMENT_WRITE_FAILED', '图片源信息保存失败，请重新添加图片后重试。')
         }

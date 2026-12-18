@@ -10,6 +10,7 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectGroup, SelectI
 import type { BuiltinPluginBridge } from '../plugins/builtin-plugin-types.ts'
 import { createSessionDraft } from '../app/session-draft.ts'
 import { useLocalView } from '../app/local-state.ts'
+import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { DraftConflict } from '../app/draft-conflict.tsx'
 
 const ptcDrafts = createSessionDraft<{ config: PtcSettings; revision: number }>()
@@ -61,7 +62,7 @@ export const PtcSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }): R
       draft.reset(draft.value)
       setFeedback({ message: '已保存，原保留环境已清理。', error: false })
     } catch (error: unknown) {
-      setFeedback({ message: `保存未确认，请重新读取设置。${error instanceof Error ? error.message : ''}`, error: true })
+      setFeedback({ message: `保存未确认，请重新读取设置。${ipcErrorMessage(error, '')}`, error: true })
     } finally {
       setSaving(false)
     }

@@ -20,10 +20,6 @@
       "passThroughEnv": ["TWILIGHT_RENDERER_URL"],
       "dependsOn": ["^build"]
     },
-    "clean": {
-      "cache": false,
-      "dependsOn": []
-    },
     "test": {
       "cache": false,
       "dependsOn": ["^build"],
@@ -41,29 +37,15 @@
     },
     "package": {
       "cache": false,
-      "dependsOn": ["build", "react-template#build"]
-    },
-    "@workspace/server#check-types": {
-      "dependsOn": ["^check-types"]
+      "dependsOn": ["build", "@workspace/renderer#build"]
     },
     "test:workbench": {
       "cache": false,
-      "dependsOn": ["build", "react-template#build"]
+      "dependsOn": ["build", "@workspace/renderer#build"]
     },
     "installer": {
       "cache": false,
-      "dependsOn": ["build", "react-template#build"]
-    },
-    "@workspace/server#dev:server": {
-      "dependsOn": ["build"],
-      "cache": false,
-      "persistent": true,
-      "interruptible": true
-    },
-    "@workspace/server#test": {
-      "cache": false,
-      "dependsOn": [],
-      "outputs": []
+      "dependsOn": ["build", "@workspace/renderer#build"]
     },
     "@workspace/shared#test": {
       "dependsOn": ["build"],
@@ -75,8 +57,8 @@
     }
   },
   "globalPassThroughEnv": [
-    "SERVER_HOST",
-    "SERVER_PORT",
+    "PI_LIVE",
+    "PI_LIVE_*",
     "TWILIGHT_OTLP_*",
     "NODE_USE_ENV_PROXY",
     "HTTPS_PROXY",

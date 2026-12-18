@@ -22,6 +22,7 @@ interface Connection {
 export interface McpService {
   view: () => McpSettings
   ready: (signal?: AbortSignal) => Promise<void>
+  previewSecrets: (refs: string[]) => Promise<Record<string, string>>
   save: (input: McpInput<'saveMcpSettings'>) => Promise<McpSettings>
   reconnect: (serverName: string) => Promise<McpSettings>
   resource: (request: McpResourceRequest, signal: AbortSignal) => Promise<JsonValue>
@@ -109,6 +110,7 @@ export const createMcpService = (settings: McpSettingsStore, host: ProcessHost, 
   const starting = sync().catch((): void => {})
   return {
     view,
+    previewSecrets: (refs) => settings.previewSecrets(refs),
     ready: async (signal) => {
       signal?.throwIfAborted()
       const pending = Promise.all([starting, ...[...connections.values()].map((connection) => connection.ready)])

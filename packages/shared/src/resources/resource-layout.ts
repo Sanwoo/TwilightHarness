@@ -37,21 +37,6 @@ export type ResourceLayout = Static<typeof ResourceLayoutSchema>
 export const SessionResourceLayoutSchema = Type.Object({ projectId: LocalId, conversationId: LocalId, layout: ResourceLayoutSchema }, exact)
 export type SessionResourceLayout = Static<typeof SessionResourceLayoutSchema>
 
-/** Legacy fields are admitted only at disk boundaries; live DTOs use v2. */
-export const StoredResourceLayoutSchema = Type.Union([
-  ResourceLayoutSchema,
-  Type.Object(
-    {
-      ...ResourceLayoutSchema.properties,
-      version: Type.Literal(1),
-      conversationRatio: Type.Number({ minimum: 25, maximum: 75 }),
-      mode: Type.Union([Type.Literal('hidden'), Type.Literal('normal'), Type.Literal('maximized')]),
-    },
-    exact,
-  ),
-])
-export const StoredSessionResourceLayoutSchema = Type.Object({ ...SessionResourceLayoutSchema.properties, layout: StoredResourceLayoutSchema }, exact)
-
 /** Deduplicate opens by immutable resource identity, independently of its renderer. */
 export const resourceKey = (resource: Resource): string => {
   switch (resource.kind) {
@@ -80,7 +65,7 @@ export const resourceKey = (resource: Resource): string => {
 /** Start an empty session without implicitly opening or reading a resource. */
 export const emptyResourceLayout = (): ResourceLayout => ({ version: 2, tabs: [], primary: null, secondary: null, active: null, split: false, ratio: 50, mode: 'hidden' })
 /** Repair dangling selections and duplicates without changing resource identity or granting authority. */
-export const normalizeResourceLayout = (layout: Static<typeof StoredResourceLayoutSchema>): ResourceLayout => {
+export const normalizeResourceLayout = (layout: ResourceLayout): ResourceLayout => {
   const seen = new Set<string>()
   const tabs = layout.tabs.filter((tab): boolean => {
     const key = resourceKey(tab)
@@ -92,5 +77,5 @@ export const normalizeResourceLayout = (layout: Static<typeof StoredResourceLayo
   const primary = layout.primary && keys.includes(layout.primary) ? layout.primary : (keys[0] ?? null)
   const secondary = layout.secondary && keys.includes(layout.secondary) && layout.secondary !== primary ? layout.secondary : null
   const active = layout.active && keys.includes(layout.active) ? layout.active : primary
-  return { version: 2, tabs, primary, secondary, active, split: layout.split && secondary !== null, ratio: layout.ratio, mode: layout.mode === 'maximized' ? 'normal' : layout.mode }
+  return { version: 2, tabs, primary, secondary, active, split: layout.split && secondary !== null, ratio: layout.ratio, mode: layout.mode }
 }

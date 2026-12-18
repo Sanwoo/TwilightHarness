@@ -1,0 +1,16 @@
+# Generated and local build output
+node_modules/
+dist/
+build/
+coverage/
+release/
+.desktop-stage/
+.runtime/
+.pnpm-store/
+.turbo/
+apps/desktop/native/.build/
+
+# Generated or vendored files
+pnpm-lock.yaml
+apps/desktop/bundled/
+apps/desktop/src/platform/primary-runtime/supply-lock.json

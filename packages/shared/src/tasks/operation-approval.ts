@@ -57,29 +57,15 @@ export const ApprovalPolicyFactSchema = Type.Object(
   exact,
 )
 export type ApprovalPolicyFact = Static<typeof ApprovalPolicyFactSchema>
-export const DecideOperationApprovalInput = Type.Object(
-  {
-    ...ScopeInput.properties,
-    kind: Type.Literal('operation-approval-decision'),
-    projectId: LocalId,
-    conversationId: LocalId,
-    requestId: LocalId,
-    ...binding,
-    bindingHash: OperationApprovalSchema.properties.bindingHash,
-    outcome: Type.Enum(['allowed-once', 'rejected', 'cancelled']),
-  },
-  exact,
-)
-export type DecideOperationApproval = Static<typeof DecideOperationApprovalInput>
 export const SetApprovalPolicyInput = Type.Object(
   { ...ScopeInput.properties, projectId: LocalId, conversationId: LocalId, sessionId: LocalId, expectedPolicyId: LocalId, policy: ApprovalPolicySchema },
   exact,
 )
 export type SetApprovalPolicy = Static<typeof SetApprovalPolicyInput>
-export const operationApprovalChannels = { decide: 'operation-approval:decide', policy: 'operation-approval:policy' } as const
+/** Approval decisions never cross the renderer bridge; only main-owned trusted UI may settle them. */
+export const operationApprovalChannels = { policy: 'operation-approval:policy' } as const
 export type OperationApprovalBridge = IpcMethodsBridge<typeof operationApprovalMethods>
 
 export const operationApprovalMethods = {
-  decideOperationApproval: { channel: operationApprovalChannels.decide, input: DecideOperationApprovalInput, output: OperationApprovalSchema },
   setApprovalPolicy: { channel: operationApprovalChannels.policy, input: SetApprovalPolicyInput, output: ApprovalPolicyFactSchema },
 } as const satisfies Record<string, IpcMethod>

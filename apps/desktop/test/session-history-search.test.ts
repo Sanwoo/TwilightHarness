@@ -4,7 +4,8 @@ import { test } from 'node:test'
 import { createConversationHistory } from '../src/sessions/conversation-history.ts'
 import { createSessionSearch } from '../src/sessions/session-search.ts'
 import { sessionDirectory } from '../src/sessions/session-manager.ts'
-import { listPresentedFiles, listPresentedTurns } from '../src/resources/resource-service.ts'
+import { presentedResource } from '../src/resources/presented-files.ts'
+import { listPresentedTurns } from '../src/resources/resource-service.ts'
 import { createPiFixture } from './fixtures/pi.ts'
 
 test('history preserves inherited identity, fork boundaries and live authorization', async (): Promise<void> => {
@@ -67,14 +68,16 @@ test('a file batch keeps declarations for the same path in distinct turns and re
   }))
   const turnIds = ['second', 'empty', 'first']
   const groups = listPresentedTurns(resources, { ...scope, turnIds })
-  assert.deepEqual(
-    groups,
-    turnIds.map((turnId) => ({ turnId, files: listPresentedFiles(resources, { ...scope, turnId }) })),
-  )
-  assert.deepEqual(
-    groups.map((group) => group.files[0]?.presented?.description),
-    ['second', undefined, 'first'],
-  )
+  const row = (turnId: string): { resource: ReturnType<typeof presentedResource>; title: string; presented: { path: string; description: string; turnId: string } } => ({
+    resource: presentedResource(scope.conversationId, '/tmp/report.txt'),
+    title: 'report.txt',
+    presented: { path: '/tmp/report.txt', description: turnId, turnId },
+  })
+  assert.deepEqual(groups, [
+    { turnId: 'second', files: [row('second')] },
+    { turnId: 'empty', files: [] },
+    { turnId: 'first', files: [row('first')] },
+  ])
   assert.throws(() => listPresentedTurns(resources, { ...scope, generation: 'outdated', turnIds }), /scope expired/)
   assert.throws(() => listPresentedTurns(resources, { ...scope, conversationId: 'other', turnIds }), /Conversation unavailable/)
 })

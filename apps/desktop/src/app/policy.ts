@@ -60,21 +60,48 @@ export const installWindowPolicy = (window: BrowserWindow, { documentUrl, render
     const url = new URL(details.url)
     const fileAllowed = url.protocol === 'file:' && fileURLToPath(url).startsWith(resolve(rendererPath, '..') + sep)
     const devAllowed = !!devUrl && (url.origin === new URL(devUrl).origin || url.origin === 'ws://127.0.0.1:5173')
-    const previewAllowed = url.protocol === 'twilight-preview:' || url.protocol === 'twilight-plugin:' || (url.protocol === 'chrome-extension:' && url.hostname === 'mhjfbmdgcfjbbpaeojofohoefgiehjai')
+    const previewAllowed = url.protocol === 'twilight-preview:' || (url.protocol === 'chrome-extension:' && url.hostname === 'mhjfbmdgcfjbbpaeojofohoefgiehjai')
     const nativePdf = details.frame?.url.startsWith('chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/') || details.referrer.startsWith('chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/')
     const pdfResource = nativePdf && url.protocol === 'chrome:' && url.hostname === 'resources'
     callback({ cancel: !(fileAllowed || devAllowed || previewAllowed || pdfResource || url.protocol === 'devtools:') })
   })
   /** Prevent window.open and all document navigation away from the app. */
   window.webContents.setWindowOpenHandler((): { action: 'deny' } => ({ action: 'deny' }))
-  window.webContents.on('will-navigate', (event: Event, url: string): void => {
-    if (!isTrustedDocument(url, documentUrl)) event.preventDefault()
+  window.webContents.on('will-navigate', (event): void => {
+    if (!isTrustedDocument(event.url, documentUrl)) event.preventDefault()
   })
   window.webContents.on('will-frame-navigate', (event): void => {
-    if (!event.isMainFrame && event.url !== 'about:blank' && !event.url.startsWith('twilight-preview://') && !event.url.startsWith('chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/'))
-      event.preventDefault()
+    // Child frames in the trusted document never need navigation; untrusted previews live in a separate no-bridge window.
+    if (!event.isMainFrame) event.preventDefault()
   })
   window.webContents.on('will-attach-webview', (event: Event): void => {
     event.preventDefault()
   })
+}
+
+const isPdfViewerUrl = (url: string): boolean => url === 'about:blank' || url.startsWith('chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/')
+
+/** Untrusted HTML/PDF previews live in a separate sandboxed window with no preload or bridge. */
+export const installPreviewWindowPolicy = (window: BrowserWindow, previewUrl: string): (() => void) => {
+  const previewSession = window.webContents.session
+  const cancelDownload = (event: Electron.Event, _item: Electron.DownloadItem, webContents: Electron.WebContents): void => {
+    if (webContents === window.webContents || webContents.hostWebContents === window.webContents) event.preventDefault()
+  }
+  previewSession.on('will-download', cancelDownload)
+  window.webContents.setWindowOpenHandler((): { action: 'deny' } => ({ action: 'deny' }))
+  window.webContents.on('will-navigate', (event): void => {
+    if (!isTrustedDocument(event.url, previewUrl)) event.preventDefault()
+  })
+  window.webContents.on('will-redirect', (event): void => {
+    if (event.isMainFrame ? !isTrustedDocument(event.url, previewUrl) : !isPdfViewerUrl(event.url)) event.preventDefault()
+  })
+  window.webContents.on('will-frame-navigate', (event): void => {
+    if (!event.isMainFrame && !isPdfViewerUrl(event.url)) event.preventDefault()
+  })
+  window.webContents.on('will-attach-webview', (event: Event): void => {
+    event.preventDefault()
+  })
+  return (): void => {
+    previewSession.removeListener('will-download', cancelDownload)
+  }
 }

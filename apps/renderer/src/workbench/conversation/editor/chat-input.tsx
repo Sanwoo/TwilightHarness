@@ -161,7 +161,15 @@ const EditorBehavior = (props: ChatInputProps): ReactElement => {
         }
         const { trigger, choices } = menu.current
         const completeCommand = trigger?.kind === '/' && choices.some((choice): boolean => choice.text?.trim() === `/${trigger.query}`)
-        if (trigger && choices.length && !event.shiftKey && !(event.key === 'Enter' && completeCommand)) return false
+        if (trigger && choices.length && !event.shiftKey) {
+          // The typeahead menu owns Enter while it has candidates; stop the form's native submit
+          // even when the current Lexical version does not cancel the original event.
+          if (event.key === 'Enter' && !completeCommand) {
+            event.preventDefault()
+            return false
+          }
+          if (event.key !== 'Enter') return false
+        }
         if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
           event.preventDefault()
           editor.getRootElement()?.closest('form')?.requestSubmit()

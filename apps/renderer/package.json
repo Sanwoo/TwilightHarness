@@ -1,5 +1,5 @@
 {
-  "name": "react-template",
+  "name": "@workspace/renderer",
   "version": "0.0.1",
   "type": "module",
   "private": true,
@@ -11,7 +11,6 @@
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",
     "check-types": "tsc --noEmit",
-    "clean": "node ../../scripts/clean.js --package",
     "test:unit": "node --test test/*.test.ts",
     "test:browser": "vitest run"
   },
@@ -38,9 +37,7 @@
     "@babel/core": "catalog:",
     "@rolldown/plugin-babel": "catalog:",
     "@tailwindcss/vite": "catalog:",
-    "@types/babel__core": "catalog:",
     "@types/hast": "catalog:",
-    "@types/katex": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
@@ -48,7 +45,6 @@
     "@workspace/eslint-config": "workspace:*",
     "@workspace/typescript-config": "workspace:*",
     "babel-plugin-react-compiler": "catalog:",
-    "tailwindcss": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",

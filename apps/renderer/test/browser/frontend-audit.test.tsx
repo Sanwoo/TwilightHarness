@@ -65,7 +65,7 @@ test('Forge observations preserve operation failures until the next operation', 
       return () => {}
     },
     refreshForge: async () => {
-      if (fail) throw new Error('刷新操作失败')
+      if (fail) throw new Error("Error invoking remote method 'forge:refresh': Error: 刷新操作失败")
       return view
     },
   })
@@ -76,6 +76,7 @@ test('Forge observations preserve operation failures until the next operation', 
     })
     await settleBrowserTest(changed)
     expect(fixture.container.textContent).toContain('刷新操作失败')
+    expect(fixture.container.textContent).not.toContain('Error invoking remote method')
     fail = false
     await act(async () => {
       await page.getByRole('button', { name: '刷新 PR', exact: true }).click()

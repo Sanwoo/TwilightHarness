@@ -21,13 +21,24 @@ export const checkedPath = (root: string, part: string): string => {
   if (!containsPath(root, realpathSync(candidate))) throw new Error('Path escapes directory authorization')
   return candidate
 }
-/** Mint a main-only grant from a native dialog result; no renderer path is accepted. */
-export const grantDirectory = (selected: string): DirectoryGrant => {
+export interface DirectoryGrantTarget {
+  root: string
+  device: string
+  inode: string
+}
+/** Resolve the canonical directory identity before showing it in a trusted confirmation. */
+export const resolveDirectoryGrant = (selected: string): DirectoryGrantTarget => {
   const root = realpathSync(selected)
   if (lstatSync(selected).isSymbolicLink() || !lstatSync(root).isDirectory() || root === parse(root).root || root === realpathSync(homedir()))
     throw new Error('Select a project folder, not a disk or home directory')
   const stat = lstatSync(root, { bigint: true })
-  return { id: randomUUID(), name: basename(root), root, device: String(stat.dev), inode: String(stat.ino), active: true }
+  return { root, device: String(stat.dev), inode: String(stat.ino) }
+}
+/** Mint a main-only grant from a native dialog result; no renderer path is accepted. */
+export const grantDirectory = (selected: string, expected?: DirectoryGrantTarget): DirectoryGrant => {
+  const target = resolveDirectoryGrant(selected)
+  if (expected && (target.root !== expected.root || target.device !== expected.device || target.inode !== expected.inode)) throw new Error('Directory identity changed before authorization completed')
+  return { id: randomUUID(), name: basename(target.root), root: target.root, device: target.device, inode: target.inode, active: true }
 }
 /** Revalidate the original directory identity before each subsequent filesystem access. */
 const checkGrant = (grant: DirectoryGrant): void => {

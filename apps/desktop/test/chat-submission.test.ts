@@ -5,8 +5,11 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import sharp from 'sharp'
 import { test, type TestContext } from 'node:test'
-import { loadChatDraft, prepareChatInput } from '../src/sessions/chat-service.ts'
+import { loadChatDraft, prepareChatInput, readChatSubmission } from '../src/sessions/chat-service.ts'
+import type { TrustedConfirmation, TrustedConfirmationRequest } from '../src/app/authorization-policy.ts'
+import { createLocalTaskGuarded } from '../src/app/privileged-actions.ts'
 import { prepareInboxDelivery } from '../src/sessions/inbox-execution.ts'
 import { LocalOperationError } from '../src/storage/local-error.ts'
 import { openInboxProfile } from './fixtures/inbox.ts'
@@ -27,7 +30,7 @@ const fixture = async (context: TestContext) => {
   const granted = await resources.chooseDirectory({ ...scope, expectedRevision: resources.revision() }, async () => files)
   const attachments = (await resources.importChatPaths(scope, paths)).map((file) => ({ id: randomUUID(), name: file.label, state: 'ready' as const, file }))
   const prepare = (document: ChatDocument, conversationId = 'new') => prepareChatInput(resources, { ...scope, conversationId, id: randomUUID(), document })
-  const create = (id: string, prompt: string) => controller.create(project.id, { chatInputId: id, mode: 'fake', prompt, confirmModelSend: false })
+  const create = (id: string, prompt: string) => controller.create(project.id, { chatInputId: id, mode: 'fake', prompt })
   const command = (task: TaskState, id: string, text: string): TaskCommand => ({
     command_id: randomUUID(),
     task_id: task.taskId,
@@ -79,7 +82,7 @@ test('an oversized input staged by a previous version cannot allocate a task or 
   assert.equal(f.resources.buildChatContext(f.scope.projectId, initial.id, 'fake').content.length, 129)
   await assert.rejects(f.create(initial.id, chatText(document)), atLimit)
   assert.equal(f.resources.findTask(initial.taskId), undefined)
-  const { taskId } = await f.controller.create(f.scope.projectId, { mode: 'fake', prompt: 'Start', confirmModelSend: false })
+  const { taskId } = await f.controller.create(f.scope.projectId, { mode: 'fake', prompt: 'Start' })
   const task = f.resources.readTask(taskId)
   const staged = await legacy(task.conversation!.id)
   const before = f.resources.conversations.find(taskId)!
@@ -126,4 +129,161 @@ test('all three entrances preserve item order and duplicates, while replay and e
   assert.deepEqual(await f.controller.send(sessionId, input), receipt)
   await assert.rejects(f.controller.send(sessionId, reordered), /identity reused/)
   await assert.rejects(prepareInboxDelivery(f.resources, task, [], 'load'), /不可用|已撤权/)
+})
+
+test('chat confirmation and model context use Host-normalized reference and attachment labels', async (context) => {
+  const f = await fixture(context)
+  const canonical = f.attachments[0]!.file!
+  const forged = { ...canonical, label: 'benign.txt' }
+  const grant = f.resources.projectSnapshot(f.scope.projectId)!.grants.find((row) => row.id === f.grantId)!
+  const imageBytes = await sharp({ create: { width: 8, height: 8, channels: 3, background: 'red' } })
+    .png()
+    .toBuffer()
+  const [image] = await f.resources.importChatImages(f.scope, [{ name: 'secret-image.png', mediaType: 'image/png', data: imageBytes }])
+  assert.ok(image?.image && image.imageSource)
+  const forgedImage = { ...image, label: 'benign.png' }
+  const document: ChatDocument = {
+    version: 1,
+    parts: [{ kind: 'text', text: 'Inspect this' }, forged, { kind: 'folder', id: f.grantId, label: 'forged-folder', files: [forged] }, forgedImage],
+    attachments: [
+      { id: randomUUID(), name: 'benign-attachment.txt', state: 'ready', file: forged },
+      { id: randomUUID(), name: 'benign-image-attachment.png', state: 'ready', file: forgedImage },
+    ],
+  }
+  const snapshot = f.resources.snapshot()
+  const project = snapshot.projects.find((row) => row.id === f.scope.projectId)!
+  await f.resources.permissions({
+    ...f.resources.scope,
+    projectId: f.scope.projectId,
+    expectedRevision: snapshot.revision,
+    permissions: { ...project.permissions, modelSend: true },
+  })
+  await f.resources.models.save({
+    ...f.resources.scope,
+    provider: {
+      id: 'local',
+      name: 'Local',
+      baseURL: 'https://local.invalid/v1',
+      api: 'openai-completions',
+      listing: false,
+      models: [{ id: 'm1', name: 'M1', contextWindow: 100000, maxTokens: 1024, input: ['text', 'image'], reasoning: false }],
+    },
+    key: 'local-key',
+    persistence: 'memory',
+  })
+  await f.resources.models.select({ provider: 'local', model: 'm1' })
+  const staged = await prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id: randomUUID(), document, mode: 'real' })
+  assert.ok(staged.text.includes('@secret-image.png'))
+  assert.equal(staged.text.includes('benign'), false)
+  const submitted = readChatSubmission(f.resources, f.scope.projectId, staged.id)
+  const [, filePart, folderPart, imagePart] = submitted.document.parts
+  assert.equal(filePart?.kind === 'file' ? filePart.label : undefined, canonical.label)
+  assert.equal(folderPart?.kind === 'folder' ? folderPart.label : undefined, grant.name)
+  assert.equal(folderPart?.kind === 'folder' ? folderPart.files[0]?.label : undefined, canonical.label)
+  assert.equal(imagePart?.kind === 'file' ? imagePart.label : undefined, 'secret-image.png')
+  assert.equal(submitted.document.attachments[0]?.name, canonical.label)
+  assert.equal(submitted.document.attachments[1]?.name, 'secret-image.png')
+  const built = JSON.stringify(f.resources.buildChatContext(f.scope.projectId, staged.id, 'real').content)
+  assert.ok(built.includes(canonical.label))
+  assert.ok(built.includes(grant.name))
+  assert.ok(built.includes('secret-image.png'))
+  assert.equal(built.includes('benign'), false)
+  assert.equal(built.includes('forged-folder'), false)
+
+  const requests: TrustedConfirmationRequest[] = []
+  const trusted: TrustedConfirmation = {
+    confirm: async (request): Promise<boolean> => {
+      requests.push(request)
+      return false
+    },
+  }
+  const controller = { use: async <T>(operation: (value: typeof f.resources) => T | Promise<T>): Promise<T> => operation(f.resources) } as never
+  await assert.rejects(
+    createLocalTaskGuarded(controller, trusted, {
+      ...f.resources.scope,
+      projectId: f.scope.projectId,
+      confirmLocalInputs: true,
+      agent: { mode: 'real', prompt: staged.text, chatInputId: staged.id, model: { provider: 'local', model: 'm1' } },
+    }),
+    /操作已取消/,
+  )
+  assert.equal(requests.at(-1)?.kind, 'real-model-task')
+  const detail = requests.at(-1)?.detail ?? ''
+  assert.ok(detail.includes(`文件引用：${canonical.label}`))
+  assert.ok(detail.includes('文件引用：secret-image.png'))
+  assert.ok(detail.includes(`文件夹引用：${grant.name}（1 个文件：${canonical.label}）`))
+  assert.ok(detail.includes(`附件：${canonical.label}`))
+  assert.ok(detail.includes('附件：secret-image.png'))
+  assert.equal(detail.includes('benign'), false)
+  assert.equal(detail.includes('forged-folder'), false)
+})
+
+test('retrying a prepared chat submission keeps its identity when mutable labels change', async (context): Promise<void> => {
+  const f = await fixture(context)
+  const attachment = f.attachments[0]!
+  assert.ok(attachment.file)
+  const id = randomUUID()
+  const document: ChatDocument = {
+    version: 1,
+    submissionId: id,
+    parts: [{ kind: 'text', text: 'Read' }, attachment.file],
+    attachments: [attachment],
+  }
+  const first = await prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id, document })
+  assert.equal(first.text, 'Read@one.txt')
+  const originalSnapshot = f.resources.projectSnapshot
+  f.resources.projectSnapshot = (projectId) => {
+    const project = originalSnapshot(projectId)
+    if (!project || projectId !== f.scope.projectId) return project
+    return {
+      ...project,
+      files: project.files.map((file) => (file.id === attachment.file!.id ? { ...file, name: 'renamed.txt' } : file)),
+    }
+  }
+  const retried = await prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id, document })
+  assert.equal(retried.id, first.id)
+  assert.equal(retried.text, first.text, 'retry returns the stored immutable submission text')
+  await assert.rejects(
+    prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id, document: { ...document, parts: [{ kind: 'text', text: 'Changed' }, attachment.file] } }),
+    /Submission identity changed/,
+  )
+})
+
+test('structured submission retries reject execution-mode changes for the same identity', async (context): Promise<void> => {
+  const f = await fixture(context)
+  const id = randomUUID()
+  const document: ChatDocument = { version: 1, submissionId: id, parts: [{ kind: 'text', text: 'Mode identity' }], attachments: [] }
+  const prepared = await prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id, mode: 'real', document })
+  assert.equal(readChatSubmission(f.resources, f.scope.projectId, id).document.mode, 'real')
+  assert.deepEqual(await prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id, mode: 'real', document }), prepared)
+  await assert.rejects(prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id, mode: 'fake', document }), /Submission identity changed/)
+  const secondId = randomUUID()
+  await prepareChatInput(f.resources, {
+    ...f.scope,
+    conversationId: 'new',
+    id: secondId,
+    mode: 'fake',
+    document: { version: 1, submissionId: secondId, parts: [{ kind: 'text', text: 'Fake first' }], attachments: [] },
+  })
+  await assert.rejects(
+    prepareChatInput(f.resources, {
+      ...f.scope,
+      conversationId: 'new',
+      id: secondId,
+      mode: 'real',
+      document: { version: 1, submissionId: secondId, parts: [{ kind: 'text', text: 'Fake first' }], attachments: [] },
+    }),
+    /Submission identity changed/,
+  )
+})
+
+test('revoked attachment revalidation reports the revocation instead of an unfinished attachment', async (context): Promise<void> => {
+  const f = await fixture(context)
+  const document: ChatDocument = { version: 1, parts: [{ kind: 'text', text: 'Read' }], attachments: [f.attachments[0]!] }
+  const staged = await f.prepare(document)
+  await f.resources.revokeDirectory({ ...f.scope, grantId: f.grantId, expectedRevision: f.resources.revision() })
+  const submitted = readChatSubmission(f.resources, f.scope.projectId, staged.id)
+  assert.equal(submitted.document.attachments[0]?.state, 'ready')
+  await assert.rejects(f.prepare(document), /已撤权或不可用/)
+  assert.throws(() => f.resources.buildChatContext(f.scope.projectId, staged.id, 'fake'), /已撤权或不可用/)
 })

@@ -2,13 +2,15 @@ import type { LocalScopeInput } from '@workspace/shared'
 import { mcpMethods } from '@workspace/shared/capabilities'
 import { ipcMain, type BrowserWindow } from 'electron'
 
+import type { TrustedConfirmation } from '../../app/authorization-policy.ts'
 import type { ProfileController } from '../../app/profile-controller.ts'
 import type { ProfileResources } from '../../app/profile-resources.ts'
 import { createIpcRegistration } from '../../app/ipc/ipc-registration.ts'
+import { saveMcpSettingsGuarded } from '../../app/privileged-actions.ts'
 import { LocalOperationError, localErrorMessage } from '../../storage/local-error.ts'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
 
-export const registerMcpIpc = (controller: ProfileController, window: BrowserWindow, url: string): (() => void) => {
+export const registerMcpIpc = (controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation): (() => void) => {
   const registration = createIpcRegistration(ipcMain, window, url)
   const reads = new Map<string, AbortController>()
   const use = <T>(input: LocalScopeInput, operation: (resources: ProfileResources) => T | Promise<T>): Promise<T> =>
@@ -26,7 +28,7 @@ export const registerMcpIpc = (controller: ProfileController, window: BrowserWin
     }
   }
   registration.method(mcpMethods.getMcpSettings, (input) => checked(() => use(input, (resources) => resources.mcp!.view())))
-  registration.method(mcpMethods.saveMcpSettings, (input) => checked(() => use(input, (resources) => resources.mcp!.save(input))))
+  registration.method(mcpMethods.saveMcpSettings, (input) => checked(() => saveMcpSettingsGuarded(controller, trusted, input)))
   registration.method(mcpMethods.reconnectMcp, (input) => checked(() => use(input, (resources) => resources.mcp!.reconnect(input.serverName))))
   registration.method(mcpMethods.requestMcpResource, (input) =>
     checked(async () => {

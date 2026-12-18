@@ -1,7 +1,7 @@
 import { Type, type Static } from 'typebox'
 import { Value } from 'typebox/value'
 import { ModelSettingsSchema } from '../capabilities/models.js'
-import { normalizeResourceLayout, SessionResourceLayoutSchema, StoredSessionResourceLayoutSchema } from '../resources/resource-layout.js'
+import { normalizeResourceLayout, SessionResourceLayoutSchema } from '../resources/resource-layout.js'
 import { ExecutionSettingsSchema, ExecutionSettingsStateSchema } from '../tasks/execution-settings.js'
 import { Sha256Schema } from '../common/hash.js'
 import { LocalId, LocalName, Revision } from '../common/identity.js'
@@ -32,7 +32,6 @@ export const UiPreferencesSchema = Type.Object(
   },
   exact,
 )
-export const StoredUiPreferencesSchema = Type.Object({ ...UiPreferencesSchema.properties, resources: Type.Optional(Type.Array(StoredSessionResourceLayoutSchema, { maxItems: 30 })) }, exact)
 export const UiPreferencesViewSchema = Type.Object({ ...ScopeInput.properties, revision: Revision, preferences: UiPreferencesSchema }, exact)
 export const PermissionsSchema = Type.Object({ fileAccess: Type.Boolean(), modelSend: Type.Boolean(), browserAccess: Type.Boolean() }, exact)
 export const LocalFileSchema = Type.Object(
@@ -60,16 +59,6 @@ export const LocalProjectSchema = Type.Object(
   },
   exact,
 )
-export const LocalEventSchema = Type.Object(
-  {
-    version: Type.Literal(1),
-    sequence: Revision,
-    revision: Revision,
-    kind: Type.Union([Type.Literal('project'), Type.Literal('grant'), Type.Literal('import'), Type.Literal('permissions'), Type.Literal('draft'), Type.Literal('sealed')]),
-    projectId: Type.Union([LocalId, Type.Null()]),
-  },
-  exact,
-)
 export const LocalSnapshotSchema = Type.Object(
   {
     models: ModelSettingsSchema,
@@ -83,10 +72,7 @@ export const LocalSnapshotSchema = Type.Object(
   },
   exact,
 )
-export const LocalEventsSchema = Type.Object(
-  { ...ScopeInput.properties, version: Type.Literal(1), sequence: Revision, resyncRequired: Type.Boolean(), events: Type.Array(LocalEventSchema, { maxItems: 128 }) },
-  exact,
-)
+export const LocalSequenceSchema = Type.Object({ ...ScopeInput.properties, version: Type.Literal(1), sequence: Revision, resyncRequired: Type.Boolean() }, exact)
 export const LocalNoticeSchema = Type.Union([
   Type.Object({ ...ScopeInput.properties, version: Type.Literal(1), domain: Type.Enum(['jobs', 'workflows']), projectId: LocalId, conversationId: LocalId }, exact),
   Type.Object({ ...ScopeInput.properties, version: Type.Literal(1), taskId: LocalId, sequence: Revision, revision: Revision }, exact),
@@ -95,8 +81,7 @@ export const LocalNoticeSchema = Type.Union([
 ])
 
 export type LocalSnapshot = Static<typeof LocalSnapshotSchema>
-export type LocalEvent = Static<typeof LocalEventSchema>
-export type LocalEvents = Static<typeof LocalEventsSchema>
+export type LocalSequence = Static<typeof LocalSequenceSchema>
 export type LocalNotice = Static<typeof LocalNoticeSchema>
 export type LocalProject = Static<typeof LocalProjectSchema>
 export type LocalFile = Static<typeof LocalFileSchema>
@@ -108,7 +93,7 @@ export type LocalOutput<M extends keyof typeof localMethods> = Static<(typeof lo
 export const windowVisibilityChannels = { read: 'harness:window:visibility', changed: 'harness:window:visibility-changed' } as const
 export const localMethods = {
   getLocalSnapshot: { channel: 'local:snapshot', input: Type.Object({}, exact), output: LocalSnapshotSchema, noInput: true },
-  getLocalEvents: { channel: 'local:events', input: Type.Object({ ...ScopeInput.properties, after: Revision }, exact), output: LocalEventsSchema },
+  checkLocalSequence: { channel: 'local:sequence', input: Type.Object({ ...ScopeInput.properties, after: Revision }, exact), output: LocalSequenceSchema },
   createLocalProject: { channel: 'local:create-project', input: Type.Object({ ...CommitInput.properties, name: LocalName }, exact), output: LocalSnapshotSchema },
   chooseDirectory: { channel: 'local:choose-directory', input: ProjectCommitInput, output: LocalSnapshotSchema },
   importDirectory: { channel: 'local:import-directory', input: Type.Object({ ...ProjectCommitInput.properties, grantId: LocalId }, exact), output: LocalSnapshotSchema },
@@ -123,7 +108,6 @@ export const localMethods = {
   saveExecutionSettings: { channel: 'local:execution-settings', input: Type.Object({ ...CommitInput.properties, settings: ExecutionSettingsSchema }, exact), output: ExecutionSettingsStateSchema },
   loadUiPreferences: { channel: 'local:load-ui-preferences', input: ScopeInput, output: UiPreferencesViewSchema },
   saveUiPreferences: { channel: 'local:save-ui-preferences', input: Type.Object({ ...CommitInput.properties, preferences: UiPreferencesSchema }, exact), output: UiPreferencesViewSchema },
-  resetUiPreferences: { channel: 'local:reset-ui-preferences', input: CommitInput, output: UiPreferencesViewSchema },
   recoverLocalStorage: { channel: 'local:recover', input: ScopeInput, output: LocalSnapshotSchema },
 } as const satisfies Record<string, IpcMethod>
 export const localChannels = { changed: 'local:changed' } as const
@@ -134,11 +118,9 @@ export type LocalBridge = IpcMethodsBridge<typeof localMethods> & {
   onLocalChange: (listener: (notice: LocalNotice) => void) => () => void
 }
 
-/** @deprecated Use UiPreferencesSchema. Retained for existing contract consumers. */
-export const PreferencesSchema = UiPreferencesSchema
 export type Preferences = Static<typeof UiPreferencesSchema>
 
-export const projectPreferences = (value: Static<typeof StoredUiPreferencesSchema>): Preferences => ({
+export const projectPreferences = (value: Preferences): Preferences => ({
   density: value.density,
   showRuntimeDetails: value.showRuntimeDetails,
   ...(value.theme ? { theme: value.theme } : {}),

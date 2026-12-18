@@ -110,7 +110,6 @@ export const ForgeActionInput = Type.Object(
     action: Type.Enum(['ready', 'merge']),
     headSha: ForgeShaSchema,
     method: Type.Optional(ForgeMethodSchema),
-    confirm: Type.Literal('execute-once'),
   },
   exact,
 )

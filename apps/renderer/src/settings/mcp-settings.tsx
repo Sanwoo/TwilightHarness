@@ -12,6 +12,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { useMergeState } from '../hooks/use-merge-state.ts'
 import { useVisiblePolling } from '../hooks/use-visible-polling.ts'
 import { createSessionDraft } from '../app/session-draft.ts'
+import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { DraftConflict } from '../app/draft-conflict.tsx'
 
 const mcpSelection = createSessionDraft<{ name: string | null }>()
@@ -90,7 +91,7 @@ export const McpSettingsPanel = ({ scopeId, generation }: LocalScopeInput): Reac
       update({ notice: 'MCP 设置已保存。' })
       return true
     } catch (error: unknown) {
-      update({ error: error instanceof Error ? error.message : 'MCP 设置未保存。' })
+      update({ error: ipcErrorMessage(error, 'MCP 设置未保存。') })
       return false
     } finally {
       update({ busy: false })
@@ -110,7 +111,7 @@ export const McpSettingsPanel = ({ scopeId, generation }: LocalScopeInput): Reac
         selection.reset(selection.value)
       }
     } catch (error: unknown) {
-      update({ error: error instanceof Error ? error.message : '请检查 MCP 配置。' })
+      update({ error: ipcErrorMessage(error, '请检查 MCP 配置。') })
     }
   }
   const read = async (method: McpResourceRequest['method']): Promise<void> => {
@@ -126,7 +127,7 @@ export const McpSettingsPanel = ({ scopeId, generation }: LocalScopeInput): Reac
       const result = await window.harness!.requestMcpResource({ ...scope, requestId: id, request })
       if (current()) setResource({ key: readKey, value: JSON.stringify(result, null, 2) })
     } catch (error: unknown) {
-      if (current()) setResourceError({ key: readKey, message: error instanceof Error ? error.message : '资源读取失败。' })
+      if (current()) setResourceError({ key: readKey, message: ipcErrorMessage(error, '资源读取失败。') })
     } finally {
       if (current()) {
         requestId.current = null

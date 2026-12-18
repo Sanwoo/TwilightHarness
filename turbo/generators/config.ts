@@ -33,7 +33,7 @@ const generator = (plop: TurboPlop): void => {
     const files: Record<string, string> = {
       'package.json': JSON.stringify(
         {
-          name,
+          name: `@workspace/${name}`,
           version: '0.0.0',
           private: true,
           type: 'module',
@@ -92,7 +92,7 @@ export const App = (): ReactElement => (
     }
     mkdirSync(join(directory, 'src'), { recursive: true })
     for (const [file, text] of Object.entries(files)) writeFileSync(join(directory, file), `${text}\n`, { flag: 'wx' })
-    return `已创建 apps/${name}；运行 pnpm install，再运行 pnpm --filter ${name} dev（端口 ${port}）。`
+    return `已创建 apps/${name}；运行 pnpm install，再运行 pnpm --filter @workspace/${name} dev（端口 ${port}）。`
   })
   plop.setGenerator('react-app', {
     description: '创建独立的最小 React + Vite 应用',
