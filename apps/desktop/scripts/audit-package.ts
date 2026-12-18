@@ -25,7 +25,7 @@ export const auditPackage = async (root: string): Promise<void> => {
   const resources =
     process.platform === 'darwin'
       ? join(root, `release/mac${process.arch === 'arm64' ? '-arm64' : ''}/Twilight Harness.app/Contents/Resources`)
-      : join(root, `release/${process.platform === 'win32' ? 'win' : 'linux'}-unpacked/resources`)
+      : join(root, `release/${process.platform === 'win32' ? `win${process.arch === 'arm64' ? '-arm64' : ''}` : `linux${process.arch === 'x64' ? '' : `-${process.arch}`}`}-unpacked/resources`)
   const path = join(resources, 'app.asar')
   const files = listPackage(path, { isPack: false }).map((name): string => name.replaceAll('\\', '/').replace(/^\//, ''))
   for (const required of [
@@ -175,7 +175,8 @@ export const auditPackage = async (root: string): Promise<void> => {
   await access(join(pty, `prebuilds/${native.target}/${process.platform === 'win32' ? 'conpty.node' : 'pty.node'}`))
   if (process.platform === 'darwin') await access(join(pty, `prebuilds/${native.target}/spawn-helper`), constants.X_OK)
   if (process.platform === 'linux') await access(join(unpacked, `node_modules/@deepseek-ai/node-addon-system-linux-${process.arch}/bin/landlock-run`), constants.X_OK)
-  if (process.platform !== 'win32') await access(join(unpacked, `node_modules/@deepseek-ai/node-addon-system-${process.platform}-${process.arch}/bin/system.node`))
+  if (process.platform === 'linux') for (const libc of ['glibc', 'musl']) await access(join(unpacked, `node_modules/@deepseek-ai/node-addon-system-linux-${process.arch}/bin/${libc}/system.node`))
+  else if (process.platform !== 'win32') await access(join(unpacked, `node_modules/@deepseek-ai/node-addon-system-${process.platform}-${process.arch}/bin/system.node`))
   if (process.platform === 'win32') {
     for (const entry of ['conpty_console_list.node', 'conpty/conpty.dll', 'conpty/OpenConsole.exe']) await access(join(pty, 'prebuilds', native.target, entry))
   }
