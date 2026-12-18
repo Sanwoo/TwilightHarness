@@ -158,6 +158,8 @@ const finish = async (): Promise<void> => {
   child?.stdout?.destroy()
   child?.stderr?.destroy()
   if (process.connected) process.disconnect()
+  // node-pty keeps a ConPTY worker thread alive on Windows, so terminate after reporting the exit event.
+  if (process.platform === 'win32' && terminal) process.exit(0)
 }
 const cancel = (reason = 'host-disconnected'): void => {
   cancelled = true
