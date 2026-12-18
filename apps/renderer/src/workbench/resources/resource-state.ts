@@ -98,7 +98,7 @@ export const changeResourceLayout = (key: string, change: Partial<ResourceLayout
   saveResourceSession(key)
 }
 /** Focus an existing resource or add one to the currently focused pane without replacing its editor. */
-export const openedResourceLayout = (layout: ResourceLayout, resource: Resource): ResourceLayout => {
+const openedResourceLayout = (layout: ResourceLayout, resource: Resource): ResourceLayout => {
   const key = resourceKey(resource)
   const exists = layout.tabs.some((tab): boolean => resourceKey(tab) === key)
   if (!exists && layout.tabs.length >= resourceTabLimit) throw new Error(`每个会话最多打开 ${resourceTabLimit} 个资源，请先关闭一个标签。`)

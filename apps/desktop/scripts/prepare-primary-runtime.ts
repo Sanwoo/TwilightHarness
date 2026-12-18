@@ -64,7 +64,7 @@ const prunePnpm = async (directory: string, platform: string, arch: string): Pro
   }
 }
 
-export const preparedRuntimeRoot = (target: RuntimeTarget): string => join(root, '.runtime', target, 'primary-runtime')
+const preparedRuntimeRoot = (target: RuntimeTarget): string => join(root, '.runtime', target, 'primary-runtime')
 
 /** Adapt the fixed DSH assembly to this carrier: locked archives, wheels and complete native/WASM Office closure. */
 export const preparePrimaryRuntime = async (target: RuntimeTarget, destination = preparedRuntimeRoot(target)): Promise<{ root: string; sha256: string }> => {

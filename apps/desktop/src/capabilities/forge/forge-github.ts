@@ -14,7 +14,7 @@ export const forgePath = (path: string): boolean =>
   path.length <= 4096 &&
   ![...path].some((character) => character === '\\' || character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127) &&
   !path.split('/').some((part) => !part || part === '.' || part === '..')
-export const forgeRemote = (value: string): ForgeRepository | null => {
+const forgeRemote = (value: string): ForgeRepository | null => {
   const scp = /^(?:[^@/:]+@)?([a-z0-9.-]+):([^/]+)\/(.+)$/i.exec(value)
   try {
     const url = value.includes('://') ? new URL(value) : null

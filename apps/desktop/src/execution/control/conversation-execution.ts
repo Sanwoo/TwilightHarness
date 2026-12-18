@@ -15,7 +15,7 @@ import { committedPiTranscript, pendingPiCalls, restorePiTranscript } from '../a
 import { verifyPiInputs } from '../agent/pi-verifier.ts'
 
 /** A fresh input or explicit queue resume authorizes the next Turn after this terminal attempt. */
-export const hasReviewWake = (state: ConversationState, task: TaskState): boolean =>
+const hasReviewWake = (state: ConversationState, task: TaskState): boolean =>
   ['requires_review', 'cancelled'].includes(task.phase) && state.reviewWake?.taskId === task.taskId && state.reviewWake.version === task.version && state.reviewWake.attempt === task.attempt
 
 /** Project bounded Session Inbox facts; acceptance never stands in for model execution. */
@@ -283,7 +283,7 @@ export const verifyConversationHistory = (
 }
 
 /** Retain Session context while giving the next Turn its own execution and effect ledger. */
-export const buildConversationTask = (resources: ProfileResources, conversation: ConversationState, turn: ConversationTurn): TaskState => {
+const buildConversationTask = (resources: ProfileResources, conversation: ConversationState, turn: ConversationTurn): TaskState => {
   const previous = resources.readTask(turn.previousTaskId!)
   const root = resources.readTask(conversation.rootTaskId)
   if (!previous.agent || !root.agent || (previous.phase !== 'completed' && !hasReviewWake(conversation, previous))) throw new Error('Previous turn is not complete or woken for followup')
@@ -346,7 +346,7 @@ export const buildConversationTask = (resources: ProfileResources, conversation:
 }
 
 /** Claim a Turn seed without creating a Task; next-Step messages remain Session-owned until a boundary. */
-export const claimConversationTurn = async (resources: ProfileResources, conversation: ConversationState): Promise<ConversationTurn | undefined> => {
+const claimConversationTurn = async (resources: ProfileResources, conversation: ConversationState): Promise<ConversationTurn | undefined> => {
   let claimed: ConversationTurn | undefined
   await resources.conversations.update(conversation.id, (state): ConversationState => {
     if (state.held) return state

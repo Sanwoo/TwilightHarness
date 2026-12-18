@@ -6,7 +6,7 @@ import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
 import type { WebFetchProvider } from './web-providers.ts'
 
 /** Fixed DSH transport hygiene also applies to every redirect target. Loopback is permitted. */
-export const webFetchUrl = (input: string): URL => {
+const webFetchUrl = (input: string): URL => {
   if (input.length > 2048) throw new ToolExecutionError('WEB_INVALID_URL', '网页 URL 超过 2048 字符。')
   let url: URL
   try {

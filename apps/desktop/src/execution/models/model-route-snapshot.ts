@@ -3,7 +3,7 @@ import type { ModelRoute, ModelRouteSnapshot, RecordedModelRoute, PiState, TaskS
 import { canonicalJson } from '@workspace/shared/common'
 
 /** Bind all route configuration, including the Host-only endpoint, without recording that endpoint. */
-export const snapshotModelRoute = (route: RecordedModelRoute): ModelRouteSnapshot => {
+const snapshotModelRoute = (route: RecordedModelRoute): ModelRouteSnapshot => {
   if ('routeHash' in route) return route
   const { baseURL, ...facts } = route
   return {

@@ -30,7 +30,7 @@ export const PiLoadSchema = Type.Object(
   exact,
 )
 export type PiLoad = Static<typeof PiLoadSchema>
-export const PiOperationSchema = Type.Union([
+const PiOperationSchema = Type.Union([
   Type.Object({ kind: Type.Literal('load') }, exact),
   Type.Object({ kind: Type.Literal('capabilities') }, exact),
   Type.Object({ kind: Type.Literal('credentials') }, exact),
@@ -89,7 +89,7 @@ export const PiCredentialSchema = Type.Object(
   },
   exact,
 )
-export const PiResponseSchema = Type.Union([PiReplySchema, PiCredentialSchema])
+const PiResponseSchema = Type.Union([PiReplySchema, PiCredentialSchema])
 export type PiOperation = Static<typeof PiOperationSchema>
 export type PiReply = Static<typeof PiReplySchema>
 export type PiResponse = Static<typeof PiResponseSchema>
@@ -97,7 +97,7 @@ export type PiRun = Static<typeof PiRunSchema>
 
 // These messages belong to the private main/utility port, never the public bridge.
 const idSchema = Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })
-export const RuntimeCommandSchema = Type.Union([
+const RuntimeCommandSchema = Type.Union([
   Type.Object({ type: Type.Literal('pi-run'), run: PiRunSchema }, { additionalProperties: false }),
   Type.Object({ type: Type.Literal('pi-cancel'), runId: Type.String() }, { additionalProperties: false }),
   Type.Object({ type: Type.Literal('pi-release'), sessionId: LocalId }, exact),
@@ -108,7 +108,7 @@ export const RuntimeCommandSchema = Type.Union([
   Type.Object({ type: Type.Literal('committed'), id: idSchema, checkpoint: CheckpointSchema }, { additionalProperties: false }),
   Type.Object({ type: Type.Literal('rejected'), id: idSchema }, { additionalProperties: false }),
 ])
-export const RuntimeEventSchema = Type.Union([
+const RuntimeEventSchema = Type.Union([
   Type.Object({ type: Type.Literal('pi-request'), runId: Type.String(), id: idSchema, operation: PiOperationSchema }, { additionalProperties: false }),
   Type.Object({ type: Type.Literal('pi-done'), runId: Type.String(), failed: Type.Boolean() }, { additionalProperties: false }),
   Type.Object({ type: Type.Literal('pi-partial'), runId: LocalId, requestId: LocalId, sequence: Type.Optional(Revision), text: Type.String({ maxLength: 2000 }) }, { additionalProperties: false }),

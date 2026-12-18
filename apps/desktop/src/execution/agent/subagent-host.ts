@@ -65,7 +65,7 @@ export const subagentParent = (task: TaskState, childId?: string): SubagentParen
 const finished = (child: ChildState): boolean => subagentAttemptFinished(child.phase)
 
 /** Local Pi service shared by Native tools and Host callers; no Workflow/Team scheduler is embedded here. */
-export const createSubagentHost = (resources: Resources): SubagentHost => {
+const createSubagentHost = (resources: Resources): SubagentHost => {
   const actors = actorActivations(resources.scope)
   const settings = (): ReturnType<typeof defaultExecutionSettings> => resources.executionSettings().settings
   const blob = (task: TaskState, text: string): BlobRef => resources.writeArtifact({ ...resources.scope, projectId: task.projectId }, Buffer.from(text))

@@ -31,7 +31,7 @@ const browserActorKey = (scope: LocalScopeInput, task: TaskState, childId?: stri
   `${scope.scopeId}/${scope.generation}/${task.taskId}/${task.version}/${childId ?? 'main'}/${childId ? task.children.find((child) => child.id === childId)?.attempt : task.attempt}`
 
 /** Freeze only this actor generation while its handoff snapshot is being saved. */
-export const pauseBrowserAutomation = (scope: LocalScopeInput, task: TaskState, childId?: string): void => {
+const pauseBrowserAutomation = (scope: LocalScopeInput, task: TaskState, childId?: string): void => {
   pausedTasks.add(browserActorKey(scope, task, childId))
 }
 

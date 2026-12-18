@@ -153,6 +153,12 @@ flowchart LR
 
 - **按实际操作授权。** IPC 校验调用来源和参数；领域服务再核验当前 Profile、项目授权、任务与资源身份。文件读取、模型发送、浏览器和原生操作各自检查所需许可。
 - **Renderer 不能自审批或自提权。** `window.harness` 不提供审批决策或原生同意决策方法；操作审批（展示完整命令与参数）、`permissionPreset: danger-full-access`、`approvalPolicy: never`、扩大项目授权（展示目标项目）、原生应用同意和系统权限请求、打开外部链接/系统应用文件、真实模型任务发送及模型端点切换、Forge 远端 PR 操作、外部插件安装/更新/启用、MCP 服务器启用/已启用配置修改与密钥变更、内置 PTC/浏览器能力设置及新增技能根目录，都由 main 持有的系统原生确认窗口完成；Renderer 只能请求或降低权限，不能凭自证字段授权。用户取消或拒绝确认时不会授予权限或提交受保护变更，取消会返回明确的已取消结果。未经确认的提权在 main 侧拒绝。
+- **提权操作走统一守卫管线。** 需要确认或提交前重检的 Profile 操作使用 [guarded-operation.ts](apps/desktop/src/app/guarded-operation.ts) 的 `guardedProfileOperation`：在队列内读取 main 状态、在队列外确认、再在队列内复核 binding 与请求出现状态后提交；无队列操作使用 `requireConfirmation`。领域只提供 `inspect` 与 `commit`，不要手写确认/取消/漂移比较。
+- **IPC 错误边界统一。** [ipc-registration.ts](apps/desktop/src/app/ipc/ipc-registration.ts) 统一校验来源、参数个数与 DTO，并在领域 action 外层脱敏；领域注册通过 `IpcErrorBoundary` 提供 `fallback` 与可公开的错误映射，避免各 handler 重复 `try/catch` 或把路径与 backend cause 带过 IPC。
+- **平台差异留在适配器。** Windows ConPTY 的 PID 异步、延迟写入、`TERM`、行尾和 worker 线程退出由 [pty-adapter.ts](apps/desktop/src/platform/process/pty-adapter.ts) 及 process-worker 的退出路径统一处理；跨平台行为用 fake terminal 单测覆盖。
+- **磁盘格式单点登记。** Profile、备份和 DurableStore 的格式版本登记在 [storage-format.ts](apps/desktop/src/storage/storage-format.ts)，envelope 编解码由 [envelope.ts](apps/desktop/src/storage/envelope.ts) 统一；只有 storage/migration 边界解析旧格式。
+- **打包元数据单表驱动。** unpacked 目录名、AppImage 架构名、安装包文件名和资源路径由 [packaging-target.ts](apps/desktop/scripts/packaging-target.ts) 的 `packagingPlatforms` 提供；打包脚本与审计不得再手写平台条件。
+- **受信任资源不随平台换行漂移。** `.gitattributes` 固定文本文件以 LF 检出，受信任技能等按字节计算 SHA-256 的资源在 Windows 上也必须保持稳定。
 - **不可信内容不进入带桥文档。** preload 只向主 frame 暴露固定桥；HTML/PDF 预览由 main 打开独立、无 preload 的沙箱窗口；外部插件客户端代码不会导入主工作台文档，子 frame 导航和 `window.open` 保持禁用。
 - **以持久确认作为成功依据。** 配置存储在提交队列内核验 revision，写入确认后才发布新状态。会话日志记录事实，索引可重建；存储冻结后需要显式核对恢复。
 - **未确认提交保留原身份。** IPC 失败时 main 可能已保存命令；重试复用原始命令，回执只能清空与原提交一致的输入，避免丢掉用户后来编辑的内容。

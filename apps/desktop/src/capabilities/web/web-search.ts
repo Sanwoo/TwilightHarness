@@ -41,7 +41,7 @@ export class WebSearchError extends ToolExecutionError {
 const SearchItemsSchema = Type.Array(Type.Object({ type: Type.String(), url: Type.String(), title: optionalText, page_age: optionalText }))
 
 /** Validate at the wire boundary. Reply prose is deliberately absent from the accepted source projection. */
-export const mapDeepSeekSearch = (payload: unknown, reportUsage?: (usage: WireUsage) => void): Pick<WebSearchResult, 'sources' | 'truncated'> => {
+const mapDeepSeekSearch = (payload: unknown, reportUsage?: (usage: WireUsage) => void): Pick<WebSearchResult, 'sources' | 'truncated'> => {
   const parsed = parseDto(ResponseSchema, payload)
   reportUsage?.(parsed.usage)
   const blocks = parsed.content.filter((block) => block.type === 'web_search_tool_result')

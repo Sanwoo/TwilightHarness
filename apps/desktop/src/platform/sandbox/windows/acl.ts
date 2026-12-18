@@ -32,11 +32,11 @@ export const buildExplicitAccess = (sidPtr: NativePtr, mode: number, permissions
   entry.writeBigUInt64LE(ptrAddress(sidPtr), 40) // Trustee.ptstrName = the capability SID
   return entry
 }
-export const lockFilePath = (api: Win32Bindings, path: string): string => {
+const lockFilePath = (api: Win32Bindings, path: string): string => {
   const digest = createHash('sha256').update(path.toLowerCase()).digest('hex').slice(0, 16)
   return join(getTempPath(api), 'dsh-acl-locks', `${digest}.lock`)
 }
-export const withPathLock = <T>(api: Win32Bindings, path: string, action: () => T): T => {
+const withPathLock = <T>(api: Win32Bindings, path: string, action: () => T): T => {
   const lockPath = lockFilePath(api, path)
   mkdirSync(dirname(lockPath), { recursive: true })
   const handle = api.createFileW(lockPath, abi.GENERIC_READ | abi.GENERIC_WRITE, abi.FILE_SHARE_READ | abi.FILE_SHARE_WRITE, null, abi.OPEN_ALWAYS, 0, null)
@@ -82,7 +82,7 @@ const readCurrentSecurity = (
   if (readResult !== abi.ERROR_SUCCESS) throwWin32(api, 'GetNamedSecurityInfoW', readResult, path)
   return { oldAcl: decodePtr(daclSlot), labelAcl: decodePtr(saclSlot), descriptor: decodePtr(descriptorSlot) }
 }
-export const buildLowLabelAcl = (api: Win32Bindings, lowLabelSidPtr: NativePtr): NativePtr => {
+const buildLowLabelAcl = (api: Win32Bindings, lowLabelSidPtr: NativePtr): NativePtr => {
   const sidLength = api.getLengthSid(lowLabelSidPtr)
   if (sidLength === 0) throwLastError(api, 'GetLengthSid', 'Low mandatory label SID')
   const aclLength = abi.ACL_HEADER_SIZE + abi.MANDATORY_ACE_OVERHEAD + sidLength

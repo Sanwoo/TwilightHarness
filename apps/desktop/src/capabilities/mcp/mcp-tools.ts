@@ -6,7 +6,7 @@ import { admitMcpSchema } from './mcp-schema.ts'
 import { ToolExecutionError, type ToolDefinition, type ToolContext } from '../../execution/tools/tool-registry.ts'
 
 /** Fixed DSH identity rule: public names are never parsed back into wire names. */
-export const mcpToolName = (server: string, wire: string): string => {
+const mcpToolName = (server: string, wire: string): string => {
   const joined = `mcp__${server}__${wire}`
   const normalized = joined.replace(/[^A-Za-z0-9_-]/g, '_')
   if (normalized === joined && normalized.length <= 64) return normalized

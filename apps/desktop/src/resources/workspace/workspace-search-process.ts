@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
 import { unpackedPath } from '../../storage/asar-path.ts'
 
-export const searchProcessLimits = { stdoutBytes: 20_000_000, stderrBytes: 65_536, timeoutMs: 30_000, graceMs: 3_000 } as const
+const searchProcessLimits = { stdoutBytes: 20_000_000, stderrBytes: 65_536, timeoutMs: 30_000, graceMs: 3_000 } as const
 
 let binary: Promise<string> | undefined
 export const resolveSearchBinary = (): Promise<string> => (binary ??= import('@vscode/ripgrep').then(({ rgPath }) => unpackedPath(rgPath)))

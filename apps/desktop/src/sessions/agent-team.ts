@@ -45,7 +45,7 @@ export interface TeamHost {
   act: (task: TaskState, action: TeamAction) => Promise<TeamReceipt>
   subscribe: (listener: () => void) => () => void
 }
-export const createTeamHost = (resources: Resources): TeamHost => {
+const createTeamHost = (resources: Resources): TeamHost => {
   const conversations = resources.conversations
   const actors = actorActivations(resources.scope)
   const provisioning = new Set<string>()

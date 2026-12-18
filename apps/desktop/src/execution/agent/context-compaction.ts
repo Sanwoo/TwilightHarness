@@ -49,7 +49,7 @@ const matchesConfirmedRoute = (route: Pick<ModelRoute, 'provider' | 'id' | 'base
   route.provider === expected.provider && route.id === expected.model && route.baseURL === expected.baseURL && route.api === expected.api
 
 /** Pi's local heuristic counts tool declarations and images; it never uses provider usage as a bill. */
-export const contextTokens = (messages: AgentMessage[]): number => messages.reduce((sum, message) => sum + estimateMessageTokens(message as Message), 0)
+const contextTokens = (messages: AgentMessage[]): number => messages.reduce((sum, message) => sum + estimateMessageTokens(message as Message), 0)
 
 /** Retain at least the newest whole unit, and never shadow an input awaiting its first dispatch. */
 const compactableEnd = (messages: AgentMessage[], retainTokens: number, protectedInputs: Set<string>): number => {

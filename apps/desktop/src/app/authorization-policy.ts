@@ -109,7 +109,7 @@ export const requiresExecutionSettingsConfirmation = (previous: ExecutionSetting
   return false
 }
 
-export const describeExecutionSettingsEscalation = (previous: ExecutionSettings, next: ExecutionSettings): string => {
+const describeExecutionSettingsEscalation = (previous: ExecutionSettings, next: ExecutionSettings): string => {
   const previousPreset = effectivePreset(previous)
   const nextPreset = effectivePreset(next)
   const previousPolicy = effectiveApprovalPolicy(previous)
@@ -148,7 +148,7 @@ const existingFileAccessLines = (existing?: FileAccessReenableContext): string[]
   ...(existing?.files.length ? [`将恢复可读的已有文件快照：${existing.files.map(escapedText).join('、')}`] : []),
 ]
 
-export const describeLocalPermissionsEscalation = (previous: ProjectPermissions, next: ProjectPermissions, existing?: FileAccessReenableContext): string => {
+const describeLocalPermissionsEscalation = (previous: ProjectPermissions, next: ProjectPermissions, existing?: FileAccessReenableContext): string => {
   const enabled = (Object.keys(permissionLabels) as (keyof ProjectPermissions)[]).filter((key) => !previous[key] && next[key]).map((key) => permissionLabels[key])
   const active = (Object.keys(permissionLabels) as (keyof ProjectPermissions)[]).filter((key) => next[key]).map((key) => permissionLabels[key])
   const reenablingFileAccess = !previous.fileAccess && next.fileAccess
@@ -529,7 +529,7 @@ export interface ModelSummaryRoute {
   api?: string
 }
 
-export const modelSummaryRoute = (providers: readonly Pick<ModelProvider, 'id' | 'baseURL' | 'api'>[], target: { provider: string; model: string }): ModelSummaryRoute => {
+const modelSummaryRoute = (providers: readonly Pick<ModelProvider, 'id' | 'baseURL' | 'api'>[], target: { provider: string; model: string }): ModelSummaryRoute => {
   const provider = providers.find((row) => row.id === target.provider)
   return { provider: target.provider, model: target.model, ...(provider ? { baseURL: provider.baseURL, api: provider.api } : {}) }
 }

@@ -19,7 +19,7 @@ interface Activation {
 type ReserveActivation = (id: string, parentId: string, attempt: number, capacity: number) => boolean
 
 /** Ephemeral capacity follows live actor ancestry; persisted history never consumes a slot. */
-export class ActorActivations {
+class ActorActivations {
   private readonly roots = new Map<string, { live: boolean; cleanup?: () => void }>()
   private readonly pools = new WeakMap<object, Map<string, Activation>>()
   private readonly changes = createChangeNotifier()

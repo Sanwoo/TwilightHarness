@@ -5,7 +5,7 @@ import { Type } from 'typebox'
 import { workerResources } from '../../app/packaged-resources.ts'
 import { FilePreviewError } from './file-preview-error.ts'
 
-export const defaultPreviewStyle: PreviewCellStyle = {
+const defaultPreviewStyle: PreviewCellStyle = {
   font: { family: 'Arial', size: 11, color: '#000000', bold: false, italic: false, underline: false, strike: false },
   fill: '#ffffff',
   borders: { top: '', right: '', bottom: '', left: '' },

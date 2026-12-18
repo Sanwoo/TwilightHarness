@@ -3,7 +3,7 @@ import { ipcRenderer } from 'electron'
 import type { Static, TSchema } from 'typebox'
 
 /** Bind a fixed internal channel and validate both DTOs; the page receives only the named operation. */
-export const validatedInvoke =
+const validatedInvoke =
   <Input extends TSchema, Output extends TSchema>(channel: string, input: Input, output: Output): ((value: Static<Input>) => Promise<Static<Output>>) =>
   async (value: Static<Input>): Promise<Static<Output>> =>
     parseDto(output, await ipcRenderer.invoke(channel, parseDto(input, value)))

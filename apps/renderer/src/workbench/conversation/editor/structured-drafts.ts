@@ -54,7 +54,7 @@ export const loadStructuredDraft = async (scope: ChatScope, retry = false): Prom
   }
 }
 /** Serialize writes and save newer edits after each acknowledgement; never clear on an uncertain write. */
-export const flushStructuredDraft = (scope: ChatScope): Promise<void> => {
+const flushStructuredDraft = (scope: ChatScope): Promise<void> => {
   const key = keyFor(scope)
   clearTimeout(timers.get(key))
   timers.delete(key)

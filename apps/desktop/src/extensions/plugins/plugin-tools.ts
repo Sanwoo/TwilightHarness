@@ -9,7 +9,7 @@ interface PluginToolBinding {
   record?: PluginRecord | null
 }
 
-export const pluginManagementApproval = (args: PluginAction, binding?: PluginToolBinding): OperationApprovalScope => {
+const pluginManagementApproval = (args: PluginAction, binding?: PluginToolBinding): OperationApprovalScope => {
   const inspected = binding?.inspection
   const record = binding?.record
   const reason = [

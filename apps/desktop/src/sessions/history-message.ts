@@ -26,7 +26,7 @@ export const assistantMessageId = (line: string, task: Pick<TaskState, 'taskId' 
 }
 
 /** Read only committed Inbox messages for the product transcript, retaining their domain attribution. */
-export const projectInboxMessage = (value: HistoryRecord): { id: string; text: string; at: number; source: InboxSource } | null => {
+const projectInboxMessage = (value: HistoryRecord): { id: string; text: string; at: number; source: InboxSource } | null => {
   if (value.role !== 'user' || !value.inboxId || !value.source || value.timestamp === undefined) return null
   const text = typeof value.content === 'string' ? value.content : (value.content ?? []).flatMap((part) => (part.type === 'text' && part.text ? [part.text] : [])).join('')
   return { id: `command-${value.inboxId}`, text, at: value.timestamp, source: value.source }

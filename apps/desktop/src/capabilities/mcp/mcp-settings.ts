@@ -24,7 +24,7 @@ const unsafeControlChar = (value: string): boolean =>
     )
   })
 
-export const canonicalMcpCwd = (cwd: string): string => {
+const canonicalMcpCwd = (cwd: string): string => {
   if (unsafeControlChar(cwd)) throw new LocalOperationError('MCP 工作目录不得包含控制字符。')
   if (!isAbsolute(cwd)) throw new LocalOperationError('MCP 工作目录必须是绝对路径。')
   let root: string

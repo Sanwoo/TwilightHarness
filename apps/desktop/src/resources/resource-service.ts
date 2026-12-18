@@ -170,7 +170,7 @@ export const listPresentedTurns = (resources: PresentedResources, input: Static<
 }
 
 /** Declarations grant no file authority. Resolve the exact owner and recheck its workspace grants on every operation. */
-export const presentedFileTarget = (resources: ResourceResources, input: ResourceScope, resource: Resource): WorkspaceTarget => {
+const presentedFileTarget = (resources: ResourceResources, input: ResourceScope, resource: Resource): WorkspaceTarget => {
   if (resource.kind !== 'presented-file' || !resources.workspace) throw new Error('Presented file required')
   for (const taskId of resourceTaskIds(resources, input)) {
     const task = readConversationTask(resources, { ...input, taskId }).task

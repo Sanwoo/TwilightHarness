@@ -28,7 +28,7 @@ const pendingMessage =
   'No answer batch arrived before the timeout. This is pending, not a skipped answer. Continue useful independent work. The user can still answer; their reply will be a user message identified as answer_to_pending_question with this callId and the original questions. Do not treat this as permission.'
 
 /** Session-owned human decisions. Only foreground waits are ephemeral; answers and late Inbox delivery commit together. */
-export const createUserQuestions = (
+const createUserQuestions = (
   resources: Resources,
 ): {
   ask: (request: QuestionRequest) => Promise<UserQuestionResult>

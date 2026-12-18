@@ -26,7 +26,7 @@ interface Runtime {
 }
 
 /** Session state is durable; this exact Host alone owns the permission to continue it. */
-export class GoalHost {
+class GoalHost {
   private readonly states = new Map<string, Runtime>()
   notify = (): void => {}
 

@@ -18,7 +18,7 @@ import {
 } from './ffi.ts'
 
 import { requireKoffi } from '../koffi.ts'
-export const quoteArg = (argument: string): string => {
+const quoteArg = (argument: string): string => {
   if (argument === '') return '""'
   if (!/[\s"]/u.test(argument)) return argument
   let quoted = '"'
@@ -38,7 +38,7 @@ export const quoteArg = (argument: string): string => {
   }
   return quoted + '"'
 }
-export const buildCommandLine = (program: string, args: readonly string[]): string => {
+const buildCommandLine = (program: string, args: readonly string[]): string => {
   return [program, ...args].map(quoteArg).join(' ')
 }
 interface ProcessSpawnOptions {

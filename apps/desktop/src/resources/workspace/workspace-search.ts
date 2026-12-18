@@ -19,7 +19,7 @@ const matchSchema = Type.Object(
   { additionalProperties: true },
 )
 
-export const parseWorkspaceSearchMatches = (stdout: string): { path: string; line: number; text: string }[] =>
+const parseWorkspaceSearchMatches = (stdout: string): { path: string; line: number; text: string }[] =>
   stdout.split('\n').flatMap((line) => {
     if (!line) return []
     try {

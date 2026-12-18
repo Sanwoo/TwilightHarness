@@ -53,7 +53,7 @@ export interface ConversationStore {
 }
 
 /** Validate mailbox identity and dedupe independently of any task's terminal checkpoint. */
-export const validateConversation = (value: unknown): ConversationState => {
+const validateConversation = (value: unknown): ConversationState => {
   const state = parseDto(ConversationStateSchema, value)
   if (state.team) {
     const team = state.team
