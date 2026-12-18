@@ -21,7 +21,25 @@ export const registerResourceIpc = (
   runtime: Pick<RuntimeResolver, 'resolve'>,
   trusted: TrustedConfirmation,
 ): (() => Promise<void>) => {
-  const registration = createIpcRegistration(ipcMain, window, url)
+  const resourceBoundaryMessages: Record<string, string> = {
+    FS_NOT_FOUND: '源文件已移动、删除或不存在。',
+    FS_NOT_REGULAR_FILE: '来源不是普通文件，不能使用目录或最终符号链接。',
+    FS_ACCESS_DENIED: '源文件不可访问，请检查文件权限与 Session 目录授权。',
+    FS_NOT_TEXT: '此文件无法作为 UTF-8 纯文本预览，可用系统应用打开。',
+    FS_SIZE_LIMIT: '文件超过预览大小上限（完整文件 32 MiB、表格 16 MiB、单项 HTML 资产 4 MiB），可查看源码或用系统应用打开。',
+    FS_STALE_VERSION: '源文件已变化，请重新加载预览。',
+    FS_NOT_IMAGE: '图片必须是有效的 PNG 或 JPEG 文件。',
+  }
+  // Keep filesystem paths, backend causes and ToolExecutionError codes inside main.
+  const registration = createIpcRegistration(ipcMain, window, url, {
+    fallback: '资源操作未完成：请检查 Profile、会话、来源授权、版本或本机存储，然后重试。',
+    message: (error) => {
+      if (error instanceof FilePreviewError || error instanceof LocalOperationError) return error.message
+      if (error instanceof ToolExecutionError) return resourceBoundaryMessages[error.code]
+      return undefined
+    },
+    preserveCause: true,
+  })
   const contents = window.webContents
   const previews = new Map<string, BrowserWindow>()
   const closePreviewWindow = (previewUrl: string): void => {
@@ -85,66 +103,38 @@ export const registerResourceIpc = (
       throw error
     }
   }
-  /** Keep filesystem paths and backend errors out of the resource bridge. */
-  const checked = async <T>(operation: () => T | Promise<T>): Promise<T> => {
-    try {
-      return await operation()
-    } catch (error: unknown) {
-      if (error instanceof FilePreviewError || error instanceof LocalOperationError) throw new Error(error.message, { cause: error })
-      if (error instanceof ToolExecutionError) {
-        const messages: Record<string, string> = {
-          FS_NOT_FOUND: '源文件已移动、删除或不存在。',
-          FS_NOT_REGULAR_FILE: '来源不是普通文件，不能使用目录或最终符号链接。',
-          FS_ACCESS_DENIED: '源文件不可访问，请检查文件权限与 Session 目录授权。',
-          FS_NOT_TEXT: '此文件无法作为 UTF-8 纯文本预览，可用系统应用打开。',
-          FS_SIZE_LIMIT: '文件超过预览大小上限（完整文件 32 MiB、表格 16 MiB、单项 HTML 资产 4 MiB），可查看源码或用系统应用打开。',
-          FS_STALE_VERSION: '源文件已变化，请重新加载预览。',
-          FS_NOT_IMAGE: '图片必须是有效的 PNG 或 JPEG 文件。',
-        }
-        if (messages[error.code]) throw new Error(messages[error.code], { cause: error })
-      }
-      throw new Error('资源操作未完成：请检查 Profile、会话、来源授权、版本或本机存储，然后重试。', { cause: error })
-    }
-  }
-  const use = <T>(operation: (resources: ProfileResources) => T | Promise<T>): Promise<T> => checked(() => controller.use(operation))
+  const use = <T>(operation: (resources: ProfileResources) => T | Promise<T>): Promise<T> => controller.use(operation)
 
-  registration.method(resourceMethods.openWebLink, (input) =>
-    checked(async (): Promise<{ opened: true }> => {
-      await openWebLinkGuarded(
-        () =>
-          use((resources): string => {
-            resourceTaskIds(resources, input)
-            const value = webLinkUrl(input.url)
-            if (!value) throw new Error('Unsupported web destination')
-            return value
-          }),
-        trusted,
-        (destination) => shell.openExternal(destination),
-      )
-      return { opened: true }
-    }),
-  )
+  registration.method(resourceMethods.openWebLink, async (input): Promise<{ opened: true }> => {
+    await openWebLinkGuarded(
+      () =>
+        use((resources): string => {
+          resourceTaskIds(resources, input)
+          const value = webLinkUrl(input.url)
+          if (!value) throw new Error('Unsupported web destination')
+          return value
+        }),
+      trusted,
+      (destination) => shell.openExternal(destination),
+    )
+    return { opened: true }
+  })
   registration.method(resourceMethods.listResources, (input) => use((resources) => listResources(resources, input)))
   registration.method(resourceMethods.listPresentedTurns, (input) => use((resources) => listPresentedTurns(resources, input)))
-  registration.method(resourceMethods.openSourceFile, async (input) => {
-    try {
-      return await openSourceFileGuarded(
-        () => use((resources) => resourceOpenTarget(resources, input, input.resource)),
-        trusted,
-        (path) => shell.openPath(path),
-      )
-    } catch (error: unknown) {
-      if (error instanceof LocalOperationError) throw new Error(error.message, { cause: error })
-      throw error
-    }
-  })
+  registration.method(resourceMethods.openSourceFile, (input) =>
+    openSourceFileGuarded(
+      () => use((resources) => resourceOpenTarget(resources, input, input.resource)),
+      trusted,
+      (path) => shell.openPath(path),
+    ),
+  )
   registration.method(resourceMethods.cancelResourceRead, (input) => reader.cancel(input))
-  registration.method(resourceMethods.prepareHtmlPreview, (input) => checked(() => reader.prepareHtml(input)))
+  registration.method(resourceMethods.prepareHtmlPreview, (input) => reader.prepareHtml(input))
   registration.method(resourceMethods.openPreviewWindow, async (input) => {
-    await checked(() => openPreviewWindow(input.url))
+    await openPreviewWindow(input.url)
     return { opened: true as const }
   })
-  registration.method(resourceMethods.readResource, (input) => checked(() => reader.read(input)))
+  registration.method(resourceMethods.readResource, (input) => reader.read(input))
   registration.method(resourceMethods.loadResourceLayout, (input) =>
     use((resources) => {
       resourceTaskIds(resources, input)

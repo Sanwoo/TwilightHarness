@@ -13,25 +13,20 @@ import type { NativeService } from './native-service.ts'
 
 /** The renderer selects fixed native operations; it never supplies a helper path, command or storage key. */
 export const registerNativeIpc = (native: NativeService, controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation): (() => Promise<void>) => {
-  const registration = createIpcRegistration(ipcMain, window, url)
+  const registration = createIpcRegistration(ipcMain, window, url, {
+    fallback: '原生应用操作未完成，请刷新状态后重试。',
+    message: (error) => (error instanceof ToolExecutionError ? error.message : localErrorMessage(error, '原生应用操作未完成，请刷新状态后重试。')),
+  })
   const guard = (scope: ResourceScope): Promise<void> =>
     controller.use((resources): void => {
       resourceTaskIds(resources, scope)
     })
-  const checked = async <T>(operation: () => Promise<T>): Promise<T> => {
-    try {
-      return await operation()
-    } catch (error: unknown) {
-      // eslint-disable-next-line preserve-caught-error
-      throw new Error(error instanceof ToolExecutionError ? error.message : localErrorMessage(error, '原生应用操作未完成，请刷新状态后重试。'))
-    }
-  }
   registration.method(nativeMethods.getNativeStatus, native.status)
-  registration.method(nativeMethods.discoverNativeApps, (input) => checked(() => native.discover(input.query)))
-  registration.method(nativeMethods.inspectNativeApp, (input) => checked(() => native.inspect(input.selector)))
-  registration.method(nativeMethods.requestNativeConsent, (input) => checked(() => requestNativeConsentGuarded(native, trusted, input)))
-  registration.method(nativeMethods.revokeNativeConsent, (input) => checked(() => native.revoke(input.id)))
-  registration.method(nativeMethods.requestNativeOsPermission, (input) => checked(() => requestNativeOsPermissionGuarded(native, trusted, input)))
+  registration.method(nativeMethods.discoverNativeApps, (input) => native.discover(input.query))
+  registration.method(nativeMethods.inspectNativeApp, (input) => native.inspect(input.selector))
+  registration.method(nativeMethods.requestNativeConsent, (input) => requestNativeConsentGuarded(native, trusted, input))
+  registration.method(nativeMethods.revokeNativeConsent, (input) => native.revoke(input.id))
+  registration.method(nativeMethods.requestNativeOsPermission, (input) => requestNativeOsPermissionGuarded(native, trusted, input))
   registration.method(nativeMethods.executeNative, async ({ scope, input }) => {
     await guard(scope)
     return native

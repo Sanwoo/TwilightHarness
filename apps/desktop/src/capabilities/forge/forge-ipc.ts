@@ -23,7 +23,11 @@ export const currentForgeReference = (
 }
 
 export const registerForgeIpc = (controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation): (() => void) => {
-  const registration = createIpcRegistration(ipcMain, window, url)
+  const registration = createIpcRegistration(ipcMain, window, url, {
+    fallback: 'Forge 操作未完成，请刷新状态后重试。',
+    // CLI diagnostics and backend causes never cross the Renderer boundary.
+    message: (error) => (error instanceof LocalOperationError ? error.message : forgeFailure(error).message),
+  })
   const watches = new Map<string, ForgeScope>()
   let subscribed: Forge | undefined
   let unsubscribe: (() => void) | undefined
@@ -42,37 +46,24 @@ export const registerForgeIpc = (controller: ProfileController, window: BrowserW
     }
     return forge
   }
-  const checked = async <T>(work: () => Promise<T>): Promise<T> => {
-    try {
-      return await work()
-    } catch (error: unknown) {
-      // CLI diagnostics and backend causes never cross the Renderer boundary.
-      // eslint-disable-next-line preserve-caught-error
-      throw new Error(error instanceof LocalOperationError ? error.message : forgeFailure(error).message)
-    }
-  }
-  registration.method(forgeMethods.watchForge, (input) =>
-    checked(async () => {
-      const result = await (await service()).watch(input)
-      if (input.active) watches.set(input.watchId, input)
-      else watches.delete(input.watchId)
-      return result
-    }),
-  )
-  registration.method(forgeMethods.refreshForge, (input) => checked(async () => (await service()).refresh(input)))
-  registration.method(forgeMethods.bindForge, (input) => checked(async () => (await service()).bind(input)))
-  registration.method(forgeMethods.actForge, (input) =>
-    checked(async () => {
-      const reference = await controller.use((resources) => {
-        resources.assertScope(input)
-        return currentForgeReference(resources.conversations.findById(input.conversationId), input.projectId, input.bindingId)
-      })
-      const forge = await service()
-      return actForgeGuarded(forge, trusted, input, reference)
-    }),
-  )
-  registration.method(forgeMethods.readForgeDiff, (input) => checked(async () => (await service()).diff(input)))
-  registration.method(forgeMethods.readForgeFile, (input) => checked(async () => (await service()).file(input)))
+  registration.method(forgeMethods.watchForge, async (input) => {
+    const result = await (await service()).watch(input)
+    if (input.active) watches.set(input.watchId, input)
+    else watches.delete(input.watchId)
+    return result
+  })
+  registration.method(forgeMethods.refreshForge, async (input) => (await service()).refresh(input))
+  registration.method(forgeMethods.bindForge, async (input) => (await service()).bind(input))
+  registration.method(forgeMethods.actForge, async (input) => {
+    const reference = await controller.use((resources) => {
+      resources.assertScope(input)
+      return currentForgeReference(resources.conversations.findById(input.conversationId), input.projectId, input.bindingId)
+    })
+    const forge = await service()
+    return actForgeGuarded(forge, trusted, input, reference)
+  })
+  registration.method(forgeMethods.readForgeDiff, async (input) => (await service()).diff(input))
+  registration.method(forgeMethods.readForgeFile, async (input) => (await service()).file(input))
   const release = (): void => {
     watches.forEach((scope, watchId) => {
       void service()

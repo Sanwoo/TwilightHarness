@@ -6,13 +6,15 @@ import { isTrustedDocument } from '../../app/policy.ts'
 import type { ProfileController } from '../../app/profile-controller.ts'
 import { createIpcRegistration } from '../../app/ipc/ipc-registration.ts'
 import { createLocalTaskGuarded, sendTaskCommandGuarded } from '../../app/privileged-actions.ts'
-import { localErrorMessage } from '../../storage/local-error.ts'
 import type { TaskController } from './task-controller.ts'
 import { userQuestions } from './user-questions.ts'
 
 /** Admit fixed commands and local opt-ins only from the authenticated main frame. */
 export const registerTaskIpc = (controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation): (() => void) => {
-  const registration = createIpcRegistration(ipcMain, window, url)
+  const registration = createIpcRegistration(ipcMain, window, url, {
+    fallback: '任务控制未确认，请刷新状态并检查本机许可或磁盘。',
+    preserveCause: true,
+  })
   let detachReview: (() => void) | undefined
   let disposed = false
   const unavailable = (): void => {
@@ -41,33 +43,17 @@ export const registerTaskIpc = (controller: ProfileController, window: BrowserWi
   attachReview()
   /** Bind one typed action while preserving device permission and scope admission. */
   const bind = <M extends keyof typeof taskMethods>(method: M, action: (control: TaskController, input: TaskInput<M>) => Promise<TaskOutput<M>>): void => {
-    registration.method(taskMethods[method], async (input): Promise<TaskOutput<M>> => {
-      try {
-        return await controller.use((resources): Promise<TaskOutput<M>> => {
-          resources.assertScope(input)
-          if (!resources.taskControl) throw new Error('Local task scope expired')
-          return action(resources.taskControl, input)
-        })
-      } catch (error: unknown) {
-        throw new Error(localErrorMessage(error, '任务控制未确认，请刷新状态并检查本机许可或磁盘。'), { cause: error })
-      }
-    })
+    registration.method(taskMethods[method], (input): Promise<TaskOutput<M>> =>
+      controller.use((resources): Promise<TaskOutput<M>> => {
+        resources.assertScope(input)
+        if (!resources.taskControl) throw new Error('Local task scope expired')
+        return action(resources.taskControl, input)
+      }),
+    )
   }
   /** Real-model sends bind the confirmed selection/route in main before and after the trusted prompt. */
-  registration.method(taskMethods.createLocalTask, async (input) => {
-    try {
-      return await createLocalTaskGuarded(controller, trusted, input)
-    } catch (error: unknown) {
-      throw new Error(localErrorMessage(error, '任务控制未确认，请刷新状态并检查本机许可或磁盘。'), { cause: error })
-    }
-  })
-  registration.method(taskMethods.sendTaskCommand, async (input) => {
-    try {
-      return await sendTaskCommandGuarded(controller, trusted, input)
-    } catch (error: unknown) {
-      throw new Error(localErrorMessage(error, '任务控制未确认，请刷新状态并检查本机许可或磁盘。'), { cause: error })
-    }
-  })
+  registration.method(taskMethods.createLocalTask, (input) => createLocalTaskGuarded(controller, trusted, input))
+  registration.method(taskMethods.sendTaskCommand, (input) => sendTaskCommandGuarded(controller, trusted, input))
   bind('confirmTaskSubmission', (control, input) => control.confirmSubmission(input.commandId, input.rejected))
   bind('getTaskView', (control, input) => control.view(input.taskId))
   return (): void => {

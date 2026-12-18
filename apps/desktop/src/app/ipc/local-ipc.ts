@@ -7,7 +7,6 @@ import { registerForgeIpc } from '../../capabilities/forge/forge-ipc.ts'
 import { registerModelIpc } from '../../execution/models/model-ipc.ts'
 import { registerPluginIpc } from '../../extensions/plugins/plugin-ipc.ts'
 import { registerSkillIpc } from '../../extensions/skills/skill-ipc.ts'
-import { localErrorMessage } from '../../storage/local-error.ts'
 import { registerWebIpc } from '../../capabilities/web/web-ipc.ts'
 import { registerWorktreeIpc } from '../../capabilities/worktrees/worktree-ipc.ts'
 import { createIpcRegistration } from './ipc-registration.ts'
@@ -47,17 +46,9 @@ export const registerLocalIpc = (
     workbench: registerWorkbenchIpc(controller, window, url, readStream, watchStream, trusted),
   }
   const disposers: (() => void | Promise<void>)[] = [registration.dispose, domains.models, domains.skills, domains.web, domains.forge, domains.worktree, domains.plugins, domains.workbench]
-  /** Parse once, retain each operation's result type and sanitize errors at the public boundary. */
+  /** Parse once, retain each operation's result type; registration sanitizes errors at the public boundary. */
   const bind = <M extends keyof typeof localMethods>(method: M, action: (input: LocalInput<M>) => LocalOutput<M> | Promise<LocalOutput<M>>): void => {
-    registration.method(localMethods[method], async (input): Promise<LocalOutput<M>> => {
-      try {
-        return await action(input)
-      } catch (error: unknown) {
-        // Discard paths, key material and backend causes before crossing IPC.
-        // eslint-disable-next-line preserve-caught-error
-        throw new Error(localErrorMessage(error, '本地操作未完成。请检查授权、文件格式、限额或磁盘后重试。'))
-      }
-    })
+    registration.method(localMethods[method], action)
   }
   /** Admit resource operations through the same authenticated main queue. */
   const use = <M extends keyof typeof localMethods>(method: M, action: (resources: ProfileResources, input: LocalInput<M>) => LocalOutput<M> | Promise<LocalOutput<M>>): void =>

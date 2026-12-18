@@ -1,15 +1,29 @@
 import { parseDto, type IpcMethod } from '@workspace/shared/common'
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
 import { Type, type Static, type TSchema } from 'typebox'
+import { LocalOperationError } from '../../storage/local-error.ts'
 import { isTrustedDocument } from '../policy.ts'
 
 const emptyInput = Type.Object({}, { additionalProperties: false })
+
+/** Keep backend paths, credentials and causes inside main; preserve only explicitly public domain guidance. */
+export interface IpcErrorBoundary {
+  fallback: string
+  message?: (error: unknown) => string | undefined
+  preserveCause?: boolean
+}
+
+const defaultIpcErrorBoundary: IpcErrorBoundary = {
+  fallback: '本地操作未完成，请检查授权、文件格式、限额或磁盘后重试。',
+  message: (error) => (error instanceof LocalOperationError ? error.message : undefined),
+}
 
 /** Own exactly the handlers installed for one window and decode each fixed input once. */
 export const createIpcRegistration = (
   ipc: Pick<IpcMain, 'handle' | 'removeHandler'>,
   window: BrowserWindow,
   url: string,
+  boundary: IpcErrorBoundary = defaultIpcErrorBoundary,
 ): {
   noInput: <R>(channel: string, action: () => R) => void
   input: <S extends TSchema, R>(channel: string, schema: S, action: (input: Static<S>) => R, count?: 0 | 1) => void
@@ -27,7 +41,13 @@ export const createIpcRegistration = (
     handle(channel, async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<Awaited<R>> => {
       if (window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !isTrustedDocument(event.senderFrame.url, url) || args.length !== count)
         throw new Error('Unauthorized local resource request')
-      return await action(parseDto(schema, count === 0 ? {} : args[0]))
+      const value = parseDto(schema, count === 0 ? {} : args[0])
+      try {
+        return await action(value)
+      } catch (error: unknown) {
+        const message = boundary.message?.(error) ?? boundary.fallback
+        throw new Error(message, boundary.preserveCause ? { cause: error } : undefined)
+      }
     })
   }
   return {

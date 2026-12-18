@@ -11,36 +11,30 @@ import { transcriptHasImages } from '../agent/context-compaction.ts'
 import { compactTaskContext } from '../agent/context-maintenance.ts'
 import { projectPiActor } from '../agent/pi-actor.ts'
 import { createIpcRegistration } from '../../app/ipc/ipc-registration.ts'
-import { LocalOperationError, localErrorMessage } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../storage/local-error.ts'
 import { captureTaskContext, commitTaskModelSelection, restoreTaskContext } from './model-switch-commit.ts'
 
 /** Model secrets are accepted only by main; responses contain redacted provider descriptors. */
 export const registerModelIpc = (controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation): (() => void) => {
-  const registration = createIpcRegistration(ipcMain, window, url)
+  const registration = createIpcRegistration(ipcMain, window, url, {
+    fallback: '模型操作未完成，请检查配置、权限或磁盘后重试。',
+    preserveCause: true,
+  })
   const unsubscribe = controller.onModelCatalogChange((change): void => {
     if (!window.isDestroyed() && isTrustedDocument(window.webContents.mainFrame.url, url)) window.webContents.send(modelCatalogChangedChannel, change)
   })
-  const checked = async <Result>(operation: () => Promise<Result>): Promise<Result> => {
-    try {
-      return await operation()
-    } catch (error: unknown) {
-      throw new Error(localErrorMessage(error, '模型操作未完成，请检查配置、权限或磁盘后重试。'), { cause: error })
-    }
-  }
   const bind = <M extends keyof typeof modelMethods>(method: M, action: (resources: ProfileResources, input: ModelInput<M>) => ModelOutput<M> | Promise<ModelOutput<M>>, listing = false): void => {
-    registration.method(modelMethods[method], (input) =>
-      checked(async () => {
-        const operation = await controller.use(async (resources) => {
-          resources.assertScope(input)
-          // Listing requests must not hold the mutation queue while a route is edited or removed.
-          return { result: listing ? action(resources, input) : await action(resources, input) }
-        })
-        return await operation.result
-      }),
-    )
+    registration.method(modelMethods[method], async (input) => {
+      const operation = await controller.use(async (resources) => {
+        resources.assertScope(input)
+        // Listing requests must not hold the mutation queue while a route is edited or removed.
+        return { result: listing ? action(resources, input) : await action(resources, input) }
+      })
+      return await operation.result
+    })
   }
-  registration.method(modelMethods.saveModelProvider, (input) => checked(() => saveModelProviderGuarded(controller, trusted, input)))
-  registration.method(modelMethods.removeModelProvider, (input) => checked(() => removeModelProviderGuarded(controller, trusted, input)))
+  registration.method(modelMethods.saveModelProvider, (input) => saveModelProviderGuarded(controller, trusted, input))
+  registration.method(modelMethods.removeModelProvider, (input) => removeModelProviderGuarded(controller, trusted, input))
   bind('setDefaultModel', (resources, input) => {
     const select = (): Promise<ModelOutput<'setDefaultModel'>> => resources.models.select(input.selection)
     return resources.modelTransaction ? resources.modelTransaction(select) : select()
@@ -86,7 +80,7 @@ export const registerModelIpc = (controller: ProfileController, window: BrowserW
       }
     })
   }
-  registration.method(modelMethods.selectTaskModel, (input) => checked(() => selectTaskModelGuarded(controller, trusted, input, (resources, model) => selectTaskModel(resources, input, model))))
+  registration.method(modelMethods.selectTaskModel, (input) => selectTaskModelGuarded(controller, trusted, input, (resources, model) => selectTaskModel(resources, input, model)))
   return (): void => {
     unsubscribe()
     registration.dispose()

@@ -12,7 +12,14 @@ import { LocalOperationError, OperationCancelledError } from '../../storage/loca
 
 export const registerPluginIpc = (controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation): (() => void) => {
   const pluginHost = controller.pluginHost
-  const registration = createIpcRegistration(ipcMain, window, url)
+  const registration = createIpcRegistration(ipcMain, window, url, {
+    fallback: '插件操作未确认，请刷新后重试。',
+    // Plugin operations wrap backend failures into explicit public guidance before crossing IPC.
+    message: (error) => {
+      if (error instanceof Error && error.message) return error.message
+      return typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string' && error.message ? error.message : undefined
+    },
+  })
   const unsubscribe = pluginHost.subscribe((): void => {
     if (!window.isDestroyed()) window.webContents.send(pluginChannels.changed)
   })
@@ -45,11 +52,11 @@ export const registerPluginIpc = (controller: ProfileController, window: Browser
       }
     }
   }
-  const publicPluginError = (error: unknown, lifecycle: AbortController): Error => {
-    if (lifecycle.signal.aborted || error instanceof OperationCancelledError) return new Error('操作已取消。', { cause: error })
+  const publicPluginError = (error: unknown, lifecycle: AbortController): LocalOperationError => {
+    if (lifecycle.signal.aborted || error instanceof OperationCancelledError) return new LocalOperationError('操作已取消。', { cause: error })
     const message =
       error instanceof Error ? error.message : typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string' ? error.message : '插件操作未确认，请刷新后重试。'
-    return new Error(message, { cause: error })
+    return new LocalOperationError(message, { cause: error })
   }
   const operations = new Map<string, Set<{ scopeId: string; generation: string; lifecycle: AbortController }>>()
   registration.method(pluginMethods.getPluginManager, (input) =>

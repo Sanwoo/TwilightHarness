@@ -13,15 +13,12 @@ import { readConversationTask } from './history-pin.ts'
 
 /** Expose finite editor operations through the existing authenticated main queue. */
 export const registerChatIpc = (controller: ProfileController, window: BrowserWindow, url: string): (() => void) => {
-  const registration = createIpcRegistration(ipcMain, window, url)
+  const registration = createIpcRegistration(ipcMain, window, url, {
+    fallback: '输入操作未完成。请核验Profile、会话、引用授权、限额或本机存储后重试。',
+    preserveCause: true,
+  })
   /** Sanitize storage causes and native paths at the process boundary. */
-  const use = async <T>(action: (resources: ProfileResources) => T | Promise<T>): Promise<T> => {
-    try {
-      return await controller.use(action)
-    } catch (error: unknown) {
-      throw new Error(localErrorMessage(error, '输入操作未完成。请核验Profile、会话、引用授权、限额或本机存储后重试。'), { cause: error })
-    }
-  }
+  const use = <T>(action: (resources: ProfileResources) => T | Promise<T>): Promise<T> => controller.use(action)
   /** Return one explicit outcome per chosen file, never an invented ready state. */
   const importPaths = async (resources: ProfileResources, input: ChatScope, paths: string[]): Promise<ChatAttachment[]> => {
     checkChatScope(resources, input)
