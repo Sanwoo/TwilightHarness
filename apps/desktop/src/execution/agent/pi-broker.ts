@@ -36,6 +36,7 @@ import { verifyPiCompletion, verifyPiInputs } from './pi-verifier.ts'
 import type { ToolRegistry } from '../tools/tool-registry.ts'
 import { createPiLifecycle, type PiLifecycle, type RequestLifecycleContext } from './pi-lifecycle.ts'
 import { committedPiTranscript, hasUnknownPiEffects, parsePiTranscript, pendingPiCalls, piTranscriptSegments, restorePiTranscript } from './pi-recovery.ts'
+import { blockedRunState, boundarySettlement, boundaryTurnOutcome, operationFailureState, prepareFailureState } from './pi-boundary.ts'
 import { repairPiTail } from './pi-tail-repair.ts'
 
 import { sameModelRoute } from '../models/model-route-snapshot.ts'
@@ -253,11 +254,7 @@ export const createPiBroker = ({
   }
   /** Mark an admission failure without turning a lost connection into successful completion. */
   const blocked = async (): Promise<PiReply> => {
-    await save((saved): PiActorState => ({
-      ...saved,
-      phase: taskTerminal(saved.phase) || saved.phase === 'waiting' ? saved.phase : 'paused',
-      agent: { ...saved.agent!, notice: saved.agent!.status === 'waiting_human' ? saved.agent!.notice : '执行已暂停：连接、授权、控制状态或执行状态不再允许新步骤。' },
-    }))
+    await save(blockedRunState)
     return reply('Execution blocked; no new operation started.', true, true)
   }
   const requests = createPiModelRequests({
@@ -410,11 +407,14 @@ export const createPiBroker = ({
         fatal = true
         throw error
       }
-      await save((value): PiActorState => ({
-        ...value,
-        phase: taskTerminal(value.phase) ? value.phase : signal.aborted ? 'cancelled' : error instanceof ModelUnavailableError ? 'paused' : 'requires_review',
-        agent: { ...value.agent!, notice: error instanceof ModelUnavailableError ? error.message : '恢复记录、输入版本或权限无法核验，或存在未知工具效果；保留记录，禁止自动重放。' },
-      }))
+      await save((value) =>
+        prepareFailureState(value, {
+          terminal: taskTerminal(value.phase),
+          aborted: signal.aborted,
+          modelUnavailable: error instanceof ModelUnavailableError,
+          notice: error instanceof ModelUnavailableError ? error.message : '恢复记录、输入版本或权限无法核验，或存在未知工具效果；保留记录，禁止自动重放。',
+        }),
+      )
       fatal = true
       await endTurn(signal.aborted ? cancellationOutcome() : 'error')
       throw error
@@ -669,38 +669,11 @@ export const createPiBroker = ({
         return await settleBoundary(operation)
       } catch (error: unknown) {
         if (error instanceof ModelUnavailableError || error instanceof ContextCompactionError) {
-          await save((value): PiActorState => ({
-            ...value,
-            phase: error instanceof ModelUnavailableError ? 'paused' : signal.aborted ? 'cancelled' : 'requires_review',
-            agent: { ...value.agent, notice: error.message },
-          }))
+          await save((value) => operationFailureState(value, { modelUnavailable: error instanceof ModelUnavailableError, aborted: signal.aborted, notice: error.message }))
         }
         fatal = true
         throw error
       }
     },
-  }
-}
-
-const boundaryTurnOutcome = (operation: Extract<PiOperation, { kind: 'turn' }>, aborted: boolean, cancellation: TurnOutcome, hasDraft: boolean): TurnOutcome =>
-  aborted || operation.stopReason === 'aborted' ? cancellation : operation.stopReason === 'length' ? 'length' : operation.failed ? 'error' : operation.noProgress && !hasDraft ? 'empty' : 'completed'
-
-/** Derive publication state only after the caller has reverified the current commit candidate. */
-const boundarySettlement = (
-  value: PiActorState,
-  operation: Extract<PiOperation, { kind: 'turn' | 'settle' }>,
-  context: { concluded: boolean; verificationFailed: boolean; aborted: boolean; entered: boolean; waitingForChildren: boolean | undefined },
-): { completed: boolean; failed: boolean; unfinished: boolean; phase: PiActorState['phase']; status: PiActorState['agent']['status']; runStatus: string } => {
-  const unfinished = value.phase === 'running' && (value.agent.status !== 'waiting_children' || !context.waitingForChildren)
-  const completed = operation.kind === 'settle' && (!!value.agent.draft || context.concluded) && !operation.failed && !context.verificationFailed && !context.aborted
-  const failed =
-    context.verificationFailed || operation.failed || (operation.kind === 'turn' && operation.noProgress && !context.entered && !value.agent.draft) || (operation.kind === 'settle' && !completed)
-  return {
-    completed,
-    failed,
-    unfinished,
-    phase: unfinished && completed ? 'completed' : unfinished && failed ? 'requires_review' : value.phase,
-    status: context.entered ? 'running' : operation.kind === 'settle' && (completed || failed) && !['waiting_input', 'waiting_human'].includes(value.agent.status) ? 'idle' : value.agent.status,
-    runStatus: completed ? 'completed' : ['waiting_children', 'waiting_input', 'waiting_human'].includes(value.agent.status) ? value.agent.status : failed ? 'error' : value.agent.status,
   }
 }

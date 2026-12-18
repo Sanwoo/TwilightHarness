@@ -21,9 +21,8 @@ import { advanceConversation, receiveConversation } from './conversation-executi
 import { initializeTaskAgent } from './task-agent-initialization.ts'
 import { createTaskControlView } from './task-control-view.ts'
 import { applyTaskCommand, taskCommandRejection, taskContinuationRejection } from './task-transition.ts'
+import { maintenanceRejection, pauseTaskState, stepFailurePauseState, stepInterruptionState } from './task-state-transitions.ts'
 import { userQuestions } from './user-questions.ts'
-
-import { stopChildren } from '../agent/pi-delegation.ts'
 
 import { modelRouteState, type ModelRouteState } from '../../app/authorization-policy.ts'
 import type { ProfileResources } from '../../app/profile-resources.ts'
@@ -114,15 +113,7 @@ export const createTaskController = (options: Options): TaskController => {
       if (!conversation.held) await resources.conversations.update(conversation.id, (saved) => ({ ...saved, held: true, reviewWake: undefined }))
     }
     for (const state of owned().filter((state): boolean => !projectId || state.projectId === projectId)) {
-      if (!taskTerminal(state.phase) && state.phase !== 'paused')
-        await resources.updateTask(state.taskId, (saved): TaskState => ({
-          ...stopChildren(saved, 'paused'),
-          phase: hasUnknownPiEffects(saved)
-            ? 'requires_review'
-            : saved.agent?.browser?.status === 'waiting_human' || saved.children.some((child) => child.phase === 'waiting' && child.work?.browser?.status === 'waiting_human')
-              ? 'waiting'
-              : 'paused',
-        }))
+      if (!taskTerminal(state.phase) && state.phase !== 'paused') await resources.updateTask(state.taskId, pauseTaskState)
     }
   }
   /** Reject commands against the local committed boundary; text never becomes a tool or permission request. */
@@ -166,17 +157,15 @@ export const createTaskController = (options: Options): TaskController => {
   }
   const maintenanceReason = (task: TaskState, purpose?: 'workspace'): string | null => {
     const conversation = resources.conversations.find(task.taskId)
-    if (!connected || !task.agent || task.owner_device_id !== options.deviceId || deleted(task.projectId)) return 'maintenance_unavailable'
-    if (
-      flights.has(task.taskId) ||
-      (purpose === 'workspace' ? task.phase === 'running' : !taskTerminal(task.phase)) ||
-      (task.agent.execution && !task.agent.execution.outcome) ||
-      task.control?.in_flight
-    )
-      return 'compact_busy'
-    if (conversation && (conversation.latestTaskId !== task.taskId || conversation.turns.some((row) => ['waiting', 'claimed', 'processing'].includes(row.status)))) return 'compact_busy'
-    if (hasUnknownPiEffects(task)) return 'unknown_effect_requires_review'
-    return null
+    return maintenanceRejection({
+      task,
+      ...(purpose ? { purpose } : {}),
+      connected,
+      ownerMatches: task.owner_device_id === options.deviceId,
+      projectDeleted: deleted(task.projectId),
+      flightActive: flights.has(task.taskId),
+      ...(conversation ? { conversation } : {}),
+    })
   }
   const maintenance = <T>(task: TaskState, action: (task: TaskState, signal: AbortSignal, admit: () => Promise<void>) => Promise<T>, purpose?: 'workspace'): Promise<T> => {
     const rejected = maintenanceReason(task, purpose)
@@ -359,26 +348,11 @@ export const createTaskController = (options: Options): TaskController => {
     } catch (error: unknown) {
       if (!started)
         await serial(async () => {
-          await resources.updateTask(taskId, (saved) => (saved.version !== piTask.version || saved.attempt !== piTask.attempt ? saved : { ...stopChildren(saved, 'paused'), phase: 'paused' }))
+          await resources.updateTask(taskId, (saved) => stepFailurePauseState(saved, piTask))
         })
       if (started)
         await serial(async (): Promise<void> => {
-          await resources.updateTask(taskId, (state): TaskState =>
-            state.version !== piTask.version || state.attempt !== piTask.attempt
-              ? state
-              : {
-                  ...state,
-                  phase:
-                    (state.agent?.browser?.status === 'waiting_human' || state.children.some((child) => child.phase === 'waiting' && child.work?.browser?.status === 'waiting_human')) &&
-                    !taskTerminal(state.phase)
-                      ? 'waiting'
-                      : hasUnknownPiEffects(state)
-                        ? 'requires_review'
-                        : taskTerminal(state.phase)
-                          ? state.phase
-                          : 'paused',
-                },
-          )
+          await resources.updateTask(taskId, (state): TaskState => stepInterruptionState(state, piTask))
           if (connected) wake()
         })
       throw error
