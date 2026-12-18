@@ -14,13 +14,13 @@ import { useVisiblePolling } from '../hooks/use-visible-polling.ts'
 import { createSessionDraft } from '../app/session-draft.ts'
 import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { DraftConflict } from '../app/draft-conflict.tsx'
+import { McpResourcePanel } from './mcp-resource-panel.tsx'
+import { McpServerList } from './mcp-server-list.tsx'
 
 const mcpSelection = createSessionDraft<{ name: string | null }>()
 const mcpDrafts = createSessionDraft<{ revision: number; config: McpServer; args: string; bindings: string; secretRef: string; secret: string; memory: boolean; uri: string }>()
 
 const emptyServer = (): McpServer => ({ serverName: '', transport: 'stdio', command: '', args: [], env: {}, enabled: false })
-const phases = { disabled: '已停用', connecting: '连接中', connected: '已连接', reconnecting: '等待重连', failed: '连接失败', closing: '关闭中' }
-
 /** Configuration is edited locally; only confirmed main-process state drives connection diagnostics. */
 export const McpSettingsPanel = ({ scopeId, generation }: LocalScopeInput): ReactElement => {
   const [{ busy, error, notice }, update] = useMergeState(() => ({ busy: false, error: '', notice: '' }))
@@ -144,74 +144,27 @@ export const McpSettingsPanel = ({ scopeId, generation }: LocalScopeInput): Reac
         </Button>
       </div>
       <p className="text-muted-foreground text-sm">仅连接你信任的服务。stdio 进程以本机应用权限运行；外部调用沿用会话的操作审批。</p>
-      {!saved?.servers.length ? (
-        <p className="text-muted-foreground text-sm">尚未配置服务，默认不建立连接。</p>
-      ) : (
-        saved.servers.map((server) => {
-          const state = saved.connections.find((connection) => connection.serverName === server.serverName)
-          return (
-            <div key={server.serverName} className="rounded-md border p-3">
-              <div className="flex flex-wrap items-center gap-3">
-                <Button variant="ghost" onClick={() => edit(server)}>
-                  {server.serverName}
-                </Button>
-                <span role="status" className="text-sm">
-                  {state ? phases[state.phase] : '已停用'} · {state?.tools.length ?? 0} 个工具{state?.attempt ? ` · 重连 ${state.attempt}/10` : ''}
-                </span>
-                <Button
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => {
-                    void save(saved.servers.map((row) => (row.serverName === server.serverName ? { ...row, enabled: !row.enabled } : row)))
-                  }}
-                >
-                  {server.enabled ? '停用' : '启用'}
-                </Button>
-                <Button
-                  variant="outline"
-                  disabled={busy || !server.enabled}
-                  onClick={() => {
-                    update({ error: '' })
-                    void window
-                      .harness!.reconnectMcp({ ...scope, serverName: server.serverName })
-                      .then(setSaved)
-                      .catch(() => update({ error: '重连未完成。' }))
-                  }}
-                >
-                  重连
-                </Button>
-                <Button
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => {
-                    void save(saved.servers.filter((row) => row.serverName !== server.serverName))
-                    if (editing === server.serverName) edit()
-                  }}
-                >
-                  移除
-                </Button>
-              </div>
-              {state?.diagnostic ? (
-                <p role="status" className="text-destructive mt-2 text-sm">
-                  {state.diagnostic}
-                </p>
-              ) : null}
-              {state?.tools.length ? (
-                <details className="mt-2 text-sm">
-                  <summary>已发现工具</summary>
-                  <ul className="mt-2 flex flex-col gap-1">
-                    {state.tools.map((tool) => (
-                      <li key={tool.name}>
-                        <code>{tool.name}</code> · {tool.wireName}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              ) : null}
-            </div>
-          )
-        })
-      )}
+      <McpServerList
+        servers={saved?.servers ?? []}
+        connections={saved?.connections ?? []}
+        busy={busy}
+        onEdit={(server) => edit(server)}
+        onToggle={(server) => {
+          if (saved) void save(saved.servers.map((row) => (row.serverName === server.serverName ? { ...row, enabled: !row.enabled } : row)))
+        }}
+        onReconnect={(server) => {
+          update({ error: '' })
+          void window
+            .harness!.reconnectMcp({ ...scope, serverName: server.serverName })
+            .then(setSaved)
+            .catch(() => update({ error: '重连未完成。' }))
+        }}
+        onRemove={(server) => {
+          if (!saved) return
+          void save(saved.servers.filter((row) => row.serverName !== server.serverName))
+          if (editing === server.serverName) edit()
+        }}
+      />
       {conflict ? <DraftConflict disabled={busy} reload={() => draft.reset()} rebase={() => draft.change({ revision: saved!.revision })} /> : null}
       <form
         className="flex min-w-0 flex-col gap-6 border-t pt-6"
@@ -321,58 +274,20 @@ export const McpSettingsPanel = ({ scopeId, generation }: LocalScopeInput): Reac
         </Button>
       </form>
       {editing ? (
-        <div className="grid gap-3 border-t pt-4">
-          <h3 className="font-medium">共享资源 · {editing}</h3>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              disabled={reading}
-              onClick={() => {
-                void read('resources/list')
-              }}
-            >
-              发现资源
-            </Button>
-            <Button
-              variant="outline"
-              disabled={reading}
-              onClick={() => {
-                void read('resources/templates/list')
-              }}
-            >
-              资源模板
-            </Button>
-          </div>
-          <Field>
-            <FieldLabel htmlFor="mcp-uri">资源 URI</FieldLabel>
-            <Input id="mcp-uri" value={uri} onChange={(event) => setUri(event.target.value)} />
-          </Field>
-          <div className="flex gap-2">
-            <Button
-              disabled={reading || !uri}
-              onClick={() => {
-                void read('resources/read')
-              }}
-            >
-              读取资源
-            </Button>
-            {reading ? (
-              <Button
-                variant="outline"
-                onClick={() => {
-                  if (requestId.current) void window.harness!.cancelMcpResource({ ...scope, requestId: requestId.current.id })
-                }}
-              >
-                取消读取
-              </Button>
-            ) : null}
-          </div>
-          {resource.key === readKey && resource.value ? (
-            <pre aria-label="MCP 资源结果" className="bg-muted max-h-80 overflow-auto rounded-md p-3 text-xs break-all whitespace-pre-wrap">
-              {resource.value}
-            </pre>
-          ) : null}
-        </div>
+        <McpResourcePanel
+          editing={editing}
+          reading={reading}
+          uri={uri}
+          {...(resource.key === readKey && resource.value ? { result: resource.value } : {})}
+          {...(resourceError.key === readKey && resourceError.message ? { error: resourceError.message } : {})}
+          onUriChange={setUri}
+          onRead={(method) => {
+            void read(method)
+          }}
+          onCancel={() => {
+            if (requestId.current) void window.harness!.cancelMcpResource({ ...scope, requestId: requestId.current.id })
+          }}
+        />
       ) : null}
       {notice ? (
         <p role="status" className="text-sm">
@@ -382,11 +297,6 @@ export const McpSettingsPanel = ({ scopeId, generation }: LocalScopeInput): Reac
       {readError ? (
         <Alert variant="destructive">
           <AlertDescription>{readError}</AlertDescription>
-        </Alert>
-      ) : null}
-      {resourceError.key === readKey && resourceError.message ? (
-        <Alert variant="destructive">
-          <AlertDescription>{resourceError.message}</AlertDescription>
         </Alert>
       ) : null}
       {error ? (
