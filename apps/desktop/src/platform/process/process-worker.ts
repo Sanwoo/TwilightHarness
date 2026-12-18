@@ -210,7 +210,7 @@ process.on('message', (message: unknown): void => {
       if (command.control) throw new Error('The JSON control channel is available only with piped Node programs')
       const pty = await import('node-pty')
       if (cancelled) return finish()
-      terminal = pty.spawn(command.executable, command.args, { cwd: launch.cwd, env: command.env, cols: 100, rows: 30, name: 'xterm-256color' })
+      terminal = pty.spawn(command.executable, command.args, { cwd: launch.cwd, env: { ...command.env, TERM: 'xterm-256color' }, cols: 100, rows: 30, name: 'xterm-256color' })
       rootPid = terminal.pid
       terminal.onData((text) => receive('terminal', text))
       terminal.onExit(({ exitCode, signal }) => {

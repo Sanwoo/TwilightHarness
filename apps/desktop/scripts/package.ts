@@ -14,11 +14,8 @@ import { stageBrowser } from './stage-browser.ts'
 
 const reportFailure = (error: unknown): void => {
   const record = error as { name?: unknown; message?: unknown; stderr?: unknown; stdout?: unknown }
-  const detail = [record.stderr, record.stdout, record.message]
-    .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
-    .join(' | ')
-    .replaceAll(/\s+/gu, ' ')
-    .slice(-800)
+  const source = typeof record.stderr === 'string' && record.stderr.trim() ? record.stderr : typeof record.stdout === 'string' && record.stdout.trim() ? record.stdout : String(record.message ?? error)
+  const detail = source.replaceAll(/\s+/gu, ' ').slice(-800)
   process.stdout.write(`::error::${String(record.name ?? 'Error')}: ${detail}\n`, () => process.exit(1))
 }
 process.on('uncaughtException', reportFailure)
