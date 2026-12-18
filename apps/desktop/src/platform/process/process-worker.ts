@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import { Value } from 'typebox/value'
 import { readJsonLines } from './json-lines.ts'
 import { ProcessCommandSchema, ProgramCallSchema, type ProcessCommand, type ProcessEvent } from './process-protocol.ts'
+import { markPtyReady, ptyEndInput, ptyEnvironment, ptyInput, waitForPtyPid } from './pty-adapter.ts'
 
 const execute = promisify(execFile)
 let child: ChildProcess | undefined
@@ -184,14 +185,14 @@ process.on('message', (message: unknown): void => {
   }
   if (command.type === 'input') {
     if (!ending && !cancelled) {
-      if (terminal) terminal.write(process.platform === 'win32' ? command.text.replaceAll(/\r?\n/gu, '\r') : command.text)
+      if (terminal) terminal.write(ptyInput(command.text))
       else child?.stdin?.write(command.text)
     }
     return
   }
   if (command.type === 'end') {
     if (!ending && !cancelled) {
-      if (terminal) terminal.write(process.platform === 'win32' ? '\u001a\r' : '\u0004')
+      if (terminal) terminal.write(ptyEndInput())
       else child?.stdin?.end()
     }
     return
@@ -212,17 +213,14 @@ process.on('message', (message: unknown): void => {
       if (command.control) throw new Error('The JSON control channel is available only with piped Node programs')
       const pty = await import('node-pty')
       if (cancelled) return finish()
-      terminal = pty.spawn(command.executable, command.args, { cwd: launch.cwd, env: { ...command.env, TERM: 'xterm-256color' }, cols: 100, rows: 30, name: 'xterm-256color' })
+      terminal = pty.spawn(command.executable, command.args, { cwd: launch.cwd, env: ptyEnvironment(command.env), cols: 100, rows: 30, name: 'xterm-256color' })
       terminal.onData((text) => receive('terminal', text))
       terminal.onExit(({ exitCode, signal }) => {
         rootExit = { exitCode, signal: signal ? String(signal) : null }
         void finish()
       })
-      // Windows ConPTY assigns the terminal pid asynchronously after the agent connects.
-      while (!terminal.pid && !cancelled && !rootExit) await timers.setTimeout(10)
-      rootPid = terminal.pid || undefined
-      // node-pty defers Windows writes until first output; flush writes once the ConPTY pipe is ready.
-      if (process.platform === 'win32' && rootPid) (terminal as unknown as { _isReady?: boolean })._isReady = true
+      rootPid = await waitForPtyPid({ readPid: () => terminal!.pid, cancelled: () => cancelled, exited: () => !!rootExit })
+      if (rootPid) markPtyReady(terminal)
     } else {
       child = spawn(command.executable, command.args, {
         cwd: launch.cwd,
