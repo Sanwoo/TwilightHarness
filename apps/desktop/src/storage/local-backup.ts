@@ -18,13 +18,15 @@ import { openSessionJournal } from '../sessions/session-journal.ts'
 
 import { Value } from 'typebox/value'
 import { createImageAttachments } from '../resources/attachments/image-attachments.ts'
+import { parseEnvelopeState } from './envelope.ts'
 import { checkedPath, readBlob, readBounded } from './local-files.ts'
 import { PreferencesStateSchema, ProjectsStateSchema } from './profile-storage-schema.ts'
+import { BACKUP_FORMAT } from './storage-format.ts'
 
 const exact = { additionalProperties: false }
 const ManifestSchema = Type.Object(
   {
-    format: Type.Literal(5),
+    format: Type.Literal(BACKUP_FORMAT),
     appVersion: Type.String({ maxLength: 64 }),
     createdAt: Revision,
     identity: Type.Object({ profileId: Type.String(), deviceId: Type.String() }, exact),
@@ -37,10 +39,7 @@ type FileDigest = { bytes: number; sha256: string }
 type BackupFiles = Map<string, FileDigest>
 
 /** Validate one exact current persist envelope without migrating or modifying its source. */
-const state = (bytes: Buffer, schema: TSchema, version: number): unknown => {
-  const envelope = parseDto(Type.Object({ snapshot: Type.Object({ version: Type.Literal(version), state: schema }, exact) }, exact), JSON.parse(bytes.toString('utf8')))
-  return envelope.snapshot.state
-}
+const state = (bytes: Buffer, schema: TSchema, version: number): unknown => parseEnvelopeState(JSON.parse(bytes.toString('utf8')), version, schema)
 
 /** Collect schema-validated blob references only; arbitrary object strings never become copy paths. */
 const references = (value: unknown): BlobRef[] => {
@@ -226,7 +225,7 @@ export const writeBackup = (directory: string, parent: string, identity: LocalId
     )
     if (expected) verifyFiles(expected, files)
     const manifest = {
-      format: 5,
+      format: BACKUP_FORMAT,
       appVersion,
       createdAt: Date.now(),
       identity,
@@ -252,7 +251,7 @@ export class UnsupportedBackupError extends Error {
 export const verifyBackup = (directory: string, appVersion: string): Manifest => {
   directory = realpathSync(directory)
   const encoded: unknown = JSON.parse(readBounded(directory, 'manifest.json', 8 * 1024 * 1024).toString('utf8'))
-  if (!encoded || typeof encoded !== 'object' || !('format' in encoded) || encoded.format !== 5) throw new UnsupportedBackupError()
+  if (!encoded || typeof encoded !== 'object' || !('format' in encoded) || encoded.format !== BACKUP_FORMAT) throw new UnsupportedBackupError()
   const manifest = parseDto(ManifestSchema, encoded)
   if (manifest.appVersion !== appVersion) throw new Error('Unsupported backup application version')
   verifyFiles(manifest, collectBackup(directory))

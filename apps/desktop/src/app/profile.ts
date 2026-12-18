@@ -3,9 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameS
 import { join } from 'node:path'
 import { parseDto } from '@workspace/shared/common'
 import { ProfileIdSchema } from '@workspace/shared/shell'
-
-const profileFormat = 'conversation-v2\n'
-const resetProfileFormats = new Set(['conversation-v1\n'])
+import { PROFILE_FORMAT, RETIRED_PROFILE_FORMATS } from '../storage/storage-format.ts'
 
 export interface LocalIdentity {
   profileId: string
@@ -34,8 +32,8 @@ export const initializeProfile = (userData: string, identity: LocalIdentity): st
   let reset = false
   if (existsSync(format)) {
     const saved = readFileSync(format, 'utf8')
-    if (saved === profileFormat) return directory
-    if (!resetProfileFormats.has(saved)) throw new Error(`本地数据格式不兼容，原文件已保留：${directory}。请使用兼容版本或从已验证的备份恢复。`)
+    if (saved === PROFILE_FORMAT) return directory
+    if (!RETIRED_PROFILE_FORMATS.has(saved)) throw new Error(`本地数据格式不兼容，原文件已保留：${directory}。请使用兼容版本或从已验证的备份恢复。`)
     reset = true
   }
   if (reset) {
@@ -47,6 +45,6 @@ export const initializeProfile = (userData: string, identity: LocalIdentity): st
       throw new Error(`本地数据缺少受支持的格式标记，原文件已保留：${legacy ? join(userData, legacy) : directory}。请使用兼容版本或从已验证的备份恢复。`)
   }
   mkdirSync(directory, { recursive: true, mode: 0o700 })
-  writeFileSync(format, profileFormat, { mode: 0o600, flag: 'wx', flush: true })
+  writeFileSync(format, PROFILE_FORMAT, { mode: 0o600, flag: 'wx', flush: true })
   return directory
 }
