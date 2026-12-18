@@ -1,19 +1,17 @@
 import { QueryObserver } from '@tanstack/react-query'
-import { forgeReferenceUrl, type ForgeAction, type ForgeDiff, type ForgeFile, type ForgeMethod, type ForgeScope, type ForgeText, type ForgeView } from '@workspace/shared/capabilities'
+import { forgeReferenceUrl, type ForgeAction, type ForgeMethod, type ForgeScope, type ForgeView } from '@workspace/shared/capabilities'
 import { type ResourceScope } from '@workspace/shared/resources'
 import { Button } from '@workspace/ui/components/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@workspace/ui/components/dialog'
 import { Field, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { cancelInactiveLocalQuery, localQueries, localQueryKey, readLocalQuery, refreshLocalQuery } from '../../app/query-client.ts'
 import { ipcErrorMessage } from '../../app/ipc-error.ts'
 import { useMergeState } from '../../hooks/use-merge-state.ts'
 import { useResourceAccess } from './resource-catalog.ts'
-import { useDialogReturnFocus } from '../../hooks/use-dialog-return-focus.ts'
-
-const methodNames: Record<ForgeMethod, string> = { squash: 'Squash', merge: 'Merge commit', rebase: 'Rebase' }
+import { ForgeConfirmDialog } from './forge-confirm-dialog.tsx'
+import { ForgeDiffBrowser } from './forge-diff-browser.tsx'
+import { ForgeSnapshotSummary } from './forge-snapshot-summary.tsx'
 
 /** A static resource slot owns its subscription only while visible; no model request is used for polling. */
 export const ForgePanel = ({ scope, visible }: { scope: ResourceScope; visible: boolean }): ReactElement => {
@@ -43,44 +41,8 @@ const ForgePanelView = ({ scope, visible, access }: { scope: ResourceScope; visi
   )
   const [confirm, setConfirm] = useState<ForgeAction | null>(null)
   const [method, setMethod] = useState<ForgeMethod>('squash')
-  const [diff, setDiff] = useState<{ key: string; value: ForgeDiff } | null>(null)
-  const [selected, setSelected] = useState('')
-  const [fileText, setFileText] = useState<{ key: string; label: string; value: ForgeText } | null>(null)
-  const [fileRead, setFileRead] = useState<{ key: string; busy: boolean; error: string }>({ key: '', busy: false, error: '' })
-  const fileRequest = useRef<object | null>(null)
-  const focus = useDialogReturnFocus()
   const binding = view?.binding
   const snapshot = view?.snapshot
-  const key = JSON.stringify([binding?.id, snapshot?.headSha, snapshot?.baseSha])
-  const currentDiff = diff?.key === key ? diff.value : null
-  const file = currentDiff?.files.find((row) => row.path === selected) ?? currentDiff?.files[0]
-  const fileKey = JSON.stringify([target, key, file?.path])
-  useLayoutEffect(() => {
-    fileRequest.current = null
-    return (): void => {
-      fileRequest.current = null
-    }
-  }, [fileKey])
-  const readFile = async (side: 'head' | 'base'): Promise<void> => {
-    if (!file || !binding || !snapshot) return
-    const request = {}
-    fileRequest.current = request
-    const commit = side === 'head' ? snapshot.headSha : snapshot.baseSha
-    const identity = JSON.stringify([fileKey, side, commit])
-    setFileRead({ key: fileKey, busy: true, error: '' })
-    setFileText(null)
-    try {
-      const value = await window.harness!.readForgeFile({ ...target, bindingId: binding.id, headSha: snapshot.headSha, path: file.path, side, commit })
-      if (fileRequest.current === request) setFileText({ key: identity, label: `${side === 'head' ? file.path : (file.previousPath ?? file.path)} @ ${commit}`, value })
-    } catch (error: unknown) {
-      if (fileRequest.current === request) setFileRead({ key: fileKey, busy: false, error: ipcErrorMessage(error, 'Forge 请求未完成，请刷新。') })
-    } finally {
-      if (fileRequest.current === request) {
-        fileRequest.current = null
-        setFileRead((saved) => ({ ...saved, busy: false }))
-      }
-    }
-  }
   useEffect(() => {
     if (!visible) return
     const watchId = crypto.randomUUID()
@@ -215,209 +177,22 @@ const ForgePanelView = ({ scope, visible, access }: { scope: ResourceScope; visi
       ) : null}
       {snapshot ? (
         <>
-          <div className="grid gap-2">
-            <h4 className="font-medium">{snapshot.title}</h4>
-            <p>
-              {snapshot.state} · {snapshot.draft ? 'Draft' : 'Ready'} · {snapshot.headBranch} → {snapshot.baseBranch}
-            </p>
-            <p>
-              {snapshot.changedFiles} 个文件 · +{snapshot.additions} −{snapshot.deletions}
-            </p>
-            <p>
-              评审：{snapshot.reviewDecision} · 合并：{snapshot.mergeability} / {snapshot.mergeState}
-            </p>
-            <p>
-              未解决评论：{snapshot.unresolvedThreads}
-              {snapshot.threadsTruncated ? '（仅前 100 个线程）' : ''}
-            </p>
-            <p className="text-muted-foreground text-xs break-all">
-              Head {snapshot.headSha}
-              <br />
-              Base {snapshot.baseSha}
-            </p>
-            {snapshot.body ? (
-              <details>
-                <summary>PR 描述</summary>
-                <p className="mt-2 break-words whitespace-pre-wrap">{snapshot.body}</p>
-              </details>
-            ) : null}
-            <details open>
-              <summary>
-                检查（{snapshot.checks.length}
-                {snapshot.checksTruncated ? '，已截断' : ''}）
-              </summary>
-              {snapshot.checks.length ? (
-                <ul className="mt-2 grid gap-1">
-                  {snapshot.checks.map((check, index) => (
-                    <li key={index} className="flex flex-wrap justify-between gap-2 break-all">
-                      <span>{check.name}</span>
-                      <span>{check.status}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p>未返回检查。</p>
-              )}
-            </details>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {snapshot.draft ? (
-              <Button size="sm" disabled={busy || !!view?.operationError || !snapshot.canReady || snapshot.state !== 'OPEN'} onClick={() => requestAction('ready')}>
-                标记 Ready
-              </Button>
-            ) : null}
-            <Select
-              value={snapshot.methods.includes(method) ? method : (snapshot.methods[0] ?? '')}
-              onValueChange={(value) => setMethod(value as ForgeMethod)}
-              disabled={busy || !snapshot.methods.length}
-            >
-              <SelectTrigger aria-label="合并方法" className="w-auto">
-                <SelectValue placeholder="无可用合并方法" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {snapshot.methods.map((method) => (
-                    <SelectItem key={method} value={method}>
-                      {methodNames[method]}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            <Button size="sm" disabled={busy || !!view?.operationError || !snapshot.mergeReady || !snapshot.methods.length} onClick={() => requestAction('merge')}>
-              合并 PR
-            </Button>
-          </div>
-          {view?.operationError ? (
-            <p role="status" className="text-muted-foreground text-xs">
-              {view.operationError}
-            </p>
-          ) : null}
-          <div className="grid gap-3 border-t pt-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="font-medium">远端文件 Diff</h4>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() =>
-                  run(async () => {
-                    const value = await window.harness!.readForgeDiff({ ...target, bindingId: binding!.id, headSha: snapshot.headSha })
-                    setDiff({ key, value })
-                    setSelected('')
-                    setFileText(null)
-                  })
-                }
-              >
-                读取远端 Diff
-              </Button>
-            </div>
-            {currentDiff?.error ? <p role="alert">{currentDiff.error.message}</p> : null}
-            {currentDiff?.limited ? <p role="status">文件列表最多显示 300 项。</p> : null}
-            {currentDiff?.files.length ? (
-              <Select
-                value={file?.path ?? ''}
-                onValueChange={(value) => {
-                  fileRequest.current = null
-                  setFileRead({ key: '', busy: false, error: '' })
-                  setSelected(value)
-                  setFileText(null)
-                }}
-              >
-                <SelectTrigger aria-label="PR 文件" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {currentDiff.files.map((file) => (
-                      <SelectItem key={file.path} value={file.path}>
-                        {file.path} · +{file.additions} −{file.deletions}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            ) : null}
-            {file ? (
-              <ForgeFileView
-                file={file}
-                busy={busy || (fileRead.key === fileKey && fileRead.busy)}
-                read={(side): void => {
-                  void readFile(side)
-                }}
-              />
-            ) : null}
-            {fileRead.key === fileKey && fileRead.error ? <p role="alert">{fileRead.error}</p> : null}
-            {fileText && [JSON.stringify([fileKey, 'head', snapshot.headSha]), JSON.stringify([fileKey, 'base', snapshot.baseSha])].includes(fileText.key) ? (
-              <div className="grid min-w-0 gap-2">
-                <p className="text-xs break-all">{fileText.label}</p>
-                {fileText.value.error ? <p role="alert">{fileText.value.error.message}</p> : <pre className="bg-muted max-h-96 overflow-auto rounded-md p-3 text-xs">{fileText.value.text}</pre>}
-              </div>
-            ) : null}
-          </div>
+          <ForgeSnapshotSummary snapshot={snapshot} operationError={view?.operationError} busy={busy} method={method} onMethodChange={setMethod} onRequestAction={requestAction} />
+          <ForgeDiffBrowser target={target} bindingId={binding!.id} snapshot={snapshot} busy={busy} run={run} />
         </>
       ) : null}
-      <Dialog
-        open={!!confirm}
-        onOpenChange={(open) => {
-          if (!open) setConfirm(null)
-        }}
-      >
-        <DialogContent {...focus}>
-          <DialogHeader>
-            <DialogTitle>{confirm?.action === 'merge' ? '确认合并 PR' : '确认标记 Ready'}</DialogTitle>
-            <DialogDescription>此操作将立即修改 GitHub 上的 PR。</DialogDescription>
-          </DialogHeader>
-          <p className="text-sm break-all">{binding?.ref ? forgeReferenceUrl(binding.ref) : ''}</p>
-          <p className="text-xs break-all">Expected head：{confirm?.headSha}</p>
-          {confirm?.method ? <p>合并方法：{methodNames[confirm.method]}</p> : null}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setConfirm(null)}>
-              取消
-            </Button>
-            <Button
-              disabled={busy || confirm?.bindingId !== binding?.id || confirm?.headSha !== snapshot?.headSha}
-              onClick={() => {
-                const input = confirm
-                if (!input) return
-                setConfirm(null)
-                run(async () => {
-                  publishView(await window.harness!.actForge(input))
-                })
-              }}
-            >
-              确认执行一次
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ForgeConfirmDialog
+        confirm={confirm}
+        binding={binding}
+        snapshot={snapshot}
+        busy={busy}
+        onClose={() => setConfirm(null)}
+        onConfirm={(input) =>
+          run(async () => {
+            publishView(await window.harness!.actForge(input))
+          })
+        }
+      />
     </section>
   )
 }
-
-const ForgeFileView = ({ file, busy, read }: { file: ForgeFile; busy: boolean; read: (side: 'base' | 'head') => void }): ReactElement => (
-  <div className="grid min-w-0 gap-2">
-    <p className="break-all">
-      {file.previousPath ? `${file.previousPath} → ` : ''}
-      {file.path} · {file.status}
-    </p>
-    {file.patchLimited ? <p role="status">{file.patch === null ? '无文本补丁：可能为二进制、空文件或内容受限。可读取固定提交确认。' : 'GitHub 返回的补丁不完整；可读取固定提交文件。'}</p> : null}
-    {file.patch !== null ? (
-      <pre aria-label="文件补丁" className="bg-muted max-h-96 overflow-auto rounded-md p-3 text-xs">
-        {file.patch.split('\n').map((line, index) => (
-          <span key={index} className={`block ${line.startsWith('+') ? 'bg-accent text-accent-foreground' : line.startsWith('-') ? 'text-destructive' : ''}`}>
-            {line || ' '}
-          </span>
-        ))}
-      </pre>
-    ) : null}
-    <div className="flex flex-wrap gap-2">
-      <Button size="sm" variant="outline" disabled={busy || file.status === 'added'} onClick={() => read('base')}>
-        读取 Base 文件
-      </Button>
-      <Button size="sm" variant="outline" disabled={busy || file.status === 'removed'} onClick={() => read('head')}>
-        读取 Head 文件
-      </Button>
-    </div>
-  </div>
-)

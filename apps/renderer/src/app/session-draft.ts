@@ -10,7 +10,7 @@ export const clearSessionDrafts = (): void => {
   editors.forEach((clear) => clear())
 }
 
-interface Draft<T> {
+export interface Draft<T> {
   value: T
   edited: boolean
   change: (update: Partial<T> | ((current: T) => Partial<T>)) => void
