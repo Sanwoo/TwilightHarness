@@ -31,7 +31,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm check:unused
+      - run: pnpm check:architecture
+      - run: pnpm check:comments
+      - run: pnpm check:docs
+      - run: pnpm check:maintainability
+      - run: pnpm check:duplication
       - run: pnpm typecheck
+      - run: pnpm test:coverage
       - run: pnpm --filter @workspace/renderer exec playwright install --with-deps chromium
       # Hosted Ubuntu's AppArmor user-namespace restriction prevents Chromium's sandbox.
       # Keep chromiumSandbox:true; this adjustment applies only to the disposable CI host.

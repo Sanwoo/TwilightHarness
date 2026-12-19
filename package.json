@@ -15,7 +15,13 @@
     "test:workbench": "turbo run test:workbench --filter=@workspace/desktop",
     "test:live": "pnpm --filter @workspace/desktop test:live",
     "package:installer": "turbo run installer --filter=@workspace/desktop",
-    "check:unused": "knip"
+    "check:unused": "knip",
+    "check:architecture": "node scripts/check-architecture.mjs",
+    "check:comments": "node scripts/check-comments.mjs",
+    "check:docs": "node scripts/check-docs.mjs",
+    "check:maintainability": "node scripts/check-maintainability.mjs",
+    "check:duplication": "node scripts/check-duplication.mjs",
+    "test:coverage": "turbo run test:coverage"
   },
   "devDependencies": {
     "@commitlint/cli": "catalog:",

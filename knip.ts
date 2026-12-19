@@ -7,7 +7,7 @@ const config: KnipConfig = {
   },
   workspaces: {
     '.': {
-      entry: ['scripts/*.{js,ts}'],
+      entry: ['scripts/*.{js,ts,mjs}'],
       // Root tsconfig extends the shared config; Prettier loads Tailwind from the repository root.
       ignoreDependencies: ['@workspace/typescript-config', 'tailwindcss'],
     },

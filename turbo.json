@@ -43,6 +43,11 @@
       "cache": false,
       "dependsOn": ["build", "@workspace/renderer#build"]
     },
+    "test:coverage": {
+      "cache": false,
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
     "installer": {
       "cache": false,
       "dependsOn": ["build", "@workspace/renderer#build"]

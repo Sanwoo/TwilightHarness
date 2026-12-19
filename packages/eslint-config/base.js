@@ -13,6 +13,18 @@ export const baseConfig = [
     },
     rules: {
       'turbo/no-undeclared-env-vars': 'warn',
+      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }],
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@workspace/shared',
+              message: 'Import from a domain subpath such as @workspace/shared/tasks instead of the root barrel.',
+            },
+          ],
+        },
+      ],
     },
   },
   {
