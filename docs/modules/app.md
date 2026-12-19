@@ -1,0 +1,34 @@
+# 模块：app（组合根）
+
+**责任范围**：启动编排（`main.ts`）、窗口/IPC 注册、应用与 Profile 生命周期、退出流程、可信确认实现、授权动作组装与 Profile 服务装配。
+**不拥有**：业务规则（在 `kernel/policy` 与领域模块）、持久化格式细节（`storage`）、平台适配（`platform`）。
+
+## 公开边界与端口
+
+- `main.ts` / `preload.ts`：仅进程入口与桥暴露。
+- `app/profile-controller.ts`：Profile 生命周期实现，实现 `kernel/contracts/controller.ts` 的 `ProfileController`。
+- `app/profile-resources.ts`：唯一组装完整 `ProfileResources` 的地方；领域只接收窄 facet。
+- `app/lifecycle/registry.ts`：跨域退出顺序与依赖。
+- `app/guarded-operation.ts`：泛型 guarded operation 管线。
+- 领域 `*-ipc.ts` 适配器可调用 `app/privileged-actions/`；非适配器禁止导入 `app/`。
+
+## 依赖方向
+
+`app → domains / storage / platform / profile / kernel`；不得被非适配器领域反向导入。`kernel/contracts` 对领域只允许 `import type`。
+
+## 拥有的数据/生命周期
+
+App 状态机、窗口引用、ProfileController、主服务（插件宿主、Runtime resolver、process host、native、speech、storage）、Profile 生命周期状态机。
+
+## 核心不变量与失败模式
+
+- 启动失败逆序清理已创建资源；退出失败保留游标可重试/取消/强制 finalize。
+- 单实例锁与 host profile 解析发生在 ready 前；测试 userData 必须在临时目录前缀下。
+- IPC 只绑定可信窗口与文档，重复 dispose 幂等。
+
+## 测试与扩展
+
+`lifecycle-registry.test.ts`、`guarded-operation.test.ts`、`ipc-boundary-guards.test.ts`、`ipc-confirmation.test.ts`、`profile-state-machine.test.ts`、`lifecycle` 状态机测试。
+新增授权动作放 `kernel/policy` 纯策略 + `app/privileged-actions` 组装，并同步权限矩阵与确认测试。
+
+文档：[架构总览](../architecture/overview.md)、[授权](../architecture/authorization.md)、[生命周期](../architecture/profile-lifecycle.md)。
