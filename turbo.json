@@ -48,6 +48,11 @@
       "dependsOn": ["^build"],
       "outputs": []
     },
+    "@workspace/shared#test:coverage": {
+      "dependsOn": ["build"],
+      "cache": false,
+      "outputs": []
+    },
     "installer": {
       "cache": false,
       "dependsOn": ["build", "@workspace/renderer#build"]
@@ -62,6 +67,7 @@
     }
   },
   "globalPassThroughEnv": [
+    "BASE_REF",
     "PI_LIVE",
     "PI_LIVE_*",
     "TWILIGHT_OTLP_*",

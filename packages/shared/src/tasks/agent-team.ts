@@ -4,7 +4,8 @@ import { LocalId, Revision } from '../common/identity.js'
 import { ScopeInput } from '../common/ipc-contract.js'
 import { TeamError, applyTeamTaskUpdate, required, teamTaskReady, writeScopes } from './team-task-rules.js'
 import { teamMessageLimit } from './team-message.js'
-export { TeamError, teamTaskReady }
+/** Re-exported as the shared team task rule contract consumed by shared rule tests and desktop TeamError consumers. */
+export { TeamError, applyTeamTaskUpdate, required, teamTaskReady, writeScopes }
 
 const exact = { additionalProperties: false }
 const text = (maxLength: number): ReturnType<typeof Type.String> => Type.String({ minLength: 1, maxLength })

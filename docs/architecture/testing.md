@@ -2,35 +2,31 @@
 
 ## 分层
 
-| 层                | 工具/入口                                  | 重点                                           |
-| ----------------- | ------------------------------------------ | ---------------------------------------------- |
-| Desktop 单元/集成 | `node --test test/*.test.ts`               | 状态机、权限策略、存储、日志、会话、任务运行时 |
-| Renderer 单元     | `node --test test/*.test.ts`               | 状态模型、纯函数、controller                   |
-| Renderer 浏览器   | `vitest run`（Playwright Chromium）        | 交互、可访问性、键盘/焦点、异步竞态            |
-| 真实存储冒烟      | `pnpm test:storage`                        | Electron 持久化、崩溃恢复、退出重启            |
-| 工作台冒烟        | `pnpm test:workbench`                      | 真实 Electron 工作台与多窗口                   |
-| 打包审计          | `pnpm package:installer` / `audit-package` | 资源清单、哈希、原生依赖、冗余入口             |
-| 架构/门禁         | `pnpm check:*`                             | 依赖方向、循环、重复度、注释、文档、未使用导出 |
+| 层                | 工具/入口                                                                        | 重点                                                                                             |
+| ----------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Desktop 单元/集成 | `pnpm --filter @workspace/desktop test`                                          | 状态机、权限策略、存储、日志、会话、任务运行时、诊断                                             |
+| Renderer 单元     | `pnpm --filter @workspace/renderer test:unit`                                    | 状态模型、纯函数、controller                                                                     |
+| Renderer 浏览器   | `pnpm --filter @workspace/renderer test:browser`（Vitest + Playwright Chromium） | 交互、可访问性、键盘/焦点、异步竞态                                                              |
+| Shared            | `pnpm --filter @workspace/shared test`                                           | DTO schema、周期日程、任务控制与属性测试                                                         |
+| 真实存储冒烟      | `pnpm test:storage`                                                              | Electron 持久化、崩溃恢复、退出重启（Linux CI 用 xvfb）                                          |
+| 工作台冒烟        | `pnpm test:workbench`                                                            | 真实 Electron 场景：B01 主流程/隔离/重启、B02 权限取消、B03 窗口沙箱与导航拦截、B04 陈旧命令回绝 |
+| 打包审计          | `pnpm package:installer` / `audit-package`                                       | 资源清单、哈希、原生依赖、冗余入口                                                               |
+| 架构/门禁         | `pnpm check:*`、`pnpm test:scripts`                                              | 依赖方向与全仓边界、循环、重复度、注释、文档、未使用导出、许可证、补丁覆盖率、bundle 预算        |
 
-## 确定性要求
+工作台场景可用 `node apps/desktop/scripts/workbench.ts --scenario B02` 单独调试；默认无参数运行全部场景。PR 跑全部快速门禁与场景；性能与变异任务放 Nightly（见 `docs/architecture/performance.md` 与 `.github/workflows/nightly.yml`），安全扫描定时任务见 `.github/workflows/security.yml`。
 
-- 测试默认不访问真实网络；live provider smoke 仅在显式凭据下手动/nightly 运行。
-- 使用 fake clock/可控调度器替代真实等待；浏览器测试经 `settleBrowserTest` 等显式 flush。
-- TypeScript 严格选项统一在 `packages/typescript-config/base.json`（含 `exactOptionalPropertyTypes`），各包不得关闭或降级。
-- 禁止新增 React `act(...)` 告警与构建 warning；渲染日程交互测试已通过将异步预览 tick 包入 `act` 清理；desktop IPC 测试的 CJS 打包显式声明 `logOverride: { 'empty-import-meta': 'silent' }`，因为 worker-only `import.meta.url` 路径在 CJS 测试 bundle 中不可达，相关 eslint/build 告警不得新增。
-- 测试文件按生产模块或权限域定位；大测试拆为表驱动矩阵与共享 fixture builder。
+## 覆盖率
 
-## 覆盖率与变异
+`pnpm test:coverage` 通过 Turbo 聚合三个工作区并输出 LCOV：
 
-Node 24 支持内置覆盖率门槛，当前 Desktop 基线为：
+- Desktop：`node --test --experimental-test-coverage`，初始门槛为行 73 / 分支 71 / 函数 65（以最近一次 `pnpm test:coverage` 报告为准，只升不降）。
+- Shared：构建启用 `sourceMap`，覆盖率脚本使用 `--enable-source-maps` 映射回 `.ts`，初始门槛行 92 / 分支 86 / 函数 78。
+- Renderer 单元：Node 内置覆盖率（含 `src/**/*.ts,tsx`），初始门槛行 67 / 分支 74 / 函数 44。
+- Renderer 浏览器：Vitest v8 覆盖率，初始门槛行 72 / 分支 51 / 函数 59 / 语句 68。
 
-```bash
-pnpm test:coverage
-# 等价于 node --test --experimental-test-coverage --test-coverage-lines=65 \
-#   --test-coverage-branches=60 --test-coverage-functions=60 test/*.test.ts
-```
+**当前基线（最新门禁实测）**：Desktop 约 73.9% 行 / 72.2% 分支 / 66.0% 函数；Shared 约 93.0% / 87.2% / 79.5%；Renderer 浏览器约 73.1% / 51.5% / 60.0%；Renderer 单元约 69.6% / 76.3% / 46.0%。领域/关键不变量模块（权限策略、存储格式、任务状态机、日程 occurrence/cron、团队任务规则、诊断脱敏）目标为 ≥95% 行 / ≥90% 分支；每次迭代只升不降，安全判定与存储格式关键分支要求 100% 覆盖。
 
-`test:coverage` 已接入 CI 快速门禁，门槛按基线只升不降。领域/纯逻辑/状态机最终目标：≥95% 行、≥90% 分支；核心模块与新增逻辑应按模块补测试（当前全量基线约 73% 行 / 72% 分支 / 66% 函数，门禁下限 65 / 60 / 60，以最近一次 `pnpm test:coverage` 输出为准），安全判定与存储格式关键分支要求 100% 覆盖。后续接入 StrykerJS 后，关键模块变异分数目标 ≥80%（安全策略 ≥90%）。
+**补丁覆盖率**：`pnpm check:patch-coverage` 读取各工作区 LCOV 与 `git diff` 新增/修改行，要求生产源码可执行行 ≥90% 命中（`--threshold=` 可调）。仅 Electron/Renderer bootstrap 入口（`apps/desktop/src/main.ts`、`preload.ts`、`apps/renderer/src/main.tsx`）默认跳过；其他豁免写入 `scripts/coverage-allowlist.json`（必须包含非空 `reason` 与 `cleanup`），文件缺失视为 stale 失败，当前补丁未命中的豁免条目会输出清理提示。对于未出现在 LCOV 中的文件，使用 TypeScript AST 排除纯类型声明行（`interface` / `type` / 纯 `import type` / `export type` / `declare`），避免类型声明变更误报；包含运行时语句的文件仍按未覆盖计失败。`packages/ui` 尚无独立测试/覆盖率工作区，暂不纳入补丁覆盖率，待 UI 覆盖率落地后再启用。CI 通过 `BASE_REF` 与 `fetch-depth: 0` 比较 PR base 或上次推送。
 
 ## 属性测试与可访问性
 
@@ -38,13 +34,26 @@ pnpm test:coverage
 
 - `packages/shared/test/properties.test.ts`：canonical JSON 确定性/往返、DTO schema 往返与未知字段拒绝、周期日程 occurrence 网格与严格推进。
 - `apps/desktop/test/properties.test.ts`：路径 containment 防逃逸、任务 version/attempt 陈旧写入拒绝、暂停转移幂等。
+- `packages/shared/test/team-task-rules.test.ts`、`schedule-cron-reminders.test.ts`：团队任务状态矩阵、cron 规范化、时区/DST、提醒 framing。
 
 Renderer 浏览器测试使用 `axe-core` 对主工作台导航壳执行 WCAG A/AA 自动检查（`test/browser/accessibility.test.tsx`），并对侧栏焦点陷阱、inert、键盘快捷键做浏览器断言。
 
+## 变异测试
+
+`pnpm test:mutation` 使用 StrykerJS（配置见 `stryker.config.json`），首批变异目标为任务状态转移、应用生命周期与应用策略共享模块；Nightly 运行并输出 `coverage/mutation/mutation.json`。门槛：关键模块变异分数 ≥80%；安全策略目标 ≥90%，稳定后纳入发布前检查。
+
+## 确定性要求
+
+- 测试默认不访问真实网络；live provider smoke 仅在显式凭据下手动/Nightly 运行。
+- 使用 fake clock/可控调度器替代真实等待；浏览器测试经 `settleBrowserTest` 等显式 flush。
+- TypeScript 严格选项统一在 `packages/typescript-config/base.json`（含 `exactOptionalPropertyTypes`），各包不得关闭或降级。
+- 禁止新增 React `act(...)` 告警与构建 warning；Renderer 浏览器测试使用 headless Chromium，CI 需在运行覆盖率前安装 Chromium。
+- 测试文件按生产模块或权限域定位；大测试拆为表驱动矩阵与共享 fixture builder。
+
 ## 门禁命令
 
-根目录执行顺序：`pnpm lint` → `pnpm typecheck` → `pnpm test` → `pnpm build`；CI 快速门禁追加 `pnpm check:unused`、`pnpm check:architecture`、`pnpm check:comments`、`pnpm check:docs`、`pnpm check:maintainability`、`pnpm check:duplication`、`pnpm test:coverage`，随后运行 `pnpm test`、`pnpm build`、`pnpm test:storage`、`pnpm test:workbench`。发布流水线追加 `pnpm package:installer` 与平台打包审计。
+根目录执行顺序：`pnpm lint` → `pnpm typecheck` → `pnpm test` → `pnpm build`；CI 快速门禁追加 `pnpm check:unused`、`pnpm check:architecture`、`pnpm check:comments`、`pnpm check:docs`、`pnpm check:licenses`、`pnpm check:maintainability`、`pnpm check:duplication`、`pnpm test:scripts`、`pnpm test:coverage`、`pnpm check:patch-coverage`、`pnpm check:bundle-budget`，随后运行 `pnpm test`、`pnpm build`、`pnpm test:storage`、`pnpm test:workbench`。Nightly 追加 `pnpm test:perf`、`pnpm test:mutation`；安全 workflow（PR/push/定时）执行 `pnpm check:audit`、依赖审查、CodeQL、gitleaks；发布流水线追加 `pnpm package:installer`、平台打包审计与源码/锁文件 SBOM。
 
 `pnpm check:docs` 校验必需文档、本地链接、本地锚点、`§x.y` 章节引用与 Mermaid 围栏；`pnpm check:comments` 校验模块头/公开 JSDoc/禁用注释/TODO 登记；`pnpm check:maintainability` 以文件 300 行、函数 60 行、近似复杂度 15 为门槛并登记可移除豁免（当前 0 文件 / 0 函数豁免）；`pnpm check:duplication` 预算 3%（当前 0 候选块）。
 
-ADR：[ADR-0009](../adr/0009-testing-strategy-and-quality-gates.md)。
+ADR：[ADR-0009](../adr/0009-testing-strategy-and-quality-gates.md)、[ADR-0011](../adr/0011-workspace-boundary-gate.md)。

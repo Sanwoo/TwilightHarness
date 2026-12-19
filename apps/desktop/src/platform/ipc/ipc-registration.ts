@@ -8,6 +8,7 @@ import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
 import { Type, type Static, type TSchema } from 'typebox'
 import { LocalOperationError } from '../../storage/local-error.ts'
 import { isTrustedDocument } from '../electron/window-policy.ts'
+import { notifyIpcFailure } from './ipc-observer.ts'
 
 const emptyInput = Type.Object({}, { additionalProperties: false })
 
@@ -44,12 +45,27 @@ export const createIpcRegistration = (
   /** Enforce the exact sender and arity before decoding one schema-bound payload. */
   const input = <S extends TSchema, R>(channel: string, schema: S, action: (value: Static<S>) => R, count: 0 | 1 = 1): void => {
     handle(channel, async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<Awaited<R>> => {
-      if (window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !isTrustedDocument(event.senderFrame.url, url) || args.length !== count)
+      if (
+        window.isDestroyed() ||
+        event.sender !== window.webContents ||
+        event.senderFrame !== window.webContents.mainFrame ||
+        !isTrustedDocument(event.senderFrame.url, url) ||
+        args.length !== count
+      ) {
+        notifyIpcFailure('rejected', channel)
         throw new Error('Unauthorized local resource request')
-      const value = parseDto(schema, count === 0 ? {} : args[0])
+      }
+      let value: Static<S>
+      try {
+        value = parseDto(schema, count === 0 ? {} : args[0])
+      } catch (error: unknown) {
+        notifyIpcFailure('failed', channel)
+        throw error
+      }
       try {
         return await action(value)
       } catch (error: unknown) {
+        notifyIpcFailure('failed', channel)
         const message = boundary.message?.(error) ?? boundary.fallback
         throw new Error(message, boundary.preserveCause ? { cause: error } : undefined)
       }

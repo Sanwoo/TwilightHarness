@@ -6,6 +6,7 @@
     "types": [],
     "rootDir": "src",
     "outDir": "dist",
+    "sourceMap": true,
     "noEmitOnError": true
   },
   "include": ["src"]

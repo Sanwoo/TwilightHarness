@@ -16,15 +16,28 @@
 - [ ] `pnpm check:architecture`
 - [ ] `pnpm check:comments`
 - [ ] `pnpm check:docs`
+- [ ] `pnpm check:licenses`
+- [ ] `pnpm check:audit`（需要网络访问 pnpm registry/advisory；策略见 `docs/reference/audit-policy.md`）
 - [ ] `pnpm check:maintainability`
-- [ ] `pnpm check:duplication`（若已接入）
+- [ ] `pnpm check:duplication`
+- [ ] `pnpm test:scripts`
+- [ ] `pnpm test:coverage`
+- [ ] `pnpm check:patch-coverage`
+- [ ] `pnpm check:bundle-budget`（先 `pnpm build`）
 - [ ] `pnpm test:storage`
-- [ ] `pnpm test:workbench`
+- [ ] `pnpm test:workbench`（默认运行 B01–B04；可用 `--scenario` 单独调试）
+- [ ] `pnpm test:perf`（Nightly/发布前，先 `pnpm build`）
+- [ ] `pnpm test:mutation`（Nightly/发布前，先构建 shared）
 
 ## 发布前
 
 - [ ] `pnpm package:installer` 通过并运行 `auditPackage`。
 - [ ] 跨平台矩阵（macOS/Windows/Linux）全部成功；Windows 沙箱测试通过。
+- [ ] 三平台 `sbom-*.cdx.json`（CycloneDX SBOM，扫描源码与锁文件）已生成并随制品上传/归档。
+- [ ] `pnpm check:licenses` 通过；新增许可证例外已评审并在 `scripts/license-policy.json` 登记 `reason` 与 `cleanup`。
+- [ ] `pnpm check:audit`、`actions/dependency-review-action`、CodeQL、gitleaks 在 PR/定时任务通过；所有 audit allowlist 条目均包含 `advisory/package/reason/reviewBy` 且未过期。
+- [ ] Nightly 性能报告与变异报告达标（关键模块变异分数 ≥80%，安全策略目标 ≥90%）；阈值调整已在 PR 记录原因。
+- [ ] 依赖更新 PR 已处理且 Actions 仍固定 commit SHA（当前唯一默认使用 Dependabot；切到 Renovate 前先移除 `.github/dependabot.yml`）。
 - [ ] 交付清单与安装包为当前 commit 产物；未签名说明已记录。
 - [ ] 无新增 `eslint-disable`、`@ts-ignore`、`any`、未登记 TODO/FIXME。
 - [ ] 无 React `act(...)` 告警、构建 warning 或 flaky 重跑。

@@ -28,7 +28,7 @@ export const baseConfig = [
     },
   },
   {
-    ignores: ['dist/**'],
+    ignores: ['dist/**', 'coverage/**', 'reports/**', '.stryker-tmp/**'],
   },
   eslintConfigPrettier,
 ]

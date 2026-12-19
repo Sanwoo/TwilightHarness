@@ -5,23 +5,24 @@
 
 ## 背景
 
-测试数量与真实路径覆盖已较完整，但缺少覆盖率基线、架构门禁、文档校验与统一的回归命令；巨型测试与隐式依赖会提高维护成本。
+测试数量与真实路径覆盖已较完整，但覆盖率只在 Desktop 生效且下限低于领域目标；新增代码缺少补丁覆盖率约束；Electron 冒烟场景单一；变异测试尚未落地；机械搬迁与语义修改若只依赖全量平均值容易退化。
 
 ## 决策
 
 - 保留 Node test（Desktop/Renderer 单元）、Vitest Browser（Renderer 交互）、真实 Electron 存储与工作台冒烟、打包审计的分层结构。
-- 根脚本暴露统一门禁：`lint`、`typecheck`、`test`、`build`、`check:unused`、`check:architecture`、`check:comments`、`check:docs`、`check:maintainability`、`check:duplication`；CI 按成本分层（PR 快速门禁，发布流水线跑打包与平台矩阵）。
-- `check:architecture` 使用零额外依赖的 TypeScript AST 脚本验证依赖方向、运行时循环与组合对象泄漏。
-- `check:comments` 验证模块头、禁用注释、TODO 登记与公开契约注释基线；`check:docs` 验证文档必需文件、本地链接与 Mermaid 围栏配对。
-- 新增回归测试优先真实实现与表驱动矩阵；不 mock 全局状态、不复制实现逻辑。
-- 契约变更先补测试再改实现；机械搬迁与语义修改分开验证。
+- 根脚本暴露统一门禁：`lint`、`typecheck`、`test`、`build`、`check:unused`、`check:architecture`、`check:comments`、`check:docs`、`check:licenses`、`check:maintainability`、`check:duplication`、`check:patch-coverage`、`check:bundle-budget`、`test:scripts`、`test:coverage`、`test:perf`、`test:mutation`；CI 按成本分层（PR 快速门禁，Nightly 跑性能与变异，发布流水线跑打包、SBOM 与平台矩阵）。
+- 覆盖率由 `test:coverage` 聚合三个工作区：Desktop/Shared/Renderer 单元使用 Node 内置覆盖率，Renderer 浏览器使用 Vitest v8 覆盖率；阈值按实测基线锁定并只升不降。Shared 构建输出 source map 并使用 `--enable-source-maps`，确保 LCOV 映射回 `.ts` 源文件。
+- 引入 `check:patch-coverage`：对 PR/分支新增或修改的生产源码可执行行要求 ≥90% 命中；仅 bootstrap 入口（`main.ts`、`preload.ts`、renderer `main.tsx`）与登记在 `scripts/coverage-allowlist.json` 的豁免不计入。豁免必须包含非空 `reason` 与 `cleanup`，文件缺失视为过期失败，未命中的条目在输出中提示清理。`packages/ui` 目前没有独立测试/覆盖率工作区，暂不纳入补丁覆盖率；待 UI 覆盖率落地后再加入并同步文档。
+- `apps/desktop/test/workbench-electron.ts` 提供命名场景注册表：`B01` 主流程/隔离/重启、`B02` 权限确认取消不改状态、`B03` 窗口沙箱与弹窗/导航拦截、`B04` 陈旧命令回执拒绝；`pnpm test:workbench` 默认运行全部场景，可用 `--scenario <name>` 单独调试。
+- 变异测试采用 StrykerJS（devDependency），配置在 `stryker.config.json`，首批覆盖任务状态转移、应用生命周期与应用策略共享模块；Nightly 运行并输出 JSON 报告，发布前要求关键模块变异分数达到约定阈值。
+- 属性测试继续使用 `fast-check`；Renderer 浏览器测试使用 `axe-core` 与真实 Chromium；测试新增优先表驱动、真实实现与不变量，禁止复制实现逻辑或依赖 flaky 重跑。
 
 ## 后果
 
-- 正向：质量要求可执行、可复现，不依赖口头约定。
-- 成本：新增代码需满足注释/文档/架构检查；豁免项必须登记原因与清理条件。
-- 不变量：门禁必须在本地与 CI 使用同一命令与配置。
+- 正向：质量要求可执行、可复现，不依赖口头约定；新增代码覆盖率与关键模块变异可量化。
+- 成本：新增代码需满足覆盖率、注释/文档/架构检查；CI 需要安装 Chromium 后先跑覆盖率再跑测试；Nightly 增加性能与变异计算时间。
+- 不变量：门禁必须在本地与 CI 使用同一命令与配置；覆盖率阈值、代价评估与性能预算调整必须在 PR 中记录原因。
 
 ## 验证
 
-`pnpm check:architecture`、`pnpm check:comments`、`pnpm check:docs`、`.github/workflows/delivery.yml`、`docs/architecture/testing.md`。
+`pnpm test:coverage`、`pnpm check:patch-coverage`、`pnpm test:scripts`、`pnpm test:workbench`、`pnpm test:mutation`、`.github/workflows/delivery.yml`、`.github/workflows/nightly.yml`、`docs/architecture/testing.md`。

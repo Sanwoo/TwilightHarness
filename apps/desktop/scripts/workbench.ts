@@ -1,5 +1,10 @@
-import { runWorkbenchChecks } from '../test/workbench-electron.ts'
+import { runWorkbenchScenario } from '../test/workbench-electron.ts'
 
+const scenarios = ['B01', 'B02', 'B03', 'B04']
 const args = process.argv.slice(2)
-if (args.length && (args.length !== 2 || args[0] !== '--scenario' || args[1] !== 'B01')) throw new Error('Supported scenario: --scenario B01')
-await runWorkbenchChecks()
+const requested = args[0] === '--scenario' ? args[1] : undefined
+if (args.length && (args.length !== 2 || !requested || !scenarios.includes(requested))) {
+  throw new Error(`Supported scenarios: --scenario ${scenarios.join('|')}`)
+}
+const selected = requested ? [requested] : scenarios
+for (const scenario of selected) await runWorkbenchScenario(scenario)

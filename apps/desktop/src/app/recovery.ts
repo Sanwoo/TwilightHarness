@@ -6,6 +6,7 @@ import { desktopBrowserMenu, onBrowserMenuChange } from '../capabilities/browser
 import type { DesktopRuntimeState } from './lifecycle/desktop-state.ts'
 import { restoreWindow } from './main-window.ts'
 import { maintenanceMenu } from './maintenance-menu.ts'
+import { diagnosticsMenu } from './diagnostics-menu.ts'
 
 export interface RecoveryOptions {
   here: string
@@ -41,6 +42,7 @@ export const installRecovery = (state: DesktopRuntimeState, options: RecoveryOpt
           submenu: [
             { label: '显示窗口', click: (): void => restoreWindow(state) },
             ...maintenanceMenu(() => state.local),
+            ...diagnosticsMenu(state.diagnostics),
             { label: '浏览器', submenu: desktopBrowserMenu(), enabled: desktopBrowserMenu().length > 0 },
             { label: '退出', accelerator: 'CommandOrControl+Q', click: (): void => app.quit() },
           ],

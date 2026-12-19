@@ -47,6 +47,7 @@ const confirmQuitPreparation = async (state: DesktopRuntimeState): Promise<boole
 /** Report a failed graceful exit and return whether forced cleanup should continue. */
 const handleQuitFailure = async (state: DesktopRuntimeState, desktopSmoke: boolean, error: unknown): Promise<boolean> => {
   state.appState.send({ type: 'fail' })
+  state.diagnostics?.recordError({ domainCategory: 'internal', code: 'quit_failure', operation: 'app.quit' })
   console.error('Graceful exit failed:', error)
   if (!desktopSmoke) {
     restoreWindow(state)

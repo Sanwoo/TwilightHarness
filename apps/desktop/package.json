@@ -14,7 +14,7 @@
     "check-types": "tsc -p tsconfig.check.json",
     "lint": "eslint . --max-warnings 0",
     "test": "node --test test/*.test.ts",
-    "test:coverage": "node --test --experimental-test-coverage --test-coverage-lines=65 --test-coverage-branches=60 --test-coverage-functions=60 test/*.test.ts",
+    "test:coverage": "node -e \"const fs=require('node:fs');fs.rmSync('coverage',{recursive:true,force:true});fs.mkdirSync('coverage',{recursive:true})\" && node --test --experimental-test-coverage --test-coverage-lines=73 --test-coverage-branches=71 --test-coverage-functions=65 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info test/*.test.ts",
     "test:live": "node scripts/live-provider-smoke.ts",
     "package": "node scripts/package.ts",
     "runtime:prepare": "node scripts/prepare-primary-runtime.ts",

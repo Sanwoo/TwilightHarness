@@ -12,7 +12,10 @@
     "lint:fix": "eslint . --fix",
     "check-types": "tsc --noEmit",
     "test:unit": "node --test test/*.test.ts",
-    "test:browser": "vitest run"
+    "test:browser": "vitest run",
+    "test:coverage": "pnpm test:coverage:unit && pnpm test:coverage:browser",
+    "test:coverage:unit": "node scripts/run-unit-coverage.mjs",
+    "test:coverage:browser": "vitest run --coverage"
   },
   "dependencies": {
     "@lexical/clipboard": "catalog:",
@@ -43,6 +46,7 @@
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "@vitest/browser-playwright": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
     "@workspace/eslint-config": "workspace:*",
     "@workspace/typescript-config": "workspace:*",
     "axe-core": "catalog:",

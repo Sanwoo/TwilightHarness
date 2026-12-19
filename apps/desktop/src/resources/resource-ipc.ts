@@ -4,6 +4,7 @@ import type { TrustedConfirmation } from '../kernel/policy/index.ts'
 import type { ProfileController } from '../kernel/contracts/controller.ts'
 import { createIpcRegistration } from '../platform/ipc/ipc-registration.ts'
 import { installPreviewWindowPolicy } from '../platform/electron/window-policy.ts'
+import { previewWindowWebPreferences } from '../platform/electron/window-preferences.ts'
 import { openSourceFileGuarded, openWebLinkGuarded } from '../app/privileged-actions/index.ts'
 import type { RuntimeResolver } from '../platform/primary-runtime/runtime-resolver.ts'
 import { ToolExecutionError } from '../execution/tools/tool-registry.ts'
@@ -70,14 +71,7 @@ const openPreviewWindow = async (context: ResourceIpcContext, requestedUrl: stri
     show: true,
     title: 'Twilight Harness 安全预览',
     backgroundColor: '#ffffff',
-    webPreferences: {
-      contextIsolation: true,
-      sandbox: true,
-      nodeIntegration: false,
-      nodeIntegrationInSubFrames: false,
-      webviewTag: false,
-      plugins: true,
-    },
+    webPreferences: previewWindowWebPreferences(),
   })
   context.previews.set(previewUrl, preview)
   const cleanupPreviewPolicy = installPreviewWindowPolicy(preview, previewUrl)

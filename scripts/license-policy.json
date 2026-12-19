@@ -1,0 +1,11 @@
+{
+  "allowed": ["0BSD", "Apache-2.0", "BlueOak-1.0.0", "BSD-2-Clause", "BSD-3-Clause", "CC0-1.0", "CC-BY-4.0", "ISC", "MIT", "MPL-2.0", "Python-2.0", "Unlicense", "WTFPL"],
+  "reviewedExceptions": [
+    {
+      "license": "LGPL-3.0-or-later",
+      "packagePattern": "^@img/sharp-libvips-",
+      "reason": "sharp 的原生 libvips 二进制随安装包分发；按动态库方式使用，不修改 LGPL 组件源码，发布时保留许可与可替换说明。",
+      "cleanup": "sharp 升级或改为按需安装原生二进制时复核该例外是否可移除。"
+    }
+  ]
+}

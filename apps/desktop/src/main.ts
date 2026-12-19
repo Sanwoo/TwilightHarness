@@ -6,6 +6,9 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { createDesktopRuntimeState } from './app/lifecycle/desktop-state.ts'
+import { createDiagnostics } from './app/diagnostics.ts'
+import { piExporterStatistics } from './execution/runtime/otlp-exporter.ts'
+import { setIpcFailureObserver } from './platform/ipc/ipc-observer.ts'
 import { configureTestUserData } from './app/test-user-data.ts'
 import { createMainWindow, publishRuntimeStatus, publishWindow, restoreWindow } from './app/main-window.ts'
 import { moduleResources } from './platform/resources/packaged-resources.ts'
@@ -35,6 +38,24 @@ const locked = app.requestSingleInstanceLock()
 const launch = initializeLaunchProfile(app.getPath('userData'), profile, locked)
 if (launch.directory) app.setPath('sessionData', join(launch.directory, 'chromium'))
 const state = createDesktopRuntimeState()
+const diagnostics = createDiagnostics({
+  appVersion: app.getVersion(),
+  platform: process.platform,
+  arch: process.arch,
+  release: process.getSystemVersion(),
+  versions: { electron: process.versions.electron, node: process.versions.node, chrome: process.versions.chrome },
+  logDirectory: join(app.getPath('userData'), 'logs'),
+  exporterStats: piExporterStatistics,
+  state: () => ({
+    appPhase: state.phase,
+    runtimePhase: state.runtime?.status().phase ?? 'unavailable',
+    profileReady: !!state.local,
+    activeSchedules: state.local?.activeScheduleCount() ?? 0,
+  }),
+})
+state.diagnostics = diagnostics
+diagnostics.mark('module-loaded')
+setIpcFailureObserver((kind, channel): void => diagnostics.recordIpcFailure(kind, channel))
 
 /** Resolve packaged or development entry paths and validate that every required file exists. */
 const resolveStartupPaths = (): { devUrl: string | undefined; rendererPath: string; documentUrl: string; preloadPath: string; runtimePath: string; runtimeSource: string } => {
@@ -118,6 +139,7 @@ const createMainProfileController = (
  */
 const start = async (): Promise<void> => {
   if (launch.error) throw launch.error
+  diagnostics.mark('app-ready')
   const { devUrl, rendererPath, documentUrl, preloadPath, runtimePath, runtimeSource } = resolveStartupPaths()
   const services = await startMainServices({
     profileDirectory: launch.directory!,
@@ -138,6 +160,7 @@ const start = async (): Promise<void> => {
     void state.local?.resume().catch((): void => {})
   })
   await state.local.use((): void => {})
+  diagnostics.mark('profile-ready')
   /** Main-owned native confirmation; renderer content can request but never synthesize or approve it. */
   const trustedConfirmation = createTrustedConfirmation(() => (state.window && !state.window.isDestroyed() ? state.window : undefined))
   state.createWindow = (): Promise<void> =>
@@ -152,6 +175,7 @@ const start = async (): Promise<void> => {
     })
   await state.createWindow()
   state.appState.send({ type: 'ready' })
+  diagnostics.mark('window-ready')
 }
 
 if (!locked) {
@@ -172,6 +196,7 @@ if (!locked) {
     .whenReady()
     .then(start)
     .catch((error: unknown): void => {
+      diagnostics.recordError({ domainCategory: 'internal', code: 'startup_failure', operation: 'app.startup' })
       console.error(error)
       if (!desktopSmoke) dialog.showErrorBox('Twilight Harness 启动失败', error instanceof Error ? error.message : '无法初始化桌面存储或 Runtime。')
       state.appState.send({ type: 'set-exit-code', code: 1 })

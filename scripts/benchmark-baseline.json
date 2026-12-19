@@ -1,0 +1,68 @@
+{
+  "version": 2,
+  "toleranceRatio": 2.5,
+  "baselines": {
+    "darwin-arm64": {
+      "nodeVersion": "v24.22.1",
+      "recordedAt": "2026-12-19T08:44:06.980Z",
+      "shared": {
+        "schedule-cron-200": {
+          "medianMs": 447.782,
+          "minMs": 435.978,
+          "maxMs": 496.743,
+          "samples": 5
+        },
+        "schedule-daily-dst-500": {
+          "medianMs": 74.543,
+          "minMs": 69.114,
+          "maxMs": 76.004,
+          "samples": 5
+        },
+        "canonical-json-2000-turns-x50": {
+          "medianMs": 81.086,
+          "minMs": 78.703,
+          "maxMs": 99.76,
+          "samples": 5
+        },
+        "snapshot-json-2000-turns-x50": {
+          "medianMs": 125.287,
+          "minMs": 125.038,
+          "maxMs": 128.41,
+          "samples": 5
+        }
+      },
+      "environment": "local-darwin-arm64-node-24.22.1"
+    },
+    "linux-x64": {
+      "nodeVersion": "v24.22.1",
+      "recordedAt": "2026-12-19T09:39:47.240Z",
+      "shared": {
+        "schedule-cron-200": {
+          "medianMs": 1616.553,
+          "minMs": 1510.994,
+          "maxMs": 1784.734,
+          "samples": 5
+        },
+        "schedule-daily-dst-500": {
+          "medianMs": 266.302,
+          "minMs": 255.365,
+          "maxMs": 277.812,
+          "samples": 5
+        },
+        "canonical-json-2000-turns-x50": {
+          "medianMs": 165.203,
+          "minMs": 158.577,
+          "maxMs": 174.92,
+          "samples": 5
+        },
+        "snapshot-json-2000-turns-x50": {
+          "medianMs": 293.064,
+          "minMs": 220.076,
+          "maxMs": 437.032,
+          "samples": 5
+        }
+      },
+      "environment": "docker-linux-amd64-node-24.22.1-bookworm"
+    }
+  }
+}

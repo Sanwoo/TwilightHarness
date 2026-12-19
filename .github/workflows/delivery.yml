@@ -1,5 +1,5 @@
 # 自动执行代码检查、测试和构建，验证项目质量及桌面应用的关键功能。
-# PR 仅执行检查；master 推送或手动运行通过检查后，生成三平台未签名安装包和交付清单供下载验证。
+# PR 仅执行检查；master 推送或手动运行通过检查后，生成三平台未签名安装包、交付清单与 SBOM 供下载验证。
 name: Reproducible unsigned delivery
 on:
   push:
@@ -21,9 +21,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24.22.1
           cache: pnpm
@@ -34,16 +36,34 @@ jobs:
       - run: pnpm check:architecture
       - run: pnpm check:comments
       - run: pnpm check:docs
+      - run: pnpm check:licenses
       - run: pnpm check:maintainability
       - run: pnpm check:duplication
+      - run: pnpm test:scripts
       - run: pnpm typecheck
-      - run: pnpm test:coverage
       - run: pnpm --filter @workspace/renderer exec playwright install --with-deps chromium
       # Hosted Ubuntu's AppArmor user-namespace restriction prevents Chromium's sandbox.
       # Keep chromiumSandbox:true; this adjustment applies only to the disposable CI host.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: pnpm test:coverage
+      - run: pnpm check:patch-coverage
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD~1' }}
       - run: pnpm test
       - run: pnpm build
+      - run: pnpm check:bundle-budget
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: coverage-reports
+          path: |
+            apps/desktop/coverage/lcov.info
+            apps/renderer/coverage/unit/lcov.info
+            apps/renderer/coverage/browser/lcov.info
+            packages/shared/coverage/lcov.info
+            apps/renderer/coverage/bundle-report.json
+          if-no-files-found: ignore
+          retention-days: 7
       - run: xvfb-run -a pnpm test:storage
       - run: xvfb-run -a pnpm test:workbench
   packages:
@@ -56,13 +76,19 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24.22.1
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
+      - uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: sbom-${{ matrix.os }}.cdx.json
+          upload-artifact: false
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @workspace/desktop exec playwright install chromium
       - if: runner.os == 'Linux'
@@ -75,7 +101,7 @@ jobs:
         run: xvfb-run -a pnpm package:installer
       - if: runner.os == 'Windows'
         run: pnpm --filter @workspace/desktop exec node --test test/windows-sandbox.test.ts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: unsigned-${{ matrix.os }}
           path: |
@@ -83,5 +109,6 @@ jobs:
             release/*.exe
             release/*.AppImage
             release/delivery-*.json
+            sbom-*.cdx.json
           if-no-files-found: error
           retention-days: 7

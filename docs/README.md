@@ -7,8 +7,9 @@
 3. [权限矩阵](reference/permission-matrix.md) 与 [授权流程](architecture/authorization.md)：理解确认链路与 guarded operation。
 4. [生命周期状态机](architecture/profile-lifecycle.md) 与 [任务执行](architecture/task-execution.md)：理解状态、取消、重试与恢复。
 5. [存储与恢复](architecture/storage-recovery.md)、[历史游标](architecture/history-pagination.md)：理解数据格式与读取边界。
-6. [Renderer 状态](architecture/renderer-state.md) 与 [测试策略](architecture/testing.md)：理解界面数据流与验证方式。
-7. [运行手册](runbooks/development.md)：按步骤完成本地端到端验收。
+6. [Renderer 状态](architecture/renderer-state.md)、[测试策略](architecture/testing.md) 与 [性能预算](architecture/performance.md)：理解界面数据流、验证方式与性能基线。
+7. [诊断字段](reference/diagnostics.md)、[许可证策略](reference/license-policy.md) 与 [依赖漏洞审计策略](reference/audit-policy.md)：理解本地可观测性与供应链约束。
+8. [运行手册](runbooks/development.md)：按步骤完成本地端到端验收。
 
 ## 目录
 

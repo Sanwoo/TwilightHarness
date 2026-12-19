@@ -30,6 +30,10 @@ npm-debug.log*
 .DS_Store
 *.pem
 
+# Mutation testing
+.stryker-tmp/
+reports/
+
 # Desktop generated packages and local runtime data
 release/
 .desktop-stage/

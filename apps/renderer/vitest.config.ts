@@ -27,6 +27,19 @@ export default defineConfig({
   },
   test: {
     include: ['test/browser/**/*.test.tsx'],
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/**/*.d.ts'],
+      reporter: ['text-summary', 'lcov'],
+      reportsDirectory: 'coverage/browser',
+      thresholds: {
+        lines: 72,
+        branches: 51,
+        functions: 59,
+        statements: 68,
+      },
+    },
     attachmentsDir: join(tmpdir(), 'TwilightHarness-browser', 'attachments'),
     browser: {
       enabled: true,

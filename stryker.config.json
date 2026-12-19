@@ -1,0 +1,35 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "mutate": ["apps/desktop/src/execution/control/task-state-transitions.ts", "apps/desktop/src/app/lifecycle/app-state-machine.ts", "apps/desktop/src/kernel/policy/shared.ts"],
+  "testRunner": "command",
+  "commandRunner": {
+    "command": "node --test apps/desktop/test/task-state-transitions.test.ts apps/desktop/test/app-state-machine.test.ts apps/desktop/test/execution-guards.test.ts apps/desktop/test/policy-confirmations.test.ts"
+  },
+  "coverageAnalysis": "off",
+  "concurrency": 4,
+  "timeoutMS": 30000,
+  "tempDirName": ".stryker-tmp",
+  "cleanTempDir": true,
+  "ignorePatterns": [
+    ".desktop-stage/**",
+    ".runtime/**",
+    ".pnpm-store/**",
+    ".turbo/**",
+    "release/**",
+    "coverage/**",
+    "node_modules/**",
+    "apps/desktop/dist/**",
+    "apps/desktop/native/.build/**",
+    "apps/renderer/dist/**",
+    "packages/*/dist/**"
+  ],
+  "reporters": ["clear-text", "json"],
+  "jsonReporter": {
+    "fileName": "coverage/mutation/mutation.json"
+  },
+  "thresholds": {
+    "high": 90,
+    "low": 80,
+    "break": 80
+  }
+}

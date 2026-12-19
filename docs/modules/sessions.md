@@ -14,7 +14,7 @@
 - `task-checkpoints.ts`：任务持久检查点与 `TaskApi` 实现。
 - `chat-service.ts`：聊天请求构建/校验。
 - `inbox-execution.ts`：队列输入执行。
-- `agent-team.ts`：团队任务与消息协调。
+- `agent-team.ts`：团队任务与消息协调；其 `team-task-rules` 纯规则（`applyTeamTaskUpdate`、`required`、`teamTaskReady`、`writeScopes`、`TeamError`）经共享 tasks subpath 公开为团队任务规则契约，供共享规则测试与桌面消费方（当前消费 `TeamError` 等公共类型/错误）使用。
 - `session-fork*.ts`：截点 fork 与身份边界。
 - `*-ipc.ts` / `*-preload.ts`：IPC 适配器（可委托 app 授权动作）。
 

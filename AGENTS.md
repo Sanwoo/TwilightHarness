@@ -47,7 +47,7 @@
   2. `pnpm typecheck`
   3. `pnpm test`
   4. `pnpm build`
-- 质量门禁（CI 必跑）：`pnpm check:unused`、`pnpm check:architecture`、`pnpm check:comments`、`pnpm check:docs`、`pnpm check:maintainability`、`pnpm check:duplication`；文档入口见 [docs/README.md](docs/README.md)，测试与门禁说明见 [docs/architecture/testing.md](docs/architecture/testing.md)。新增 `eslint-disable` 等豁免必须在 `scripts/comment-allowlist.json` 登记原因与清理条件，不得用禁用手段绕过新门禁。
+- 质量门禁（CI 必跑）：`pnpm check:unused`、`pnpm check:architecture`、`pnpm check:comments`、`pnpm check:docs`、`pnpm check:licenses`、`pnpm check:audit`、`pnpm check:maintainability`、`pnpm check:duplication`、`pnpm test:scripts`、`pnpm test:coverage`、`pnpm check:patch-coverage`、`pnpm check:bundle-budget`；Nightly 追加 `pnpm test:perf`、`pnpm test:mutation`；文档入口见 [docs/README.md](docs/README.md)，测试与门禁说明见 [docs/architecture/testing.md](docs/architecture/testing.md)、[性能预算](docs/architecture/performance.md)、[许可证策略](docs/reference/license-policy.md) 与 [依赖漏洞审计策略](docs/reference/audit-policy.md)。新增 `eslint-disable` 等豁免必须在 `scripts/comment-allowlist.json` 登记原因与清理条件，不得用禁用手段绕过新门禁。
 - 涉及信任边界、存储格式、IPC、生命周期、测试策略或打包的改动必须同步新增/更新 ADR（模板见 `docs/adr/0000-template.md`）与受影响模块文档。
 - 纯文档修改或只读任务可跳过不适用的检查；未执行或失败的检查须如实说明。
 - 交付前检查最终 Diff，移除无关修改、调试代码和临时文件；未经要求不得提交或推送 Git 改动。

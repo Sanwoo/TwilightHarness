@@ -10,6 +10,7 @@
 - `app/profile-resources.ts`：唯一组装完整 `ProfileResources` 的地方；领域只接收窄 facet。
 - `app/lifecycle/registry.ts`：跨域退出顺序与依赖。
 - `app/guarded-operation.ts`：泛型 guarded operation 管线。
+- `app/diagnostics.ts` / `diagnostics-log.ts` / `diagnostics-menu.ts`：有界脱敏诊断快照、JSONL 日志轮转与原生查看/导出入口；`platform/ipc/ipc-observer.ts` 只汇报 IPC 拒绝/失败计数。
 - 领域 `*-ipc.ts` 适配器可调用 `app/privileged-actions/`；非适配器禁止导入 `app/`。
 
 ## 依赖方向
@@ -22,8 +23,9 @@ App 状态机、窗口引用、ProfileController、主服务（插件宿主、Ru
 
 ## 核心不变量与失败模式
 
-- 启动失败逆序清理已创建资源；退出失败保留游标可重试/取消/强制 finalize。
+- 启动失败逆序清理已创建资源；退出失败保留游标可重试/取消/强制 finalize。退出失败同时记录脱敏 `quit_failure` 诊断事件。
 - 单实例锁与 host profile 解析发生在 ready 前；测试 userData 必须在临时目录前缀下。
+- 诊断只记录固定 token 字段与计数；任何路径/凭据/自由文本被替换为 `redacted`；诊断或日志写入失败绝不阻塞启动、IPC 或退出。
 - IPC 只绑定可信窗口与文档，重复 dispose 幂等。
 
 ## 测试与扩展

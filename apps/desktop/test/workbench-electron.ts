@@ -14,7 +14,7 @@ declare global {
 }
 
 /** Exercise local profiles and one conversation through the production main, preload, Renderer and Pi Runtime. */
-export const runWorkbenchChecks = async (): Promise<void> => {
+const runB01 = async (): Promise<void> => {
   const profile = await mkdtemp(join(tmpdir(), 'TwilightHarness-workbench-'))
   const root = fileURLToPath(new URL('../../../', import.meta.url))
   let app: ElectronApplication | undefined
@@ -168,3 +168,177 @@ export const runWorkbenchChecks = async (): Promise<void> => {
     }
   }
 }
+
+const launchDesktop = (root: string, profile: string): Promise<ElectronApplication> =>
+  _electron.launch({
+    executablePath: desktopExecutable(),
+    args: [join(root, 'apps/desktop'), '--desktop-smoke', '--profile=A', `--test-user-data=${profile}`],
+    env: desktopEnvironment(),
+  })
+
+/** Cancel a main-owned permission expansion; rejected confirmation must leave persisted permissions unchanged. */
+const runB02 = async (): Promise<void> => {
+  const profile = await mkdtemp(join(tmpdir(), 'TwilightHarness-workbench-'))
+  const root = fileURLToPath(new URL('../../../', import.meta.url))
+  let app: ElectronApplication | undefined
+  try {
+    app = await launchDesktop(root, profile)
+    const page = await app.firstWindow()
+    await app.evaluate(({ dialog }) => {
+      dialog.showMessageBox = (async () => ({ response: 1, checkboxChecked: false })) as typeof dialog.showMessageBox
+    })
+    await page.context().setOffline(true)
+    await page.waitForFunction((): boolean => !!window.harness)
+    await page.getByRole('button', { name: '使用模拟模式', exact: true }).click()
+    const result = await page.evaluate(async () => {
+      const snapshot = await window.harness.getLocalSnapshot()
+      await window.harness.createLocalProject({ scopeId: snapshot.scopeId, generation: snapshot.generation, expectedRevision: snapshot.revision, name: '权限取消验收' })
+      const next = await window.harness.getLocalSnapshot()
+      const project = next.projects[0]!
+      let rejection = ''
+      try {
+        await window.harness.setLocalPermissions({
+          scopeId: next.scopeId,
+          generation: next.generation,
+          expectedRevision: next.revision,
+          projectId: project.id,
+          permissions: { ...project.permissions, fileAccess: true },
+        })
+      } catch (error: unknown) {
+        rejection = error instanceof Error ? error.message : String(error)
+      }
+      return { rejection, after: await window.harness.getLocalSnapshot() }
+    })
+    expect(result.rejection).toMatch(/取消/u)
+    expect(result.after.projects[0]!.permissions.fileAccess).toBe(false)
+    expect(result.after.projects).toHaveLength(1)
+    console.log('WORKBENCH_ELECTRON_OK B02 cancelled permission confirmation leaves state unchanged')
+  } finally {
+    try {
+      if (app) await closeDesktop(app)
+    } finally {
+      await rm(profile, { recursive: true, force: true })
+    }
+  }
+}
+
+/** Verify the trusted renderer has no Node globals and blocks popups/external navigation. */
+const runB03 = async (): Promise<void> => {
+  const profile = await mkdtemp(join(tmpdir(), 'TwilightHarness-workbench-'))
+  const root = fileURLToPath(new URL('../../../', import.meta.url))
+  let app: ElectronApplication | undefined
+  try {
+    app = await launchDesktop(root, profile)
+    const page = await app.firstWindow()
+    await page.context().setOffline(true)
+    await page.waitForFunction((): boolean => !!window.harness)
+    const original = page.url()
+    const bridge = await page.evaluate(() => ({
+      requireType: typeof (window as unknown as { require?: unknown }).require,
+      processType: typeof (window as unknown as { process?: unknown }).process,
+      popup: window.open('https://example.com/', '_blank') === null,
+    }))
+    expect(bridge).toEqual({ requireType: 'undefined', processType: 'undefined', popup: true })
+    await page.evaluate(() => {
+      const anchor = document.createElement('a')
+      anchor.href = 'https://example.com/'
+      anchor.textContent = 'escape'
+      document.body.append(anchor)
+      anchor.click()
+    })
+    await page.waitForTimeout(300)
+    expect(page.url()).toBe(original)
+    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
+    console.log('WORKBENCH_ELECTRON_OK B03 renderer blocks Node globals, popups and external navigation')
+  } finally {
+    try {
+      if (app) await closeDesktop(app)
+    } finally {
+      await rm(profile, { recursive: true, force: true })
+    }
+  }
+}
+
+/** Stale task command admission is rejected in main without mutating the persisted task. */
+const runB04 = async (): Promise<void> => {
+  const profile = await mkdtemp(join(tmpdir(), 'TwilightHarness-workbench-'))
+  const root = fileURLToPath(new URL('../../../', import.meta.url))
+  let app: ElectronApplication | undefined
+  try {
+    app = await launchDesktop(root, profile)
+    const page = await app.firstWindow()
+    await app.evaluate(({ dialog }) => {
+      dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as typeof dialog.showMessageBox
+    })
+    await page.context().setOffline(true)
+    await page.waitForFunction((): boolean => !!window.harness)
+    await page.getByRole('button', { name: '使用模拟模式', exact: true }).click()
+    const result = await page.evaluate(async () => {
+      const snapshot = await window.harness.getLocalSnapshot()
+      await window.harness.createLocalProject({ scopeId: snapshot.scopeId, generation: snapshot.generation, expectedRevision: snapshot.revision, name: '命令边界验收' })
+      const created = await window.harness.getLocalSnapshot()
+      const project = created.projects[0]!
+      await window.harness.setLocalPermissions({
+        scopeId: created.scopeId,
+        generation: created.generation,
+        expectedRevision: created.revision,
+        projectId: project.id,
+        permissions: { ...project.permissions, fileAccess: true },
+      })
+      const task = await window.harness.createLocalTask({
+        scopeId: created.scopeId,
+        generation: created.generation,
+        projectId: project.id,
+        confirmLocalInputs: true,
+        agent: { mode: 'fake', prompt: '边界验收' },
+      })
+      const view = await window.harness.getTaskView({ scopeId: created.scopeId, generation: created.generation })
+      const row = view.tasks.find((entry) => entry.task.task_id === task.taskId)!
+      const receipt = await window.harness.sendTaskCommand({
+        scopeId: created.scopeId,
+        generation: created.generation,
+        command: {
+          command_id: crypto.randomUUID(),
+          task_id: task.taskId,
+          task_version: row.task.task_version + 1,
+          expected_revision: row.task.revision,
+          expected_state: row.task.phase,
+          expires_at: Date.now() + 60000,
+          action: { kind: 'continue', project_version: row.current_project_version },
+        },
+      })
+      const after = await window.harness.getTaskView({ scopeId: created.scopeId, generation: created.generation })
+      return { receipt, before: row.task, after: after.tasks.find((entry) => entry.task.task_id === task.taskId)!.task }
+    })
+    expect(result.receipt.result.status).toBe('rejected')
+    expect(result.receipt.result.reason).toBe('version_changed')
+    expect(result.after.phase).toBe(result.before.phase)
+    expect(result.after.task_version).toBe(result.before.task_version)
+    console.log('WORKBENCH_ELECTRON_OK B04 stale command receipt rejected without task mutation')
+  } finally {
+    try {
+      if (app) await closeDesktop(app)
+    } finally {
+      await rm(profile, { recursive: true, force: true })
+    }
+  }
+}
+
+/** Run one named workbench scenario through the real production desktop entrypoints. */
+export const runWorkbenchScenario = async (scenario: string): Promise<void> => {
+  switch (scenario) {
+    case 'B01':
+      return runB01()
+    case 'B02':
+      return runB02()
+    case 'B03':
+      return runB03()
+    case 'B04':
+      return runB04()
+    default:
+      throw new Error(`Supported scenarios: B01, B02, B03, B04 (received ${scenario})`)
+  }
+}
+
+/** Backward-compatible default entrypoint for the primary end-to-end journey. */
+export const runWorkbenchChecks = (): Promise<void> => runB01()

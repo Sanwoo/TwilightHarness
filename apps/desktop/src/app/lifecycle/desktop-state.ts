@@ -10,6 +10,7 @@ import type { RuntimeStatus } from '@workspace/shared/shell'
 import type { createQuitPreparation } from '../quit-preparation.ts'
 import type { ProfileController } from '../../kernel/contracts/controller.ts'
 import type { MainServices } from '../main-services.ts'
+import type { Diagnostics } from '../diagnostics.ts'
 import { createLifecycleRegistry, type LifecycleRegistry } from './registry.ts'
 import { createAppStateMachine, type AppPhase, type AppStateMachine } from './app-state-machine.ts'
 
@@ -25,6 +26,7 @@ export interface DesktopRuntimeState {
   readonly finished: boolean
   readonly exitCode: number
   appState: AppStateMachine
+  diagnostics?: Diagnostics
   quitPreparation?: ReturnType<typeof createQuitPreparation> | undefined
   disposeWindowIpc: () => Promise<void>
   local?: ProfileController

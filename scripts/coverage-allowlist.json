@@ -1,0 +1,22 @@
+[
+  {
+    "file": "apps/desktop/src/app/diagnostics-menu.ts",
+    "reason": "Electron 原生对话框与菜单接线无法在 Node 单元测试中真实运行；摘要格式与导出逻辑由 diagnostics.test.ts 覆盖，入口由真实 Electron 冒烟覆盖。",
+    "cleanup": "当 Electron 菜单/对话框集成测试框架可以稳定驱动原生菜单时移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/app/lifecycle/desktop-state.ts",
+    "reason": "组合根共享状态类型与生命周期接线；状态机与退出顺序由单元测试覆盖，实际生命周期由真实 Electron 存储/工作台冒烟覆盖。",
+    "cleanup": "为 DesktopRuntimeState 建立独立单元测试夹具后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/app/quit-flow.ts",
+    "reason": "Electron before-quit 生命周期接线；保存/重试/取消/强制退出的真实路径由存储冒烟与工作台场景覆盖。",
+    "cleanup": "把 quit-flow 提取出可测试的纯决策层并补充单元测试后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/app/recovery.ts",
+    "reason": "托盘/应用菜单组合接线；维护菜单策略与原生浏览器菜单在真实 Electron 冒烟中加载。",
+    "cleanup": "当菜单组合可在无 Electron 运行时测试后移除该豁免。"
+  }
+]

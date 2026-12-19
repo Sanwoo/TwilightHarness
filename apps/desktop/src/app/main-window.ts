@@ -14,6 +14,7 @@ import { quitOrder } from './lifecycle/registry.ts'
 import { createIpcRegistration } from '../platform/ipc/ipc-registration.ts'
 import { registerLocalIpc } from './ipc/local-ipc.ts'
 import { installWindowPolicy, shouldHideOnClose } from '../platform/electron/window-policy.ts'
+import { mainWindowWebPreferences } from '../platform/electron/window-preferences.ts'
 import { createQuitPreparation } from './quit-preparation.ts'
 import type { createTrustedConfirmation } from './trusted-confirmation.ts'
 
@@ -68,17 +69,7 @@ const createMainWindowInstance = async (local: NonNullable<DesktopRuntimeState['
     minHeight: 480,
     show: true,
     backgroundColor: dark ? '#1c1c1e' : '#fdfdfd',
-    webPreferences: {
-      preload: options.preloadPath,
-      contextIsolation: true,
-      sandbox: true,
-      nodeIntegration: false,
-      nodeIntegrationInSubFrames: false,
-      webSecurity: true,
-      webviewTag: false,
-      plugins: true,
-      additionalArguments: [`--twilight-theme=${theme}`],
-    },
+    webPreferences: mainWindowWebPreferences(options.preloadPath, theme),
   })
 }
 

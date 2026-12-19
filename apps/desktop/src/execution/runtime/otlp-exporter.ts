@@ -8,6 +8,16 @@ interface OtlpOptions {
 }
 interface OtlpExporter {
   send: (task: TaskState, runId: string) => void
+  statistics: () => ExporterStatistics
+}
+
+/** Exporter health counters exposed only to main diagnostics; never include endpoint or authorization values. */
+export interface ExporterStatistics {
+  enabled: boolean
+  pending: number
+  delivered: number
+  failed: number
+  dropped: number
 }
 
 const validateOtlpEndpoint = (options: OtlpOptions): URL => {
@@ -68,16 +78,21 @@ const buildRunSpans = (task: TaskState, runId: string, id: (value: string, lengt
     })
 
 /** Optional generic OTLP/HTTP JSON export; allowlist metadata, pseudonymize identities, never block execution. */
-const createOtlpExporter = (options: OtlpOptions): OtlpExporter => {
+export const createOtlpExporter = (options: OtlpOptions): OtlpExporter => {
   const url = validateOtlpEndpoint(options)
   const salt = randomBytes(32)
   const pending = new Set<Promise<void>>()
+  const counters = { delivered: 0, failed: 0, dropped: 0 }
   /** Keep relationships within this process without exporting account, device, source IDs or content hashes. */
   const id = (value: string, length = 32): string => createHmac('sha256', salt).update(value).digest('hex').slice(0, length)
   return {
+    statistics: (): ExporterStatistics => ({ enabled: true, pending: pending.size, ...counters }),
     /** Drop excess observations and use a bounded network timeout; no disk queue or implicit retry. */
     send: (task, runId): void => {
-      if (pending.size >= 8) return
+      if (pending.size >= 8) {
+        counters.dropped++
+        return
+      }
       const spans = buildRunSpans(task, runId, id)
       if (!spans.length) return
       const payload = { resourceSpans: [{ resource: { attributes: otlpAttributes({ 'service.name': 'twilight-desktop' }) }, scopeSpans: [{ scope: { name: 'twilight.pi', version: '1' }, spans }] }] }
@@ -89,9 +104,13 @@ const createOtlpExporter = (options: OtlpOptions): OtlpExporter => {
         redirect: 'error',
       })
         .then(async (response): Promise<void> => {
+          if (response.ok) counters.delivered++
+          else counters.failed++
           await response.body?.cancel()
         })
-        .catch((): void => undefined)
+        .catch((): void => {
+          counters.failed++
+        })
         .finally((): void => {
           pending.delete(job)
         })
@@ -110,3 +129,6 @@ const configuredExporter = (): OtlpExporter | undefined => {
   }
 }
 export const piExporter = configuredExporter()
+
+/** Snapshot exporter health without exposing endpoint configuration or span content. */
+export const piExporterStatistics = (): ExporterStatistics => piExporter?.statistics() ?? { enabled: false, pending: 0, delivered: 0, failed: 0, dropped: 0 }

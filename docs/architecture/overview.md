@@ -41,6 +41,7 @@ flowchart TB
 - **单向依赖**：`app → domains/storage/platform/profile`；`profile/storage/platform → kernel`；领域之间允许按业务调用，但禁止运行时循环。`kernel/contracts` 对领域只能 `import type`。
 - **IPC 边界是适配器**：`*-ipc.ts`、`*-preload.ts` 负责通道注册与 DTO 校验，可以调用 `app/privileged-actions/`；非适配器领域文件禁止反向引用 `app/`。
 - **生命周期显式化**：应用与 Profile 使用转移表状态机（`app/lifecycle/app-state-machine.ts`、`profile/profile-state-machine.ts`）；退出步骤由 `app/lifecycle/registry.ts` 按 order + dependencies 幂等执行。
+- **全工作区边界门禁**：`pnpm check:architecture` 扫描 desktop、renderer、shared、ui 四个源码根；跨 workspace 只允许 `@workspace/*` 公开 subpath exports，Renderer 仅 `app/clients/desktop-bridge.ts` 可访问 `window.harness`，Renderer/Shared/UI 禁止 Node/Electron 运行时导入，并检测全仓运行时循环。
 
 ## 目录
 
@@ -56,4 +57,4 @@ apps/desktop/src/
   platform/               # Electron/Node/平台适配器与 IPC 注册基础设施
 ```
 
-详见各模块文档与 [ADR-0001](../adr/0001-process-and-trust-boundaries.md)。
+详见各模块文档、[ADR-0001](../adr/0001-process-and-trust-boundaries.md) 与 [ADR-0011](../adr/0011-workspace-boundary-gate.md)。
