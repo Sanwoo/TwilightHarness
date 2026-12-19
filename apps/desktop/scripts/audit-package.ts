@@ -32,7 +32,7 @@ export const auditPackage = async (root: string): Promise<void> => {
     'renderer/index.html',
     'renderer/icon.png',
     'renderer/.vite/manifest.json',
-    'node_modules/@workspace/shared/dist/index.js',
+    'node_modules/@workspace/shared/dist/common/index.js',
     'node_modules/@vscode/ripgrep/package.json',
     'node_modules/papaparse/package.json',
     'node_modules/koffi/package.json',
