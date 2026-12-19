@@ -17,6 +17,7 @@
   "dependencies": {
     "@lexical/clipboard": "catalog:",
     "@lexical/react": "catalog:",
+    "@tanstack/react-query": "catalog:",
     "@workspace/shared": "workspace:*",
     "@workspace/ui": "workspace:*",
     "hast-util-to-jsx-runtime": "catalog:",
@@ -30,8 +31,7 @@
     "react-router": "catalog:",
     "remark-gfm": "catalog:",
     "remark-math": "catalog:",
-    "zustand": "catalog:",
-    "@tanstack/react-query": "catalog:"
+    "zustand": "catalog:"
   },
   "devDependencies": {
     "@babel/core": "catalog:",
@@ -42,13 +42,14 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
+    "@vitest/browser-playwright": "catalog:",
     "@workspace/eslint-config": "workspace:*",
     "@workspace/typescript-config": "workspace:*",
+    "axe-core": "catalog:",
     "babel-plugin-react-compiler": "catalog:",
+    "playwright": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
-    "vitest": "catalog:",
-    "@vitest/browser-playwright": "catalog:",
-    "playwright": "catalog:"
+    "vitest": "catalog:"
   }
 }

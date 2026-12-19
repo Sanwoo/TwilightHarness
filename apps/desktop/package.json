@@ -33,33 +33,34 @@
     "acorn-walk": "catalog:",
     "chokidar": "catalog:",
     "koffi": "catalog:",
+    "lru-cache": "catalog:",
+    "magic-string": "catalog:",
     "node-pty": "catalog:",
     "papaparse": "catalog:",
     "playwright-core": "catalog:",
     "sharp": "catalog:",
     "sherpa-onnx-node": "catalog:",
+    "split2": "catalog:",
     "typebox": "catalog:",
     "undici": "catalog:",
-    "yaml": "catalog:",
-    "lru-cache": "catalog:",
-    "magic-string": "catalog:",
-    "split2": "catalog:"
+    "yaml": "catalog:"
   },
   "devDependencies": {
     "@earendil-works/pi-schema": "catalog:",
+    "@electron-internal/extract-zip": "catalog:",
+    "@electron/asar": "catalog:",
     "@playwright/test": "catalog:",
     "@types/node": "catalog:",
     "@types/papaparse": "catalog:",
+    "@types/split2": "catalog:",
     "@workspace/eslint-config": "workspace:*",
     "@workspace/typescript-config": "workspace:*",
     "electron": "catalog:",
     "electron-builder": "catalog:",
     "esbuild": "catalog:",
-    "typescript": "catalog:",
     "execa": "catalog:",
-    "@types/split2": "catalog:",
-    "@electron/asar": "catalog:",
-    "@electron-internal/extract-zip": "catalog:",
-    "tar": "catalog:"
+    "fast-check": "catalog:",
+    "tar": "catalog:",
+    "typescript": "catalog:"
   }
 }
