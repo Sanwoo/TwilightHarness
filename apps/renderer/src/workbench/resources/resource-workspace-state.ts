@@ -35,6 +35,14 @@ export interface ResourceWorkspaceModel {
   toggleSplit: () => void
 }
 
+const toggleSplitLayout = (sessionKey: string, layout: ResourceSession['layout']): void => {
+  if (layout.split) changeResourceLayout(sessionKey, { split: false, primary: layout.active, secondary: layout.active === layout.primary ? layout.secondary : layout.primary })
+  else {
+    const other = layout.secondary ?? layout.tabs.map(resourceKey).find((key): boolean => key !== layout.active)!
+    changeResourceLayout(sessionKey, { primary: other, secondary: layout.active, split: true })
+  }
+}
+
 /** Derive mounted layout state and actions for one resource session under the current visibility state. */
 export const useResourceWorkspaceModel = (
   session: ResourceSession,
@@ -86,13 +94,7 @@ export const useResourceWorkspaceModel = (
   useLayoutEffect((): void => {
     if (visible) headingRef.current?.focus({ preventScroll: true })
   }, [visible])
-  const toggleSplit = (): void => {
-    if (layout.split) changeResourceLayout(sessionKey, { split: false, primary: layout.active, secondary: layout.active === layout.primary ? layout.secondary : layout.primary })
-    else {
-      const other = layout.secondary ?? layout.tabs.map(resourceKey).find((key): boolean => key !== layout.active)!
-      changeResourceLayout(sessionKey, { primary: other, secondary: layout.active, split: true })
-    }
-  }
+  const toggleSplit = (): void => toggleSplitLayout(sessionKey, layout)
   return {
     model: { scope, sessionKey, layout, ready, saved, error, readingVisible, visible, compact, split, catalog, catalogByKey, mountedBodies, recordScroll, close, hide, toggleSplit },
     groupRef,

@@ -100,6 +100,24 @@ const useForgeWatch = ({
   }, [target, visible, access, publishView, setView, setReadError])
 }
 
+const forgeActionRequest = (
+  target: ForgeScope,
+  binding: ForgeView['binding'] | undefined,
+  snapshot: ForgeView['snapshot'] | undefined,
+  action: 'ready' | 'merge',
+  method: ForgeMethod,
+): ForgeAction | null => {
+  if (!binding?.ref || !snapshot) return null
+  return {
+    ...target,
+    bindingId: binding.id,
+    requestId: crypto.randomUUID(),
+    action,
+    headSha: snapshot.headSha,
+    ...(action === 'merge' ? { method: snapshot.methods.includes(method) ? method : snapshot.methods[0] } : {}),
+  }
+}
+
 /** Retire retained PR content and pending actions together when their authority changes. */
 export const useForgePanelModel = (scope: ResourceScope, visible: boolean, access: string): ForgePanelModel => {
   const target = useMemo(
@@ -132,15 +150,8 @@ export const useForgePanelModel = (scope: ResourceScope, visible: boolean, acces
       setReference('')
     })
   const requestAction = (action: 'ready' | 'merge'): void => {
-    if (!binding?.ref || !snapshot) return
-    setConfirm({
-      ...target,
-      bindingId: binding.id,
-      requestId: crypto.randomUUID(),
-      action,
-      headSha: snapshot.headSha,
-      ...(action === 'merge' ? { method: snapshot.methods.includes(method) ? method : snapshot.methods[0] } : {}),
-    })
+    const request = forgeActionRequest(target, binding, snapshot, action, method)
+    if (request) setConfirm(request)
   }
   return {
     target,

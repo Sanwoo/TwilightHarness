@@ -20,6 +20,17 @@ const TurnChangesError = ({ message, onRetry }: { message: string; onRetry: () =
   </div>
 )
 
+const turnChangesScope = (
+  scopeId: string,
+  generation: string,
+  projectId: string,
+  taskId: string,
+  conversationId: string | undefined,
+  childId: string | undefined,
+  sessionId: string | undefined,
+  turnId: string | undefined,
+): ResourceScope | null => (conversationId && !childId && sessionId && turnId ? { scopeId, generation, projectId, taskId, conversationId } : null)
+
 /** The answer slot resolves only the durable index; it never stores Host comparisons in Renderer persistence. */
 export const TurnWorkspaceChanges = ({
   scope,
@@ -39,16 +50,7 @@ export const TurnWorkspaceChanges = ({
   const sessionId = index?.sessionId
   const turnId = index?.turnId
   const openingScope = useMemo(
-    (): ResourceScope | null =>
-      conversationId && !childId && sessionId && turnId
-        ? {
-            scopeId: scope.scopeId,
-            generation: scope.generation,
-            projectId,
-            taskId,
-            conversationId,
-          }
-        : null,
+    (): ResourceScope | null => turnChangesScope(scope.scopeId, scope.generation, projectId, taskId, conversationId, childId, sessionId, turnId),
     [scope.scopeId, scope.generation, projectId, taskId, conversationId, childId, sessionId, turnId],
   )
   const access = useResourceAccess(projectId)

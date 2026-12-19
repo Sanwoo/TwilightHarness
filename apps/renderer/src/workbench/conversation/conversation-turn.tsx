@@ -27,6 +27,28 @@ const Reply = memo(({ entry, pending, turn, forkable }: { entry: ConversationEnt
   </section>
 ))
 
+type TaskStreamState = ReturnType<typeof useTaskStream>['stream']
+
+const turnReplyRows = (messages: ConversationEntry[], stream: TaskStreamState) => {
+  const rows = messages.filter((message): boolean => message.role === 'assistant')
+  const saved = new Set(rows.map((message): string => message.id))
+  const previews = [...(stream?.previous ?? []), ...(stream ? [stream] : [])].filter((message): boolean => !!message.text && !saved.has(message.committedId ?? message.id ?? ''))
+  return [
+    ...rows.map((entry) => ({ entry, pending: false })),
+    ...previews.map((message) => ({
+      pending: !message.interrupted,
+      entry: {
+        id: message.id ?? message.committedId ?? message.requestId,
+        role: 'assistant' as const,
+        text: message.text,
+        at: 0,
+        truncated: message.truncated,
+        ...(message.interrupted !== undefined ? { interrupted: message.interrupted } : {}),
+      },
+    })),
+  ]
+}
+
 /** Only this active response list subscribes to token updates; historical turns never subscribe. */
 const TurnReplies = ({
   messages,
@@ -60,23 +82,7 @@ const TurnReplies = ({
     child: history?.child,
     conversationId: history?.conversationId,
   })
-  const rows = messages.filter((message): boolean => message.role === 'assistant')
-  const saved = new Set(rows.map((message): string => message.id))
-  const previews = [...(stream?.previous ?? []), ...(stream ? [stream] : [])].filter((message): boolean => !!message.text && !saved.has(message.committedId ?? message.id ?? ''))
-  const combined = [
-    ...rows.map((entry) => ({ entry, pending: false })),
-    ...previews.map((message) => ({
-      pending: !message.interrupted,
-      entry: {
-        id: message.id ?? message.committedId ?? message.requestId,
-        role: 'assistant' as const,
-        text: message.text,
-        at: 0,
-        truncated: message.truncated,
-        ...(message.interrupted !== undefined ? { interrupted: message.interrupted } : {}),
-      },
-    })),
-  ]
+  const combined = turnReplyRows(messages, stream)
   return (
     <>
       {failed ? (

@@ -7,6 +7,49 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type R
 import { axis, columnName, visibleAxis, type Axis, type Sheet } from './spreadsheet-geometry'
 import { buildDisplayedCells, buildMergeIndex, groupRenderedRows, handleGridKeyDown, type MergeAnchor, type MergeIndex } from './spreadsheet-sheet-model.ts'
 
+interface SheetViewport {
+  top: number
+  left: number
+  height: number
+  width: number
+}
+
+const frozenExtent = (base: number, axes: Axis[], freeze: number): number => base + axes.filter((item) => item.index < freeze).reduce((sum, item) => sum + item.size, 0)
+
+const projectSheet = (
+  sheet: Sheet,
+  rows: Axis[],
+  columns: Axis[],
+  cells: Map<string, Sheet['cells'][number]>,
+  merged: MergeIndex,
+  requested: { row: number; column: number },
+  viewport: SheetViewport,
+) => {
+  const visibleRows = visibleAxis(rows, sheet.freeze.rows, viewport.top, viewport.height)
+  const visibleColumns = visibleAxis(columns, sheet.freeze.columns, viewport.left, viewport.width)
+  const selected = merged.covered(requested.row, requested.column) ?? requested
+  const active = cells.get(`${selected.row}:${selected.column}`)
+  const address = `${columnName(selected.column)}${selected.row + 1}`
+  const displayed = buildDisplayedCells(merged, visibleRows, visibleColumns)
+  const activeMerge = merged.anchors.get(`${selected.row}:${selected.column}`)
+  const activeRow = activeMerge?.row ?? rows.find((row) => row.index === selected.row)
+  const activeColumn = activeMerge?.column ?? columns.find((column) => column.index === selected.column)
+  if (activeRow && activeColumn) displayed.set(`${selected.row}:${selected.column}`, { row: activeRow, column: activeColumn })
+  return {
+    visibleRows,
+    visibleColumns,
+    selected,
+    active,
+    address,
+    activeMerge,
+    activeRow,
+    activeColumn,
+    renderedRows: groupRenderedRows(displayed, merged),
+    frozenHeight: frozenExtent(28, rows, sheet.freeze.rows),
+    frozenWidth: frozenExtent(48, columns, sheet.freeze.columns),
+  }
+}
+
 /** Derived projection and handlers consumed by the read-only sheet grid. */
 export interface SpreadsheetSheetModel {
   gridId: string
@@ -37,7 +80,7 @@ export const useSpreadsheetSheet = (sheet: Sheet): { model: SpreadsheetSheetMode
   const gridId = useId()
   const scrollRef = useRef<HTMLDivElement>(null)
   const scrollFrame = useRef<number | undefined>(undefined)
-  const [viewport, setViewport] = useState({ top: 0, left: 0, height: 560, width: 800 })
+  const [viewport, setViewport] = useState<SheetViewport>({ top: 0, left: 0, height: 560, width: 800 })
   const rows = useMemo(() => axis(sheet.rows, 28), [sheet.rows])
   const columns = useMemo(() => axis(sheet.columns, 48), [sheet.columns])
   const [requested, setSelected] = useState({ row: rows[0]?.index ?? 0, column: columns[0]?.index ?? 0 })
@@ -52,19 +95,7 @@ export const useSpreadsheetSheet = (sheet: Sheet): { model: SpreadsheetSheetMode
       if (scrollFrame.current !== undefined) cancelAnimationFrame(scrollFrame.current)
     }
   }, [])
-  const visibleRows = visibleAxis(rows, sheet.freeze.rows, viewport.top, viewport.height)
-  const visibleColumns = visibleAxis(columns, sheet.freeze.columns, viewport.left, viewport.width)
-  const selected = merged.covered(requested.row, requested.column) ?? requested
-  const active = cells.get(`${selected.row}:${selected.column}`)
-  const address = `${columnName(selected.column)}${selected.row + 1}`
-  const displayed = buildDisplayedCells(merged, visibleRows, visibleColumns)
-  const activeMerge = merged.anchors.get(`${selected.row}:${selected.column}`)
-  const activeRow = activeMerge?.row ?? rows.find((row) => row.index === selected.row)
-  const activeColumn = activeMerge?.column ?? columns.find((column) => column.index === selected.column)
-  if (activeRow && activeColumn) displayed.set(`${selected.row}:${selected.column}`, { row: activeRow, column: activeColumn })
-  const renderedRows = groupRenderedRows(displayed, merged)
-  const frozenHeight = 28 + rows.filter((row) => row.index < sheet.freeze.rows).reduce((sum, row) => sum + row.size, 0)
-  const frozenWidth = 48 + columns.filter((column) => column.index < sheet.freeze.columns).reduce((sum, column) => sum + column.size, 0)
+  const projection = projectSheet(sheet, rows, columns, cells, merged, requested, viewport)
   const onScroll = (): void => {
     if (scrollFrame.current !== undefined) return
     scrollFrame.current = requestAnimationFrame((): void => {
@@ -73,35 +104,25 @@ export const useSpreadsheetSheet = (sheet: Sheet): { model: SpreadsheetSheetMode
       setViewport((current) => (current.top === container.scrollTop && current.left === container.scrollLeft ? current : { ...current, top: container.scrollTop, left: container.scrollLeft }))
     })
   }
-  const focusGrid = (): void => {
-    scrollRef.current?.focus()
-  }
+  const focusGrid = (): void => scrollRef.current?.focus()
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void =>
-    handleGridKeyDown({ event, activeMerge, selected, rows, columns, activeRow, activeColumn, merged, sheet, scroll: scrollRef, frozenHeight, frozenWidth, setSelected })
-  return {
-    model: {
-      gridId,
-      viewport,
+    handleGridKeyDown({
+      event,
+      activeMerge: projection.activeMerge,
+      selected: projection.selected,
       rows,
       columns,
-      cells,
+      activeRow: projection.activeRow,
+      activeColumn: projection.activeColumn,
       merged,
-      selected,
+      sheet,
+      scroll: scrollRef,
+      frozenHeight: projection.frozenHeight,
+      frozenWidth: projection.frozenWidth,
       setSelected,
-      focusGrid,
-      active,
-      address,
-      visibleRows,
-      visibleColumns,
-      activeMerge,
-      activeRow,
-      activeColumn,
-      renderedRows,
-      frozenHeight,
-      frozenWidth,
-      onScroll,
-      onKeyDown,
-    },
+    })
+  return {
+    model: { gridId, viewport, rows, columns, cells, merged, ...projection, setSelected, focusGrid, onScroll, onKeyDown },
     scrollRef,
   }
 }
