@@ -2,19 +2,20 @@ import { act, useRef, type ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import type { ConversationTurnDisplay, DesktopBridge, ForgeView, LocalSnapshot, McpSettings, NativeSessionView, SessionEntry, SubagentDirectory } from '@workspace/shared'
+import type { ConversationTurnDisplay, SubagentDirectory } from '@workspace/shared/resources'
+import { type DesktopBridge, type LocalSnapshot, defaultPreferences } from '@workspace/shared/shell'
+import type { ForgeView, McpSettings, NativeSessionView } from '@workspace/shared/capabilities'
+import { type SessionEntry, chatDocument, chatText } from '@workspace/shared/sessions'
 import { SidebarProvider } from '@workspace/ui/components/sidebar'
 import { mountBrowserTest, settleBrowserTest, workbenchSnapshot } from './fixture.tsx'
 import { refreshLocalView, useLocalView } from '../../src/app/local-state.ts'
 import { useWorkbench } from '../../src/workbench/workbench-state.ts'
 import { useWorkspaceShell } from '../../src/workbench/workspace-shell.ts'
-import { defaultPreferences } from '@workspace/shared/shell'
 import { ProjectDialog } from '../../src/app/project-dialog.tsx'
 import { useQuitPreparation } from '../../src/app/quit-preparation.ts'
 import { refreshProfile, useProfileView } from '../../src/app/profile-state.ts'
 import { useSessionObserver } from '../../src/workbench/sessions/session-observer.ts'
 import { HomePage } from '../../src/workbench/workbench-page.tsx'
-import { chatDocument, chatText } from '@workspace/shared/sessions'
 import { ConversationComposer } from '../../src/workbench/conversation/conversation-composer.tsx'
 import { useTaskSubmission } from '../../src/workbench/execution/use-task-submission.ts'
 import type { TaskViewRow } from '@workspace/shared/tasks'
@@ -70,16 +71,23 @@ const session: SessionEntry = {
 }
 const turn: ConversationTurnDisplay = { id: 'turn', taskId: scope.taskId, taskVersion: 1, attempt: 1, revision: 1, order: 0, phase: 'completed', elapsedMs: 0, toolCount: 0, completedTools: 0 }
 const snapshot = () => ({ ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent' as const, entries: [session] } })
+const flush = async (milliseconds = 350): Promise<void> => {
+  await act(async () => {
+    await new Promise<void>((resolve) => setTimeout(resolve, milliseconds))
+  })
+}
 const click = async (name: string): Promise<void> => {
   await act(async () => {
     await page.getByRole('button', { name, exact: true }).click()
   })
+  await flush()
 }
 const choose = async (label: string, value: string): Promise<void> => {
   await act(async () => {
     await page.getByRole('combobox', { name: label, exact: true }).click()
     await page.getByRole('option', { name: value, exact: true }).click()
   })
+  await flush()
   await expect
     .poll(async () => {
       await settleBrowserTest()
@@ -482,10 +490,12 @@ test('goal and externally opened file dialogs restore the actual keyboard opener
     await act(async () => {
       await userEvent.keyboard('{Enter}')
     })
+    await flush()
     await expect.element(page.getByRole('dialog')).toBeVisible()
     await act(async () => {
       await userEvent.keyboard('{Escape}')
     })
+    await flush()
     await expect.poll(() => document.activeElement).toBe(goal)
     const reference = { kind: 'file' as const, id: 'file', label: 'note.txt', version: 1, hash: 'a'.repeat(64) }
     const render = (open: boolean): void =>
@@ -501,6 +511,7 @@ test('goal and externally opened file dialogs restore the actual keyboard opener
     await act(async () => {
       await userEvent.keyboard('{Escape}')
     })
+    await flush()
     await expect.poll(() => document.activeElement).toBe(trigger)
   } finally {
     await fixture.dispose()
@@ -524,6 +535,7 @@ test('nested schedule cancellation and Escape return focus through both dialog l
     await act(async () => {
       await userEvent.keyboard('{Enter}')
     })
+    await flush()
     await expect.element(page.getByRole('button', { name: '新建日程' })).toBeVisible()
     const nestedOpener = document.querySelector<HTMLButtonElement>('[role="dialog"] button')!
     await click('新建日程')
@@ -534,10 +546,12 @@ test('nested schedule cancellation and Escape return focus through both dialog l
     await act(async () => {
       await userEvent.keyboard('{Escape}')
     })
+    await flush()
     await expect.poll(() => document.activeElement).toBe(nestedOpener)
     await act(async () => {
       await userEvent.keyboard('{Escape}')
     })
+    await flush()
     await expect.poll(() => document.activeElement).toBe(opener)
     await click('从此轮创建分支')
     const branchOpener = fixture.container.querySelectorAll<HTMLButtonElement>('button')[1]!
@@ -772,7 +786,7 @@ test('quit preparation makes a portalled form inert until cancellation', async (
     await settleBrowserTest(() => request({ phase: 'cancel', requestId: 'form' }))
     expect(dialog.closest('[inert]')).toBeNull()
   } finally {
-    useWorkspaceShell.setState({ projectOpen: false })
+    await settleBrowserTest(() => useWorkspaceShell.setState({ projectOpen: false }))
     await fixture.dispose()
   }
 })
@@ -874,19 +888,26 @@ test('session search follows the range for titles and sends the same range to th
     await act(async () => {
       await page.getByRole('textbox', { name: '搜索会话' }).fill('已完成')
     })
+    await flush()
     await expect.poll(() => ranges.at(-1)).toBe('active')
     expect(fixture.container.querySelectorAll('[data-session-id]')).toHaveLength(1)
     await choose('会话范围', '全部')
+    await flush()
     await expect.poll(() => ranges.at(-1)).toBe('all')
     expect(fixture.container.querySelectorAll('[data-session-id]')).toHaveLength(2)
     await choose('会话范围', '已归档')
+    await flush()
     await expect.poll(() => ranges.at(-1)).toBe('archived')
     expect(fixture.container.querySelector('[data-session-id]')?.getAttribute('data-session-id')).toBe('archived')
     await act(async () => {
       await page.getByRole('textbox', { name: '搜索会话' }).fill('无匹配')
     })
+    await flush()
     expect(fixture.container.textContent).not.toContain('没有匹配的会话')
-    reply.resolve({ ...scope, query: '无匹配', results: [], hasMore: false, unavailable: 0 })
+    await act(async () => {
+      reply.resolve({ ...scope, query: '无匹配', results: [], hasMore: false, unavailable: 0 })
+    })
+    await settleBrowserTest()
     await expect.element(page.getByText('没有匹配的会话')).toBeVisible()
   } finally {
     await fixture.dispose()

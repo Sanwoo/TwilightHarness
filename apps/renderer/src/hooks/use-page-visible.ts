@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { desktopClient, getDesktopBridge } from '../app/clients/app.ts'
 
 let hostVisible = true
 let visibilityOff: (() => void) | undefined
@@ -9,7 +10,7 @@ const publishVisibility = (): void => visibilityListeners.forEach((listener) => 
 const visibility = (notify: () => void): (() => void) => {
   if (!visibilityListeners.size) document.addEventListener('visibilitychange', publishVisibility)
   visibilityListeners.add(notify)
-  if (!visibilityOff && window.harness) {
+  if (!visibilityOff && getDesktopBridge()) {
     const epoch = ++visibilityEpoch
     let updated = false
     const accept = (visible: boolean): void => {
@@ -17,11 +18,11 @@ const visibility = (notify: () => void): (() => void) => {
       hostVisible = visible
       publishVisibility()
     }
-    visibilityOff = window.harness.onWindowVisibility((visible) => {
+    visibilityOff = desktopClient.onWindowVisibility((visible) => {
       updated = true
       accept(visible)
     })
-    void window.harness.getWindowVisible().then(
+    void desktopClient.getWindowVisible().then(
       (visible) => {
         if (epoch === visibilityEpoch && !updated) accept(visible)
       },

@@ -1,7 +1,8 @@
-import type { ProcessRead } from '@workspace/shared'
+import type { ProcessRead } from '@workspace/shared/capabilities'
 import { useRef, useState, type ReactElement } from 'react'
 import { useVisiblePolling } from '../../hooks/use-visible-polling.ts'
 import { useReadingVisible } from '../../hooks/reading-visibility.ts'
+import { desktopClient } from '../../app/clients/resources.ts'
 
 /** Poll only expanded, running Shell calls; keep a bounded local view of the main-owned tail. */
 const ProcessOutput = ({ input }: { input: Omit<ProcessRead, 'cursor'> }): ReactElement => {
@@ -12,7 +13,7 @@ const ProcessOutput = ({ input }: { input: Omit<ProcessRead, 'cursor'> }): React
   useVisiblePolling(
     JSON.stringify([scopeId, generation, projectId, taskId, taskVersion, toolId]),
     400,
-    () => window.harness!.getProcessOutput({ scopeId, generation, projectId, taskId, taskVersion, toolId, cursor: cursor.current }),
+    () => desktopClient.getProcessOutput({ scopeId, generation, projectId, taskId, taskVersion, toolId, cursor: cursor.current }),
     (output) => {
       if (!output) {
         cursor.current = 0

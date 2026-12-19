@@ -1,4 +1,4 @@
-import type { SubagentDirectoryRequest, WorkbenchSnapshot } from '@workspace/shared'
+import type { SubagentDirectoryRequest, WorkbenchSnapshot } from '@workspace/shared/resources'
 
 /** Invalidate only for this parent's committed facts, current control conditions, and profile authority. */
 export const subagentDirectoryKey = (input: SubagentDirectoryRequest, snapshot: WorkbenchSnapshot | null): string => {

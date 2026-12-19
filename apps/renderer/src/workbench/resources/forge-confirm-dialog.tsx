@@ -1,4 +1,5 @@
 import { forgeReferenceUrl, type ForgeAction, type ForgeView } from '@workspace/shared/capabilities'
+
 import { Button } from '@workspace/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@workspace/ui/components/dialog'
 import type { ReactElement } from 'react'
@@ -15,8 +16,8 @@ export const ForgeConfirmDialog = ({
   onConfirm,
 }: {
   confirm: ForgeAction | null
-  binding?: ForgeView['binding']
-  snapshot?: ForgeView['snapshot']
+  binding?: ForgeView['binding'] | undefined
+  snapshot?: ForgeView['snapshot'] | undefined
   busy: boolean
   onClose: () => void
   onConfirm: (input: ForgeAction) => void

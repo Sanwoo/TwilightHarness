@@ -6,7 +6,7 @@ export class SpeechRecording {
   private stream?: MediaStream
   private context?: AudioContext
   private processor?: AudioWorkletNode
-  private finishing?: { resolve: () => void; reject: (error: Error) => void }
+  private finishing?: { resolve: () => void; reject: (error: Error) => void } | undefined
   private failure?: Error
   private source?: MediaStreamAudioSourceNode
   private gain?: GainNode

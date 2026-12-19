@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
-import type { LocalSnapshot, PluginCatalog, PluginRecord } from '@workspace/shared'
+import type { LocalSnapshot } from '@workspace/shared/shell'
+import type { PluginCatalog, PluginRecord } from '@workspace/shared/capabilities'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { PluginProvider, PluginSettings } from '../../src/plugins/plugin-runtime.tsx'
 import { loadPluginClient } from '../../src/plugins/plugin-client-module.ts'

@@ -1,5 +1,5 @@
-import type { LocalProject, WorkbenchSnapshot } from '@workspace/shared'
-import { projectFileAccessFields } from '@workspace/shared/shell'
+import { type LocalProject, projectFileAccessFields } from '@workspace/shared/shell'
+import type { WorkbenchSnapshot } from '@workspace/shared/resources'
 
 /** Identify changes to one project's readable files and grants, excluding unrelated project settings. */
 export const projectResourceKey = (project: LocalProject | undefined): string => JSON.stringify(projectFileAccessFields(project))

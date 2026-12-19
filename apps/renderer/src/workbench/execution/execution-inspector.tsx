@@ -1,6 +1,7 @@
-import { lazyContent } from '../../app/content-boundary.tsx'
+import { lazyContent } from '../../app/lazy-content.tsx'
 import { useRef, type ReactElement } from 'react'
-import type { LocalScopeInput, TaskViewRow } from '@workspace/shared'
+import type { LocalScopeInput } from '@workspace/shared/shell'
+import type { TaskViewRow } from '@workspace/shared/tasks'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@workspace/ui/components/dialog'
 
 const ExecutionInspectorContent = lazyContent(async () => ({ default: (await import('./execution-inspector-content.tsx')).ExecutionInspectorContent }), '执行详情')

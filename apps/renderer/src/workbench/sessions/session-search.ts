@@ -1,4 +1,5 @@
-import type { LocalScopeInput, SessionSearchRequest, SessionSearchResult } from '@workspace/shared'
+import type { LocalScopeInput } from '@workspace/shared/shell'
+import type { SessionSearchRequest, SessionSearchResult } from '@workspace/shared/sessions'
 
 export interface SearchView {
   query: string
@@ -33,7 +34,7 @@ export const createSessionSearchController = (
       if (!query) return
       const next = async (): Promise<void> => {
         try {
-          const result = await read({ ...scope, query, range })
+          const result = await read({ ...scope, query, ...(range !== undefined ? { range } : {}) })
           if (current !== epoch) return
           if (result.scopeId !== scope.scopeId || result.generation !== scope.generation || result.query !== query) throw new Error('Search identity changed')
           publish({ ...state, results: result.results, unavailable: result.unavailable, limited: result.hasMore, busy: false })

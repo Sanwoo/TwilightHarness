@@ -1,15 +1,16 @@
 import { act, type ReactElement } from 'react'
 import { expect, test, vi } from 'vitest'
 import { page } from 'vitest/browser'
-import type { TeamAction, TeamView, TaskConversationView } from '@workspace/shared'
+import type { TeamAction, TeamView } from '@workspace/shared/tasks'
+import type { TaskConversationView, ConversationContent } from '@workspace/shared/resources'
 import { mountBrowserTest, settleBrowserTest } from './fixture.tsx'
 import { AgentTeam } from '../../src/workbench/execution/agent-team.tsx'
 import { ReadingVisibility } from '../../src/hooks/reading-visibility.ts'
 import { useConversationHistory } from '../../src/workbench/conversation/use-conversation-history.ts'
-import { ContentBoundary, lazyContent } from '../../src/app/content-boundary.tsx'
+import { ContentBoundary } from '../../src/app/content-boundary.tsx'
+import { lazyContent } from '../../src/app/lazy-content.tsx'
 import { ConversationMessage } from '../../src/workbench/conversation/conversation-message.tsx'
 import { HistoryRequestContext } from '../../src/workbench/conversation/conversation-history-context.ts'
-import type { ConversationContent } from '@workspace/shared'
 import '../../src/styles/globals.css'
 
 const scope = { scopeId: 'lifecycle', generation: 'one', projectId: 'project', conversationId: 'conversation', taskId: 'task' }
@@ -34,7 +35,8 @@ test('team task revisions retain editor identity and require explicit conflict r
     actOnTeam: async ({ action }) => {
       actions.push(action)
       if (action.kind === 'update' && action.action === 'edit') team = { ...team, revision: 3, tasks: [{ ...team.tasks[0]!, revision: 3, subject: action.subject!, description: action.description! }] }
-      return { teamId: team.id, revision: team.revision, message: '已保存', task: team.tasks[0] }
+      const task = team.tasks[0]
+      return { teamId: team.id, revision: team.revision, message: '已保存', ...(task ? { task } : {}) }
     },
   })
   try {

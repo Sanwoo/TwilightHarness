@@ -1,7 +1,6 @@
 import type { ReactElement } from 'react'
 import { Check, ChevronDown, Circle, CircleDot } from 'lucide-react'
-import type { TodoItem } from '@workspace/shared'
-import { todoResult } from '@workspace/shared/tasks'
+import { type TodoItem, todoResult } from '@workspace/shared/tasks'
 import { Button } from '@workspace/ui/components/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@workspace/ui/components/collapsible'
 

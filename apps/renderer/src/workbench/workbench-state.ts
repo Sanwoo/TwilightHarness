@@ -3,7 +3,9 @@ import { replaceEqualDeep } from '@tanstack/react-query'
 import { resourceCatalogRevisions } from './resources/resource-projection.ts'
 import { clearStructuredDrafts } from './conversation/editor/structured-drafts.ts'
 import { create } from 'zustand'
-import type { WorkbenchSnapshot, WorkbenchDetails, WorkbenchSelection, LocalScopeInput } from '@workspace/shared'
+import type { WorkbenchSnapshot, WorkbenchDetails, WorkbenchSelection } from '@workspace/shared/resources'
+import type { LocalScopeInput } from '@workspace/shared/shell'
+import { desktopClient } from '../app/clients/sessions.ts'
 
 interface WorkbenchView {
   scope: string
@@ -69,74 +71,99 @@ export const resolveWorkbenchSelection = (snapshot: WorkbenchSnapshot | null, { 
 /** Compare only immutable query identities, never a previous profile's response. */
 const sameSelection = (a: WorkbenchSelection | null, b: WorkbenchSelection | null): boolean =>
   a?.scopeId === b?.scopeId && a?.generation === b?.generation && a?.projectId === b?.projectId && a?.taskId === b?.taskId
+interface DetailTarget {
+  snapshot: WorkbenchSnapshot
+  selected: WorkbenchSelection
+  key: string
+  access: string
+  accessChanged: boolean
+}
+
+/** Discard responses belonging to a replaced profile or an invalidated read. */
+const isCurrentBatch = (pending: RefreshBatch): boolean => pending.epoch === epoch && flight === pending
+
+const publishSnapshot = (pending: RefreshBatch, received: WorkbenchSnapshot): DetailTarget | null => {
+  const previous = useWorkbench.getState()
+  const snapshot = replaceEqualDeep(previous.snapshot, received)!
+  for (const task of snapshot.localTasks) {
+    const before = taskSequences.get(task.taskId)
+    taskSequences.set(task.taskId, { sequence: Math.max(task.sequence, before?.sequence ?? 0), revision: Math.max(task.revision, before?.revision ?? 0) })
+  }
+  const catalogRevisions =
+    previous.snapshot && previous.snapshot.localTasks === snapshot.localTasks && previous.snapshot.control?.tasks === snapshot.control?.tasks
+      ? previous.catalogRevisions
+      : resourceCatalogRevisions(snapshot)
+  useWorkbench.setState({
+    snapshot,
+    error: null,
+    accessKey: JSON.stringify(snapshot.projectAccess),
+    catalogRevisions: replaceEqualDeep(previous.catalogRevisions, catalogRevisions),
+    titles:
+      previous.snapshot?.sessions.entries === snapshot.sessions.entries
+        ? previous.titles
+        : replaceEqualDeep(previous.titles, Object.fromEntries(snapshot.sessions.entries.map((entry) => [entry.taskId, entry.title]))),
+  })
+  const selected = resolveWorkbenchSelection(snapshot, useWorkbench.getState())
+  if (!selected) {
+    detailKey = ''
+    useWorkbench.setState({ details: null })
+    return null
+  }
+  const task = snapshot.localTasks.find((row): boolean => row.taskId === selected.taskId)
+  const conversationRevision = snapshot.control?.tasks.find((row) => row.task.task_id === selected.taskId)?.task.conversation?.revision
+  const key = JSON.stringify([pending.key, selected.projectId, selected.taskId, snapshot.projectAccess[selected.projectId], task?.version, task?.revision, conversationRevision])
+  const access = snapshot.projectAccess[selected.projectId] ?? ''
+  return { snapshot, selected, key, access, accessChanged: access !== detailAccess }
+}
+
+const loadSelectedDetails = async (pending: RefreshBatch, target: DetailTarget): Promise<void> => {
+  const { snapshot, selected, key, access } = target
+  if (!sameSelection(selected, useWorkbench.getState().details)) useWorkbench.setState({ details: null })
+  if (!pending.reloadDetails && key === detailKey) return
+  const details = await desktopClient.getWorkbenchDetails(selected)
+  if (!isCurrentBatch(pending) || !sameSelection(selected, resolveWorkbenchSelection(snapshot, useWorkbench.getState()))) return
+  if (!sameSelection(selected, details)) throw new Error('Workspace response changed')
+  detailKey = key
+  detailAccess = access
+  useWorkbench.setState({ details: replaceEqualDeep(useWorkbench.getState().details, details) })
+}
+
+const markBatchFailure = (accessChanged: boolean): void => {
+  // Keep active edits mounted during successful revalidation; failed authority changes discard stale detail.
+  if (accessChanged) useWorkbench.setState({ details: null })
+  useWorkbench.setState((state: WorkbenchView): Pick<WorkbenchView, 'snapshot' | 'error'> => ({
+    snapshot: state.snapshot ? { ...state.snapshot, connected: false } : null,
+    error: '连接未确认。已显示的内容保留，请重试；执行状态以原电脑确认结果为准。',
+  }))
+}
+
+const finishBatch = (pending: RefreshBatch): void => {
+  if (isCurrentBatch(pending)) {
+    flight = pending.next
+    if (flight) void readBatch(flight)
+    else useWorkbench.setState({ busy: false })
+  }
+  pending.finish()
+}
+
 /** Publish one authenticated snapshot and start, without awaiting, the next coalesced batch. */
 const readBatch = async (pending: RefreshBatch): Promise<void> => {
-  /** Discard responses belonging to a replaced profile or an invalidated read. */
-  const current = (): boolean => pending.epoch === epoch && flight === pending
   let accessChanged = false
   try {
-    const received = await window.harness!.getWorkbenchSnapshot({
+    const received = await desktopClient.getWorkbenchSnapshot({
       ...pending.scope,
       ...(useWorkbench.getState().projectId ? { projectId: useWorkbench.getState().projectId } : {}),
       ...(useWorkbench.getState().taskId ? { taskId: useWorkbench.getState().taskId } : {}),
     })
-    if (!current()) return
-    const previous = useWorkbench.getState()
-    const snapshot = replaceEqualDeep(previous.snapshot, received)!
-    for (const task of snapshot.localTasks) {
-      const previous = taskSequences.get(task.taskId)
-      taskSequences.set(task.taskId, { sequence: Math.max(task.sequence, previous?.sequence ?? 0), revision: Math.max(task.revision, previous?.revision ?? 0) })
-    }
-    const catalogRevisions =
-      previous.snapshot && previous.snapshot.localTasks === snapshot.localTasks && previous.snapshot.control?.tasks === snapshot.control?.tasks
-        ? previous.catalogRevisions
-        : resourceCatalogRevisions(snapshot)
-    useWorkbench.setState({
-      snapshot,
-      error: null,
-      accessKey: JSON.stringify(snapshot.projectAccess),
-      catalogRevisions: replaceEqualDeep(previous.catalogRevisions, catalogRevisions),
-      titles:
-        previous.snapshot?.sessions.entries === snapshot.sessions.entries
-          ? previous.titles
-          : replaceEqualDeep(previous.titles, Object.fromEntries(snapshot.sessions.entries.map((entry) => [entry.taskId, entry.title]))),
-    })
-    const selected = resolveWorkbenchSelection(snapshot, useWorkbench.getState())
-    if (!selected) {
-      detailKey = ''
-      useWorkbench.setState({ details: null })
-      return
-    }
-    const task = snapshot.localTasks.find((row): boolean => row.taskId === selected.taskId)
-    const conversationRevision = snapshot.control?.tasks.find((row) => row.task.task_id === selected.taskId)?.task.conversation?.revision
-    const key = JSON.stringify([pending.key, selected.projectId, selected.taskId, snapshot.projectAccess[selected.projectId], task?.version, task?.revision, conversationRevision])
-    const access = snapshot.projectAccess[selected.projectId] ?? ''
-    accessChanged = access !== detailAccess
-    if (!sameSelection(selected, useWorkbench.getState().details)) useWorkbench.setState({ details: null })
-    if (pending.reloadDetails || key !== detailKey) {
-      const details = await window.harness!.getWorkbenchDetails(selected)
-      if (!current() || !sameSelection(selected, resolveWorkbenchSelection(snapshot, useWorkbench.getState()))) return
-      if (!sameSelection(selected, details)) throw new Error('Workspace response changed')
-      detailKey = key
-      detailAccess = access
-      useWorkbench.setState({ details: replaceEqualDeep(useWorkbench.getState().details, details) })
-    }
+    if (!isCurrentBatch(pending)) return
+    const target = publishSnapshot(pending, received)
+    if (!target) return
+    accessChanged = target.accessChanged
+    await loadSelectedDetails(pending, target)
   } catch {
-    if (current()) {
-      // Keep active edits mounted during successful revalidation; failed authority changes discard stale detail.
-      if (accessChanged) useWorkbench.setState({ details: null })
-      useWorkbench.setState((state: WorkbenchView): Pick<WorkbenchView, 'snapshot' | 'error'> => ({
-        snapshot: state.snapshot ? { ...state.snapshot, connected: false } : null,
-        error: '连接未确认。已显示的内容保留，请重试；执行状态以原电脑确认结果为准。',
-      }))
-    }
+    if (isCurrentBatch(pending)) markBatchFailure(accessChanged)
   } finally {
-    if (current()) {
-      flight = pending.next
-      if (flight) void readBatch(flight)
-      else useWorkbench.setState({ busy: false })
-    }
-    pending.finish()
+    finishBatch(pending)
   }
 }
 /** Coalesce new hints into the next read; polling reuses the active read without extending the queue. */

@@ -1,4 +1,4 @@
-import type { McpResourceRequest } from '@workspace/shared'
+import type { McpResourceRequest } from '@workspace/shared/capabilities'
 import { Alert, AlertDescription } from '@workspace/ui/components/alert'
 import { Button } from '@workspace/ui/components/button'
 import { Field, FieldLabel } from '@workspace/ui/components/field'

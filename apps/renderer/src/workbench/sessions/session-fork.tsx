@@ -1,6 +1,8 @@
 import { useContext, useRef, useState, type ReactElement } from 'react'
 import { GitBranch } from 'lucide-react'
-import type { ConversationTurnDisplay, LocalScopeInput, ForkSessionRequest } from '@workspace/shared'
+import type { ConversationTurnDisplay } from '@workspace/shared/resources'
+import type { LocalScopeInput } from '@workspace/shared/shell'
+import type { ForkSessionRequest } from '@workspace/shared/sessions'
 import { Button } from '@workspace/ui/components/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogTrigger } from '@workspace/ui/components/dialog'
 import { useLocalView } from '../../app/local-state.ts'
@@ -8,23 +10,28 @@ import { refreshWorkbench, selectWorkbench } from '../workbench-state.ts'
 import { useWorkspaceShell } from '../workspace-shell.ts'
 import { HistoryRequestContext } from '../conversation/conversation-history-context.ts'
 import type { ConversationEntry } from '../execution/task-presentation.ts'
+import { desktopClient } from '../../app/clients/sessions.ts'
 
-/** Fork a confirmed round once; retries keep the same identity and never start a task. */
-export const ForkSessionButton = ({
-  scope,
-  projectId,
-  conversationId,
-  turn,
-  atSeq,
-  label = '从此轮创建分支',
-}: {
+interface ForkTarget {
   scope: LocalScopeInput
   projectId: string
   conversationId: string
   turn: ConversationTurnDisplay
-  atSeq?: number
-  label?: string
-}): ReactElement => {
+  atSeq?: number | undefined
+}
+
+interface ForkSessionModel {
+  open: boolean
+  busy: boolean
+  error: string
+  navigated: { current: boolean }
+  openDialog: () => void
+  changeOpen: (value: boolean) => void
+  cancelDialog: () => void
+  fork: () => Promise<void>
+}
+
+const useForkSession = ({ scope, projectId, conversationId, turn, atSeq }: ForkTarget): ForkSessionModel => {
   const history = useContext(HistoryRequestContext)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -37,7 +44,7 @@ export const ForkSessionButton = ({
     setBusy(true)
     setError('')
     try {
-      const entry = await window.harness!.forkSession(request.current)
+      const entry = await desktopClient.forkSession(request.current)
       if (useLocalView.getState().snapshot?.scopeId !== scope.scopeId || useLocalView.getState().snapshot?.generation !== scope.generation) return
       await refreshWorkbench(scope)
       if (useLocalView.getState().snapshot?.scopeId !== scope.scopeId || useLocalView.getState().snapshot?.generation !== scope.generation) return
@@ -52,35 +59,39 @@ export const ForkSessionButton = ({
       setBusy(false)
     }
   }
+  const openDialog = (): void => {
+    navigated.current = false
+    request.current ??= {
+      scopeId: scope.scopeId,
+      generation: scope.generation,
+      projectId,
+      conversationId,
+      taskId: turn.taskId,
+      taskVersion: turn.taskVersion,
+      attempt: turn.attempt,
+      requestId: crypto.randomUUID(),
+      ...(atSeq !== undefined ? { atSeq } : {}),
+      ...(history?.child ? { child: history.child } : {}),
+    }
+  }
+  const changeOpen = (value: boolean): void => {
+    if (busy) return
+    if (!value && !error) request.current = null
+    setOpen(value)
+  }
+  const cancelDialog = (): void => {
+    if (!error) request.current = null
+    setOpen(false)
+  }
+  return { open, busy, error, navigated, openDialog, changeOpen, cancelDialog, fork }
+}
+
+const ForkSessionDialog = ({ label, atSeq, model }: { label: string; atSeq?: number | undefined; model: ForkSessionModel }): ReactElement => {
+  const { open, busy, error, navigated } = model
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(value): void => {
-        if (busy) return
-        if (!value && !error) request.current = null
-        setOpen(value)
-      }}
-    >
+    <Dialog open={open} onOpenChange={model.changeOpen}>
       <DialogTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={(): void => {
-            navigated.current = false
-            request.current ??= {
-              scopeId: scope.scopeId,
-              generation: scope.generation,
-              projectId,
-              conversationId,
-              taskId: turn.taskId,
-              taskVersion: turn.taskVersion,
-              attempt: turn.attempt,
-              requestId: crypto.randomUUID(),
-              ...(atSeq !== undefined ? { atSeq } : {}),
-              ...(history?.child ? { child: history.child } : {}),
-            }
-          }}
-        >
+        <Button variant="ghost" size="sm" onClick={model.openDialog}>
           <GitBranch data-icon="inline-start" />
           {label}
         </Button>
@@ -101,20 +112,13 @@ export const ForkSessionButton = ({
         </DialogHeader>
         {error ? <p role="alert">{error}</p> : null}
         <DialogFooter>
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={(): void => {
-              if (!error) request.current = null
-              setOpen(false)
-            }}
-          >
+          <Button variant="outline" disabled={busy} onClick={model.cancelDialog}>
             取消
           </Button>
           <Button
             disabled={busy}
             onClick={(): void => {
-              void fork()
+              void model.fork()
             }}
           >
             {busy ? '创建中…' : '创建分支'}
@@ -123,6 +127,12 @@ export const ForkSessionButton = ({
       </DialogContent>
     </Dialog>
   )
+}
+
+/** Fork a confirmed round once; retries keep the same identity and never start a task. */
+export const ForkSessionButton = ({ scope, projectId, conversationId, turn, atSeq, label = '从此轮创建分支' }: ForkTarget & { label?: string }): ReactElement => {
+  const model = useForkSession({ scope, projectId, conversationId, turn, atSeq })
+  return <ForkSessionDialog label={label} atSeq={atSeq} model={model} />
 }
 
 /** Only persisted message positions can name an exact fork boundary. */

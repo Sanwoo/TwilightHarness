@@ -1,0 +1,110 @@
+/**
+ * Module: renderer/settings/execution-settings-state
+ * Responsibility: session draft synchronization, validation and save controller for execution settings.
+ * Boundary: owns form draft and IPC save state; presentation stays in execution-settings-parts.
+ */
+import { useState } from 'react'
+import type { LocalSnapshot } from '@workspace/shared/shell'
+import { isValidExecutionSettings, permissionPresets, type ApprovalPolicy, type ExecutionSettings, type PermissionPreset } from '@workspace/shared/tasks'
+import { refreshLocalView, useLocalView } from '../app/local-state.ts'
+import { createSessionDraft, type Draft } from '../app/session-draft.ts'
+import { desktopClient } from '../app/clients/settings.ts'
+
+/** Editable execution settings fields retained across panel re-renders for one profile scope. */
+export interface ExecutionDraft {
+  revision: number
+  values: { maxActiveSubagents: string; maxDepth: string }
+  allowParallelInProgress: boolean
+  questionMode: 'legacy' | 'timed'
+  timeout: string
+  permissionPreset: PermissionPreset
+  approvalPolicy: ApprovalPolicy
+}
+
+/** State, derived validation and save action returned by the execution settings controller hook. */
+export interface ExecutionSettingsController {
+  draft: Draft<ExecutionDraft>
+  conflict: boolean
+  settings: ExecutionSettings
+  valid: boolean
+  saving: boolean
+  message: string
+  save: () => Promise<void>
+  setValues: (update: (values: ExecutionDraft['values']) => ExecutionDraft['values']) => void
+  setAllowParallelInProgress: (value: boolean) => void
+  setQuestionMode: (value: ExecutionDraft['questionMode']) => void
+  setTimeoutValue: (value: string) => void
+  setPermissionPreset: (value: PermissionPreset) => void
+  setApprovalPolicy: (value: ApprovalPolicy) => void
+}
+
+const executionDrafts = createSessionDraft<ExecutionDraft>()
+
+const initialExecutionDraft = (snapshot: LocalSnapshot): ExecutionDraft => {
+  const saved = snapshot.executionSettings.settings
+  const permissionPreset = saved.permissionPreset ?? 'workspace-write'
+  return {
+    revision: snapshot.executionSettings.revision,
+    values: { maxActiveSubagents: String(saved.maxActiveSubagents), maxDepth: String(saved.maxDepth) },
+    allowParallelInProgress: saved.allowParallelInProgress ?? true,
+    questionMode: saved.userQuestions?.mode ?? 'legacy',
+    timeout: String(saved.userQuestions?.timeout ?? 120),
+    permissionPreset,
+    approvalPolicy: saved.approvalPolicy ?? permissionPresets[permissionPreset].approval,
+  }
+}
+
+/** Synchronize execution settings edits with the confirmed snapshot and save them through IPC. */
+export const useExecutionSettingsController = (snapshot: LocalSnapshot): ExecutionSettingsController => {
+  const draft = executionDrafts.useDraft(snapshot, 'execution', initialExecutionDraft(snapshot))
+  const { values, allowParallelInProgress, questionMode, timeout, permissionPreset, approvalPolicy } = draft.value
+  const conflict = draft.edited && draft.value.revision !== snapshot.executionSettings.revision
+  const setValues = (update: (values: ExecutionDraft['values']) => ExecutionDraft['values']): void => draft.change((current) => ({ values: update(current.values) }))
+  const setAllowParallelInProgress = (value: boolean): void => draft.change({ allowParallelInProgress: value })
+  const setQuestionMode = (value: ExecutionDraft['questionMode']): void => draft.change({ questionMode: value })
+  const setTimeoutValue = (value: string): void => draft.change({ timeout: value })
+  const setPermissionPreset = (value: PermissionPreset): void => draft.change({ permissionPreset: value })
+  const setApprovalPolicy = (value: ApprovalPolicy): void => draft.change({ approvalPolicy: value })
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState('')
+  const settings: ExecutionSettings = {
+    ...snapshot.executionSettings.settings,
+    maxActiveSubagents: Number(values.maxActiveSubagents),
+    maxDepth: Number(values.maxDepth),
+    userQuestions: { mode: questionMode, timeout: Number(timeout) },
+    permissionPreset,
+    approvalPolicy,
+    allowParallelInProgress,
+  }
+  const valid = values.maxActiveSubagents.trim() !== '' && values.maxDepth.trim() !== '' && isValidExecutionSettings(settings)
+  const save = async (): Promise<void> => {
+    setSaving(true)
+    setMessage('')
+    try {
+      await desktopClient.saveExecutionSettings({ scopeId: snapshot.scopeId, generation: snapshot.generation, expectedRevision: draft.value.revision, settings })
+      if (useLocalView.getState().snapshot?.scopeId !== snapshot.scopeId || useLocalView.getState().snapshot?.generation !== snapshot.generation) return
+      await refreshLocalView()
+      draft.reset(draft.value)
+      setMessage('已保存；用于后续启动，不中断正在执行的代理。')
+    } catch {
+      setMessage('保存未确认，请重新读取设置后重试。')
+    } finally {
+      setSaving(false)
+    }
+  }
+  return {
+    draft,
+    conflict,
+    settings,
+    valid,
+    saving,
+    message,
+    save,
+    setValues,
+    setAllowParallelInProgress,
+    setQuestionMode,
+    setTimeoutValue,
+    setPermissionPreset,
+    setApprovalPolicy,
+  }
+}

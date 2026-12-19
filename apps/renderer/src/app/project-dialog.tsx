@@ -8,7 +8,8 @@ import { Field, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
 import { useLocalView, runLocal } from './local-state.ts'
 import { newConversation, useWorkspaceShell } from '../workbench/workspace-shell.ts'
 import { workbenchNavigation } from '../workbench/workbench-state.ts'
-import type { LocalSnapshot } from '@workspace/shared'
+import type { LocalSnapshot } from '@workspace/shared/shell'
+import { desktopClient } from './clients/app.ts'
 
 /** Create a real local project using the current scope and committed revision. */
 export const ProjectDialog = (): ReactElement => {
@@ -58,7 +59,7 @@ const ProjectForm = (): ReactElement => {
           let createdId = created
           if (!createdId)
             await runLocal(async (): Promise<LocalSnapshot> => {
-              const next = await window.harness!.createLocalProject({ scopeId: snapshot.scopeId, generation: snapshot.generation, expectedRevision: snapshot.revision, name: name.trim() })
+              const next = await desktopClient.createLocalProject({ scopeId: snapshot.scopeId, generation: snapshot.generation, expectedRevision: snapshot.revision, name: name.trim() })
               createdId = next.projects.find((project): boolean => !snapshot.projects.some((previous): boolean => previous.id === project.id))?.id
               if (createdId) setCreated(createdId)
               return next

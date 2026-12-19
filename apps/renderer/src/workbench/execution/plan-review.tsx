@@ -1,6 +1,5 @@
 import type { ReactElement } from 'react'
-import type { TaskCommand, UserQuestionState } from '@workspace/shared'
-import { questionAnswerSkipped } from '@workspace/shared/tasks'
+import { type TaskCommand, type UserQuestionAnswer, type UserQuestionState, questionAnswerSkipped } from '@workspace/shared/tasks'
 import { Button } from '@workspace/ui/components/button'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
 import { Textarea } from '@workspace/ui/components/textarea'
@@ -9,6 +8,34 @@ import { createSessionDraft } from '../../app/session-draft.ts'
 import { useLocalView } from '../../app/local-state.ts'
 
 const planDrafts = createSessionDraft<{ feedback: string }>()
+
+const planStatusText = (question: UserQuestionState, answer: UserQuestionAnswer['answers'][number] | undefined): string =>
+  question.status === 'open'
+    ? '计划等待评审'
+    : question.status === 'skipped'
+      ? '评审已关闭，等待后续输入'
+      : answer && !questionAnswerSkipped(answer)
+        ? answer.selected[0] === 'approve'
+          ? '已批准 · 从下一步退出规划'
+          : '继续规划'
+        : '评审已失效，请重新提交计划'
+
+const planDecision = (question: UserQuestionState, itemId: string, feedback: string, decision: 'approve' | 'keep-planning' | 'skipped'): TaskCommand['action'] => ({
+  kind: 'submit_form',
+  task: question.taskId,
+  version: question.version,
+  form: question.questionId,
+  sessionId: question.sessionId,
+  values: {
+    answers: [
+      {
+        id: itemId,
+        selected: decision === 'skipped' || (decision === 'keep-planning' && feedback.trim()) ? [] : [decision],
+        ...(decision === 'keep-planning' && feedback.trim() ? { custom: feedback } : {}),
+      },
+    ],
+  },
+})
 
 /** Each explicit decision uses the original B08 review identity and exact stored Markdown. */
 export const PlanReview = ({ question, disabled, send }: { question: UserQuestionState; disabled: boolean; send: (action: TaskCommand['action']) => Promise<boolean> }): ReactElement => {
@@ -19,38 +46,13 @@ export const PlanReview = ({ question, disabled, send }: { question: UserQuestio
   const item = question.questions[0]!
   const answer = question.answer?.answers[0]
   const decide = (decision: 'approve' | 'keep-planning' | 'skipped'): void => {
-    void send({
-      kind: 'submit_form',
-      task: question.taskId,
-      version: question.version,
-      form: question.questionId,
-      sessionId: question.sessionId,
-      values: {
-        answers: [
-          {
-            id: item.id,
-            selected: decision === 'skipped' || (decision === 'keep-planning' && feedback.trim()) ? [] : [decision],
-            ...(decision === 'keep-planning' && feedback.trim() ? { custom: feedback } : {}),
-          },
-        ],
-      },
-    }).then((accepted): void => {
+    void send(planDecision(question, item.id, feedback, decision)).then((accepted): void => {
       if (accepted) draft.reset(draft.value)
     })
   }
   return (
     <section className="parameter-form" aria-label="计划评审">
-      <p role="status">
-        {active
-          ? '计划等待评审'
-          : question.status === 'skipped'
-            ? '评审已关闭，等待后续输入'
-            : answer && !questionAnswerSkipped(answer)
-              ? answer.selected[0] === 'approve'
-                ? '已批准 · 从下一步退出规划'
-                : '继续规划'
-              : '评审已失效，请重新提交计划'}
-      </p>
+      <p role="status">{planStatusText(question, answer)}</p>
       <SafeMarkdown text={item.detail ?? ''} />
       <details>
         <summary>查看计划原文</summary>

@@ -1,4 +1,4 @@
-import type { WebResultView, WebSearchResult } from '@workspace/shared'
+import type { WebResultView, WebSearchResult } from '@workspace/shared/capabilities'
 import { Badge } from '@workspace/ui/components/badge'
 import type { ReactElement } from 'react'
 import { MarkdownLink } from '../markdown/markdown-navigation.tsx'

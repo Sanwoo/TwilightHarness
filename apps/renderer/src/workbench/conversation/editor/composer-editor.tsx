@@ -5,9 +5,9 @@ import { ChatInput, type ChatInputProps } from './chat-input.tsx'
 
 interface ComposerEditorProps extends ChatInputProps {
   label: string
-  className?: string
-  attachments?: ReactNode
-  speech?: ReactNode
+  className?: string | undefined
+  attachments?: ReactNode | undefined
+  speech?: ReactNode | undefined
   toolbar: ReactNode
 }
 /** Share the editor layout while callers own consent, submission and task controls. */

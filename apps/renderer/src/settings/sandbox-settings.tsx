@@ -1,6 +1,7 @@
-import type { SandboxSupport } from '@workspace/shared'
+import type { SandboxSupport } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
 import { useEffect, useState, type ReactElement } from 'react'
+import { getDesktopBridge } from '../app/clients/settings.ts'
 
 export const SandboxPanel = (): ReactElement => {
   const [status, setStatus] = useState<SandboxSupport | null>(null)
@@ -8,17 +9,19 @@ export const SandboxPanel = (): ReactElement => {
   const [revision, setRevision] = useState(0)
   useEffect((): (() => void) => {
     let active = true
-    void window.harness?.getSandboxSupport().then(
-      (value): void => {
-        if (active) {
-          setStatus(value)
-          setError(false)
-        }
-      },
-      (): void => {
-        if (active) setError(true)
-      },
-    )
+    void getDesktopBridge()
+      ?.getSandboxSupport()
+      .then(
+        (value): void => {
+          if (active) {
+            setStatus(value)
+            setError(false)
+          }
+        },
+        (): void => {
+          if (active) setError(true)
+        },
+      )
     return (): void => {
       active = false
     }
@@ -51,7 +54,7 @@ export const SandboxPanel = (): ReactElement => {
           <p className="text-muted-foreground text-sm">{status.boundary}</p>
         </>
       ) : (
-        <p role="status">{window.harness ? '正在检查进程资源…' : '桌面应用中可用'}</p>
+        <p role="status">{getDesktopBridge() ? '正在检查进程资源…' : '桌面应用中可用'}</p>
       )}
     </section>
   )

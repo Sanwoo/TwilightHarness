@@ -1,4 +1,4 @@
-import { lazyContent } from './content-boundary.tsx'
+import { lazyContent } from './lazy-content.tsx'
 import { type ReactElement } from 'react'
 import { createHashRouter, RouterProvider } from 'react-router'
 

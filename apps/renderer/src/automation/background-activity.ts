@@ -1,6 +1,8 @@
-import type { ActivitySummary, JobListRequest, LocalNotice } from '@workspace/shared'
+import type { ActivitySummary, JobListRequest } from '@workspace/shared/capabilities'
+import type { LocalNotice } from '@workspace/shared/shell'
 import { localQueries, localQueryKey, refreshLocalQuery, useLocalQuery } from '../app/query-client.ts'
 import { isPageVisible, usePageVisible } from '../hooks/use-page-visible.ts'
+import { desktopClient } from '../app/clients/automation.ts'
 
 interface Activity {
   summary?: ActivitySummary
@@ -36,7 +38,7 @@ export const useBackgroundActivity = (input: JobListRequest, enabled = true): Ac
     queryKey,
     enabled: visible && enabled,
     read: async (): Promise<Activity> => {
-      const summary = await window.harness!.getActivitySummary(input)
+      const summary = await desktopClient.getActivitySummary(input)
       const previous = localQueries.getQueryData<Activity>(queryKey)
       return { summary, revision: (previous?.revision ?? 0) + 1, error: '', loading: false }
     },

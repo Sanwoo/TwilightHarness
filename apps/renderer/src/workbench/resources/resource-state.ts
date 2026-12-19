@@ -1,10 +1,12 @@
-import type { PreviewFormat, ReadingAnchor, Resource, ResourceLayout, ResourceScope, TaskInput } from '@workspace/shared'
+import { type PreviewFormat, type Resource, type ResourceLayout, type ResourceScope, emptyResourceLayout, normalizeResourceLayout, resourceKey, resourceTabLimit } from '@workspace/shared/resources'
+import type { ReadingAnchor } from '@workspace/shared/shell'
+import type { TaskInput } from '@workspace/shared/tasks'
 import { createSerialQueue } from '@workspace/shared/common'
-import { emptyResourceLayout, normalizeResourceLayout, resourceKey, resourceTabLimit } from '@workspace/shared/resources'
 import { useCallback } from 'react'
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import { ipcErrorMessage } from '../../app/ipc-error.ts'
+import { desktopClient } from '../../app/clients/resources.ts'
 
 export interface ResourceSession {
   scope: ResourceScope
@@ -57,8 +59,8 @@ export const loadResourceSession = (scope: ResourceScope, retry = false): Promis
   if (existing && !retry) return Promise.resolve()
   const ownedEpoch = epoch
   update(key, { scope, layout: existing?.layout ?? emptyResourceLayout(), ready: false, error: '', saved: true })
-  const pending = window
-    .harness!.loadResourceLayout(scope)
+  const pending = desktopClient
+    .loadResourceLayout(scope)
     .then((result): void => {
       if (epoch !== ownedEpoch) return
       update(key, { layout: result.layout ?? emptyResourceLayout(), ready: true, error: result.repaired ? '已修复失效的布局选中项；资源仍需重新核验。' : '' })
@@ -81,7 +83,7 @@ export const saveResourceSession = (key: string): void => {
   void queue.run(async (): Promise<void> => {
     if (ownedEpoch !== epoch) return
     try {
-      await window.harness!.saveResourceLayout({ ...session.scope, layout: candidate })
+      await desktopClient.saveResourceLayout({ ...session.scope, layout: candidate })
       if (ownedEpoch === epoch && useResourceState.getState().sessions[key]?.layout === candidate) update(key, { saved: true, error: '' })
     } catch {
       if (ownedEpoch === epoch) update(key, { error: '布局保存失败，当前标签与草稿保留。请重试保存。', saved: false })

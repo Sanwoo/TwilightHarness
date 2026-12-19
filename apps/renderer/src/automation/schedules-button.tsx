@@ -1,13 +1,13 @@
-import type { LocalScopeInput } from '@workspace/shared'
+import type { LocalScopeInput } from '@workspace/shared/shell'
 import { Button } from '@workspace/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@workspace/ui/components/dialog'
 import { CalendarClock } from 'lucide-react'
 import { useRef, useState, type ReactElement } from 'react'
-import { lazyContent } from '../app/content-boundary.tsx'
+import { lazyContent } from '../app/lazy-content.tsx'
 
 const SchedulesContent = lazyContent(async () => ({ default: (await import('./schedules-dialog.tsx')).SchedulesContent }), '日程')
 
-export const SchedulesButton = ({ scope, sessionId }: { scope: LocalScopeInput; sessionId?: string }): ReactElement => {
+export const SchedulesButton = ({ scope, sessionId }: { scope: LocalScopeInput; sessionId?: string | undefined }): ReactElement => {
   const [open, setOpen] = useState(false)
   const navigated = useRef(false)
   return (

@@ -1,7 +1,7 @@
-import type { ResourceContent, ResourceScope } from '@workspace/shared'
-import { previewLinkedPath, previewRelativePath } from '@workspace/shared/resources'
+import { type Resource, type ResourceContent, type ResourceList, type ResourceScope, previewLinkedPath, previewRelativePath } from '@workspace/shared/resources'
 import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ReactElement } from 'react'
 import { startResourceRead } from '../resources/resource-read.ts'
+import { desktopClient } from '../../app/clients/sessions.ts'
 
 import { Button } from '@workspace/ui/components/button'
 import { HistoryRequestContext } from '../conversation/conversation-history-context.ts'
@@ -11,7 +11,70 @@ import { MarkdownFileContext } from './markdown-file-context.ts'
 import { markdownResource, markdownTarget } from './markdown-target.ts'
 
 type ImageContent = Extract<ResourceContent, { kind: 'image' }>
+type MarkdownResult = { key: string; busy: boolean; error: string; content: ImageContent | null }
+type MarkdownTarget = NonNullable<ReturnType<typeof markdownTarget>>
 const LinkedImageContext = createContext(false)
+
+const releasePendingRead = (cancelRead: { current: (() => void) | null }): void => cancelRead.current?.()
+
+const resolveMarkdownResource = (file: { scope: ResourceScope; path: string } | null, destination: string, catalog: ResourceList, value: string): Resource | null => {
+  const path = file ? previewLinkedPath(file.path, destination) : null
+  if (!file || !path) return markdownResource(value, catalog)
+  const linked = catalog.filter((item) => item.presented?.path.replaceAll('\\', '/') === path)
+  return linked.length === 1 ? linked[0]!.resource : null
+}
+
+interface MarkdownOpenParams {
+  scope: ResourceScope | null
+  file: { scope: ResourceScope; path: string } | null
+  target: MarkdownTarget | null
+  destination: string
+  image: boolean
+  key: string
+  active: { current: string }
+  cancelRead: { current: (() => void) | null }
+  setResult: (result: MarkdownResult) => void
+}
+
+const openMarkdownDestination = async ({ scope, file, target, destination, image, key, active, cancelRead, setResult }: MarkdownOpenParams): Promise<void> => {
+  if (!scope || !target || (image && target.kind !== 'resource')) return
+  setResult({ key, busy: true, error: '', content: null })
+  const fail = (): void => {
+    if (active.current === key) setResult({ key, busy: false, error: target.kind === 'web' ? '网页未能打开，请重试。' : '资源未获授权、已失效或无法打开，请检查资源工作区后重试。', content: null })
+  }
+  try {
+    if (target.kind === 'web') {
+      await desktopClient.openWebLink({ ...scope, url: target.value })
+    } else {
+      const catalog = await desktopClient.listResources(scope)
+      if (active.current !== key) return
+      const resource = resolveMarkdownResource(file, destination, catalog, target.value)
+      if (!resource) throw new Error('Unavailable resource')
+      if (image) {
+        cancelRead.current = startResourceRead(scope, {
+          lifetime: 'once',
+          read: (input) => desktopClient.readResource({ ...input, resource }),
+          onSuccess: (content) => {
+            if (content.kind !== 'image') return fail()
+            setResult({ key, busy: false, error: '', content })
+          },
+          onError: fail,
+        })
+        return
+      }
+      await loadResourceSession(scope)
+      if (active.current !== key) return
+      const failure = tryOpenResource(scope, resource)
+      if (failure) {
+        setResult({ key, busy: false, error: failure.message, content: null })
+        return
+      }
+    }
+    if (active.current === key) setResult({ key, busy: false, error: '', content: null })
+  } catch {
+    fail()
+  }
+}
 
 /** Bind user-initiated resource reads to live account/access state and discard late replies after invalidation. */
 const useMarkdownNavigation = (
@@ -35,55 +98,18 @@ const useMarkdownNavigation = (
   const key = JSON.stringify([scope, file?.path, destination, image, ...(image ? [access] : [])])
   const active = useRef('')
   const cancelRead = useRef<(() => void) | null>(null)
-  const [result, setResult] = useState<{ key: string; busy: boolean; error: string; content: ImageContent | null } | null>(null)
+  const [result, setResult] = useState<MarkdownResult | null>(null)
   useEffect((): (() => void) => {
     active.current = key
     return (): void => {
       active.current = ''
-      cancelRead.current?.()
+      releasePendingRead(cancelRead)
     }
   }, [key])
   /** Resolve authorized identities on activation; the resource panel owns ordinary file reads. */
-  const open = async (): Promise<void> => {
-    if (!scope || !target || (image && target.kind !== 'resource') || (result?.key === key && result.busy)) return
-    setResult({ key, busy: true, error: '', content: null })
-    const fail = (): void => {
-      if (active.current === key) setResult({ key, busy: false, error: target.kind === 'web' ? '网页未能打开，请重试。' : '资源未获授权、已失效或无法打开，请检查资源工作区后重试。', content: null })
-    }
-    try {
-      if (target.kind === 'web') {
-        await window.harness!.openWebLink({ ...scope, url: target.value })
-      } else {
-        const catalog = await window.harness!.listResources(scope)
-        if (active.current !== key) return
-        const path = file ? previewLinkedPath(file.path, destination) : null
-        const linked = path ? catalog.filter((item) => item.presented?.path.replaceAll('\\', '/') === path) : []
-        const resource = file && path ? (linked.length === 1 ? linked[0]!.resource : null) : markdownResource(target.value, catalog)
-        if (!resource) throw new Error('Unavailable resource')
-        if (image) {
-          cancelRead.current = startResourceRead(scope, {
-            lifetime: 'once',
-            read: (input) => window.harness!.readResource({ ...input, resource }),
-            onSuccess: (content) => {
-              if (content.kind !== 'image') return fail()
-              setResult({ key, busy: false, error: '', content })
-            },
-            onError: fail,
-          })
-          return
-        }
-        await loadResourceSession(scope)
-        if (active.current !== key) return
-        const failure = tryOpenResource(scope, resource)
-        if (failure) {
-          setResult({ key, busy: false, error: failure.message, content: null })
-          return
-        }
-      }
-      if (active.current === key) setResult({ key, busy: false, error: '', content: null })
-    } catch {
-      fail()
-    }
+  const open = (): Promise<void> => {
+    if (result?.key === key && result.busy) return Promise.resolve()
+    return openMarkdownDestination({ scope, file, target, destination, image, key, active, cancelRead, setResult })
   }
   return {
     enabled: !!scope && !!target && (!image || target.kind === 'resource'),

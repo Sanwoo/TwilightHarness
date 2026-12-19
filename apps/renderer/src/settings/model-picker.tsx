@@ -1,16 +1,13 @@
-import type { ModelProviderView, ModelSelection } from '@workspace/shared'
-import { Badge } from '@workspace/ui/components/badge'
+import type { ModelProviderView, ModelSelection } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
-import { Field, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
-import { useEffect, useId, useState, type ReactElement, type ReactNode } from 'react'
-import { Link, useLocation } from 'react-router'
+import { FieldGroup } from '@workspace/ui/components/field'
+import { useId, useState, type ReactElement, type ReactNode } from 'react'
+import { useLocation } from 'react-router'
 import { useShallow } from 'zustand/react/shallow'
-import { acceptModelCatalogChange, refreshLocalView, useLocalView } from '../app/local-state.ts'
-import { ipcErrorMessage } from '../app/ipc-error.ts'
-import { refreshWorkbench } from '../workbench/workbench-state.ts'
-
-const reasoningEfforts = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+import { acceptModelCatalogChange, useLocalView } from '../app/local-state.ts'
+import { desktopClient } from '../app/clients/settings.ts'
+import { useModelCatalogRefresh, useModelSelectionChooser } from './model-picker-state.ts'
+import { ModelPickerControls } from './model-picker-parts.tsx'
 
 const CatalogStatus = ({ provider, children }: { provider: ModelProviderView; children?: ReactNode }): ReactElement | null => {
   const [error, setError] = useState('')
@@ -31,8 +28,8 @@ const CatalogStatus = ({ provider, children }: { provider: ModelProviderView; ch
           const snapshot = useLocalView.getState().snapshot
           if (!snapshot) return
           setError('')
-          void window
-            .harness!.getModelCatalog({ scopeId: snapshot.scopeId, generation: snapshot.generation, providerId: provider.id, refresh: true })
+          void desktopClient
+            .getModelCatalog({ scopeId: snapshot.scopeId, generation: snapshot.generation, providerId: provider.id, refresh: true })
             .then(acceptModelCatalogChange)
             .catch((): void => setError('目录刷新未完成，请重试。'))
         }}
@@ -80,22 +77,13 @@ export const ModelPicker = ({ task, showSettingsLink = true }: { task?: { task_i
   const { pathname } = useLocation()
   const id = useId()
   const { models, scopeId, generation } = useLocalView(useShallow((state) => ({ models: state.snapshot?.models, scopeId: state.snapshot?.scopeId, generation: state.snapshot?.generation })))
-  const [error, setError] = useState('')
-  const [pending, setPending] = useState(false)
   const providerIds =
     models?.providers
       .filter((provider) => provider.listing !== false)
       .map((provider) => provider.id)
       .join('\n') ?? ''
-  useEffect((): void => {
-    if (!scopeId || !generation || !providerIds) return
-    providerIds.split('\n').forEach((providerId): void => {
-      void window
-        .harness!.getModelCatalog({ scopeId, generation, providerId })
-        .then(acceptModelCatalogChange)
-        .catch((): void => {})
-    })
-  }, [providerIds, scopeId, generation])
+  useModelCatalogRefresh(scopeId, generation, providerIds)
+  const { error, pending, setError, select } = useModelSelectionChooser(task, scopeId, generation)
   if (!models || !scopeId || generation === undefined) return null
   const options = models.providers.flatMap((provider) =>
     provider.catalog.models.map((model) => ({
@@ -109,93 +97,23 @@ export const ModelPicker = ({ task, showSettingsLink = true }: { task?: { task_i
   const selected = task?.model ?? models.selection
   const value = selected ? JSON.stringify([selected.provider, selected.model]) : ''
   const available = options.find((option) => option.value === value)
-  const choose = async (selection: ModelSelection): Promise<void> => {
-    setPending(true)
-    setError('')
-    const scope = { scopeId, generation }
-    try {
-      if (task) await window.harness!.selectTaskModel({ ...scope, taskId: task.task_id, expectedModel: task.model, selection })
-      else await window.harness!.setDefaultModel({ ...scope, selection })
-      await Promise.all([refreshLocalView(), refreshWorkbench(scope)])
-    } catch (error: unknown) {
-      setError(ipcErrorMessage(error, '模型选择未确认，请刷新后重试。'))
-    } finally {
-      setPending(false)
-    }
-  }
   return (
     <FieldGroup className="model-picker">
-      <div className="model-picker-controls">
-        <Field orientation="horizontal" className="model-picker-model">
-          <FieldLabel htmlFor={`${id}-model`}>模型</FieldLabel>
-          <Select
-            value={available ? value : ''}
-            disabled={pending || !options.length}
-            onOpenChange={(open): void => {
-              if (!open || !providerIds) return
-              providerIds.split('\n').forEach((providerId): void => {
-                void window
-                  .harness!.getModelCatalog({ scopeId, generation, providerId })
-                  .then(acceptModelCatalogChange)
-                  .catch((): void => setError('模型目录读取未完成，请重试刷新。'))
-              })
-            }}
-            onValueChange={(value): void => {
-              const option = options.find((entry) => entry.value === value)
-              if (option) void choose(option.selection)
-            }}
-          >
-            <SelectTrigger id={`${id}-model`} aria-label="模型" size="sm">
-              <SelectValue placeholder="选择模型" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {options.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                    {option.badge ? (
-                      <Badge className="ml-2 align-middle" variant={option.badge.tone === 'danger' ? 'destructive' : 'secondary'}>
-                        {option.badge.text}
-                      </Badge>
-                    ) : null}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        </Field>
-        {available?.reasoning && selected ? (
-          <Field orientation="horizontal" className="model-picker-reasoning">
-            <FieldLabel htmlFor={`${id}-reasoning`}>推理强度</FieldLabel>
-            <Select
-              value={selected.reasoningEffort ?? 'off'}
-              disabled={pending}
-              onValueChange={(value): void => {
-                const effort = reasoningEfforts.find((effort) => effort === value)
-                void choose(effort && effort !== 'off' ? { ...selected, reasoningEffort: effort } : { provider: selected.provider, model: selected.model })
-              }}
-            >
-              <SelectTrigger id={`${id}-reasoning`} aria-label="推理强度" size="sm">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {reasoningEfforts.map((effort) => (
-                    <SelectItem key={effort} value={effort}>
-                      {effort === 'off' ? '默认' : effort}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </Field>
-        ) : null}
-        {showSettingsLink ? (
-          <Link className="model-picker-settings" viewTransition={pathname !== '/settings'} to="/settings?tab=models">
-            配置模型与 Key
-          </Link>
-        ) : null}
-      </div>
+      <ModelPickerControls
+        id={id}
+        pathname={pathname}
+        showSettingsLink={showSettingsLink}
+        value={value}
+        available={available}
+        options={options}
+        selected={selected}
+        pending={pending}
+        providerIds={providerIds}
+        scopeId={scopeId}
+        generation={generation}
+        setError={setError}
+        onChoose={select}
+      />
       {selected && !available ? (
         <p role="status" className="model-picker-notice">
           原模型 {selected.provider} / {selected.model} 不可用，请重新选择。

@@ -1,4 +1,4 @@
-import { type TaskInput, type TaskReceipt } from '@workspace/shared'
+import { type TaskInput, type TaskReceipt } from '@workspace/shared/tasks'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createTaskSubmission, submissionFeedback } from '../src/workbench/execution/task-submission.ts'

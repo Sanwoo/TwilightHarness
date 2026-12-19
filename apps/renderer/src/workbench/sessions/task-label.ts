@@ -1,5 +1,4 @@
-import type { TaskViewRow, AgentRole } from '@workspace/shared'
-import { taskTerminal } from '@workspace/shared/tasks'
+import { type TaskViewRow, type AgentRole, taskTerminal } from '@workspace/shared/tasks'
 
 export const roleLabels: Record<AgentRole, string> = { agent: '子会话', browser: '浏览器操作' }
 type TaskPhase = TaskViewRow['task']['phase']

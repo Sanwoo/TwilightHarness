@@ -1,4 +1,5 @@
-import type { LocalSnapshot, LocalNotice, ModelCatalogChange } from '@workspace/shared'
+import type { LocalSnapshot, LocalNotice } from '@workspace/shared/shell'
+import type { ModelCatalogChange } from '@workspace/shared/capabilities'
 import { createSerialQueue } from '@workspace/shared/common'
 import { replaceEqualDeep } from '@tanstack/react-query'
 import { projectResourceKey } from '../workbench/resources/resource-projection.ts'
@@ -7,6 +8,7 @@ import { clearWorkbench, acceptTaskNotice } from '../workbench/workbench-state.t
 import { create } from 'zustand'
 import { clearSessionDrafts } from './session-draft.ts'
 import { ipcErrorMessage } from './ipc-error.ts'
+import { desktopClient, getDesktopBridge } from './clients/app.ts'
 
 import { clearPreferences, hydratePreferences } from '../settings/preferences.ts'
 
@@ -88,7 +90,7 @@ export const refreshLocalView = (): Promise<boolean> => {
   const ownedEpoch = epoch
   const startedAt = noticeSequence
   const task = runLocal(async (): Promise<LocalSnapshot> => {
-    const bridge = window.harness!
+    const bridge = desktopClient
     let snapshot = await bridge.getLocalSnapshot()
     if (ownedEpoch !== epoch) return snapshot
     const sequence = await bridge.checkLocalSequence({ scopeId: snapshot.scopeId, generation: snapshot.generation, after: snapshot.sequence })
@@ -109,7 +111,7 @@ export const refreshLocalView = (): Promise<boolean> => {
 export const runLocal = (operation: () => Promise<LocalSnapshot>): Promise<boolean> => {
   const ownedEpoch = epoch
   const task = queue.run(async (): Promise<boolean> => {
-    if (ownedEpoch !== epoch || !window.harness) return false
+    if (ownedEpoch !== epoch || !getDesktopBridge()) return false
     useLocalView.setState({ busy: true, error: null })
     try {
       const next = await operation()

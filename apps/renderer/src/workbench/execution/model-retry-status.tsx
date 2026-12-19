@@ -1,10 +1,10 @@
 import type { ReactElement } from 'react'
-import type { TurnExecution } from '@workspace/shared'
+import type { TurnExecution } from '@workspace/shared/tasks'
 import { Button } from '@workspace/ui/components/button'
 import { Alert, AlertDescription } from '@workspace/ui/components/alert'
 
 /** Display committed retry state; the ordinary Turn Stop action owns cancellation. */
-export const ModelRetryStatus = ({ execution, stop, disabled }: { execution: TurnExecution | undefined; stop?: () => void; disabled: boolean }): ReactElement | null => {
+export const ModelRetryStatus = ({ execution, stop, disabled }: { execution: TurnExecution | undefined; stop?: (() => void) | undefined; disabled: boolean }): ReactElement | null => {
   const retry = execution?.retries?.at(-1)
   if (!retry || retry.status === 'settled' || execution?.outcome || execution?.status !== 'running') return null
   return (

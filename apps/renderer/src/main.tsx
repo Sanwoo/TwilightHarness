@@ -1,5 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { getDesktopBridge } from './app/clients/app.ts'
 
 import '@/styles/globals.css'
 
@@ -7,7 +8,7 @@ import { AppRouter } from '@/app/router'
 import { PluginProvider } from './plugins/plugin-runtime.tsx'
 import { applyTheme } from './app/theme.ts'
 
-applyTheme(window.harness?.initialTheme ?? 'system')
+applyTheme(getDesktopBridge()?.initialTheme ?? 'system')
 
 const rootElement = document.getElementById('root')
 

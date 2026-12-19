@@ -1,5 +1,4 @@
-import type { ScheduleRecord, ScheduleTiming } from '@workspace/shared'
-import { resolveScheduleTiming, type ScheduleTimingIntent } from '@workspace/shared/schedules'
+import { type ScheduleRecord, type ScheduleTiming, resolveScheduleTiming, type ScheduleTimingIntent } from '@workspace/shared/schedules'
 import { ipcErrorMessage } from '../app/ipc-error.ts'
 
 export const kinds = { after: '延时一次', at: '指定时间', every: '固定间隔', daily: '每天', weekly: '每周', cron: 'Cron' }

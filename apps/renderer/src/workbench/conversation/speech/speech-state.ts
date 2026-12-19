@@ -1,7 +1,9 @@
 import { useEffect } from 'react'
 import { create } from 'zustand'
-import type { ChatScope, SpeechStatus } from '@workspace/shared'
+import type { ChatScope } from '@workspace/shared/sessions'
+import type { SpeechStatus } from '@workspace/shared/capabilities'
 import { SpeechRecording } from './speech-recording.ts'
+import { desktopClient, getDesktopBridge } from '../../../app/clients/sessions.ts'
 
 interface PendingTranscript {
   id: string
@@ -21,7 +23,7 @@ let statusOff: (() => void) | undefined
 let statusEpoch = 0
 export const useSpeechStatus = (): void => {
   useEffect(() => {
-    const bridge = window.harness
+    const bridge = getDesktopBridge()
     if (!bridge) return
     statusUsers++
     if (!statusOff) {
@@ -68,7 +70,7 @@ export const cancelSpeechCapture = async (): Promise<void> => {
   useSpeechView.setState({ phase: 'cancelling', message: '正在取消语音…' })
   await entry.recording.dispose()
   try {
-    await Promise.all([window.harness!.cancelSpeech({ ...entry.scope, id: entry.wakeId }), window.harness!.cancelSpeech({ ...entry.scope, id: entry.taskId })])
+    await Promise.all([desktopClient.cancelSpeech({ ...entry.scope, id: entry.wakeId }), desktopClient.cancelSpeech({ ...entry.scope, id: entry.taskId })])
   } catch {
     useSpeechView.setState({ error: '取消确认失败，请退出应用以关闭本地语音进程。' })
   } finally {

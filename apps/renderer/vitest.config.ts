@@ -9,7 +9,7 @@ import vite from './vite.config.ts'
 export default defineConfig({
   // Keep per-case fixture closures outside React Compiler hoisting, as in the original harness.
   plugins: [react(), tailwindcss()],
-  resolve: vite.resolve,
+  resolve: vite.resolve ?? {},
   optimizeDeps: {
     include: [
       'react-router',

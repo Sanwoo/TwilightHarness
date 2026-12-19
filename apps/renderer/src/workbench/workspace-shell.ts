@@ -1,14 +1,15 @@
 import { create } from 'zustand'
-import type { SessionEntry } from '@workspace/shared'
+import type { SessionEntry } from '@workspace/shared/sessions'
 import { useLocalView } from '../app/local-state.ts'
 import { selectWorkbench, useWorkbench, workbenchNavigation } from './workbench-state.ts'
+import { getDesktopBridge } from '../app/clients/sessions.ts'
 
 interface WorkspaceShell {
   creating: boolean
   welcomeOpen: boolean
   projectOpen: boolean
   draft: string
-  sessionId?: string
+  sessionId?: string | undefined
   creatingSession: boolean
   sessionError: string
 }
@@ -29,7 +30,7 @@ export const newConversation = async (projectId?: string): Promise<boolean> => {
     useWorkspaceShell.setState({ projectOpen: true })
     return false
   }
-  const bridge = window.harness
+  const bridge = getDesktopBridge()
   if (!local || !bridge) return false
   const token = ++intent
   const navigation = workbenchNavigation()

@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import type { CapabilityUsage, SkillSummary } from '@workspace/shared'
+import type { CapabilityUsage, SkillSummary } from '@workspace/shared/capabilities'
 
 /** Show execution-device usage and local differences using safe metadata, never transcript content. */
 export const CapabilityPanel = ({ usage, localSkills }: { usage: CapabilityUsage; localSkills: SkillSummary[] | undefined }): ReactElement => (

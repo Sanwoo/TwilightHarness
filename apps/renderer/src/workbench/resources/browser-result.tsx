@@ -1,4 +1,4 @@
-import type { BrowserObservation } from '@workspace/shared'
+import type { BrowserObservation } from '@workspace/shared/capabilities'
 import type { ReactElement } from 'react'
 
 /** Result cards load with the plugin without loading the interactive browser resource. */

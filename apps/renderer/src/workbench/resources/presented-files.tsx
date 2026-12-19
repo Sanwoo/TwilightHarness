@@ -1,6 +1,6 @@
 import { useContext, useMemo, useState, type ReactElement } from 'react'
-import type { LocalScopeInput, Resource, ResourceList, ResourceScope } from '@workspace/shared'
-import { resourceKey } from '@workspace/shared/resources'
+import type { LocalScopeInput } from '@workspace/shared/shell'
+import { type Resource, type ResourceList, type ResourceScope, resourceKey } from '@workspace/shared/resources'
 import { Button } from '@workspace/ui/components/button'
 import { FileBatchesContext, HistoryRequestContext } from '../conversation/conversation-history-context.ts'
 import { ResourceOpenButton } from './resource-open-button.tsx'
@@ -9,6 +9,7 @@ import { useResourceAccess } from './resource-catalog.ts'
 import { useWorkbench } from '../workbench-state.ts'
 import { localQueryKey, useLocalQuery } from '../../app/query-client.ts'
 import { useReadingVisible } from '../../hooks/reading-visibility.ts'
+import { desktopClient } from '../../app/clients/resources.ts'
 
 /** Opening always goes through main; copying a registered path grants no filesystem access. */
 export const PresentedFileActions = ({ scope, resource, path, preview = false }: { scope: ResourceScope; resource: Resource; path: string; preview?: boolean }): ReactElement => {
@@ -19,10 +20,10 @@ export const PresentedFileActions = ({ scope, resource, path, preview = false }:
     setNotice('')
     try {
       if (action === 'copy') {
-        await window.harness!.copyMessage({ text: path })
+        await desktopClient.copyMessage({ text: path })
         setNotice('路径已复制')
       } else {
-        await window.harness!.openSourceFile({ ...scope, resource })
+        await desktopClient.openSourceFile({ ...scope, resource })
         setNotice('已用系统应用打开')
       }
     } catch (error: unknown) {
@@ -67,6 +68,15 @@ export const PresentedFileActions = ({ scope, resource, path, preview = false }:
   )
 }
 
+const PresentedFilesError = ({ onRetry }: { onRetry: () => void }): ReactElement => (
+  <p role="status">
+    文件登记读取失败。
+    <Button size="sm" variant="ghost" onClick={onRetry}>
+      重试
+    </Button>
+  </p>
+)
+
 /** Cards are a projection of successful declarations owned by this exact Session and Turn. */
 export const PresentedFiles = ({ scope, projectId, taskId, turnId }: { scope: LocalScopeInput; projectId: string; taskId: string; turnId: string }): ReactElement | null => {
   const visible = useReadingVisible()
@@ -87,7 +97,7 @@ export const PresentedFiles = ({ scope, projectId, taskId, turnId }: { scope: Lo
             conversationId,
             taskId: ownerTask,
             turnIds: turnIds ?? [turnId],
-            ...(childId !== undefined && childAttempt !== undefined ? { child: { id: childId, attempt: childAttempt }, taskVersion } : {}),
+            ...(childId !== undefined && childAttempt !== undefined ? { child: { id: childId, attempt: childAttempt }, ...(taskVersion !== undefined ? { taskVersion } : {}) } : {}),
           }
         : null,
     [scope.scopeId, scope.generation, projectId, conversationId, childId, childAttempt, taskVersion, ownerTask, turnId, turnIds],
@@ -100,25 +110,11 @@ export const PresentedFiles = ({ scope, projectId, taskId, turnId }: { scope: Lo
     enabled: !!input && visible,
     staleTime: Infinity,
     gcTime: 5 * 60_000,
-    read: () => window.harness!.listPresentedTurns(input!),
+    read: () => desktopClient.listPresentedTurns(input!),
     placeholderData: (previous, query) => (query?.queryKey[3] === key ? previous : undefined),
   })
   if (!input) return null
-  if (result.isError)
-    return (
-      <p role="status">
-        文件登记读取失败。
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={(): void => {
-            void result.refetch()
-          }}
-        >
-          重试
-        </Button>
-      </p>
-    )
+  if (result.isError) return <PresentedFilesError onRetry={(): void => void result.refetch()} />
   const files = result.data?.find((group) => group.turnId === turnId)?.files
   if (!files?.length) return null
   const openingScope: ResourceScope = { ...scope, projectId, conversationId: input.conversationId, taskId }

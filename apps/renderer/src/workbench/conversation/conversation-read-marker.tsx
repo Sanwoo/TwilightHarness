@@ -1,6 +1,8 @@
+import { desktopClient } from '../../app/clients/sessions.ts'
 import { useEffect, useRef, type ReactElement, type RefObject } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import type { ConversationTurnDisplay, LocalScopeInput } from '@workspace/shared'
+import type { ConversationTurnDisplay } from '@workspace/shared/resources'
+import type { LocalScopeInput } from '@workspace/shared/shell'
 import { useLocalView } from '../../app/local-state.ts'
 import { useReadingVisible } from '../../hooks/reading-visibility.ts'
 import { isPageVisible } from '../../hooks/use-page-visible.ts'
@@ -42,8 +44,8 @@ export const ConversationReadMarker = ({
         if (!isPageVisible() || pendingCompletions.has(key) || submitted.current.has(key) || !entries.some((entry) => entry.isIntersecting && entry.intersectionRatio === 1)) return
         submitted.current.add(key)
         pendingCompletions.add(key)
-        void window
-          .harness!.manageSession({ scopeId, generation, revision, action: { kind: 'seen', id: conversationId, completion } })
+        void desktopClient
+          .manageSession({ scopeId, generation, revision, action: { kind: 'seen', id: conversationId, completion } })
           .then(async (sessions): Promise<void> => {
             const local = useLocalView.getState().snapshot
             if (local?.scopeId !== scopeId || local.generation !== generation) return

@@ -1,5 +1,4 @@
-import type { TeamAction, TeamAddress, TeamReceipt, TeamView } from '@workspace/shared'
-import { teamMessageBytes, teamMessageContent, teamMessageLimit } from '@workspace/shared/tasks'
+import { type TeamAction, type TeamAddress, type TeamReceipt, type TeamView, teamMessageBytes, teamMessageContent, teamMessageLimit } from '@workspace/shared/tasks'
 import { Button } from '@workspace/ui/components/button'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
 import { Textarea } from '@workspace/ui/components/textarea'
@@ -8,6 +7,30 @@ import { createSessionDraft } from '../../app/session-draft.ts'
 
 const messageDrafts = createSessionDraft<{ message: string }>()
 
+const TeamMessageActions = ({
+  member,
+  disabled,
+  overLimit,
+  hasMessage,
+  onInterrupt,
+}: {
+  member: TeamView['members'][number]
+  disabled: boolean
+  overLimit: boolean
+  hasMessage: boolean
+  onInterrupt: () => void
+}): ReactElement => (
+  <div className="flex flex-wrap gap-2">
+    <Button size="sm" variant="outline" disabled={disabled || overLimit || !hasMessage}>
+      发送消息
+    </Button>
+    <Button type="button" size="sm" variant="ghost" disabled={disabled || !member.resident} onClick={onInterrupt}>
+      中断队友
+    </Button>
+  </div>
+)
+
+/** Drafted message and interrupt controls for one active team member. */
 export const TeamMessageForm = ({
   address,
   member,
@@ -50,22 +73,15 @@ export const TeamMessageForm = ({
           {bytes.toLocaleString()} / {teamMessageLimit.toLocaleString()} UTF-8 字节（含发送者前缀与 JSON）{bytes > teamMessageLimit ? '；已超限，请缩短消息，原文已保留。' : ''}
         </p>
       </Field>
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" disabled={disabled || bytes > teamMessageLimit || !message.trim()}>
-          发送消息
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          disabled={disabled || !member.resident}
-          onClick={() => {
-            void act({ kind: 'interrupt', target: member.name })
-          }}
-        >
-          中断队友
-        </Button>
-      </div>
+      <TeamMessageActions
+        member={member}
+        disabled={disabled}
+        overLimit={bytes > teamMessageLimit}
+        hasMessage={!!message.trim()}
+        onInterrupt={(): void => {
+          void act({ kind: 'interrupt', target: member.name })
+        }}
+      />
     </form>
   )
 }

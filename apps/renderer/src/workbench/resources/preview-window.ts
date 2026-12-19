@@ -1,5 +1,6 @@
 import type { ResourceScope } from '@workspace/shared/resources'
 import { useRef, useState } from 'react'
+import { desktopClient } from '../../app/clients/resources.ts'
 
 export const previewWindowOpenedMessage = '已在主进程管理的独立无桥沙箱预览窗口打开。'
 
@@ -13,7 +14,7 @@ export const usePreviewWindowOpen = (url: string, failureMessage: string): { bus
     setBusy(true)
     setMessage('')
     try {
-      await window.harness!.openPreviewWindow({ url })
+      await desktopClient.openPreviewWindow({ url })
       setMessage(previewWindowOpenedMessage)
     } catch {
       setMessage(failureMessage)
@@ -35,5 +36,5 @@ export interface ActiveHtmlPreview {
 }
 
 export const cancelHtmlPreview = (entry: ActiveHtmlPreview): void => {
-  void window.harness!.cancelResourceRead({ ...entry.scope, requestId: entry.requestId }).catch((): void => {})
+  void desktopClient.cancelResourceRead({ ...entry.scope, requestId: entry.requestId }).catch((): void => {})
 }

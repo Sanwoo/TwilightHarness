@@ -5,40 +5,11 @@ import { refreshWorkbench } from '../workbench-state.ts'
 import { useWorkspaceShell } from '../workspace-shell.ts'
 import { acceptBackgroundNotice, refreshBackgroundActivity } from '../../automation/background-activity.ts'
 import { usePageVisible } from '../../hooks/use-page-visible.ts'
+import { getDesktopBridge } from '../../app/clients/sessions.ts'
 
-/** Read local profile metadata and attach to main's committed state, without a network login. */
-export const useSessionObserver = (): void => {
+const useSessionPolling = (scopeId: string | undefined, generation: string | undefined): void => {
   const lastVisible = useRef<string | null>(null)
   const visible = usePageVisible()
-  const scopeId = useLocalView((state): string | undefined => state.snapshot?.scopeId)
-  const generation = useLocalView((state): string | undefined => state.snapshot?.generation)
-  useEffect((): (() => void) => {
-    const offProfile = useProfileView.subscribe(({ profile }, previous) => {
-      if (profile && profile.id !== previous.profile?.id) useWorkspaceShell.setState({ welcomeOpen: !profile.hasApiKey })
-    })
-    const unsubscribeCatalog = window.harness?.onModelCatalogChange(acceptModelCatalogChange)
-    const unsubscribe = window.harness?.onLocalChange((notice): void => {
-      acceptLocalNotice(notice)
-      acceptBackgroundNotice(notice)
-      if ('cleared' in notice) {
-        clearProfile()
-        void refreshProfile()
-        useWorkspaceShell.setState({ creating: true, draft: '', sessionId: undefined, creatingSession: false, sessionError: '' })
-        void refreshLocalView()
-      }
-    })
-    if (window.harness) {
-      void refreshProfile()
-      void refreshLocalView()
-    }
-    return (): void => {
-      offProfile()
-      clearProfile()
-      unsubscribe?.()
-      unsubscribeCatalog?.()
-      clearLocalView()
-    }
-  }, [])
   useEffect((): (() => void) | undefined => {
     if (!scopeId || generation === undefined || !visible) return
     const scope = { scopeId, generation }
@@ -71,4 +42,37 @@ export const useSessionObserver = (): void => {
       window.removeEventListener('focus', focus)
     }
   }, [scopeId, generation, visible])
+}
+/** Read local profile metadata and attach to main's committed state, without a network login. */
+export const useSessionObserver = (): void => {
+  const scopeId = useLocalView((state): string | undefined => state.snapshot?.scopeId)
+  const generation = useLocalView((state): string | undefined => state.snapshot?.generation)
+  useEffect((): (() => void) => {
+    const offProfile = useProfileView.subscribe(({ profile }, previous) => {
+      if (profile && profile.id !== previous.profile?.id) useWorkspaceShell.setState({ welcomeOpen: !profile.hasApiKey })
+    })
+    const unsubscribeCatalog = getDesktopBridge()?.onModelCatalogChange(acceptModelCatalogChange)
+    const unsubscribe = getDesktopBridge()?.onLocalChange((notice): void => {
+      acceptLocalNotice(notice)
+      acceptBackgroundNotice(notice)
+      if ('cleared' in notice) {
+        clearProfile()
+        void refreshProfile()
+        useWorkspaceShell.setState({ creating: true, draft: '', sessionId: undefined, creatingSession: false, sessionError: '' })
+        void refreshLocalView()
+      }
+    })
+    if (getDesktopBridge()) {
+      void refreshProfile()
+      void refreshLocalView()
+    }
+    return (): void => {
+      offProfile()
+      clearProfile()
+      unsubscribe?.()
+      unsubscribeCatalog?.()
+      clearLocalView()
+    }
+  }, [])
+  useSessionPolling(scopeId, generation)
 }

@@ -1,4 +1,4 @@
-import type { PluginCatalog } from '@workspace/shared'
+import type { PluginCatalog } from '@workspace/shared/capabilities'
 import type { ClientPluginContext } from './plugin-runtime.tsx'
 
 export type ClientModule = { activate: (context: ClientPluginContext) => { dispose: () => void } }

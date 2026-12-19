@@ -75,7 +75,7 @@ export const useLocalQuery = <T>({
       gcTime,
       refetchOnMount: true,
       queryFn: ({ signal }) => readLocalQuery(signal, read),
-      placeholderData,
+      ...(placeholderData !== undefined ? { placeholderData } : {}),
     },
     localQueries,
   )

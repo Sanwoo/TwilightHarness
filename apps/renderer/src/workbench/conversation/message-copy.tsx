@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { Button } from '@workspace/ui/components/button'
+import { desktopClient, getDesktopBridge } from '../../app/clients/sessions.ts'
 
 /** Copy the actual message text and announce success or a recoverable clipboard failure. */
 export const MessageCopy = ({ text, code = false }: { text: string; code?: boolean }): ReactElement => {
@@ -30,7 +31,7 @@ export const MessageCopy = ({ text, code = false }: { text: string; code?: boole
           setBusy(true)
           setFeedback('')
           try {
-            if (window.harness) await window.harness.copyMessage({ text })
+            if (getDesktopBridge()) await desktopClient.copyMessage({ text })
             else await navigator.clipboard.writeText(text)
             if (owned !== lifetime.current) return
             setFeedback('已复制')

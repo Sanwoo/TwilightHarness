@@ -1,8 +1,9 @@
-import type { ResourceList, ResourceScope } from '@workspace/shared'
+import type { ResourceList, ResourceScope } from '@workspace/shared/resources'
 import { useEffect, useState } from 'react'
 import { useLocalView } from '../../app/local-state.ts'
 import { localQueryKey, useLocalQuery } from '../../app/query-client.ts'
 import { useWorkbench } from '../workbench-state.ts'
+import { desktopClient, getDesktopBridge } from '../../app/clients/resources.ts'
 
 const empty: ResourceList = []
 
@@ -18,13 +19,13 @@ export const useResourceCatalog = (scope: ResourceScope, enabled: boolean): { it
   const access = useResourceAccess(scope.projectId)
   const revision = useWorkbench((state): string => state.catalogRevisions[scope.taskId] ?? '')
   const [retry, setRetry] = useState(0)
-  useEffect(() => window.harness?.onPluginsChanged((): void => setRetry((value) => value + 1)), [])
+  useEffect(() => getDesktopBridge()?.onPluginsChanged((): void => setRetry((value) => value + 1)), [])
   const key = JSON.stringify([scope, access])
   const queryKey = localQueryKey('resources', scope, key, revision, retry)
   const result = useLocalQuery({
     queryKey,
     enabled,
-    read: () => window.harness!.listResources(scope),
+    read: () => desktopClient.listResources(scope),
     // A normal revision keeps readable rows; a changed authority must never inherit them.
     placeholderData: (previous, query) => (query?.queryKey[3] === key ? previous : undefined),
   })

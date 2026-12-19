@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
-import type { SubagentDirectory, SubagentDirectoryRequest } from '@workspace/shared'
+import type { SubagentDirectory, SubagentDirectoryRequest } from '@workspace/shared/resources'
 import { useCallback, useEffect } from 'react'
 import { useLocalView } from '../../app/local-state.ts'
 import { localQueries, localQueryKey, useInactiveLocalQueryCancellation } from '../../app/query-client.ts'
 import { useWorkbench } from '../workbench-state.ts'
 import { subagentDirectoryKey, subagentDirectoryRevision } from './subagent-directory-state.ts'
 import { useReadingVisible } from '../../hooks/reading-visibility.ts'
+import { desktopClient } from '../../app/clients/sessions.ts'
 
 const empty: SubagentDirectory = []
 
@@ -27,7 +28,7 @@ export const useSubagentDirectory = (input: SubagentDirectoryRequest, visible = 
           signal.throwIfAborted()
           const requested = subagentDirectoryRevision(input, useWorkbench.getState().snapshot)
           try {
-            const rows = await window.harness!.getSubagents(input)
+            const rows = await desktopClient.getSubagents(input)
             signal.throwIfAborted()
             if (requested === subagentDirectoryRevision(input, useWorkbench.getState().snapshot)) return rows
           } catch (error: unknown) {

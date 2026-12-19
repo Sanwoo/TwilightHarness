@@ -1,6 +1,5 @@
-import { presentedTurnBatchSize } from '@workspace/shared/resources'
+import { presentedTurnBatchSize, type ConversationHistoryRequest } from '@workspace/shared/resources'
 import { createContext } from 'react'
-import type { ConversationHistoryRequest } from '@workspace/shared'
 
 export const HistoryRequestContext = createContext<ConversationHistoryRequest | null>(null)
 

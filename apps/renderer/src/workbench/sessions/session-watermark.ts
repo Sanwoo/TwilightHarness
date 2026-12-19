@@ -1,4 +1,4 @@
-import type { SessionEntry } from '@workspace/shared'
+import type { SessionEntry } from '@workspace/shared/sessions'
 
 /** Match DSH's five-row baseline, bounded automatic attention, and unbounded explicit reveal. */
 export const sessionWatermark = (entries: SessionEntry[], stored: number, currentTaskId?: string, revealId?: string): number =>

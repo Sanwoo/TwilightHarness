@@ -1,4 +1,4 @@
-import type { ScheduleTask } from '@workspace/shared'
+import type { ScheduleTask } from '@workspace/shared/schedules'
 import { useState, type ReactElement } from 'react'
 import { statuses, timeText } from './schedule-utils.ts'
 

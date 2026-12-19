@@ -1,13 +1,13 @@
-import type { Preferences, LocalScopeInput } from '@workspace/shared'
+import { type Preferences, type LocalScopeInput, defaultPreferences, parsePreferences } from '@workspace/shared/shell'
 import { createSerialQueue } from '@workspace/shared/common'
-import { defaultPreferences, parsePreferences } from '@workspace/shared/shell'
 import { create } from 'zustand'
+import { getDesktopBridge } from '../app/clients/settings.ts'
 
 interface PreferenceView {
   preferences: Preferences
   ready: boolean
 }
-export const usePreferenceView = create<PreferenceView>()((): PreferenceView => ({ preferences: { ...defaultPreferences(), theme: window.harness?.initialTheme ?? 'system' }, ready: false }))
+export const usePreferenceView = create<PreferenceView>()((): PreferenceView => ({ preferences: { ...defaultPreferences(), theme: getDesktopBridge()?.initialTheme ?? 'system' }, ready: false }))
 let epoch = 0
 let current: { save: (value: Preferences) => Promise<void>; scopeId: string; generation: string } | undefined
 
@@ -20,7 +20,7 @@ export const usePreferencesReady = (): boolean => usePreferenceView((state: Pref
 export const clearPreferences = (): void => {
   epoch++
   current = undefined
-  usePreferenceView.setState((state) => ({ preferences: { ...defaultPreferences(), theme: state.preferences.theme }, ready: false }))
+  usePreferenceView.setState((state) => ({ preferences: { ...defaultPreferences(), ...(state.preferences.theme !== undefined ? { theme: state.preferences.theme } : {}) }, ready: false }))
 }
 
 /** Hydrate confirmed preferences for one main-issued scope. */
@@ -28,7 +28,7 @@ export const hydratePreferences = async (scope: LocalScopeInput): Promise<void> 
   if (current?.scopeId === scope.scopeId && current.generation === scope.generation && usePreferenceView.getState().ready) return
   clearPreferences()
   const ownedEpoch = epoch
-  const bridge = window.harness
+  const bridge = getDesktopBridge()
   if (!bridge) throw new Error('Desktop bridge unavailable')
   let revision = 0
   const queue = createSerialQueue()

@@ -1,9 +1,9 @@
 import type { ReactElement } from 'react'
-import type { CompactionEvent } from '@workspace/shared'
+import type { CompactionEvent } from '@workspace/shared/tasks'
 
 const sources = { pressure: '自动压力检查', overflow: '溢出恢复', manual: '手动 /compact', 'model-switch': '切换模型' }
 const statuses = { running: '正在压缩', completed: '压缩完成', failed: '压缩失败', cancelled: '已取消' }
-export const CompactionStatus = ({ event }: { event?: CompactionEvent }): ReactElement | null =>
+export const CompactionStatus = ({ event }: { event?: CompactionEvent | undefined }): ReactElement | null =>
   event ? (
     <section aria-label="上下文压缩" role={event.status === 'failed' ? 'alert' : 'status'} className="rounded border px-3 py-2 text-sm">
       <p>

@@ -5,12 +5,13 @@ import { currentSpeechCapture, useSpeechView } from '../workbench/conversation/s
 import { useLocalView } from './local-state.ts'
 import { useQuitState } from './quit-state.ts'
 import type { QuitPreparationResult } from '@workspace/shared/shell'
+import { getDesktopBridge } from './clients/app.ts'
 
 /** Keep the fixed exit handshake alive across route changes, before main releases draft storage. */
 export const useQuitPreparation = (): boolean => {
   const preparing = useQuitState((state) => state.preparing)
   useEffect((): (() => void) | undefined => {
-    const bridge = window.harness
+    const bridge = getDesktopBridge()
     if (!bridge) return
     const body = document.body
     const previous = body.inert

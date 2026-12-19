@@ -1,4 +1,5 @@
 import type { ResourceScope } from '@workspace/shared/resources'
+import { desktopClient } from '../../app/clients/resources.ts'
 
 interface ResourceRead<Result> {
   lifetime: 'preview' | 'once'
@@ -10,7 +11,7 @@ interface ResourceRead<Result> {
 /** A displayed preview owns its request until cancelled; a one-shot read only owns it until delivery. */
 export const startResourceRead = <Result>(scope: ResourceScope, { lifetime, read, onSuccess, onError }: ResourceRead<Result>): (() => void) => {
   const input = { ...scope, requestId: crypto.randomUUID() }
-  const bridge = window.harness!
+  const bridge = desktopClient
   let active = true
   const release = (): void => {
     void bridge.cancelResourceRead(input).catch((): void => {})

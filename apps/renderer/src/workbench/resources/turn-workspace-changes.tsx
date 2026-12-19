@@ -1,4 +1,5 @@
-import type { LocalScopeInput, ResourceContent, ResourceScope, WorkspaceChangesIndex, WorkspaceChangesSummary, WorkspaceFileDiff } from '@workspace/shared'
+import type { LocalScopeInput } from '@workspace/shared/shell'
+import type { ResourceContent, ResourceScope, WorkspaceChangesIndex, WorkspaceChangesSummary, WorkspaceFileDiff } from '@workspace/shared/resources'
 import { Button } from '@workspace/ui/components/button'
 import { useContext, useMemo, type ReactElement } from 'react'
 import { HistoryRequestContext } from '../conversation/conversation-history-context.ts'
@@ -8,9 +9,29 @@ import { resourceFailureMessage } from './resource-state.ts'
 import { localQueryKey, useLocalQuery } from '../../app/query-client.ts'
 import { useWorkbench } from '../workbench-state.ts'
 import { useReadingVisible } from '../../hooks/reading-visibility.ts'
+import { desktopClient } from '../../app/clients/resources.ts'
+
+const TurnChangesError = ({ message, onRetry }: { message: string; onRetry: () => void }): ReactElement => (
+  <div className="conversation-note" role="status">
+    <p>本轮工作区变化：{message}</p>
+    <Button size="sm" variant="ghost" onClick={onRetry}>
+      重试读取变化
+    </Button>
+  </div>
+)
 
 /** The answer slot resolves only the durable index; it never stores Host comparisons in Renderer persistence. */
-export const TurnWorkspaceChanges = ({ scope, projectId, taskId, index }: { scope: LocalScopeInput; projectId: string; taskId: string; index?: WorkspaceChangesIndex }): ReactElement | null => {
+export const TurnWorkspaceChanges = ({
+  scope,
+  projectId,
+  taskId,
+  index,
+}: {
+  scope: LocalScopeInput
+  projectId: string
+  taskId: string
+  index?: WorkspaceChangesIndex | undefined
+}): ReactElement | null => {
   const visible = useReadingVisible()
   const history = useContext(HistoryRequestContext)
   const conversationId = history?.conversationId
@@ -38,7 +59,7 @@ export const TurnWorkspaceChanges = ({ scope, projectId, taskId, index }: { scop
     enabled: !!openingScope && !!sessionId && !!turnId && visible,
     staleTime: Infinity,
     gcTime: 5 * 60_000,
-    read: () => window.harness!.readResource({ ...openingScope!, resource: { kind: 'turn-changes', sessionId: sessionId!, id: turnId! } }),
+    read: () => desktopClient.readResource({ ...openingScope!, resource: { kind: 'turn-changes', sessionId: sessionId!, id: turnId! } }),
     placeholderData: (previous, query) => (query?.queryKey[3] === key ? previous : undefined),
   })
   if (!openingScope) return null
@@ -50,18 +71,12 @@ export const TurnWorkspaceChanges = ({ scope, projectId, taskId, index }: { scop
     )
   if (result.isError)
     return (
-      <div className="conversation-note" role="status">
-        <p>本轮工作区变化：{resourceFailureMessage(result.error)}</p>
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={(): void => {
-            void result.refetch()
-          }}
-        >
-          重试读取变化
-        </Button>
-      </div>
+      <TurnChangesError
+        message={resourceFailureMessage(result.error)}
+        onRetry={(): void => {
+          void result.refetch()
+        }}
+      />
     )
   if (result.data?.kind === 'turn-changes-unavailable')
     return (

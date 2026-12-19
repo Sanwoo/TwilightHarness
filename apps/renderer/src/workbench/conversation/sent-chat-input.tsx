@@ -1,13 +1,26 @@
 import { useReadingVisible } from '../../hooks/reading-visibility.ts'
 import { useState, type ReactElement } from 'react'
-import type { ChatDocument, ChatReference, ChatScope } from '@workspace/shared'
+import type { ChatDocument, ChatReference, ChatScope } from '@workspace/shared/sessions'
 import { localQueryKey, useLocalQuery } from '../../app/query-client.ts'
 import { useResourceAccess } from '../resources/resource-catalog.ts'
 import { Button } from '@workspace/ui/components/button'
 import { ChatAttachmentList, ChatFilePreview } from './editor/chat-attachments.tsx'
+import { desktopClient } from '../../app/clients/sessions.ts'
 
 /** Recover a sent input's private structured data; text history remains usable if metadata cannot be read. */
-export const SentChatInput = ({ scope, taskId, taskVersion, chatInputId, text }: { scope: ChatScope; taskId: string; taskVersion: number; chatInputId?: string; text: string }): ReactElement => {
+export const SentChatInput = ({
+  scope,
+  taskId,
+  taskVersion,
+  chatInputId,
+  text,
+}: {
+  scope: ChatScope
+  taskId: string
+  taskVersion: number
+  chatInputId?: string | undefined
+  text: string
+}): ReactElement => {
   const visible = useReadingVisible()
   const access = useResourceAccess(scope.projectId)
   const [preview, setPreview] = useState<ChatReference | null>(null)
@@ -16,7 +29,7 @@ export const SentChatInput = ({ scope, taskId, taskVersion, chatInputId, text }:
     enabled: visible,
     staleTime: Infinity,
     gcTime: 5 * 60_000,
-    read: () => (chatInputId ? window.harness!.restoreChatInput({ ...scope, id: chatInputId }) : window.harness!.readChatInput({ ...scope, taskId, taskVersion })),
+    read: () => (chatInputId ? desktopClient.restoreChatInput({ ...scope, id: chatInputId }) : desktopClient.readChatInput({ ...scope, taskId, taskVersion })),
   })
   const document = result.data
   return (

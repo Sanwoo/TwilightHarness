@@ -1,6 +1,5 @@
 import type { ReactElement } from 'react'
-import type { ResourceScope, ResourceList } from '@workspace/shared'
-import { resourceKey } from '@workspace/shared/resources'
+import { type ResourceScope, type ResourceList, resourceKey } from '@workspace/shared/resources'
 import { Button } from '@workspace/ui/components/button'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
 import { Field, FieldLabel } from '@workspace/ui/components/field'

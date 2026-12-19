@@ -6,7 +6,7 @@ import { TodoList } from '../workbench/execution/todo-list.tsx'
 import { PtcResultCard } from '../workbench/resources/ptc-result.tsx'
 import { WebResultCard } from '../workbench/resources/web-result.tsx'
 import { WorkspaceFileCard } from '../workbench/resources/workspace-file-card.tsx'
-import { lazyContent } from '../app/content-boundary.tsx'
+import { lazyContent } from '../app/lazy-content.tsx'
 import type { BuiltinPluginBridge, BuiltinResourceResults, BuiltinResultTypes } from './builtin-plugin-types.ts'
 import type { ClientPluginContext } from './plugin-runtime.tsx'
 

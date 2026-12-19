@@ -1,7 +1,8 @@
 import { ReadingVisibility } from '../../hooks/reading-visibility.ts'
-import { ContentBoundary, lazyContent } from '../../app/content-boundary.tsx'
+import { ContentBoundary } from '../../app/content-boundary.tsx'
+import { lazyContent } from '../../app/lazy-content.tsx'
 import { useState, type ReactElement } from 'react'
-import type { ResourceScope, Resource } from '@workspace/shared'
+import type { ResourceScope, Resource } from '@workspace/shared/resources'
 import { ResourcePreview } from './resource-preview.tsx'
 
 const fallback = (
@@ -15,7 +16,17 @@ const ForgePanel = lazyContent(async () => ({ default: (await import('./forge-pa
 const SubagentConversation = lazyContent(async () => ({ default: (await import('../conversation/subagent-conversation.tsx')).SubagentConversation }), '资源', { fallback })
 
 /** Render only real resource providers. Files retain their bounded read and image capabilities. */
-export const ResourceBody = ({ scope, resource, sourcePath, visible = true }: { scope: ResourceScope; resource: Resource; sourcePath?: string; visible?: boolean }): ReactElement | null => {
+export const ResourceBody = ({
+  scope,
+  resource,
+  sourcePath,
+  visible = true,
+}: {
+  scope: ResourceScope
+  resource: Resource
+  sourcePath?: string | undefined
+  visible?: boolean
+}): ReactElement | null => {
   const [opened, setOpened] = useState(visible)
   // Restored, unvisited tabs must not compete with the visible document for conversion capacity.
   if (visible && !opened) setOpened(true)

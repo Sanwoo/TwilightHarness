@@ -1,5 +1,5 @@
 import { useLayoutEffect } from 'react'
-import type { Preferences } from '@workspace/shared'
+import type { Preferences } from '@workspace/shared/shell'
 import { usePreferenceView } from '../settings/preferences.ts'
 
 /** Apply the confirmed preference to all surfaces, including portaled controls. */

@@ -1,4 +1,4 @@
-import type { Resource, ResourceScope } from '@workspace/shared'
+import type { Resource, ResourceScope } from '@workspace/shared/resources'
 import { Button } from '@workspace/ui/components/button'
 import { useState, type ReactElement } from 'react'
 import { changeResourceLayout, loadResourceSession, resourceSessionKey, tryOpenResource, type ResourceOpenFailure } from './resource-state.ts'

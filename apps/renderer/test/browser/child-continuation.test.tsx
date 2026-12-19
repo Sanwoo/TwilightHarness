@@ -1,4 +1,6 @@
-import { emptyResourceLayout, type DesktopBridge, type LocalSnapshot, type Resource, type SubagentDirectory, type TaskInput, type TaskReceipt, type TaskView } from '@workspace/shared'
+import { emptyResourceLayout, type Resource, type SubagentDirectory } from '@workspace/shared/resources'
+import { type DesktopBridge, type LocalSnapshot } from '@workspace/shared/shell'
+import { type TaskInput, type TaskReceipt, type TaskView } from '@workspace/shared/tasks'
 import { act } from 'react'
 import { expect, test } from 'vitest'
 import { page } from 'vitest/browser'

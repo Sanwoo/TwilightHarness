@@ -1,37 +1,58 @@
-import type { ConversationTurnDisplay, ConversationView, TaskView, TaskConversationView } from '@workspace/shared'
-import { isCompactCommand, questionAnswerText } from '@workspace/shared/tasks'
+import type { ConversationTurnDisplay, TaskConversationView } from '@workspace/shared/resources'
+import type { ConversationView } from '@workspace/shared/sessions'
+import { type TaskView, isCompactCommand, questionAnswerText } from '@workspace/shared/tasks'
 
 export type ConversationEntry = TaskConversationView['messages'][number] & { delivery?: TaskView['commands'][number]['result']['status']; chatInputId?: string }
 
-/** Merge acknowledged local messages with command receipts without duplicating the user's accepted input. */
-export const conversationEntries = (conversation: TaskConversationView | undefined, receipts: TaskView['commands'], mailbox?: ConversationView): ConversationEntry[] => {
+const steeringByMessage = (mailbox?: ConversationView): Map<string, { taskId: string; chatInputId: string }> => {
   const steering = new Map<string, { taskId: string; chatInputId: string }>()
   for (const turn of mailbox?.turns ?? [])
     if (turn.consumedAt !== undefined && turn.step && turn.chatInputId) steering.set(`command-${turn.id}`, { taskId: turn.step.taskId, chatInputId: turn.chatInputId })
-  const entries: ConversationEntry[] =
-    conversation?.messages.map((message): ConversationEntry => {
-      const input = steering.get(message.id)
-      return { ...message, ...(message.role === 'user' && input && input.taskId === message.taskId ? { chatInputId: input.chatInputId } : {}) }
-    }) ?? []
-  const ids = new Set(entries.map((message): string => message.id))
-  // Committed receipts are newest first.
-  for (const receipt of receipts.toReversed()) {
-    if (ids.has(`command-${receipt.command.command_id}`)) continue
-    // Applied inputs outside this local page must be reached through its cursor, not reinserted from receipts.
-    if (conversation?.page && (receipt.result.status === 'applied' || !entries.some((entry): boolean => entry.taskId === receipt.command.task_id))) continue
-    const action = receipt.command.action
-    if (action.kind === 'submit_turn' && isCompactCommand(action.text)) continue
-    if (action.kind === 'submit_turn' && mailbox?.turns.some((turn): boolean => turn.id === receipt.result.messageId || turn.requestId === receipt.command.command_id)) continue
-    const text = action.kind === 'submit_turn' ? action.text : action.kind === 'submit_form' ? questionAnswerText(action.values) : null
-    if (text)
-      entries.push({
-        id: `command-${receipt.command.command_id}`,
+  return steering
+}
+
+const messagesWithSteering = (conversation: TaskConversationView | undefined, steering: Map<string, { taskId: string; chatInputId: string }>): ConversationEntry[] =>
+  conversation?.messages.map((message): ConversationEntry => {
+    const input = steering.get(message.id)
+    return { ...message, ...(message.role === 'user' && input && input.taskId === message.taskId ? { chatInputId: input.chatInputId } : {}) }
+  }) ?? []
+
+const receiptEntry = (
+  receipt: TaskView['commands'][number],
+  conversation: TaskConversationView | undefined,
+  entries: ConversationEntry[],
+  ids: Set<string>,
+  mailbox?: ConversationView,
+): ConversationEntry | undefined => {
+  const id = `command-${receipt.command.command_id}`
+  if (ids.has(id)) return
+  // Applied inputs outside this local page must be reached through its cursor, not reinserted from receipts.
+  if (conversation?.page && (receipt.result.status === 'applied' || !entries.some((entry): boolean => entry.taskId === receipt.command.task_id))) return
+  const action = receipt.command.action
+  if (action.kind === 'submit_turn' && isCompactCommand(action.text)) return
+  if (action.kind === 'submit_turn' && mailbox?.turns.some((turn): boolean => turn.id === receipt.result.messageId || turn.requestId === receipt.command.command_id)) return
+  const text = action.kind === 'submit_turn' ? action.text : action.kind === 'submit_form' ? questionAnswerText(action.values) : null
+  return text
+    ? {
+        id,
         taskId: receipt.command.task_id,
         role: 'user',
         text,
         at: receipt.result.applied_at,
         delivery: receipt.result.status,
-      })
+      }
+    : undefined
+}
+
+/** Merge acknowledged local messages with command receipts without duplicating the user's accepted input. */
+export const conversationEntries = (conversation: TaskConversationView | undefined, receipts: TaskView['commands'], mailbox?: ConversationView): ConversationEntry[] => {
+  const steering = steeringByMessage(mailbox)
+  const entries = messagesWithSteering(conversation, steering)
+  const ids = new Set(entries.map((message): string => message.id))
+  // Committed receipts are newest first.
+  for (const receipt of receipts.toReversed()) {
+    const entry = receiptEntry(receipt, conversation, entries, ids, mailbox)
+    if (entry) entries.push(entry)
   }
   return entries
 }

@@ -1,4 +1,5 @@
-import type { DesktopBridge, ResourceScope, WorkbenchSnapshot } from '@workspace/shared'
+import type { DesktopBridge } from '@workspace/shared/shell'
+import type { ResourceScope, WorkbenchSnapshot } from '@workspace/shared/resources'
 import { act } from 'react'
 import { page } from 'vitest/browser'
 import { createRoot, type Root } from 'react-dom/client'

@@ -1,5 +1,4 @@
-import type { Resource, ResourceList } from '@workspace/shared'
-import { resourceKey, webLinkUrl } from '@workspace/shared/resources'
+import { type Resource, type ResourceList, resourceKey, webLinkUrl } from '@workspace/shared/resources'
 
 /** Recognize a web URL or an opaque resource identity/exact imported filename, never an arbitrary local path. */
 export const markdownTarget = (value: string): { kind: 'web' | 'resource'; value: string } | null => {

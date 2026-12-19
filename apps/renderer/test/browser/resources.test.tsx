@@ -1,4 +1,5 @@
-import type { DesktopBridge, ResourceContent } from '@workspace/shared'
+import type { DesktopBridge } from '@workspace/shared/shell'
+import type { ResourceContent } from '@workspace/shared/resources'
 import { useState } from 'react'
 import { expect, test } from 'vitest'
 import '../../src/styles/globals.css'

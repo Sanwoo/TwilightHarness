@@ -1,6 +1,7 @@
 {
   "extends": "@workspace/typescript-config/react-app.json",
   "compilerOptions": {
+    "exactOptionalPropertyTypes": true,
     "paths": {
       "@/*": ["./src/*"]
     },

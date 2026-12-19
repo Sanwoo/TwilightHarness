@@ -14,8 +14,7 @@ import {
   type SerializedTextNode,
 } from 'lexical'
 import type { BaseSerializedNode } from '@lexical/clipboard'
-import type { ChatDocument, ChatReference } from '@workspace/shared'
-import { ChatReferenceSchema } from '@workspace/shared/sessions'
+import { type ChatDocument, type ChatReference, ChatReferenceSchema } from '@workspace/shared/sessions'
 import { parseDto } from '@workspace/shared/common'
 
 type SerializedReference = SerializedTextNode & { reference: ChatReference }

@@ -1,4 +1,5 @@
-import { type DesktopBridge, type TaskStream, type WorkbenchDetails, type WorkbenchSnapshot } from '@workspace/shared'
+import { type DesktopBridge } from '@workspace/shared/shell'
+import { type TaskStream, type WorkbenchDetails, type WorkbenchSnapshot } from '@workspace/shared/resources'
 import { act, type ReactElement } from 'react'
 import { type Root } from 'react-dom/client'
 import { expect, test } from 'vitest'

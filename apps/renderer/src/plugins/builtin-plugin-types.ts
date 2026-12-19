@@ -1,4 +1,7 @@
-import type { BrowserObservation, JsonValue, PtcRunResult, PtcSettings, SkillSettings, SkillSummary, TodoResult, WebResultView, WorkspaceToolResult } from '@workspace/shared'
+import type { BrowserObservation, PtcRunResult, PtcSettings, SkillSettings, SkillSummary, WebResultView } from '@workspace/shared/capabilities'
+import type { JsonValue } from '@workspace/shared/common'
+import type { TodoResult } from '@workspace/shared/tasks'
+import type { WorkspaceToolResult } from '@workspace/shared/resources'
 
 export interface BuiltinSettingResults {
   browser: { revision: number; value: boolean }

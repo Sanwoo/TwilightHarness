@@ -2,7 +2,8 @@ import { Fragment, memo, useContext, type ReactElement, type ReactNode } from 'r
 import { PresentedFiles } from '../resources/presented-files.tsx'
 import { HistoryRequestContext } from './conversation-history-context.ts'
 
-import type { ConversationTurnDisplay, LocalScopeInput } from '@workspace/shared'
+import type { ConversationTurnDisplay } from '@workspace/shared/resources'
+import type { LocalScopeInput } from '@workspace/shared/shell'
 import { Moon } from 'lucide-react'
 import { conversationExchanges, deliveryLabels, type ConversationDisplayTurn, type ConversationEntry } from '../execution/task-presentation.ts'
 import { TodoList } from '../execution/todo-list.tsx'
@@ -66,7 +67,14 @@ const TurnReplies = ({
     ...rows.map((entry) => ({ entry, pending: false })),
     ...previews.map((message) => ({
       pending: !message.interrupted,
-      entry: { id: message.id ?? message.committedId ?? message.requestId, role: 'assistant' as const, text: message.text, at: 0, interrupted: message.interrupted, truncated: message.truncated },
+      entry: {
+        id: message.id ?? message.committedId ?? message.requestId,
+        role: 'assistant' as const,
+        text: message.text,
+        at: 0,
+        truncated: message.truncated,
+        ...(message.interrupted !== undefined ? { interrupted: message.interrupted } : {}),
+      },
     })),
   ]
   return (
