@@ -1,9 +1,13 @@
-import type { ChildAddress, ChildState, ConversationHistoryRequest, SubagentDirectory, SubagentDirectoryRequest, TaskState } from '@workspace/shared'
-import type { ProfileResources } from '../../app/profile-resources.ts'
+import type { ChildAddress, ChildState, TaskState } from '@workspace/shared/tasks'
+import type { ConversationHistoryRequest, SubagentDirectory, SubagentDirectoryRequest } from '@workspace/shared/resources'
+import type { ConversationResources, ProfileScopeResources, TaskApi, WorkspaceResources } from '../../kernel/contracts/profile.ts'
 import { readConversationTask, readHistoryPin } from '../../sessions/history-pin.ts'
 import { actorActivations } from './actor-activations.ts'
 
-type Resources = Pick<ProfileResources, 'scope' | 'readTask' | 'readTaskVersion' | 'projectSnapshot' | 'readArtifact' | 'findTask' | 'conversations'>
+type Resources = Pick<ProfileScopeResources, 'scope' | 'projectSnapshot'> &
+  Pick<TaskApi, 'readTask' | 'readTaskVersion' | 'findTask'> &
+  Pick<WorkspaceResources, 'readArtifact'> &
+  Pick<ConversationResources, 'conversations'>
 
 /** Check every inherited file pin against current device grants before exposing an actor's text. */
 export const authorizeSubagent = (resources: Pick<Resources, 'projectSnapshot' | 'readTaskVersion'> & Partial<Pick<Resources, 'readArtifact'>>, root: TaskState, child: ChildState): void => {
@@ -83,19 +87,25 @@ export const resolveSubagent = (resources: Resources, input: SubagentDirectoryRe
       children: [],
       messages: prior?.messages ?? child.work.messages.slice(child.work.messageStart),
       tools: root.tools.filter((row): boolean => row.actorId === child.id && row.attempt === input.child.attempt),
-      runs: root.runs?.filter((row): boolean => row.actorId === child.id && row.attempt === input.child.attempt),
-      reservations: root.reservations?.filter((row): boolean => row.actorId === child.id && row.attempt === input.child.attempt).map((row) => ({ ...row, actorId: root.taskId })),
-      control: root.control
+      ...(root.runs ? { runs: root.runs.filter((row): boolean => row.actorId === child.id && row.attempt === input.child.attempt) } : {}),
+      ...(root.reservations
         ? {
-            ...root.control,
-            receipts: root.control.receipts.filter((row): boolean => {
-              const action = row.command.action
-              if (action.kind !== 'continue_child' || action.childId !== child.id) return false
-              const attempt = child.work!.subagent ? child.work!.inputs?.find((entry) => entry.requestId === action.requestId)?.attempt : action.childAttempt
-              return attempt === input.child.attempt
-            }),
+            reservations: root.reservations.filter((row): boolean => row.actorId === child.id && row.attempt === input.child.attempt).map((row) => ({ ...row, actorId: root.taskId })),
           }
-        : undefined,
+        : {}),
+      ...(root.control
+        ? {
+            control: {
+              ...root.control,
+              receipts: root.control.receipts.filter((row): boolean => {
+                const action = row.command.action
+                if (action.kind !== 'continue_child' || action.childId !== child.id) return false
+                const attempt = child.work!.subagent ? child.work!.inputs?.find((entry) => entry.requestId === action.requestId)?.attempt : action.childAttempt
+                return attempt === input.child.attempt
+              }),
+            },
+          }
+        : {}),
     },
   }
 }

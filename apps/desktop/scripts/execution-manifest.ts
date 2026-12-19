@@ -1,4 +1,4 @@
-import { moduleResources, staticResources, workerResources } from '../src/app/packaged-resources.ts'
+import { moduleResources, staticResources, workerResources } from '../src/platform/resources/packaged-resources.ts'
 
 export const executionEntries: { source: string; output: string; format: 'cjs' | 'esm' }[] = Object.values(workerResources).map(({ source, file, format }) => ({
   source,

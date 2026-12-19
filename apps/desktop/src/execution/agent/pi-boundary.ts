@@ -6,25 +6,44 @@ import type { PiActorState } from './pi-actor.ts'
 export const boundaryTurnOutcome = (operation: Extract<PiOperation, { kind: 'turn' }>, aborted: boolean, cancellation: TurnOutcome, hasDraft: boolean): TurnOutcome =>
   aborted || operation.stopReason === 'aborted' ? cancellation : operation.stopReason === 'length' ? 'length' : operation.failed ? 'error' : operation.noProgress && !hasDraft ? 'empty' : 'completed'
 
+type SettlementContext = { concluded: boolean; verificationFailed: boolean; aborted: boolean; entered: boolean; waitingForChildren: boolean | undefined }
+type SettlementOperation = Extract<PiOperation, { kind: 'turn' | 'settle' }>
+
 /** Derive publication state only after the caller has reverified the current commit candidate. */
 export const boundarySettlement = (
   value: PiActorState,
-  operation: Extract<PiOperation, { kind: 'turn' | 'settle' }>,
-  context: { concluded: boolean; verificationFailed: boolean; aborted: boolean; entered: boolean; waitingForChildren: boolean | undefined },
+  operation: SettlementOperation,
+  context: SettlementContext,
 ): { completed: boolean; failed: boolean; unfinished: boolean; phase: PiActorState['phase']; status: PiActorState['agent']['status']; runStatus: string } => {
-  const unfinished = value.phase === 'running' && (value.agent.status !== 'waiting_children' || !context.waitingForChildren)
-  const completed = operation.kind === 'settle' && (!!value.agent.draft || context.concluded) && !operation.failed && !context.verificationFailed && !context.aborted
-  const failed =
-    context.verificationFailed || operation.failed || (operation.kind === 'turn' && operation.noProgress && !context.entered && !value.agent.draft) || (operation.kind === 'settle' && !completed)
+  const unfinished = settlementUnfinished(value, context)
+  const completed = settlementCompleted(value, operation, context)
+  const failed = settlementFailed(value, operation, context, completed)
   return {
     completed,
     failed,
     unfinished,
-    phase: unfinished && completed ? 'completed' : unfinished && failed ? 'requires_review' : value.phase,
-    status: context.entered ? 'running' : operation.kind === 'settle' && (completed || failed) && !['waiting_input', 'waiting_human'].includes(value.agent.status) ? 'idle' : value.agent.status,
-    runStatus: completed ? 'completed' : ['waiting_children', 'waiting_input', 'waiting_human'].includes(value.agent.status) ? value.agent.status : failed ? 'error' : value.agent.status,
+    phase: settlementPhase(value, unfinished, completed, failed),
+    status: settlementStatus(value, operation, context, completed, failed),
+    runStatus: settlementRunStatus(value, completed, failed),
   }
 }
+
+const settlementUnfinished = (value: PiActorState, context: SettlementContext): boolean => value.phase === 'running' && (value.agent.status !== 'waiting_children' || !context.waitingForChildren)
+
+const settlementCompleted = (value: PiActorState, operation: SettlementOperation, context: SettlementContext): boolean =>
+  operation.kind === 'settle' && (!!value.agent.draft || context.concluded) && !operation.failed && !context.verificationFailed && !context.aborted
+
+const settlementFailed = (value: PiActorState, operation: SettlementOperation, context: SettlementContext, completed: boolean): boolean =>
+  context.verificationFailed || operation.failed || (operation.kind === 'turn' && operation.noProgress && !context.entered && !value.agent.draft) || (operation.kind === 'settle' && !completed)
+
+const settlementPhase = (value: PiActorState, unfinished: boolean, completed: boolean, failed: boolean): PiActorState['phase'] =>
+  unfinished && completed ? 'completed' : unfinished && failed ? 'requires_review' : value.phase
+
+const settlementStatus = (value: PiActorState, operation: SettlementOperation, context: SettlementContext, completed: boolean, failed: boolean): PiActorState['agent']['status'] =>
+  context.entered ? 'running' : operation.kind === 'settle' && (completed || failed) && !['waiting_input', 'waiting_human'].includes(value.agent.status) ? 'idle' : value.agent.status
+
+const settlementRunStatus = (value: PiActorState, completed: boolean, failed: boolean): string =>
+  completed ? 'completed' : ['waiting_children', 'waiting_input', 'waiting_human'].includes(value.agent.status) ? value.agent.status : failed ? 'error' : value.agent.status
 
 /** Mark an admission failure without turning a lost connection into successful completion. */
 export const blockedRunState = (saved: PiActorState): PiActorState => ({

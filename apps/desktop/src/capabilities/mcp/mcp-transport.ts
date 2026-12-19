@@ -1,6 +1,6 @@
 import { ReadBuffer, serializeMessage, StreamableHTTPClientTransport, type JSONRPCMessage, type Transport } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
-import type { McpServer } from '@workspace/shared'
+import type { McpServer } from '@workspace/shared/capabilities'
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import type { ManagedProcess, ProcessHost } from '../../platform/process/process-host.ts'

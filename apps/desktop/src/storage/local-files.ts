@@ -1,6 +1,6 @@
-import { type BlobRef } from '@workspace/shared'
+import { type BlobRef } from '@workspace/shared/common'
 import { containsPath } from './path-containment.ts'
-import { constants, lstatSync, mkdirSync, openSync, closeSync, fstatSync, readSync, writeSync, fsyncSync, linkSync, opendirSync, realpathSync, unlinkSync } from 'node:fs'
+import { constants, lstatSync, mkdirSync, openSync, closeSync, fstatSync, readSync, writeSync, fsyncSync, linkSync, opendirSync, realpathSync, unlinkSync, type Stats } from 'node:fs'
 import { basename, dirname, isAbsolute, join, parse, relative, sep } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
@@ -47,6 +47,29 @@ const checkGrant = (grant: DirectoryGrant): void => {
   const stat = lstatSync(grant.root, { bigint: true })
   if (!stat.isDirectory() || String(stat.dev) !== grant.device || String(stat.ino) !== grant.inode) throw new Error('Authorized directory was replaced')
 }
+/** Reject descriptor identity changes between the initial path check and open. */
+const assertOpenedFile = (before: Stats, opened: Stats, limit: number): void => {
+  if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino || opened.size > limit) throw new Error('File changed before reading')
+}
+
+/** Read at most the bounded descriptor size without trusting the initial stat alone. */
+const readOpenedBytes = (fd: number, opened: Stats, limit: number): Buffer => {
+  const buffer = Buffer.alloc(Math.min(opened.size + 1, limit + 1))
+  let length = 0
+  while (length < buffer.length) {
+    const count = readSync(fd, buffer, length, buffer.length - length, null)
+    if (!count) break
+    length += count
+  }
+  return buffer.subarray(0, length)
+}
+
+/** Verify the descriptor and path identity stayed stable for the complete read. */
+const assertStableRead = (opened: Stats, after: Stats, current: Stats, length: number): void => {
+  if (length !== opened.size || after.size !== opened.size || after.mtimeMs !== opened.mtimeMs || after.ctimeMs !== opened.ctimeMs || current.dev !== opened.dev || current.ino !== opened.ino)
+    throw new Error('File changed while reading')
+}
+
 /** Read a regular file through a checked descriptor with a hard byte bound and stable identity. */
 export const readBounded = (root: string, part: string, limit: number): Buffer => {
   const path = checkedPath(root, part)
@@ -55,20 +78,13 @@ export const readBounded = (root: string, part: string, limit: number): Buffer =
   const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | constants.O_NONBLOCK)
   try {
     const opened = fstatSync(fd)
-    if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino || opened.size > limit) throw new Error('File changed before reading')
+    assertOpenedFile(before, opened, limit)
     checkedPath(root, part)
-    const buffer = Buffer.alloc(Math.min(opened.size + 1, limit + 1))
-    let length = 0
-    while (length < buffer.length) {
-      const count = readSync(fd, buffer, length, buffer.length - length, null)
-      if (!count) break
-      length += count
-    }
+    const bytes = readOpenedBytes(fd, opened, limit)
     const after = fstatSync(fd)
     const current = lstatSync(checkedPath(root, part))
-    if (length !== opened.size || after.size !== opened.size || after.mtimeMs !== opened.mtimeMs || after.ctimeMs !== opened.ctimeMs || current.dev !== opened.dev || current.ino !== opened.ino)
-      throw new Error('File changed while reading')
-    return buffer.subarray(0, length)
+    assertStableRead(opened, after, current, bytes.length)
+    return bytes
   } finally {
     closeSync(fd)
   }

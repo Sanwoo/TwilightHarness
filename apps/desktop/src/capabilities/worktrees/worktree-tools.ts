@@ -1,5 +1,4 @@
-import type { CreateWorktree, WorktreeToolName } from '@workspace/shared'
-import { WorktreeBindingSchema, worktreeToolSchemas } from '@workspace/shared/sessions'
+import { type CreateWorktree, type WorktreeToolName, WorktreeBindingSchema, worktreeToolSchemas } from '@workspace/shared/sessions'
 import { ToolExecutionError, type ToolRegistry } from '../../execution/tools/tool-registry.ts'
 import type { Worktrees } from './worktree-service.ts'
 

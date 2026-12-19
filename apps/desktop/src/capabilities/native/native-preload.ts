@@ -1,7 +1,6 @@
-import type { NativeBridge } from '@workspace/shared'
+import { type NativeBridge, nativeChannels, nativeMethods } from '@workspace/shared/capabilities'
 import { ResourceScopeSchema } from '@workspace/shared/resources'
-import { nativeChannels, nativeMethods } from '@workspace/shared/capabilities'
-import { validatedMethods, validatedSubscribe, validatedVoid } from '../../app/ipc/preload-invoke.ts'
+import { validatedMethods, validatedSubscribe, validatedVoid } from '../../platform/ipc/preload-invoke.ts'
 
 export const nativeBridge: NativeBridge = {
   ...validatedMethods(nativeMethods),

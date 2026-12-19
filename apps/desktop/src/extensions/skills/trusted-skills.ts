@@ -1,6 +1,6 @@
 import { capabilityPinKey, type CapabilityPin, type SkillSummary } from '@workspace/shared/capabilities'
 import { createHash } from 'node:crypto'
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs'
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, type Stats } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { unpackedPath } from '../../storage/asar-path.ts'
@@ -34,8 +34,12 @@ export interface PluginSkill {
 /** Hash exact resource bytes; neither user content nor remote configuration contributes trust. */
 export const capabilityHash = (value: string | Buffer): string => createHash('sha256').update(value).digest('hex')
 
-/** Read one bounded ordinary application resource, rejecting links and path replacement. */
-const readResource = (root: string, name: string, file: string): string => {
+interface SkillPathIdentity {
+  path: string
+  stat: Stats
+}
+/** Validate the allowlisted skill path and capture every physical component identity. */
+const resolveSkillResourcePath = (root: string, name: string, file: string): { path: string; identities: SkillPathIdentity[] } => {
   if (!/^[a-z]+(?:-[a-z]+)*$/.test(name) || !/^(SKILL\.md|references\/[a-z-]+\.md)$/.test(file)) throw new Error('Skill path is not allowlisted')
   const base = realpathSync(root)
   if (lstatSync(root).isSymbolicLink()) throw new Error('Linked skill directory')
@@ -49,6 +53,12 @@ const readResource = (root: string, name: string, file: string): string => {
     identities.push({ path: component, stat })
   }
   if (relative(base, realpathSync(path)).startsWith(`..${sep}`)) throw new Error('Skill resource outside trusted root')
+  return { path, identities }
+}
+
+/** Read one bounded ordinary application resource, rejecting links and path replacement. */
+const readResource = (root: string, name: string, file: string): string => {
+  const { path, identities } = resolveSkillResourcePath(root, name, file)
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const before = fstatSync(fd)
@@ -74,8 +84,22 @@ const readResource = (root: string, name: string, file: string): string => {
   }
 }
 
-/** Build a registry exclusively from a code-owned manifest; injection is for local tests, never IPC. */
-export const createTrustedSkills = (root = trustedRoot, manifest: readonly TrustedSkill[] = trustedSkillManifest): TrustedSkills => {
+/** Verify all pinned files before exposing metadata or body; unknown files are never enumerated. */
+const verifyTrustedSkill = (root: string, skill: TrustedSkill): { summary: SkillSummary; files: Record<string, string> } => {
+  if (capabilityHash(JSON.stringify(skill.files)) !== skill.hash) throw new Error('Skill manifest hash mismatch')
+  const files: Record<string, string> = {}
+  for (const [file, hash] of Object.entries(skill.files)) {
+    const text = readResource(root, skill.name, file)
+    if (capabilityHash(text) !== hash) throw new Error(`Skill resource hash mismatch: ${skill.name}`)
+    files[file] = text
+  }
+  const header = files['SKILL.md']?.match(/^---\nname: ([a-z-]+)\ndescription: ([^\n]+)\nmetadata:\n {2}version: "([\d.]+)"\n---\n\n([\s\S]+)$/)
+  if (!header || header[1] !== skill.name || header[2] !== skill.description || header[3] !== skill.version) throw new Error('Skill metadata mismatch')
+  return { summary: { name: skill.name, description: skill.description, version: skill.version, hash: skill.hash, available: skill.available, reason: skill.reason }, files }
+}
+
+/** Own the mutable skill registrations and their pin/withdrawal lifecycle. */
+const createSkillRegistryState = () => {
   const registeredSkills = new Set<string>()
   const installedSummaries = new Map<string, SkillSummary>()
   const pluginSkills = new Map<string, PluginSkill>()
@@ -113,59 +137,53 @@ export const createTrustedSkills = (root = trustedRoot, manifest: readonly Trust
       pluginSkills.delete(name)
     }
   }
+  return { registeredSkills, installedSummaries, pluginSkills, setWithdrawn, isWithdrawn, pin, register }
+}
 
+/** Build a registry exclusively from a code-owned manifest; injection is for local tests, never IPC. */
+export const createTrustedSkills = (root = trustedRoot, manifest: readonly TrustedSkill[] = trustedSkillManifest): TrustedSkills => {
+  const state = createSkillRegistryState()
   if (new Set(manifest.map((skill): string => skill.name)).size !== manifest.length) throw new Error('Duplicate trusted skill name')
-  /** Verify all pinned files before exposing metadata or body; unknown files are never enumerated. */
-  const verify = (skill: TrustedSkill): { summary: SkillSummary; files: Record<string, string> } => {
-    if (capabilityHash(JSON.stringify(skill.files)) !== skill.hash) throw new Error('Skill manifest hash mismatch')
-    const files: Record<string, string> = {}
-    for (const [file, hash] of Object.entries(skill.files)) {
-      const text = readResource(root, skill.name, file)
-      if (capabilityHash(text) !== hash) throw new Error(`Skill resource hash mismatch: ${skill.name}`)
-      files[file] = text
-    }
-    const header = files['SKILL.md']?.match(/^---\nname: ([a-z-]+)\ndescription: ([^\n]+)\nmetadata:\n {2}version: "([\d.]+)"\n---\n\n([\s\S]+)$/)
-    if (!header || header[1] !== skill.name || header[2] !== skill.description || header[3] !== skill.version) throw new Error('Skill metadata mismatch')
-    return { summary: { name: skill.name, description: skill.description, version: skill.version, hash: skill.hash, available: skill.available, reason: skill.reason }, files }
-  }
   return {
-    register,
-    pin,
-    setWithdrawn,
-    isWithdrawn,
+    register: state.register,
+    pin: state.pin,
+    setWithdrawn: state.setWithdrawn,
+    isWithdrawn: state.isWithdrawn,
     /** Return role-filtered metadata only; disabled skills are absent from the catalog. */
     summaries: (role): SkillSummary[] =>
       manifest
-        .filter((skill): boolean => skill.enabled && (manifest !== trustedSkillManifest || registeredSkills.has(skill.name)) && skill.roles.includes(role))
+        .filter((skill): boolean => skill.enabled && (manifest !== trustedSkillManifest || state.registeredSkills.has(skill.name)) && skill.roles.includes(role))
         .map((skill): SkillSummary => {
-          if (root !== trustedRoot || manifest !== trustedSkillManifest) return verify(skill).summary
+          if (root !== trustedRoot || manifest !== trustedSkillManifest) return verifyTrustedSkill(root, skill).summary
           const key = `${root}:${skill.name}:${skill.version}:${skill.hash}`
-          const cached = installedSummaries.get(key)
+          const cached = state.installedSummaries.get(key)
           if (cached) return structuredClone(cached)
-          const summary = verify(skill).summary
-          installedSummaries.set(key, summary)
+          const summary = verifyTrustedSkill(root, skill).summary
+          state.installedSummaries.set(key, summary)
           return structuredClone(summary)
         })
         .concat(
           manifest === trustedSkillManifest
-            ? [...pluginSkills].filter(([, skill]) => skill.roles.includes(role)).map(([name, skill]) => ({ ...pin(name), description: skill.description, available: true, reason: '' }))
+            ? [...state.pluginSkills].filter(([, skill]) => skill.roles.includes(role)).map(([name, skill]) => ({ ...state.pin(name), description: skill.description, available: true, reason: '' }))
             : [],
         ),
     /** Load only a named trusted body or its explicitly pinned references, without executing anything. */
     read: (role, name, file = 'SKILL.md'): ReturnType<TrustedSkills['read']> => {
-      const plugin = manifest === trustedSkillManifest ? pluginSkills.get(name) : undefined
+      const plugin = manifest === trustedSkillManifest ? state.pluginSkills.get(name) : undefined
       if (plugin) {
         if (!plugin.roles.includes(role) || file !== 'SKILL.md') throw new Error('Plugin skill is unavailable for this role or file')
         return {
-          summary: { ...pin(name), description: plugin.description, available: true, reason: '' },
+          summary: { ...state.pin(name), description: plugin.description, available: true, reason: '' },
           file,
           text: plugin.text,
           references: [],
         }
       }
-      const skill = manifest.find((entry): boolean => entry.name === name && entry.enabled && (manifest !== trustedSkillManifest || registeredSkills.has(entry.name)) && entry.roles.includes(role))
+      const skill = manifest.find(
+        (entry): boolean => entry.name === name && entry.enabled && (manifest !== trustedSkillManifest || state.registeredSkills.has(entry.name)) && entry.roles.includes(role),
+      )
       if (!skill || !Object.hasOwn(skill.files, file)) throw new Error('Skill or reference is not allowed for this role')
-      const { summary, files } = verify(skill)
+      const { summary, files } = verifyTrustedSkill(root, skill)
       if (!summary.available) throw new Error(summary.reason)
       return { summary, file, text: files[file]!, references: Object.keys(files).filter((path): boolean => path !== 'SKILL.md') }
     },

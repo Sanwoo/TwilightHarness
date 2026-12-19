@@ -1,14 +1,11 @@
 // Adapted from DeepSeek Harness f3803c96974ad4a94195fb97e5c637e9c2a3afe3 (MIT); see LICENSE.
 import { existsSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { Win32Error } from './process/index.ts'
-import { grantWrite, revokeWrite } from './acl.ts'
-import { allocPtrSlot, decodePtr, isNullPtr, throwLastError, win32, type NativePtr, type Win32Bindings } from './ffi.ts'
-
-import { assertPrivateTempDisjoint } from './path-boundary.ts'
+import { revokeWrite } from './acl.ts'
+import { throwLastError, win32, type NativePtr, type Win32Bindings } from './ffi.ts'
+import { applySandboxDaclGrants, cleanupFailedSandboxInit, createSandboxRestrictedToken, freeSidBestEffort, parseSandboxSid, prepareSandboxLabels } from './acl-sandbox-init.ts'
 import { drainPipe, spawnSandboxed, spawnSandboxedInherited, waitForExit } from './spawn.ts'
-import { createRestrictedToken, findLogonSid, makeWellKnownSid, openCurrentProcessToken, restrictTokenIntegrity, setTokenDefaultDaclGrant } from './token.ts'
-import { abi } from './win32-abi.ts'
+import { openCurrentProcessToken } from './token.ts'
 export { assertTempRootOutsideWorkspace } from './path-boundary.ts'
 export interface AclSandboxOptions {
   writableDirs: readonly string[]
@@ -33,15 +30,6 @@ export interface AclSandboxChildResult {
 export interface AclSandboxChild {
   pid: number
   wait(): Promise<AclSandboxChildResult>
-}
-const freeSidBestEffort = (api: Win32Bindings, sidPtr: NativePtr | undefined, label: string, failures: unknown[]): void => {
-  if (sidPtr === undefined) return
-  try {
-    const freed = api.localFree(sidPtr)
-    if (!isNullPtr(freed)) throwLastError(api, 'LocalFree', label)
-  } catch (error) {
-    failures.push(error)
-  }
 }
 export class AclSandbox {
   readonly writableDirs: string[]
@@ -105,72 +93,13 @@ export class AclSandbox {
     let currentTokenOpen = true
     let restrictedToken: NativePtr | undefined
     try {
-      const parseSid = (sid: string): NativePtr => {
-        const sidSlot = allocPtrSlot()
-        if (api.convertStringSidToSidW(sid, sidSlot) === 0) {
-          throwLastError(api, 'ConvertStringSidToSidW', sid)
-        }
-        const parsedSid = decodePtr(sidSlot)
-        if (parsedSid === null) throw new Win32Error('ConvertStringSidToSidW', api.getLastError(), sid)
-        return parsedSid
-      }
-      this.writeSidPtr = this.writeSid === undefined ? undefined : parseSid(this.writeSid)
-      this.tempWriteSidPtr = this.tempWriteSid === undefined ? undefined : parseSid(this.tempWriteSid)
-      const tempDir = this.mode === 'read-only' || this.tempDirOption === null ? null : this.tempDirOption
-      /* v8 ignore next -- constructor validation requires workspace-write to supply
-               an explicit temp directory or null; the other branches normalize to null. */
-      if (tempDir === undefined) throw new Error('AclSandbox workspace-write temp directory was not resolved')
-      if (tempDir !== null) {
-        if (!existsSync(tempDir) || !statSync(tempDir).isDirectory()) {
-          throw new Error(`AclSandbox temp dir does not exist or is not a directory: ${tempDir}`)
-        }
-        assertPrivateTempDisjoint(this.writableDirs, tempDir)
-      }
+      this.writeSidPtr = this.writeSid === undefined ? undefined : parseSandboxSid(api, this.writeSid)
+      this.tempWriteSidPtr = this.tempWriteSid === undefined ? undefined : parseSandboxSid(api, this.tempWriteSid)
+      const { tempDir, lowLabelSid, worldSid } = prepareSandboxLabels(api, this.writableDirs, this.mode, this.tempDirOption, this.sidAllocations)
       this.tempDirResolved = tempDir
-      // manageDacls: false — the caller (the sandbox seam's grant) already
-      // materialized the ACEs; this instance must neither add nor remove any.
-      // When this instance owns the DACLs, writableDir ACEs are STANDING (the
-      // per-workspace reuse cache — dispose() never revokes them, or the next
-      // provision would re-propagate the whole tree) and the temp ACE is
-      // REVOCABLE (dispose() removes it before the private directory is
-      // deleted; the ambient temp root is never granted).
-      // The Low label SID and the world SID the grants deny and label with.
-      const lowLabelSid = makeWellKnownSid(api, abi.WinLowLabelSid)
-      const worldSid = makeWellKnownSid(api, abi.WinWorldSid)
-      this.sidAllocations.push(lowLabelSid, worldSid)
-      if (this.manageDacls) {
-        if (this.writeSidPtr !== undefined) {
-          for (const path of this.writableDirs) {
-            grantWrite(api, path, this.writeSidPtr, lowLabelSid, worldSid)
-          }
-          if (tempDir !== null && this.tempWriteSidPtr !== undefined) {
-            // Record BEFORE granting: grantWrite can throw after a successful
-            // apply (a LocalFree failure), and the fail-closed catch must still
-            // revoke that path (revoking an ungranted path is a no-op merge).
-            this.grantedPaths.push({ path: tempDir, sidPtr: this.tempWriteSidPtr })
-            grantWrite(api, tempDir, this.tempWriteSidPtr, lowLabelSid, worldSid)
-          }
-        }
-      }
-      const logonSid = findLogonSid(api, currentToken)
-      this.sidAllocations.push(logonSid)
-      const writeSids = [this.writeSidPtr, this.tempWriteSidPtr].filter((sid): sid is NativePtr => sid !== undefined)
-      restrictedToken = createRestrictedToken(api, currentToken, logonSid, writeSids, { world: worldSid }, this.mode)
-      restrictTokenIntegrity(api, restrictedToken, lowLabelSid)
+      applySandboxDaclGrants(api, this.writableDirs, tempDir, this.writeSidPtr, this.tempWriteSidPtr, lowLabelSid, worldSid, this.grantedPaths, this.manageDacls)
+      restrictedToken = createSandboxRestrictedToken(api, currentToken, this.writeSidPtr, this.tempWriteSidPtr, lowLabelSid, worldSid, this.mode, this.sidAllocations)
       this.token = restrictedToken
-      // The restricted token's default DACL still names only the user's
-      // ambient SIDs — none of the restricting SIDs. Every NEW object the
-      // confined process creates (anonymous stdio pipes, sync objects) takes
-      // its DACL from that default, so the write pass-2 check would deny
-      // pipe creation (ERROR_ACCESS_DENIED; Node EPERM) and break every
-      // piped-stdio grandchild spawn. Merge a full-access ACE for a
-      // restricting SID (the PRIVATE temp SID when present, otherwise the
-      // workspace SID, or Everyone under read-only): new-object creation
-      // stays gated by the parent object's DACL, while the new object's own
-      // DACL passes pass-2. Choosing the temp SID prevents default-DACL
-      // objects in one session's temp tree from acquiring the shared
-      // workspace capability.
-      setTokenDefaultDaclGrant(api, restrictedToken, this.tempWriteSidPtr ?? this.writeSidPtr ?? worldSid)
       if (api.closeHandle(currentToken) === 0) throwLastError(api, 'CloseHandle', 'current process token')
       currentTokenOpen = false
       this.api = api
@@ -179,29 +108,16 @@ export class AclSandbox {
       // allocation behind a failed init. Standing workspace ACEs are NOT
       // revoked — they are the intended end state (the reuse cache), not an
       // error artifact.
-      const cleanupFailures: unknown[] = []
-      if (currentTokenOpen && api.closeHandle(currentToken) === 0) {
-        cleanupFailures.push(new Win32Error('CloseHandle', api.getLastError(), 'current process token after init failure'))
-      }
-      if (restrictedToken !== undefined && api.closeHandle(restrictedToken) === 0) {
-        cleanupFailures.push(new Win32Error('CloseHandle', api.getLastError(), 'restricted token after init failure'))
-      }
-      for (const grant of this.grantedPaths) {
-        try {
-          revokeWrite(api, grant.path, grant.sidPtr)
-        } catch (cleanupError) {
-          cleanupFailures.push(cleanupError)
-        }
-      }
-      for (const [label, sidPtr] of [
-        ['workspace write SID', this.writeSidPtr],
-        ['temp write SID', this.tempWriteSidPtr],
-      ] as const) {
-        freeSidBestEffort(api, sidPtr, label, cleanupFailures)
-      }
-      for (const sidPtr of this.sidAllocations.splice(0)) {
-        freeSidBestEffort(api, sidPtr, 'init SID allocation', cleanupFailures)
-      }
+      const cleanupFailures = cleanupFailedSandboxInit({
+        api,
+        currentToken,
+        currentTokenOpen,
+        restrictedToken,
+        grantedPaths: this.grantedPaths,
+        writeSidPtr: this.writeSidPtr,
+        tempWriteSidPtr: this.tempWriteSidPtr,
+        sidAllocations: this.sidAllocations,
+      })
       this.token = undefined
       this.writeSidPtr = undefined
       this.tempWriteSidPtr = undefined

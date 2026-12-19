@@ -1,9 +1,9 @@
-import type { LocalScopeInput } from '@workspace/shared'
+import type { LocalScopeInput } from '@workspace/shared/shell'
 import { skillChannels, skillMethods } from '@workspace/shared/capabilities'
 import { ipcMain, type BrowserWindow } from 'electron'
-import type { ProfileController } from '../../app/profile-controller.ts'
-import type { ProfileResources } from '../../app/profile-resources.ts'
-import { createIpcRegistration } from '../../app/ipc/ipc-registration.ts'
+import type { ProfileController } from '../../kernel/contracts/controller.ts'
+import type { CapabilityResources, PluginRuntime, ProfileScopeResources } from '../../kernel/contracts/profile.ts'
+import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
 
 export const registerSkillIpc = (controller: ProfileController, window: BrowserWindow, url: string): (() => void) => {
   const registration = createIpcRegistration(ipcMain, window, url)
@@ -17,7 +17,10 @@ export const registerSkillIpc = (controller: ProfileController, window: BrowserW
       })
     })
     .catch((): void => {})
-  const provider = (resources: ProfileResources, input: LocalScopeInput & { projectId?: string }): ReturnType<ProfileResources['skills']['filesystem']['provider']> => {
+  const provider = (
+    resources: Pick<ProfileScopeResources, 'scope' | 'projectSnapshot'> & Pick<CapabilityResources, 'skills'> & Pick<PluginRuntime, 'trustedSkills'>,
+    input: LocalScopeInput & { projectId?: string },
+  ): ReturnType<CapabilityResources['skills']['filesystem']['provider']> => {
     if (input.scopeId !== resources.scope.scopeId || input.generation !== resources.scope.generation || (input.projectId && !resources.projectSnapshot(input.projectId)))
       throw new Error('Skill scope expired')
     return resources.skills.filesystem.provider(input.projectId ?? '', resources.trustedSkills)

@@ -1,25 +1,19 @@
-import type { BrowserScope, BrowserView, LocalScopeInput, TaskState } from '@workspace/shared'
+import type { BrowserScope, BrowserView } from '@workspace/shared/capabilities'
+import type { LocalScopeInput } from '@workspace/shared/shell'
+import type { TaskState } from '@workspace/shared/tasks'
 import type { MenuItemConstructorOptions } from 'electron'
-import type { ProfileResources } from '../../app/profile-resources.ts'
-import { actorActivations } from '../../execution/agent/actor-activations.ts'
-import { BrowserError, retainPausedBrowser } from './browser-error.ts'
-import { browserHandoff, resumeBrowserTask, saveBrowserHandoff, watchBrowserAuthority } from './browser-handoff.ts'
-import { createBrowserSession, type BrowserSession } from './browser-session.ts'
+import type { TaskApi, WorkspaceResources } from '../../kernel/contracts/profile.ts'
+import type { PiResources } from '../../execution/agent/pi-resources.ts'
+import { BrowserError } from './browser-error.ts'
+import { browserHandoff, saveBrowserHandoff } from './browser-handoff.ts'
+import type { BrowserSession } from './browser-session.ts'
+import { browserOwnerKey, openDesktopBrowser, type BrowserOwner } from './browser-desktop-open.ts'
 
-interface BrowserOwner {
-  task: TaskState
-  childId?: string
-  resources: ProfileResources
-  session: BrowserSession
-  resume: () => Promise<void>
-}
+export type BrowserDesktopResources = PiResources & Pick<TaskApi, 'listTasks'> & Pick<WorkspaceResources, 'acceptBrowserImport'>
+
 const owners = new Map<string, BrowserOwner>()
 const openings = new Map<string, Promise<BrowserSession>>()
 let menuChanged = (): void => {}
-const ownerKey = (resources: Pick<ProfileResources, 'scope' | 'conversations'>, task: TaskState, childId?: string): string => {
-  const id = childId ? task.children.find((row) => row.id === childId)?.work?.agent.sessionId : (resources.conversations.find(task.taskId)?.id ?? task.agent?.sessionId)
-  return `${resources.scope.scopeId}/${resources.scope.generation}/${task.projectId}/${id}`
-}
 export const onBrowserMenuChange = (listener: () => void): void => {
   menuChanged = listener
 }
@@ -61,8 +55,8 @@ export const closeDesktopBrowser = async (scope?: LocalScopeInput): Promise<void
 }
 
 /** Stop disposes this Session even when the current Turn has not called a browser tool yet. */
-export const closeDesktopBrowserSession = async (resources: ProfileResources, task: TaskState, childId?: string): Promise<void> => {
-  const key = ownerKey(resources, task, childId)
+export const closeDesktopBrowserSession = async (resources: BrowserDesktopResources, task: TaskState, childId?: string): Promise<void> => {
+  const key = browserOwnerKey(resources, task, childId)
   await openings.get(key)?.catch((): void => {})
   const owner = owners.get(key)
   if (!owner) return
@@ -72,107 +66,20 @@ export const closeDesktopBrowserSession = async (resources: ProfileResources, ta
 }
 
 /** A continuous Session retains its context across Turns; task bindings are refreshed on every call. */
-export const createDesktopBrowser = async (resources: ProfileResources, task: TaskState, childId: string | undefined, verify: () => Promise<void>, signal: AbortSignal): Promise<BrowserSession> => {
-  const key = ownerKey(resources, task, childId)
-  signal.throwIfAborted()
-  const old = owners.get(key)
-  if (old && !old.session.diagnostics().closed) {
-    old.task = task
-    old.childId = childId
-    return old.session
-  }
-  const pending = openings.get(key)
-  if (pending) return pending
-  const owner: Omit<BrowserOwner, 'session' | 'resume'> = { resources, task, childId }
-  const guard = async (): Promise<void> => {
-    await verify()
-    const current = resources.readTask(owner.task.taskId)
-    const project = resources.projectSnapshot(current.projectId)
-    const child = owner.childId ? current.children.find((row) => row.id === owner.childId) : undefined
-    const authorization = child?.work?.subagent?.authorization ?? current.authorization
-    if (
-      current.version !== owner.task.version ||
-      current.generation !== resources.scope.generation ||
-      current.owner_device_id !== owner.task.owner_device_id ||
-      current.attempt !== owner.task.attempt ||
-      current.phase === 'cancelled' ||
-      (owner.childId && (!child?.work || child.attempt !== owner.task.children.find((row) => row.id === owner.childId)?.attempt || child.phase === 'cancelled')) ||
-      !project?.permissions.browserAccess ||
-      !project.permissions.fileAccess ||
-      authorization?.browserAccess === false ||
-      authorization?.fileAccess === false ||
-      !resources.executionSettings().settings.browserEnabled
-    )
-      throw new BrowserError('Browser owner or local permission changed')
-  }
-  const acquisition = new AbortController()
-  const cancel = (): void => acquisition.abort()
-  signal.addEventListener('abort', cancel, { once: true })
-  const open = (async (): Promise<BrowserSession> => {
-    await guard()
-    const session = await createBrowserSession({
-      signal: acquisition.signal,
-      guard,
-      accept: async (input, signal) => {
-        await guard()
-        return resources.acceptBrowserImport(owner.task, input, owner.childId, signal)
-      },
-      handoff: (detail) => saveBrowserHandoff(resources, owner.task, owner.childId, detail),
-    })
-    const stop = watchBrowserAuthority(async (): Promise<void> => {
-      if (session.diagnostics().closed) {
-        stop()
-        menuChanged()
-        return
-      }
-      await guard().catch(async (error: unknown): Promise<void> => {
-        if (!retainPausedBrowser(session.diagnostics().paused, error)) await session.close()
-      })
-    })
-    const close = session.close
-    session.close = async (): Promise<void> => {
-      stop()
-      await close()
-      menuChanged()
-    }
-    const resume = async (): Promise<void> => {
-      await guard()
-      const current = resources.readTask(owner.task.taskId)
-      const handoff = browserHandoff(current, owner.childId)
-      if (
-        !handoff ||
-        handoff.status !== 'waiting_human' ||
-        handoff.actionState !== 'settled' ||
-        current.tools.some((tool) => (tool.actorId ?? current.taskId) === (owner.childId ?? current.taskId) && !tool.result)
-      )
-        throw new BrowserError('Browser handoff is not ready')
-      const observed = await session.resume()
-      try {
-        await resumeBrowserTask(resources, current.taskId, handoff, observed)
-      } catch (error: unknown) {
-        await session.takeover()
-        throw error
-      }
-      menuChanged()
-    }
-    owners.set(key, Object.assign(owner, { session, resume }))
-    if (childId) actorActivations(resources.scope).retainCleanup(task, childId, session.close)
-    menuChanged()
-    return session
-  })().finally((): void => {
-    signal.removeEventListener('abort', cancel)
-    openings.delete(key)
-  })
-  openings.set(key, open)
-  return open
-}
+export const createDesktopBrowser = async (
+  resources: BrowserDesktopResources,
+  task: TaskState,
+  childId: string | undefined,
+  verify: () => Promise<void>,
+  signal: AbortSignal,
+): Promise<BrowserSession> => openDesktopBrowser({ owners, openings, menuChanged: () => menuChanged() }, resources, task, childId, verify, signal)
 
 /** A cold start records loss only. It never launches a browser or replays navigation or input. */
-export const restoreDesktopBrowser = async (resources: ProfileResources): Promise<void> => {
+export const restoreDesktopBrowser = async (resources: BrowserDesktopResources): Promise<void> => {
   for (const task of resources.listTasks()) {
     for (const childId of [undefined, ...task.children.filter((child) => child.work?.browser).map((child) => child.id)]) {
       const handoff = browserHandoff(task, childId)
-      if (!handoff || owners.has(ownerKey(resources, task, childId))) continue
+      if (!handoff || owners.has(browserOwnerKey(resources, task, childId))) continue
       await saveBrowserHandoff(resources, task, childId, {
         ...handoff,
         status: 'requires_review',
@@ -184,14 +91,14 @@ export const restoreDesktopBrowser = async (resources: ProfileResources): Promis
 }
 
 /** Resource operations can address only this authenticated conversation's already-owned context. */
-export const desktopBrowserOwner = (resources: ProfileResources, input: BrowserScope): BrowserOwner | undefined => {
+export const desktopBrowserOwner = (resources: BrowserDesktopResources, input: BrowserScope): BrowserOwner | undefined => {
   if (input.scopeId !== resources.scope.scopeId || input.generation !== resources.scope.generation) throw new BrowserError('Browser resource Session mismatch')
   if (resources.conversations.find(input.taskId)?.id !== input.conversationId) return undefined
   const task = resources.readTask(input.taskId)
   if (task.projectId !== input.projectId) throw new BrowserError('Browser project mismatch')
   const childId = input.owner && input.owner !== task.taskId ? input.owner : undefined
   if (childId && !task.children.some((child) => child.id === childId)) throw new BrowserError('Browser owner unavailable')
-  const owner = owners.get(ownerKey(resources, task, childId))
+  const owner = owners.get(browserOwnerKey(resources, task, childId))
   const latestId = resources.conversations.find(input.taskId)?.latestTaskId
   if (owner && !childId && latestId) owner.task = resources.readTask(latestId)
   return owner

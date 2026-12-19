@@ -1,5 +1,4 @@
-import type { PlanState, TaskState } from '@workspace/shared'
-import { ExitPlanModeResultSchema, ExitPlanModeSchema, selectPlanMode } from '@workspace/shared/tasks'
+import { type PlanState, type TaskState, ExitPlanModeResultSchema, ExitPlanModeSchema, selectPlanMode } from '@workspace/shared/tasks'
 import { defineTool, ToolExecutionError, type ToolRegistry } from '../tools/tool-registry.ts'
 import type { PiResources } from '../agent/pi-resources.ts'
 import { userQuestions } from './user-questions.ts'
@@ -78,7 +77,10 @@ export const preparePlanStep = async (resources: Pick<PiResources, 'conversation
   if (commit && session?.plan?.pending)
     session = await resources.conversations.update(
       session.id,
-      (saved) => ({ ...saved, plan: saved.plan?.pending ? selectPlanMode(saved.plan, !saved.plan.active, false) : saved.plan }),
+      (saved) => ({
+        ...saved,
+        ...(saved.plan?.pending ? { plan: selectPlanMode(saved.plan, !saved.plan.active, false) } : saved.plan ? { plan: saved.plan } : {}),
+      }),
       () => signal.throwIfAborted(),
     )
   return session?.plan

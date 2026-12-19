@@ -1,8 +1,8 @@
 import { workflowMethods } from '@workspace/shared/capabilities'
 import { ipcMain, type BrowserWindow } from 'electron'
-import type { ProfileController } from '../../app/profile-controller.ts'
+import type { ProfileController } from '../../kernel/contracts/controller.ts'
 import { verifyPiInputs } from '../../execution/agent/pi-verifier.ts'
-import { createIpcRegistration } from '../../app/ipc/ipc-registration.ts'
+import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
 
 export const registerWorkflowIpc = (controller: ProfileController, window: BrowserWindow, url: string): (() => void) => {
   const registration = createIpcRegistration(ipcMain, window, url)

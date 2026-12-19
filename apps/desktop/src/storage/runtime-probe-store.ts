@@ -1,4 +1,4 @@
-import type { StoredSnapshot } from '@workspace/shared'
+import type { StoredSnapshot } from '@workspace/shared/shell'
 import { join } from 'node:path'
 import { cleanupJsonPartials, readJsonFile, writeJsonFile } from './atomic-json.ts'
 import { createRuntimeProbeStorage, type RuntimeProbeStorage } from './runtime-probe-checkpoints.ts'

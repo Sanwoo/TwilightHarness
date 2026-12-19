@@ -1,29 +1,12 @@
-import type { CapabilityPin, JsonValue, PluginCatalog, PluginManifest, PluginWithdrawal } from '@workspace/shared'
-import { pluginAbiVersion, PluginManifestSchema } from '@workspace/shared/capabilities'
-import { createChangeNotifier, parseDto, snapshotJsonValue } from '@workspace/shared/common'
-import { lstatSync, readFileSync, realpathSync } from 'node:fs'
-import { dirname, join, relative, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import type { TSchema } from 'typebox'
-import type { ProfileResources } from '../../app/profile-resources.ts'
-import { createTrustedSkills, type PluginSkill, type TrustedSkills } from '../skills/trusted-skills.ts'
-import { registryToolPin, type ToolDefinition, type ToolRegistry } from '../../execution/tools/tool-registry.ts'
-import { packageFile } from './plugin-package.ts'
+import type { PluginCatalog, PluginManifest, PluginWithdrawal } from '@workspace/shared/capabilities'
+import type { JsonValue } from '@workspace/shared/common'
+import type { ToolRegistry } from '../../execution/tools/tool-registry.ts'
+import { createTrustedSkills, type TrustedSkills } from '../skills/trusted-skills.ts'
+import { activatePlugin } from './plugin-host-activation.ts'
+import { createPluginHostState, pluginHostCatalog, readPluginResource, readPluginSlot, writePluginSlot, type HostPluginContext, type PluginHostResources } from './plugin-host-state.ts'
 
-interface ResourceSlot {
-  read: () => unknown
-}
-interface SettingSlot {
-  read: (resources: ProfileResources) => unknown
-  schema: TSchema
-  write: (resources: ProfileResources, revision: number, value: unknown) => Promise<unknown>
-}
-export interface HostPluginContext {
-  tools: Pick<ToolRegistry, 'register'>
-  settings: { register: (id: string, slot: SettingSlot) => () => void }
-  resources: { register: (id: string, slot: ResourceSlot) => () => void }
-  skills: Pick<TrustedSkills, 'summaries' | 'read'> & { register: (name: string, skill?: PluginSkill) => () => void }
-}
+export type { HostPluginContext } from './plugin-host-state.ts'
+
 export interface PluginHost {
   capabilities: (pluginId: string) => PluginWithdrawal | undefined
   setWithdrawnCapabilities: (records: readonly PluginWithdrawal[]) => void
@@ -34,197 +17,38 @@ export interface PluginHost {
   retireClient: (pluginId: string) => void
   retire: (pluginId: string) => void
   canDispose: (pluginId: string) => boolean
-  read: (resources: ProfileResources, pluginId: string, slot: 'settings' | 'resources', id: string) => JsonValue
+  read: (resources: PluginHostResources, pluginId: string, slot: 'settings' | 'resources', id: string) => JsonValue
   readResource: (pluginId: string, id: string) => JsonValue
-  write: (resources: ProfileResources, pluginId: string, id: string, revision: number, value: unknown) => Promise<JsonValue>
+  write: (resources: PluginHostResources, pluginId: string, id: string, revision: number, value: unknown) => Promise<JsonValue>
 }
-// Only these precompiled resources ship with this installation. No path/URL is ever imported from IPC.
-const clientResources = new Map([['general/client.js', 'src/plugins/builtin-plugin-client.tsx']])
-const rendererRoot = fileURLToPath(new URL(import.meta.url.includes('app.asar/') ? '../../../renderer/' : '../../../../renderer/dist/', import.meta.url))
 
+/** Create one isolated in-memory plugin host over the shared tool registry and trusted skills. */
 export const createPluginHost = (registry: ToolRegistry, trustedSkills: TrustedSkills = createTrustedSkills()): PluginHost => {
-  const modules = new Map<string, { manifest: PluginManifest; dispose: () => Promise<void>; retire: () => void; directory?: string; capabilities: () => PluginWithdrawal }>()
-  const settings = new Map<string, SettingSlot>()
-  const resources = new Map<string, ResourceSlot>()
-  const skills = new Set<string>()
-  const listeners = createChangeNotifier()
-  const retiredClients = new Set<string>()
-  const retiredModules = new Set<string>()
-  const changed = (): void => {
-    listeners.notify()
-  }
-  const readResource = (pluginId: string, id: string): JsonValue => {
-    const slot = resources.get(`${pluginId}:${id}`)
-    if (!modules.has(pluginId) || !slot) throw new Error('Unregistered plugin resource')
-    return snapshotJsonValue(slot.read())
-  }
-  const resolveClient = (pluginId: string, entry: string): string => {
-    const module = modules.get(pluginId)
-    const installed = module?.manifest
-    const resource = clientResources.get(entry)
-    if (!installed || module.directory || installed.clientEntry !== entry || !resource || !entry.startsWith(`${pluginId}/`) || retiredClients.has(pluginId))
-      throw new Error('Unregistered or out-of-scope client resource')
-    const build = JSON.parse(readFileSync(join(rendererRoot, '.vite/manifest.json'), 'utf8')) as Record<string, { file: string }>
-    const file = build[resource]?.file
-    if (typeof file !== 'string' || !/^assets\/[a-zA-Z0-9_-]+\.js$/.test(file)) throw new Error('Client resource is absent from the local build')
-    const root = realpathSync(rendererRoot)
-    const path = join(root, file)
-    if (relative(root, realpathSync(path)).startsWith(`..${sep}`) || lstatSync(path).isSymbolicLink() || lstatSync(dirname(path)).isSymbolicLink() || !lstatSync(path).isFile())
-      throw new Error('Client resource escaped its installation')
-    return entry
-  }
+  const state = createPluginHostState(registry, trustedSkills)
   return {
     capabilities: (pluginId) => {
-      const module = modules.get(pluginId)
+      const module = state.modules.get(pluginId)
       return module?.directory ? module.capabilities() : undefined
     },
     setWithdrawnCapabilities: (records) => {
-      registry.setWithdrawn(records.flatMap((record) => record.tools))
-      trustedSkills.setWithdrawn(records.flatMap((record) => record.skills))
+      state.registry.setWithdrawn(records.flatMap((record) => record.tools))
+      state.trustedSkills.setWithdrawn(records.flatMap((record) => record.skills))
     },
     dispose: async (pluginId): Promise<void> => {
-      if (pluginId) await modules.get(pluginId)?.dispose()
-      else await Promise.all([...modules.values()].map((module) => module.dispose()))
+      if (pluginId) await state.modules.get(pluginId)?.dispose()
+      else await Promise.all([...state.modules.values()].map((module) => module.dispose()))
     },
-    subscribe: listeners.subscribe,
-    activate: (input, entry, directory): (() => Promise<void>) => {
-      const manifest = parseDto(PluginManifestSchema, input)
-      if (manifest.abiVersion !== pluginAbiVersion || !manifest.platforms.includes(process.platform as 'darwin' | 'win32' | 'linux') || modules.has(manifest.id) || modules.size >= 16)
-        throw new Error('Plugin ABI/platform unavailable or duplicate')
-      if (directory && manifest.clientEntry) packageFile(directory, manifest.clientEntry)
-      const releases: (() => void)[] = []
-      let admitting = true
-      const tools: ToolDefinition[] = []
-      const skillPins = new Map<string, CapabilityPin>()
-      const own = (release: () => void): (() => void) => {
-        let active = true
-        const dispose = (): void => {
-          if (active) {
-            active = false
-            release()
-          }
-        }
-        releases.push(dispose)
-        return dispose
-      }
-      const register = <T>(map: Map<string, T>, declared: string[], id: string, value: T): (() => void) => {
-        const key = `${manifest.id}:${id}`
-        if (!admitting || !declared.includes(id) || map.has(key)) throw new Error('Plugin slot is inactive, undeclared or duplicate')
-        map.set(key, value)
-        return own((): void => {
-          if (map.get(key) === value) map.delete(key)
-        })
-      }
-      let instance: { dispose: () => void | Promise<void> }
-      try {
-        instance = entry({
-          tools: {
-            register: (tool) => {
-              if (!admitting || !manifest.tools.includes(tool.name)) throw new Error('Inactive or undeclared plugin tool')
-              if (directory && !tool.name.startsWith(`${manifest.id}_`)) throw new Error('Tool is outside the plugin namespace')
-              const release = registry.register(tool)
-              tools.push(registry.get(tool.name)!)
-              return own(release)
-            },
-          },
-          settings: { register: (id, slot) => register(settings, manifest.settings, id, slot) },
-          resources: { register: (id, slot) => register(resources, manifest.resources, id, slot) },
-          skills: {
-            summaries: trustedSkills.summaries,
-            read: trustedSkills.read,
-            register: (name, skill) => {
-              if (!admitting || !manifest.skills.includes(name) || skills.has(name)) throw new Error('Inactive, undeclared or duplicate plugin skill')
-              if (directory && (!skill || !name.startsWith(`${manifest.id}-`))) throw new Error('Skill is outside the plugin namespace')
-              const release = trustedSkills.register(name, skill)
-              if (directory) skillPins.set(name, trustedSkills.pin(name))
-              skills.add(name)
-              return own((): void => {
-                release()
-                skills.delete(name)
-                skillPins.delete(name)
-              })
-            },
-          },
-        })
-        if (!instance || typeof instance.dispose !== 'function') throw new Error('Plugin activate must return a dispose function')
-      } catch (error: unknown) {
-        admitting = false
-        releases.reverse().forEach((release) => release())
-        throw error
-      }
-      const retire = (): void => {
-        if (!admitting) return
-        admitting = false
-        releases.reverse().forEach((release) => release())
-        retiredModules.add(manifest.id)
-        retiredClients.add(manifest.id)
-        changed()
-      }
-      let disposal: Promise<void> | undefined
-      const dispose = (): Promise<void> => {
-        if (disposal) return disposal
-        retire()
-        modules.delete(manifest.id)
-        retiredModules.delete(manifest.id)
-        retiredClients.delete(manifest.id)
-        changed()
-        disposal = Promise.all(tools.map((tool) => registry.drain(tool))).then(() => instance.dispose())
-        return disposal
-      }
-      modules.set(manifest.id, {
-        manifest: structuredClone(manifest),
-        dispose,
-        retire,
-        ...(directory ? { directory } : {}),
-        capabilities: () => ({
-          pluginId: manifest.id,
-          tools: tools
-            .filter((tool) => registry.get(tool.name) === tool)
-            .map((tool) => {
-              const { name, version, hash } = registryToolPin(tool)
-              return { name, version, hash }
-            }),
-          skills: [...skillPins.values()],
-        }),
-      })
-      retiredClients.delete(manifest.id)
-      retiredModules.delete(manifest.id)
-      changed()
-      return dispose
-    },
-    catalog: () =>
-      [...modules.values()]
-        .filter(({ manifest }) => !retiredModules.has(manifest.id))
-        .map(({ manifest, directory }) => ({
-          id: manifest.id,
-          version: manifest.version,
-          // Only the precompiled built-in client may execute inside the privileged workbench renderer.
-          // Installed third-party client modules have no isolated host yet, so never advertise them into it.
-          ...(manifest.clientEntry && !retiredClients.has(manifest.id) && !directory ? { clientEntry: resolveClient(manifest.id, manifest.clientEntry) } : {}),
-          settings: [...manifest.settings],
-          settingSchemas: manifest.settings.flatMap((id) => {
-            const slot = settings.get(`${manifest.id}:${id}`)
-            return slot ? [{ id, schema: snapshotJsonValue(JSON.parse(JSON.stringify(slot.schema))) }] : []
-          }),
-          resources: [...manifest.resources],
-        })),
-    canDispose: (id) => modules.get(id)?.manifest.hotReload !== false,
+    subscribe: state.subscribe,
+    activate: (input, entry, directory): (() => Promise<void>) => activatePlugin(state, input, entry, directory),
+    catalog: () => pluginHostCatalog(state),
     retireClient: (id) => {
-      retiredClients.add(id)
-      changed()
+      state.retiredClients.add(id)
+      state.changed()
     },
-    retire: (id) => modules.get(id)?.retire(),
-    readResource,
-    read: (host, pluginId, kind, id) => {
-      if (kind === 'resources') return readResource(pluginId, id)
-      const slot = settings.get(`${pluginId}:${id}`)
-      if (!modules.has(pluginId) || !slot) throw new Error('Unregistered plugin slot')
-      return snapshotJsonValue(slot.read(host))
-    },
-    write: async (host, pluginId, id, revision, value) => {
-      const slot = settings.get(`${pluginId}:${id}`)
-      if (!modules.has(pluginId) || !slot) throw new Error('Unregistered plugin setting')
-      return snapshotJsonValue(await slot.write(host, revision, parseDto(slot.schema, value)))
-    },
+    retire: (id) => state.modules.get(id)?.retire(),
+    canDispose: (id) => state.modules.get(id)?.manifest.hotReload !== false,
+    readResource: (pluginId, id) => readPluginResource(state, pluginId, id),
+    read: (host, pluginId, kind, id) => readPluginSlot(state, host, pluginId, kind, id),
+    write: (host, pluginId, id, revision, value) => writePluginSlot(state, host, pluginId, id, revision, value),
   }
 }

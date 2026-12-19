@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import type { GoalActivation, GoalMutation, GoalState, GoalView, ConversationTurn, TaskState, GoalSource } from '@workspace/shared'
+import type { GoalActivation, GoalMutation, GoalState, GoalView, TaskState, GoalSource } from '@workspace/shared/tasks'
+import type { ConversationTurn } from '@workspace/shared/sessions'
 import type { ConversationState, ConversationStore } from '../../sessions/conversation-store.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
 
@@ -12,7 +13,7 @@ export class GoalError extends LocalOperationError {
 }
 export interface GoalAttempt {
   source: GoalSource
-  content: import('@workspace/shared').InboxSend['content']
+  content: import('@workspace/shared/sessions').InboxSend['content']
   messageId: string
   phase: 'queued' | 'claimed' | 'admitted'
   stale: boolean
@@ -22,7 +23,7 @@ interface Runtime {
   epoch: number
   activation: GoalActivation
   ref?: { id: string; revision: number }
-  attempt?: GoalAttempt
+  attempt?: GoalAttempt | undefined
 }
 
 /** Session state is durable; this exact Host alone owns the permission to continue it. */
@@ -127,17 +128,20 @@ class GoalHost {
     this.committed(saved, activation, epoch)
     return this.get(saved)!
   }
-  resumeState = (state: ConversationState, task?: TaskState): ConversationState => ({
-    ...state,
-    held: false,
-    reviewWake: task && ['requires_review', 'cancelled'].includes(task.phase) ? { taskId: task.taskId, version: task.version, attempt: task.attempt } : state.reviewWake,
-    turns: state.turns.map((row) =>
-      row.source.kind === 'goal' && !row.goalAdmission && ['waiting', 'claimed'].includes(row.status)
-        ? { ...row, status: 'withdrawn' as const, revision: row.revision + 1, notice: '旧进程或旧版本的目标续轮已撤销。' }
-        : row,
-    ),
-  })
-  fail = (state: ConversationState, source: import('@workspace/shared').InboxSource): void => {
+  resumeState = (state: ConversationState, task?: TaskState): ConversationState => {
+    const reviewWake = task && ['requires_review', 'cancelled'].includes(task.phase) ? { taskId: task.taskId, version: task.version, attempt: task.attempt } : state.reviewWake
+    return {
+      ...state,
+      held: false,
+      ...(reviewWake !== undefined ? { reviewWake } : {}),
+      turns: state.turns.map((row) =>
+        row.source.kind === 'goal' && !row.goalAdmission && ['waiting', 'claimed'].includes(row.status)
+          ? { ...row, status: 'withdrawn' as const, revision: row.revision + 1, notice: '旧进程或旧版本的目标续轮已撤销。' }
+          : row,
+      ),
+    }
+  }
+  fail = (state: ConversationState, source: import('@workspace/shared/sessions').InboxSource): void => {
     const goal = this.get(state)
     if (source.kind === 'goal' && goal?.id === source.id && goal.revision === source.revision) this.disarm(state.id)
   }

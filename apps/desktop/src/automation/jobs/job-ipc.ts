@@ -1,18 +1,23 @@
-import type { JobListRequest, JobView } from '@workspace/shared'
-import { jobMethods, jobTerminal } from '@workspace/shared/capabilities'
+import { type JobListRequest, type JobView, jobMethods, jobTerminal } from '@workspace/shared/capabilities'
 import { ipcMain, type BrowserWindow } from 'electron'
 
-import type { ProfileController } from '../../app/profile-controller.ts'
-import type { ProfileResources } from '../../app/profile-resources.ts'
+import type { ProfileController } from '../../kernel/contracts/controller.ts'
+import type { CapabilityResources, ConversationResources, PluginRuntime, ProfileScopeResources, TaskApi } from '../../kernel/contracts/profile.ts'
 import { verifyPiInputs } from '../../execution/agent/pi-verifier.ts'
-import { createIpcRegistration } from '../../app/ipc/ipc-registration.ts'
+import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
 
 /** Reauthorize the exact local conversation and current file permission on every output read and control. */
-const authorize = (resources: ProfileResources, input: JobListRequest): void => {
+type JobIpcResources = Pick<ProfileScopeResources, 'assertScope' | 'projectSnapshot'> &
+  Pick<ConversationResources, 'conversations'> &
+  Pick<CapabilityResources, 'jobs' | 'jobHistory' | 'workflowHistory'> &
+  Pick<TaskApi, 'readTaskVersion'> &
+  Pick<PluginRuntime, 'registry'>
+
+const authorize = (resources: JobIpcResources, input: JobListRequest): void => {
   resources.assertScope(input)
   if (!resources.conversations.identities().some((entry) => entry.id === input.conversationId && entry.projectId === input.projectId)) throw new Error('Job Session unavailable')
 }
-const addressed = (resources: ProfileResources, input: JobListRequest & { jobId: string }): JobView => {
+const addressed = (resources: JobIpcResources, input: JobListRequest & { jobId: string }): JobView => {
   const job = resources.jobs?.list().find((entry) => entry.id === input.jobId && entry.source.projectId === input.projectId && entry.source.conversationId === input.conversationId)
   if (!job) throw new Error('Job is historical or unavailable')
   return job

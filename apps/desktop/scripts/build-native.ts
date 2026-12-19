@@ -2,7 +2,7 @@ import { chmod, copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/pr
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
-import { NativeToolInputSchema } from '@workspace/shared'
+import { NativeToolInputSchema } from '@workspace/shared/capabilities'
 import { run } from './build-process.ts'
 
 const root = fileURLToPath(new URL('../', import.meta.url))

@@ -1,6 +1,6 @@
-import type { LifecycleEvent, LocalScopeInput, TaskState } from '@workspace/shared'
+import { type LifecycleEvent, type TaskState, subagentAttemptFinished, projectTurnExecution } from '@workspace/shared/tasks'
+import type { LocalScopeInput } from '@workspace/shared/shell'
 import { createChangeNotifier } from '@workspace/shared/common'
-import { subagentAttemptFinished, projectTurnExecution } from '@workspace/shared/tasks'
 import { randomUUID } from 'node:crypto'
 
 interface Activation {
@@ -11,9 +11,9 @@ interface Activation {
   version: number
   done: boolean
   closing?: boolean
-  work?: Promise<void>
-  abort?: AbortController
-  cleanup?: () => Promise<void>
+  work?: Promise<void> | undefined
+  abort?: AbortController | undefined
+  cleanup?: (() => Promise<void>) | undefined
 }
 
 type ReserveActivation = (id: string, parentId: string, attempt: number, capacity: number) => boolean

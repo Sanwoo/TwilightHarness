@@ -1,10 +1,9 @@
 import { ipcMain, type BrowserWindow } from 'electron'
-import type { TaskStreamNotice } from '@workspace/shared'
-import { TaskStreamWatchInput, TaskStreamUnwatchInput, taskStreamWatchChannel, taskStreamUnwatchChannel, taskStreamChangedChannel } from '@workspace/shared/resources'
-import type { ProfileController } from '../app/profile-controller.ts'
+import { type TaskStreamNotice, TaskStreamWatchInput, TaskStreamUnwatchInput, taskStreamWatchChannel, taskStreamUnwatchChannel, taskStreamChangedChannel } from '@workspace/shared/resources'
+import type { ProfileController } from '../kernel/contracts/controller.ts'
 import type { RuntimeHost } from '../execution/runtime/runtime-process-host.ts'
-import { createIpcRegistration } from '../app/ipc/ipc-registration.ts'
-import { isTrustedDocument } from '../app/policy.ts'
+import { createIpcRegistration } from '../platform/ipc/ipc-registration.ts'
+import { isTrustedDocument } from '../platform/electron/window-policy.ts'
 
 /** Wake only the trusted window's selected task; notifications contain no transcript or tool payload. */
 export const registerTaskStreamWatch = (controller: ProfileController, window: BrowserWindow, url: string, watch: RuntimeHost['onTaskStream']): (() => void) => {

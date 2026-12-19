@@ -1,11 +1,22 @@
-import type { JobSource, JobView, ShellInput, ShellName, ProcessLaunch, ProcessOutput, ProcessResult, OperationApprovalScope } from '@workspace/shared'
+import {
+  type JobSource,
+  type JobView,
+  type ShellInput,
+  type ShellName,
+  type ProcessLaunch,
+  type ProcessOutput,
+  type ProcessResult,
+  shellToolSchemas,
+  ProcessResultSchema,
+  JobViewSchema,
+} from '@workspace/shared/capabilities'
+import type { OperationApprovalScope } from '@workspace/shared/tasks'
 import { canonicalJson } from '@workspace/shared/common'
-import { shellToolSchemas, ProcessResultSchema, JobViewSchema } from '@workspace/shared/capabilities'
 import { defineTool, ToolExecutionError, type ToolRegistry } from '../../execution/tools/tool-registry.ts'
 import { shellExecutable } from '../sandbox/sandbox.ts'
 import type { ProcessHost, ManagedProcess } from './process-host.ts'
 import type { WorkspaceFiles } from '../../resources/workspace/workspace-tools.ts'
-import type { JobRegistry, JobOutcome } from '../../automation/jobs/job-registry.ts'
+import type { JobRegistry, JobHandle, JobOutcome, JobProducer } from '../../automation/jobs/job-registry.ts'
 import { Type } from 'typebox'
 
 export interface ProcessToolExecution {
@@ -19,8 +30,178 @@ export interface ProcessTools {
   cancel: (projectId: string) => Promise<void>
 }
 
+type ProcessBindInput = Parameters<ProcessTools['bind']>[0]
+interface RunningProcess {
+  projectId: string
+  control: { abort: AbortController; process?: ManagedProcess }
+  work: Promise<ProcessResult>
+}
+interface BoundProcessOperation {
+  launch: ProcessLaunch
+  directory: string | undefined
+  background: boolean
+  delivery: 'wakeup' | 'quiet'
+  kind: ShellName
+}
+
+const assertProcessPolicy = (operation: BoundProcessOperation, workspace: WorkspaceFiles, input: ProcessBindInput, checkTurn = true, cwd: string | undefined = operation.directory): void => {
+  if (checkTurn) input.signal.throwIfAborted()
+  if (!input.authorized()) throw new ToolExecutionError('PROCESS_ACCESS_DENIED', 'Calling task file authority was revoked')
+  const current = workspace.processPolicy(input.projectId, input.taskId, input.sessionId, cwd)
+  if (canonicalJson(current) !== canonicalJson({ cwd: operation.launch.cwd, policy: operation.launch.policy }))
+    throw new ToolExecutionError('PROCESS_POLICY_CHANGED', 'Process cwd or file policy changed after approval')
+}
+
+const authorizeProcessOperation = async (workspace: WorkspaceFiles, input: ProcessBindInput, jobs: JobRegistry | undefined, name: ShellName, args: ShellInput): Promise<BoundProcessOperation> => {
+  const background = args.background ?? false
+  const delivery = args.delivery ?? 'wakeup'
+  if (background && args.pty) throw new ToolExecutionError('PROCESS_INVALID_MODE', 'Background Shell uses closed stdin; PTY is foreground only')
+  if (background && (!jobs || !input.jobSource)) throw new ToolExecutionError('JOB_HOST_UNAVAILABLE', 'Background Job owner is unavailable')
+  const directory = args.cwd
+  const resolved = workspace.processPolicy(input.projectId, input.taskId, input.sessionId, directory)
+  const launch: ProcessLaunch = {
+    executable: await shellExecutable(name),
+    args: name === 'bash' ? ['--noprofile', '--norc', '-c', args.command] : ['-NoLogo', '-NoProfile', ...(!args.pty ? ['-NonInteractive'] : []), '-Command', args.command],
+    ...resolved,
+    timeoutMs: args.timeout_ms ?? 120000,
+    pty: args.pty ?? false,
+    ...(args.input !== undefined || !args.pty ? { input: args.input ?? '' } : {}),
+  }
+  const operation: BoundProcessOperation = { launch, directory, background, delivery, kind: name }
+  assertProcessPolicy(operation, workspace, input)
+  return operation
+}
+
+const processApproval = (operation: BoundProcessOperation, input: ProcessBindInput): OperationApprovalScope => ({
+  operation: operation.background ? '执行后台 Shell Job' : operation.launch.pty ? '执行终端命令（PTY）' : '执行 Shell 命令',
+  target: operation.launch.args.at(-1)!,
+  scope: `Session ${input.sessionId}; ${operation.launch.policy.mode}`,
+  permissions: ['process:execute', `sandbox:${operation.launch.policy.mode}`],
+  reason: '仅允许本次准确命令、输入和文件策略。Host 文件可能可读，不提供网络隔离。',
+  execution: operation.launch,
+})
+
+const runBackgroundProcessJob = (
+  operation: BoundProcessOperation,
+  running: Map<string, RunningProcess>,
+  host: ProcessHost,
+  workspace: WorkspaceFiles,
+  input: ProcessBindInput,
+  job: JobHandle,
+): JobProducer => {
+  const control: RunningProcess['control'] = { abort: new AbortController() }
+  const signal = AbortSignal.any([job.signal, control.abort.signal])
+  const work = (async (): Promise<ProcessResult> => {
+    const process = await host.start(
+      operation.launch,
+      signal,
+      undefined,
+      () => assertProcessPolicy(operation, workspace, input, false),
+      (chunk, truncated): void => {
+        if (truncated) job.append('\n[producer output truncated]\n')
+        job.append(chunk.stream === 'stderr' ? `[stderr] ${chunk.text}` : chunk.text)
+        const progress = chunk.text.trimEnd().split('\n').at(-1)
+        if (progress) job.progress(progress)
+      },
+    )
+    control.process = process
+    try {
+      return await process.result
+    } finally {
+      await process.release()
+    }
+  })().finally(() => {
+    running.delete(input.toolId)
+  })
+  running.set(input.toolId, { projectId: input.projectId, control, work })
+  return {
+    cancel: (reason): void => {
+      control.abort.abort(new Error(reason))
+    },
+    result: work.then(
+      (result): JobOutcome => ({
+        status: result.status === 'completed' ? 'completed' : result.status === 'cancelled' ? 'killed' : 'failed',
+        detail: `${result.status}; exit: ${result.exitCode}; signal: ${result.signal ?? 'none'}${result.cancellationReason ? `; ${result.cancellationReason}` : ''}${result.error ? `; ${result.error.message}` : ''}`,
+        resourcesMayRemain: result.status === 'runner-failed',
+      }),
+      (error: unknown): JobOutcome => {
+        // Before spawning, ProcessHost rethrows the signal reason only after startup cleanup.
+        if (!control.process && signal.aborted && error === signal.reason) return { status: 'killed', detail: `cancelled before process start; ${String(error)}` }
+        throw error
+      },
+    ),
+  }
+}
+
+const startBackgroundProcessJob = (
+  operation: BoundProcessOperation,
+  running: Map<string, RunningProcess>,
+  host: ProcessHost,
+  workspace: WorkspaceFiles,
+  jobs: JobRegistry,
+  input: ProcessBindInput,
+): { jobId: string; job: JobView } => {
+  const jobId = jobs.start({
+    owner: input.sessionId,
+    source: input.jobSource!,
+    kind: operation.kind,
+    label: operation.launch.args.at(-1)!.slice(0, 1000),
+    delivery: operation.delivery,
+    authorizeRead: (): void => assertProcessPolicy(operation, workspace, input, false, operation.launch.cwd),
+    run: (job) => runBackgroundProcessJob(operation, running, host, workspace, input, job),
+  })
+  return { jobId, job: jobs.get(jobId, input.sessionId) }
+}
+
+const runForegroundProcess = (
+  operation: BoundProcessOperation,
+  running: Map<string, RunningProcess>,
+  host: ProcessHost,
+  workspace: WorkspaceFiles,
+  input: ProcessBindInput,
+): Promise<ProcessResult> => {
+  const control: RunningProcess['control'] = { abort: new AbortController() }
+  const work = (async (): Promise<ProcessResult> => {
+    const process = await host.start(operation.launch, AbortSignal.any([input.signal, control.abort.signal]), undefined, () => assertProcessPolicy(operation, workspace, input))
+    control.process = process
+    try {
+      return await process.result
+    } finally {
+      await process.release()
+    }
+  })().finally(() => {
+    running.delete(input.toolId)
+  })
+  running.set(input.toolId, { projectId: input.projectId, control, work })
+  return work
+}
+
+const executeProcessOperation = (
+  operation: BoundProcessOperation,
+  running: Map<string, RunningProcess>,
+  host: ProcessHost,
+  workspace: WorkspaceFiles,
+  jobs: JobRegistry | undefined,
+  input: ProcessBindInput,
+): Promise<ProcessResult | { jobId: string; job: JobView }> => {
+  assertProcessPolicy(operation, workspace, input)
+  if (operation.background) return Promise.resolve(startBackgroundProcessJob(operation, running, host, workspace, jobs!, input))
+  return runForegroundProcess(operation, running, host, workspace, input)
+}
+
+const createProcessBinding = (running: Map<string, RunningProcess>, host: ProcessHost, workspace: WorkspaceFiles, jobs: JobRegistry | undefined, input: ProcessBindInput): ProcessToolExecution => {
+  let operation: BoundProcessOperation
+  return {
+    authorize: async (name, args): Promise<void> => {
+      operation = await authorizeProcessOperation(workspace, input, jobs, name, args)
+    },
+    approval: () => processApproval(operation, input),
+    execute: () => executeProcessOperation(operation, running, host, workspace, jobs, input),
+  }
+}
+
 export const createProcessTools = (host: ProcessHost, workspace: WorkspaceFiles, jobs?: JobRegistry): ProcessTools => {
-  const running = new Map<string, { projectId: string; control: { abort: AbortController; process?: ManagedProcess }; work: Promise<ProcessResult> }>()
+  const running = new Map<string, RunningProcess>()
   return {
     read: (toolId, after) => running.get(toolId)?.control.process?.read(after) ?? null,
     cancel: async (projectId): Promise<void> => {
@@ -33,120 +214,7 @@ export const createProcessTools = (host: ProcessHost, workspace: WorkspaceFiles,
           }),
       )
     },
-    bind: (input) => {
-      let launch: ProcessLaunch
-      let directory: string | undefined
-      let background = false
-      let delivery: 'wakeup' | 'quiet' = 'wakeup'
-      let kind: ShellName
-      const guard = (checkTurn = true, cwd: string | undefined = directory): void => {
-        if (checkTurn) input.signal.throwIfAborted()
-        if (!input.authorized()) throw new ToolExecutionError('PROCESS_ACCESS_DENIED', 'Calling task file authority was revoked')
-        const current = workspace.processPolicy(input.projectId, input.taskId, input.sessionId, cwd)
-        if (canonicalJson(current) !== canonicalJson({ cwd: launch.cwd, policy: launch.policy }))
-          throw new ToolExecutionError('PROCESS_POLICY_CHANGED', 'Process cwd or file policy changed after approval')
-      }
-      return {
-        authorize: async (name, args): Promise<void> => {
-          kind = name
-          background = args.background ?? false
-          delivery = args.delivery ?? 'wakeup'
-          if (background && args.pty) throw new ToolExecutionError('PROCESS_INVALID_MODE', 'Background Shell uses closed stdin; PTY is foreground only')
-          if (background && (!jobs || !input.jobSource)) throw new ToolExecutionError('JOB_HOST_UNAVAILABLE', 'Background Job owner is unavailable')
-          directory = args.cwd
-          const resolved = workspace.processPolicy(input.projectId, input.taskId, input.sessionId, directory)
-          launch = {
-            executable: await shellExecutable(name),
-            args: name === 'bash' ? ['--noprofile', '--norc', '-c', args.command] : ['-NoLogo', '-NoProfile', ...(!args.pty ? ['-NonInteractive'] : []), '-Command', args.command],
-            ...resolved,
-            timeoutMs: args.timeout_ms ?? 120000,
-            pty: args.pty ?? false,
-            ...(args.input !== undefined || !args.pty ? { input: args.input ?? '' } : {}),
-          }
-          guard()
-        },
-        approval: () => ({
-          operation: background ? '执行后台 Shell Job' : launch.pty ? '执行终端命令（PTY）' : '执行 Shell 命令',
-          target: launch.args.at(-1)!,
-          scope: `Session ${input.sessionId}; ${launch.policy.mode}`,
-          permissions: ['process:execute', `sandbox:${launch.policy.mode}`],
-          reason: '仅允许本次准确命令、输入和文件策略。Host 文件可能可读，不提供网络隔离。',
-          execution: launch,
-        }),
-        execute: async (): Promise<ProcessResult | { jobId: string; job: JobView }> => {
-          guard()
-          if (background) {
-            const jobId = jobs!.start({
-              owner: input.sessionId,
-              source: input.jobSource!,
-              kind,
-              label: launch.args.at(-1)!.slice(0, 1000),
-              delivery,
-              authorizeRead: (): void => guard(false, launch.cwd),
-              run: (job) => {
-                const control: { abort: AbortController; process?: ManagedProcess } = { abort: new AbortController() }
-                const signal = AbortSignal.any([job.signal, control.abort.signal])
-                const work = (async (): Promise<ProcessResult> => {
-                  const process = await host.start(
-                    launch,
-                    signal,
-                    undefined,
-                    () => guard(false),
-                    (chunk, truncated): void => {
-                      if (truncated) job.append('\n[producer output truncated]\n')
-                      job.append(chunk.stream === 'stderr' ? `[stderr] ${chunk.text}` : chunk.text)
-                      const progress = chunk.text.trimEnd().split('\n').at(-1)
-                      if (progress) job.progress(progress)
-                    },
-                  )
-                  control.process = process
-                  try {
-                    return await process.result
-                  } finally {
-                    await process.release()
-                  }
-                })().finally(() => {
-                  running.delete(input.toolId)
-                })
-                running.set(input.toolId, { projectId: input.projectId, control, work })
-                return {
-                  cancel: (reason): void => {
-                    control.abort.abort(new Error(reason))
-                  },
-                  result: work.then(
-                    (result): JobOutcome => ({
-                      status: result.status === 'completed' ? 'completed' : result.status === 'cancelled' ? 'killed' : 'failed',
-                      detail: `${result.status}; exit: ${result.exitCode}; signal: ${result.signal ?? 'none'}${result.cancellationReason ? `; ${result.cancellationReason}` : ''}${result.error ? `; ${result.error.message}` : ''}`,
-                      resourcesMayRemain: result.status === 'runner-failed',
-                    }),
-                    (error: unknown): JobOutcome => {
-                      // Before spawning, ProcessHost rethrows the signal reason only after startup cleanup.
-                      if (!control.process && signal.aborted && error === signal.reason) return { status: 'killed', detail: `cancelled before process start; ${String(error)}` }
-                      throw error
-                    },
-                  ),
-                }
-              },
-            })
-            return { jobId, job: jobs!.get(jobId, input.sessionId) }
-          }
-          const control: { abort: AbortController; process?: ManagedProcess } = { abort: new AbortController() }
-          const work = (async (): Promise<ProcessResult> => {
-            const process = await host.start(launch, AbortSignal.any([input.signal, control.abort.signal]), undefined, guard)
-            control.process = process
-            try {
-              return await process.result
-            } finally {
-              await process.release()
-            }
-          })().finally(() => {
-            running.delete(input.toolId)
-          })
-          running.set(input.toolId, { projectId: input.projectId, control, work })
-          return work
-        },
-      }
-    },
+    bind: (input) => createProcessBinding(running, host, workspace, jobs, input),
   }
 }
 

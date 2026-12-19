@@ -1,5 +1,5 @@
-import type { JobOutput, JobView, TaskState } from '@workspace/shared'
-import { JobCancelResultSchema, JobOutputSchema, jobToolSchemas, JobViewSchema } from '@workspace/shared/capabilities'
+import { type JobOutput, type JobView, JobCancelResultSchema, JobOutputSchema, jobToolSchemas, JobViewSchema } from '@workspace/shared/capabilities'
+import type { TaskState } from '@workspace/shared/tasks'
 import { Type } from 'typebox'
 import type { PiResources } from '../../execution/agent/pi-resources.ts'
 import { defineTool, type ToolRegistry } from '../../execution/tools/tool-registry.ts'

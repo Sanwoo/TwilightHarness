@@ -1,7 +1,7 @@
 import type { PluginManager } from './plugin-manager.ts'
-import type { PluginAction, OperationApprovalScope } from '@workspace/shared'
+import { type PluginAction, PluginActionSchema, PluginReceiptSchema, type PluginInspection, type PluginRecord } from '@workspace/shared/capabilities'
+import type { OperationApprovalScope } from '@workspace/shared/tasks'
 import { canonicalJson } from '@workspace/shared/common'
-import { PluginActionSchema, PluginReceiptSchema, type PluginInspection, type PluginRecord } from '@workspace/shared/capabilities'
 import { ToolExecutionError, type ToolContext, type ToolRegistry } from '../../execution/tools/tool-registry.ts'
 
 interface PluginToolBinding {
@@ -48,16 +48,37 @@ export const registerPluginManagerTool = (registry: Pick<ToolRegistry, 'register
     output: { schema: PluginReceiptSchema, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
   })
 
-export const bindPluginManagement = (
-  manager: PluginManager,
-  options: {
-    operationId: string
-    unrestricted: boolean
-    signal: AbortSignal
-    authorize: () => Promise<boolean>
-    approve: (args: PluginAction, request: OperationApprovalScope, signal: AbortSignal) => Promise<boolean>
-  },
-): NonNullable<ToolContext['plugins']> => {
+interface PluginManagementOptions {
+  operationId: string
+  unrestricted: boolean
+  signal: AbortSignal
+  authorize: () => Promise<boolean>
+  approve: (args: PluginAction, request: OperationApprovalScope, signal: AbortSignal) => Promise<boolean>
+}
+
+/** Inspect and resolve the plugin management binding for one operation request. */
+const preparePluginToolBinding = async (manager: PluginManager, options: PluginManagementOptions, guard: () => Promise<void>, args: PluginAction): Promise<PluginToolBinding> => {
+  const inspects = args.action === 'install' || args.action === 'update'
+  if (inspects && !args.source) throw new Error('Installation source required')
+  const inspection = inspects && args.source ? await manager.inspectSource(options.operationId, args.source, { signal: options.signal, guard }) : undefined
+  const record =
+    args.action === 'enable' || args.action === 'update' || args.action === 'approve-builds' ? (manager.view().plugins.find((row) => row.manifest.id === args.pluginId) ?? null) : undefined
+  return {
+    ...(inspection
+      ? {
+          inspection: {
+            source: inspection.source,
+            packageName: inspection.packageName,
+            manifest: inspection.manifest,
+            ...(inspection.contentDigest ? { contentDigest: inspection.contentDigest } : {}),
+          },
+        }
+      : {}),
+    ...(record !== undefined ? { record } : {}),
+  }
+}
+
+export const bindPluginManagement = (manager: PluginManager, options: PluginManagementOptions): NonNullable<ToolContext['plugins']> => {
   let cached: { key: string; promise: Promise<PluginToolBinding> } | undefined
   const guard = async (): Promise<void> => {
     if (!(await options.authorize())) throw new ToolExecutionError('APPROVAL_REJECTED', 'Plugin management authority changed')
@@ -65,26 +86,7 @@ export const bindPluginManagement = (
   const prepare = (args: PluginAction): Promise<PluginToolBinding> => {
     const key = canonicalJson(args)
     if (cached?.key === key) return cached.promise
-    const promise = (async (): Promise<PluginToolBinding> => {
-      const inspects = args.action === 'install' || args.action === 'update'
-      if (inspects && !args.source) throw new Error('Installation source required')
-      const inspection = inspects && args.source ? await manager.inspectSource(options.operationId, args.source, { signal: options.signal, guard }) : undefined
-      const record =
-        args.action === 'enable' || args.action === 'update' || args.action === 'approve-builds' ? (manager.view().plugins.find((row) => row.manifest.id === args.pluginId) ?? null) : undefined
-      return {
-        ...(inspection
-          ? {
-              inspection: {
-                source: inspection.source,
-                packageName: inspection.packageName,
-                manifest: inspection.manifest,
-                ...(inspection.contentDigest ? { contentDigest: inspection.contentDigest } : {}),
-              },
-            }
-          : {}),
-        ...(record !== undefined ? { record } : {}),
-      }
-    })()
+    const promise = preparePluginToolBinding(manager, options, guard, args)
     cached = { key, promise }
     return promise
   }

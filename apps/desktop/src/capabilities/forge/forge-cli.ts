@@ -1,4 +1,4 @@
-import type { ForgeFailure } from '@workspace/shared'
+import type { ForgeFailure } from '@workspace/shared/capabilities'
 import { parseDto } from '@workspace/shared/common'
 import { delimiter } from 'node:path'
 import { Type } from 'typebox'

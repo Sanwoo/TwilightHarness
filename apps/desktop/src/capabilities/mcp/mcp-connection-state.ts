@@ -1,0 +1,137 @@
+/**
+ * MCP live connection state, resource reads and surface accessors.
+ * Generations close before replacement; resource reads are bounded and sanitized against secret values.
+ */
+import { UriTemplate } from '@modelcontextprotocol/client'
+import type { Client, Transport } from '@modelcontextprotocol/client'
+import { type JsonValue, snapshotJsonValue } from '@workspace/shared/common'
+import type { McpConnection, McpResourceRequest, McpServer } from '@workspace/shared/capabilities'
+import type { ProcessHost } from '../../platform/process/process-host.ts'
+import { ToolExecutionError, type ToolDefinition, type ToolRegistry } from '../../execution/tools/tool-registry.ts'
+import type { McpCatalogStore } from './mcp-catalog.ts'
+import type { McpSettingsStore } from './mcp-settings.ts'
+import { mcpMaxBytes } from './mcp-transport.ts'
+
+/** Public live connection surface consumed by the MCP service facade. */
+export interface McpLiveConnection {
+  readonly config: McpServer
+  readonly view: McpConnection
+  readonly instructions: string
+  readonly ready: Promise<void>
+  refresh: () => Promise<void>
+  resource: (request: McpResourceRequest, signal: AbortSignal) => Promise<JsonValue>
+  dispose: () => Promise<void>
+}
+
+/** One live MCP client/transport generation. */
+export interface Generation {
+  client: Client
+  transport: Transport
+  abort: AbortController
+  ready: boolean
+  closed: boolean
+}
+
+/** Mutable state shared by one live MCP connection. */
+export interface ConnectionState {
+  config: McpServer
+  settings: McpSettingsStore
+  host: ProcessHost
+  registry: ToolRegistry
+  catalog: McpCatalogStore
+  view: McpConnection
+  definitions: ToolDefinition[]
+  instructions: string
+  ready: Promise<void>
+  disposed: boolean
+  active: Generation | undefined
+  timer: NodeJS.Timeout | undefined
+  heartbeat: NodeJS.Timeout | undefined
+  connectedAt: number | undefined
+  attempts: number
+  syncChain: Promise<void>
+  settling: Promise<void>
+  values: Record<string, string>
+}
+
+/** Bound a JSON snapshot to the MCP size limit before projection. */
+export const boundedJson = (value: unknown): JsonValue => {
+  const result = snapshotJsonValue(value)
+  if (Buffer.byteLength(JSON.stringify(result)) > mcpMaxBytes) throw new ToolExecutionError('MCP_SIZE_LIMIT', 'MCP 结果超过 8 MiB。')
+  return result
+}
+
+/** Redact resolved secret values and carry bounded MCP error semantics. */
+export const sanitizeConnectionError = (state: ConnectionState, error: unknown): ToolExecutionError => {
+  let message = error instanceof Error ? error.message : 'MCP request failed'
+  Object.values(state.values)
+    .filter((value) => value.length > 0)
+    .forEach((value) => {
+      message = message.replaceAll(value, '[redacted]')
+    })
+  return new ToolExecutionError(error instanceof ToolExecutionError ? error.code : 'MCP_PROTOCOL_ERROR', message.slice(0, 500))
+}
+
+/** Return the active ready generation or fail with an unavailable MCP diagnostic. */
+export const requireActiveGeneration = (state: ConnectionState): Generation => {
+  if (state.disposed || !state.active?.ready) throw new ToolExecutionError('MCP_UNAVAILABLE', 'MCP 服务暂不可用，请查看连接诊断。')
+  return state.active
+}
+
+const readConnectionResource = async (state: ConnectionState, request: McpResourceRequest, signal: AbortSignal): Promise<JsonValue> => {
+  const generation = requireActiveGeneration(state)
+  const options = { signal: AbortSignal.any([signal, generation.abort.signal]), timeout: 60000, cacheMode: 'refresh' as const }
+  try {
+    if (!generation.client.getServerCapabilities()?.resources) {
+      if (request.method === 'resources/read') throw new Error('Server does not advertise resources')
+      return request.method === 'resources/list' ? { resources: [] } : { resourceTemplates: [] }
+    }
+    if (request.method === 'resources/list') return boundedJson(await generation.client.listResources(undefined, options))
+    if (request.method === 'resources/templates/list') return boundedJson(await generation.client.listResourceTemplates(undefined, options))
+    const [listed, templates] = await Promise.all([generation.client.listResources(undefined, options), generation.client.listResourceTemplates(undefined, options)])
+    if (!listed.resources.some((item) => item.uri === request.uri) && !templates.resourceTemplates.some((item) => new UriTemplate(item.uriTemplate).match(request.uri) !== null))
+      throw new ToolExecutionError('MCP_RESOURCE_SCOPE', 'URI 不属于此服务公开的资源或模板。')
+    const result = boundedJson(await generation.client.readResource({ uri: request.uri }, options))
+    if (state.disposed || state.active !== generation || !generation.ready) throw new Error('MCP connection changed during resource read')
+    signal.throwIfAborted()
+    return result
+  } catch (error: unknown) {
+    if (signal.aborted) throw new ToolExecutionError('ABORTED', 'MCP 资源读取已取消。')
+    throw sanitizeConnectionError(state, error)
+  }
+}
+
+const disposeConnection = async (state: ConnectionState): Promise<void> => {
+  state.disposed = true
+  state.view.phase = 'closing'
+  state.instructions = ''
+  if (state.timer) clearTimeout(state.timer)
+  if (state.heartbeat) clearTimeout(state.heartbeat)
+  const generation = state.active
+  state.active = undefined
+  generation?.abort.abort()
+  await generation?.transport.close()
+  await state.settling
+  await state.syncChain
+  state.definitions = state.registry.replace(state.definitions, [])
+  state.view = { ...state.view, phase: 'disabled', retryAt: null, tools: [] }
+}
+
+/** Build the public connection surface backed by mutable state getters and a generation refresh hook. */
+export const createConnectionSurface = (state: ConnectionState, refresh: () => Promise<void>): McpLiveConnection => ({
+  config: state.config,
+  get view() {
+    return state.view
+  },
+  get instructions() {
+    return state.instructions
+  },
+  get ready() {
+    return state.ready
+  },
+  refresh,
+  resource: (request, signal) => readConnectionResource(state, request, signal),
+  dispose: () => disposeConnection(state),
+})
+
+/** Start one supervised MCP connection generation with bounded retries and heartbeat checks. */

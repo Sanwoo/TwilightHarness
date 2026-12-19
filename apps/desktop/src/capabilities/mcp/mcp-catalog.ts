@@ -1,5 +1,4 @@
-import type { CapabilityPin } from '@workspace/shared'
-import { ToolCapabilityPinSchema, capabilityPinKey } from '@workspace/shared/capabilities'
+import { type CapabilityPin, ToolCapabilityPinSchema, capabilityPinKey } from '@workspace/shared/capabilities'
 import { createSerialQueue, parseDto } from '@workspace/shared/common'
 import { Type } from 'typebox'
 import { openDurableStore } from '../../storage/durable-store.ts'

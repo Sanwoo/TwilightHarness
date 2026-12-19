@@ -1,5 +1,4 @@
-import type { WorkflowInput, WorkflowOutput } from '@workspace/shared'
-import { WorkflowInputSchema, WorkflowOutputSchema, WorkflowError } from '@workspace/shared/capabilities'
+import { type WorkflowInput, type WorkflowOutput, WorkflowInputSchema, WorkflowOutputSchema, WorkflowError } from '@workspace/shared/capabilities'
 import { defineTool, ToolExecutionError, type ToolRegistry } from '../../execution/tools/tool-registry.ts'
 
 export interface WorkflowExecution {

@@ -1,6 +1,6 @@
 import { createBuiltinPlugins } from '../../src/app/plugin-runtime.ts'
 import { openProfileResources, type ProfileResources } from '../../src/app/profile-resources.ts'
-import { initializeProfile } from '../../src/app/profile.ts'
+import { initializeProfile } from '../../src/profile/directory.ts'
 import { createTaskController, type TaskController } from '../../src/execution/control/task-controller.ts'
 
 export interface InboxProfile {

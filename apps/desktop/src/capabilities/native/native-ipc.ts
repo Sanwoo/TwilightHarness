@@ -1,15 +1,46 @@
-import type { ImageAttachmentRef, ResourceScope } from '@workspace/shared'
-import { ResourceScopeSchema } from '@workspace/shared/resources'
-import { nativeChannels, nativeMethods } from '@workspace/shared/capabilities'
+import { type ImageAttachmentRef, type NativeResult, type NativeToolInput, nativeChannels, nativeMethods } from '@workspace/shared/capabilities'
+import { type ResourceScope, ResourceScopeSchema } from '@workspace/shared/resources'
 import { ipcMain, type BrowserWindow } from 'electron'
-import type { TrustedConfirmation } from '../../app/authorization-policy.ts'
-import type { ProfileController } from '../../app/profile-controller.ts'
-import { createIpcRegistration } from '../../app/ipc/ipc-registration.ts'
-import { requestNativeConsentGuarded, requestNativeOsPermissionGuarded } from '../../app/privileged-actions.ts'
+import type { TrustedConfirmation } from '../../kernel/policy/index.ts'
+import type { ProfileController } from '../../kernel/contracts/controller.ts'
+import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
+import { requestNativeConsentGuarded, requestNativeOsPermissionGuarded } from '../../app/privileged-actions/index.ts'
 import { resourceTaskIds } from '../../resources/resource-service.ts'
 import { localErrorMessage } from '../../storage/local-error.ts'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
 import type { NativeService } from './native-service.ts'
+
+const executeNativeIpc = async (native: NativeService, controller: ProfileController, scope: ResourceScope, input: NativeToolInput): Promise<NativeResult> => {
+  await controller.use((resources): void => {
+    resourceTaskIds(resources, scope)
+  })
+  return native
+    .bind({
+      sessionId: scope.conversationId,
+      signal: new AbortController().signal,
+      guard: () =>
+        controller.use((resources): void => {
+          resourceTaskIds(resources, scope)
+        }),
+      saveImages: (images) =>
+        controller.use(async (resources): Promise<ImageAttachmentRef[]> => {
+          resourceTaskIds(resources, scope)
+          if (!resources.projectSnapshot(scope.projectId)?.permissions.fileAccess) throw new Error('截图保存需要项目文件访问许可。')
+          const files = await resources.importChatImages({ ...resources.scope, projectId: scope.projectId }, images)
+          return files.map((file) => file.image!)
+        }),
+    })
+    .execute(input)
+}
+
+const readNativeImageIpc = (native: NativeService, controller: ProfileController, scope: ResourceScope, ref: ImageAttachmentRef): Promise<{ data: string; mediaType: string }> =>
+  controller.use((resources) => {
+    resourceTaskIds(resources, scope)
+    native.authorizeImage(scope.conversationId, ref)
+    if (!resources.projectSnapshot(scope.projectId)?.permissions.fileAccess) throw new Error('截图访问许可已撤销。')
+    const image = resources.readImageAttachment(scope.projectId, ref)
+    return { data: image.data.toString('base64'), mediaType: image.mediaType }
+  })
 
 /** The renderer selects fixed native operations; it never supplies a helper path, command or storage key. */
 export const registerNativeIpc = (native: NativeService, controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation): (() => Promise<void>) => {
@@ -27,36 +58,12 @@ export const registerNativeIpc = (native: NativeService, controller: ProfileCont
   registration.method(nativeMethods.requestNativeConsent, (input) => requestNativeConsentGuarded(native, trusted, input))
   registration.method(nativeMethods.revokeNativeConsent, (input) => native.revoke(input.id))
   registration.method(nativeMethods.requestNativeOsPermission, (input) => requestNativeOsPermissionGuarded(native, trusted, input))
-  registration.method(nativeMethods.executeNative, async ({ scope, input }) => {
-    await guard(scope)
-    return native
-      .bind({
-        sessionId: scope.conversationId,
-        signal: new AbortController().signal,
-        guard: () => guard(scope),
-        saveImages: (images) =>
-          controller.use(async (resources): Promise<ImageAttachmentRef[]> => {
-            resourceTaskIds(resources, scope)
-            if (!resources.projectSnapshot(scope.projectId)?.permissions.fileAccess) throw new Error('截图保存需要项目文件访问许可。')
-            const files = await resources.importChatImages({ ...resources.scope, projectId: scope.projectId }, images)
-            return files.map((file) => file.image!)
-          }),
-      })
-      .execute(input)
-  })
+  registration.method(nativeMethods.executeNative, async ({ scope, input }) => executeNativeIpc(native, controller, scope, input))
   registration.method(nativeMethods.getNativeView, async (scope) => {
     await guard(scope)
     return native.view(scope.conversationId)
   })
-  registration.method(nativeMethods.getNativeImage, ({ scope, ref }) =>
-    controller.use((resources) => {
-      resourceTaskIds(resources, scope)
-      native.authorizeImage(scope.conversationId, ref)
-      if (!resources.projectSnapshot(scope.projectId)?.permissions.fileAccess) throw new Error('截图访问许可已撤销。')
-      const image = resources.readImageAttachment(scope.projectId, ref)
-      return { data: image.data.toString('base64'), mediaType: image.mediaType }
-    }),
-  )
+  registration.method(nativeMethods.getNativeImage, ({ scope, ref }) => readNativeImageIpc(native, controller, scope, ref))
   registration.input(nativeChannels.cancel, ResourceScopeSchema, async (scope): Promise<void> => {
     await guard(scope)
     await native.cancel(scope.conversationId)

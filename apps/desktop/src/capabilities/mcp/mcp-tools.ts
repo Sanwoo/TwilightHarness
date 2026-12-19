@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
-import type { JsonValue, ToolContent, OperationApprovalScope } from '@workspace/shared'
-import { canonicalJson, JsonValueSchema } from '@workspace/shared/common'
+import { type JsonValue, canonicalJson, JsonValueSchema } from '@workspace/shared/common'
+import type { ToolContent } from '@workspace/shared/capabilities'
+import type { OperationApprovalScope } from '@workspace/shared/tasks'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/client'
 import { admitMcpSchema } from './mcp-schema.ts'
 import { ToolExecutionError, type ToolDefinition, type ToolContext } from '../../execution/tools/tool-registry.ts'
@@ -64,7 +65,7 @@ export const createMcpTool = (server: string, tool: Tool, call: (args: Record<st
           if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(block.mimeType)) throw new Error('unsupported image MIME type')
           const data = Buffer.from(block.data, 'base64')
           if (!data.length || data.toString('base64') !== block.data) throw new Error('invalid canonical base64')
-          return { data, mediaType: block.mimeType as import('@workspace/shared').ImageAttachmentRef['mediaType'], name: 'MCP image' }
+          return { data, mediaType: block.mimeType as import('@workspace/shared/capabilities').ImageAttachmentRef['mediaType'], name: 'MCP image' }
         })
         context.signal.throwIfAborted()
         const refs = await context.attachments.saveImages(decoded)

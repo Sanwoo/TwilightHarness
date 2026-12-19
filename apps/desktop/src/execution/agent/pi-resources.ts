@@ -1,51 +1,26 @@
-import type { ProfileResources } from '../../app/profile-resources.ts'
+import type {
+  CapabilityResources,
+  ConversationResources,
+  ExecutionResources,
+  ModelChatResources,
+  PluginRuntime,
+  ProfileScopeResources,
+  TaskApi,
+  WorkspaceResources,
+} from '../../kernel/contracts/profile.ts'
 
 /** Required execution primitives plus independently optional Host modules. */
-export type PiResources = Pick<
-  ProfileResources,
-  | 'registry'
-  | 'trustedSkills'
-  | 'scope'
-  | 'readTask'
-  | 'updateTask'
-  | 'writeArtifact'
-  | 'readArtifact'
-  | 'readText'
-  | 'projectSnapshot'
-  | 'runtimeKey'
-  | 'conversations'
-  | 'executionSettings'
-  | 'revision'
-  | 'readTaskVersion'
-  | 'findTask'
-  | 'readImageAttachment'
-  | 'requestImageAttachment'
-> &
+export type PiResources = Pick<PluginRuntime, 'registry' | 'trustedSkills'> &
+  Pick<ProfileScopeResources, 'scope' | 'projectSnapshot' | 'revision'> &
+  Pick<TaskApi, 'readTask' | 'updateTask' | 'readTaskVersion' | 'findTask'> &
+  Pick<WorkspaceResources, 'writeArtifact' | 'readArtifact' | 'readText' | 'readImageAttachment' | 'requestImageAttachment'> &
+  Pick<ConversationResources, 'conversations'> &
+  Pick<ModelChatResources, 'runtimeKey'> &
+  Pick<ExecutionResources, 'executionSettings'> &
   Partial<
-    Pick<
-      ProfileResources,
-      | 'verifyChatInput'
-      | 'buildChatContext'
-      | 'models'
-      | 'web'
-      | 'mcp'
-      | 'importChatImages'
-      | 'taskControl'
-      | 'lifecycle'
-      | 'readBrowserUpload'
-      | 'readChatImage'
-      | 'imageExecutionPath'
-      | 'worktrees'
-      | 'workspace'
-      | 'processes'
-      | 'native'
-      | 'plugins'
-      | 'ptc'
-      | 'jobs'
-      | 'workflow'
-      | 'workflowHistory'
-      | 'schedules'
-      | 'sessionHeader'
-      | 'skills'
-    >
+    Pick<ModelChatResources, 'verifyChatInput' | 'buildChatContext' | 'models'> &
+      Pick<CapabilityResources, 'web' | 'mcp' | 'worktrees' | 'processes' | 'native' | 'plugins' | 'ptc' | 'jobs' | 'workflow' | 'workflowHistory' | 'schedules' | 'skills'> &
+      Pick<WorkspaceResources, 'importChatImages' | 'readBrowserUpload' | 'readChatImage' | 'imageExecutionPath' | 'workspace'> &
+      Pick<ExecutionResources, 'taskControl' | 'lifecycle'> &
+      Pick<ConversationResources, 'sessionHeader'>
   >

@@ -1,4 +1,4 @@
-import type { SkillRoot } from '@workspace/shared'
+import type { SkillRoot } from '@workspace/shared/capabilities'
 import { isAbsolute } from 'node:path'
 import { canonicalWorkspacePath } from '../../resources/workspace/workspace-fs.ts'
 

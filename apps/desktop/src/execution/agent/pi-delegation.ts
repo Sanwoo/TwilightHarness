@@ -1,8 +1,7 @@
 import { initialAgentState, childAttempt } from './pi-actor.ts'
 import { createHash, randomUUID } from 'node:crypto'
-import type { ExecutionSettings, DelegateBatch, TaskState, ChildState, BlobRef } from '@workspace/shared'
-import { defaultExecutionSettings, roleTools, taskTerminal } from '@workspace/shared/tasks'
-import { canonicalJson } from '@workspace/shared/common'
+import { type ExecutionSettings, type DelegateBatch, type TaskState, type ChildState, defaultExecutionSettings, roleTools, taskTerminal } from '@workspace/shared/tasks'
+import { type BlobRef, canonicalJson } from '@workspace/shared/common'
 
 /** Report a rejected delegation plan as correctable model feedback, without masking storage failures. */
 export class DelegationError extends Error {}
@@ -25,11 +24,29 @@ export const delegateBatch = (
   const depth = (parent?.work?.depth ?? 0) + 1
   const key = options.requestId ?? delegationKey(state, step, parentId)
   const digest = createHash('sha256').update(canonicalJson(batch)).digest('hex')
-  const previous = state.delegation?.batches.find((row): boolean => row.key === key)
-  if (previous) {
-    if (previous.digest !== digest) throw new DelegationError('Delegation step already committed with a different plan')
-    return state
+  if (committedDelegationExists(state, key, digest)) return state
+  validateDelegationPlan(state, batch, step, key, allowedInputs, options)
+  const ids = new Map(batch.tasks.map((row) => [row.key, randomUUID()]))
+  const { accepted, rejected } = admitDelegatedTasks(batch, depth, settings, options, ids)
+  const children = buildDelegatedChildren(state, batch, accepted, rejected, ids, parentId, depth, options, blob)
+  return {
+    ...state,
+    children: [...state.children, ...children],
+    delegation: {
+      step: state.delegation?.step ?? step,
+      batches: [...(state.delegation?.batches ?? []), { key, digest, children: children.map((row): string => row.id), rejections: rejected, join: null }],
+    },
   }
+}
+
+const committedDelegationExists = (state: TaskState, key: string, digest: string): boolean => {
+  const previous = state.delegation?.batches.find((row): boolean => row.key === key)
+  if (!previous) return false
+  if (previous.digest !== digest) throw new DelegationError('Delegation step already committed with a different plan')
+  return true
+}
+
+const validateDelegationPlan = (state: TaskState, batch: DelegateBatch, step: number, key: string, allowedInputs: string[], options: { requestId?: string }): void => {
   if (!state.agent || state.phase !== 'running' || (!options.requestId && step !== (state.delegation?.step ?? 0))) throw new DelegationError('Delegation state or step changed')
   const nodes = new Map(batch.tasks.map((row) => [row.key, row]))
   if (nodes.size !== batch.tasks.length) throw new DelegationError('Duplicate dependency key')
@@ -50,8 +67,22 @@ export const delegateBatch = (
     if (!(row.role in roleTools) || row.inputIds.some((id): boolean => !allowedInputs.includes(id))) throw new DelegationError('Role or input permission exceeded')
     visit(row.key)
   }
-  const ids = new Map(batch.tasks.map((row) => [row.key, randomUUID()]))
-  const rejected: { key: string; code: string; message: string }[] = []
+}
+
+interface DelegationRejection {
+  key: string
+  code: string
+  message: string
+}
+
+const admitDelegatedTasks = (
+  batch: DelegateBatch,
+  depth: number,
+  settings: ExecutionSettings,
+  options: { reserve?: (id: string) => boolean },
+  ids: Map<string, string>,
+): { accepted: DelegateBatch['tasks']; rejected: DelegationRejection[] } => {
+  const rejected: DelegationRejection[] = []
   const accepted = batch.tasks.filter((row) => {
     const code = depth > settings.maxDepth ? 'DEPTH_LIMIT_REACHED' : options.reserve && !row.dependsOn.length && !options.reserve(ids.get(row.key)!) ? 'ACTIVATION_LIMIT_REACHED' : null
     if (!code) return true
@@ -71,7 +102,21 @@ export const delegateBatch = (
       changed = true
     }
   }
-  const children: ChildState[] = accepted
+  return { accepted, rejected }
+}
+
+const buildDelegatedChildren = (
+  state: TaskState,
+  batch: DelegateBatch,
+  accepted: DelegateBatch['tasks'],
+  rejected: DelegationRejection[],
+  ids: Map<string, string>,
+  parentId: string,
+  depth: number,
+  options: { parentAttempt?: number },
+  blob: (text: string) => BlobRef,
+): ChildState[] =>
+  accepted
     .filter((row) => !rejected.some((item) => item.key === row.key))
     .map((row): ChildState => ({
       id: ids.get(row.key)!,
@@ -103,35 +148,26 @@ export const delegateBatch = (
         attempts: [],
       },
     }))
-  return {
-    ...state,
-    children: [...state.children, ...children],
-    delegation: {
-      step: state.delegation?.step ?? step,
-      batches: [...(state.delegation?.batches ?? []), { key, digest, children: children.map((row): string => row.id), rejections: rejected, join: null }],
-    },
-  }
-}
 
 /** Preserve past attempts and successful peers; retries preserve request and usage accounting. */
 export const retryChild = (child: ChildState, automatic: boolean): ChildState => {
   const work = child.work
   if (work?.role === 'browser' && (automatic || child.phase === 'requires_review')) throw new Error('Browser effects require local review; cannot replay')
   if (!work || !['requires_review', 'cancelled', 'paused'].includes(child.phase) || (automatic && work.automaticRetries >= 1)) throw new Error('Child retry unavailable')
+  const { delegation: _delegation, startRejection: _startRejection, ...retainedWork } = work
+  const { completion: _completion, ...retainedAgent } = work.agent
   return {
     ...child,
     phase: 'ready',
     attempt: child.attempt + 1,
     work: {
-      ...work,
-      delegation: undefined,
-      startRejection: undefined,
+      ...retainedWork,
       summary: '',
       automaticRetries: work.automaticRetries + (automatic ? 1 : 0),
       attempts: [...work.attempts, childAttempt(child)],
       messageStart: work.messages.length,
       agent: {
-        ...work.agent,
+        ...retainedAgent,
         sessionId: randomUUID(),
         status: 'idle',
         context: [],
@@ -140,7 +176,6 @@ export const retryChild = (child: ChildState, automatic: boolean): ChildState =>
         pendingInputs: [],
         draft: null,
         notice: '',
-        completion: undefined,
       },
     },
   }

@@ -1,5 +1,4 @@
-import type { JobHistory, JobView } from '@workspace/shared'
-import { JobHistorySchema, jobTerminal } from '@workspace/shared/capabilities'
+import { type JobHistory, type JobView, JobHistorySchema, jobTerminal } from '@workspace/shared/capabilities'
 import { parseDto } from '@workspace/shared/common'
 import type { SessionJournal } from '../../sessions/session-journal.ts'
 import type { DurableStore } from '../../storage/durable-store.ts'

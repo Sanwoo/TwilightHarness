@@ -1,6 +1,5 @@
-import type { Checkpoint, StoredSnapshot } from '@workspace/shared'
+import { type Checkpoint, type StoredSnapshot, parseStoredSnapshot } from '@workspace/shared/shell'
 import { createSerialQueue } from '@workspace/shared/common'
-import { parseStoredSnapshot } from '@workspace/shared/shell'
 
 interface SnapshotBackend {
   read: () => unknown

@@ -8,7 +8,7 @@ import { auditPackage } from './audit-package.ts'
 import { run } from './build-process.ts'
 import { executionUnpack } from './execution-manifest.ts'
 import { recordInstaller } from './installer-manifest.ts'
-import { packagedTarget } from './packaged-target.ts'
+import { packagedTarget } from './packaged-dependencies.ts'
 import { preparePrimaryRuntime } from './prepare-primary-runtime.ts'
 import { stageBrowser } from './stage-browser.ts'
 

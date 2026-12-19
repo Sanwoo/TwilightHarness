@@ -3,7 +3,7 @@ import { imageAdmissionLimits, ImageMediaTypeSchema } from '@workspace/shared/re
 import { chatChannels, ChatImageInput, ChatImportInput, ChatImportsSchema, chatMethods, type ChatBridge } from '@workspace/shared/sessions'
 import { ipcRenderer, webUtils } from 'electron'
 import { Value } from 'typebox/value'
-import { validatedMethods } from '../app/ipc/preload-invoke.ts'
+import { validatedMethods } from '../platform/ipc/preload-invoke.ts'
 
 /** Keep native file paths inside preload/main; renderer receives safe snapshot identities only. */
 export const chatBridge: ChatBridge = {

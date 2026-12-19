@@ -1,14 +1,16 @@
-import type { LocalScopeInput } from '@workspace/shared'
+import type { LocalScopeInput } from '@workspace/shared/shell'
 import { scheduleMethods } from '@workspace/shared/schedules'
 import { ipcMain, type BrowserWindow } from 'electron'
 
-import type { TrustedConfirmation } from '../../app/authorization-policy.ts'
-import type { ProfileController } from '../../app/profile-controller.ts'
-import type { ProfileResources } from '../../app/profile-resources.ts'
-import { createIpcRegistration } from '../../app/ipc/ipc-registration.ts'
-import { createScheduleGuarded, updateScheduleGuarded } from '../../app/privileged-actions.ts'
+import type { TrustedConfirmation } from '../../kernel/policy/index.ts'
+import type { ProfileController } from '../../kernel/contracts/controller.ts'
+import type { ConversationResources, ProfileScopeResources } from '../../kernel/contracts/profile.ts'
+import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
+import { createScheduleGuarded, updateScheduleGuarded } from '../../app/privileged-actions/index.ts'
 
-const authorize = (resources: ProfileResources, input: LocalScopeInput & { projectId?: string; sessionId?: string }): void => {
+type ScheduleIpcResources = Pick<ProfileScopeResources, 'assertScope' | 'projectSnapshot'> & Pick<ConversationResources, 'conversations'>
+
+const authorize = (resources: ScheduleIpcResources, input: LocalScopeInput & { projectId?: string; sessionId?: string }): void => {
   resources.assertScope(input)
   if (input.projectId && !resources.projectSnapshot(input.projectId)) throw new Error('项目不可用。')
   if (input.sessionId && !resources.conversations.identities().some((row) => row.id === input.sessionId && (!input.projectId || row.projectId === input.projectId))) throw new Error('会话不可用。')

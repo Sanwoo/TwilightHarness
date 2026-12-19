@@ -1,4 +1,4 @@
-import { parseDto } from '@workspace/shared'
+import { parseDto } from '@workspace/shared/common'
 import assert from 'node:assert/strict'
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'

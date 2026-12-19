@@ -2,7 +2,7 @@ import { join, resolve } from 'node:path'
 import { readBounded } from '../../storage/local-files.ts'
 import { canonicalWorkspacePath, probeWorkspaceFile } from '../../resources/workspace/workspace-fs.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
-import type { WorktreeBinding } from '@workspace/shared'
+import type { WorktreeBinding } from '@workspace/shared/sessions'
 
 /** A recorded cwd must still be the same linked checkout; never fall through to an enclosing repository. */
 export const verifyWorktreeIdentity = (record: WorktreeBinding): void => {

@@ -11,7 +11,7 @@ import {
   type Api,
 } from '@earendil-works/pi-ai'
 
-import type { ModelRoute } from '@workspace/shared'
+import type { ModelRoute } from '@workspace/shared/capabilities'
 import type { StreamFn } from '@earendil-works/pi-agent-core'
 
 export const runtimeModel = (route: ModelRoute): Model<Api> => ({

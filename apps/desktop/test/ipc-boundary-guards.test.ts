@@ -8,18 +8,43 @@ import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
 import type { IpcMainInvokeEvent } from 'electron'
-import { nativeMethods, operationApprovalMethods, type ApprovalPolicyFact } from '@workspace/shared'
-import { pluginMethods } from '@workspace/shared/capabilities'
-import { type TrustedConfirmation, type TrustedConfirmationRequest } from '../src/app/authorization-policy.ts'
+import { nativeMethods, pluginMethods } from '@workspace/shared/capabilities'
+import { operationApprovalMethods, type ApprovalPolicyFact } from '@workspace/shared/tasks'
+import { type TrustedConfirmation, type TrustedConfirmationRequest } from '../src/kernel/policy/index.ts'
 import { LocalOperationError } from '../src/storage/local-error.ts'
-import { createLocalTaskGuarded, saveMcpSettingsGuarded } from '../src/app/privileged-actions.ts'
+import { createLocalTaskGuarded, saveMcpSettingsGuarded } from '../src/app/privileged-actions/index.ts'
 import { operationApprovals } from '../src/execution/approvals/operation-approvals.ts'
 import { createFakeModel } from '../src/execution/models/pi-model.ts'
 import { createPiBroker } from '../src/execution/agent/pi-broker.ts'
 import { createPiRuntimeHost, releasePiAgent } from '../src/execution/runtime/pi-agent-runtime.ts'
 import { createSession, forkSession } from '../src/sessions/session-manager.ts'
 import { createPiFixture } from './fixtures/pi.ts'
-import { loadMainIpcBundle, createFakeIpcMain, createFakeWindow } from './fixtures/authorization.ts'
+import { loadMainIpcBundle, createFakeIpcMain, createFakeWindow, createTrustedRecorder } from './fixtures/authorization.ts'
+
+const pluginInspection = {
+  source: 'file:/canonical/plugin',
+  kind: 'local' as const,
+  packageName: 'plugin-pkg',
+  manifest: {
+    manifestVersion: 1,
+    abiVersion: 1,
+    id: 'plugin-id',
+    version: '1.0.0',
+    platforms: ['darwin', 'win32', 'linux'],
+    hostEntry: 'host.js',
+    tools: [],
+    skills: [],
+    settings: [],
+    resources: [],
+  },
+  compatible: true,
+  reason: null,
+}
+
+const approvalCancelled = (error: unknown): boolean => {
+  assert.match(error instanceof Error ? error.message : String(error), /操作已取消/)
+  return true
+}
 
 test('bridge surface removes self-approval and native consent decisions; main registers no decide channel', async (): Promise<void> => {
   assert.deepEqual(Object.keys(operationApprovalMethods), ['setApprovalPolicy'])
@@ -39,6 +64,8 @@ test('bridge surface removes self-approval and native consent decisions; main re
     platform: 'node',
     format: 'cjs',
     external: ['electron'],
+    // Worker-only import.meta.url paths are unreachable in this CJS test bundle; avoid noisy esbuild warnings.
+    logOverride: { 'empty-import-meta': 'silent' },
   })
   const module = { exports: {} }
   const require = createRequire(import.meta.url)
@@ -82,6 +109,8 @@ test('bridge surface removes self-approval and native consent decisions; main re
     platform: 'node',
     format: 'cjs',
     external: ['electron'],
+    // Worker-only import.meta.url paths are unreachable in this CJS test bundle; avoid noisy esbuild warnings.
+    logOverride: { 'empty-import-meta': 'silent' },
   })
   const ipcMapped = { exports: {} }
   runInNewContext(ipcModule.outputFiles[0]!.text, {
@@ -121,13 +150,7 @@ test('bridge surface removes self-approval and native consent decisions; main re
   const window = { isDestroyed: (): boolean => false, webContents: contents }
   const event = { sender: contents, senderFrame: frame } as unknown as IpcMainInvokeEvent
   let allow = false
-  const confirmationRequests: TrustedConfirmationRequest[] = []
-  const trusted: TrustedConfirmation = {
-    confirm: async (request): Promise<boolean> => {
-      confirmationRequests.push(request)
-      return allow
-    },
-  }
+  const { requests: confirmationRequests, trusted } = createTrustedRecorder(() => allow)
   const scopedResources = {
     ...fixture.resources,
     assertScope: (candidate: { scopeId: string; generation: string }): void => {
@@ -149,10 +172,7 @@ test('bridge surface removes self-approval and native consent decisions; main re
       expectedPolicyId: policy.id,
       policy: 'never' as const,
     }
-    await assert.rejects(policyHandler(event, input), (error: unknown) => {
-      assert.match(error instanceof Error ? error.message : String(error), /操作已取消/)
-      return true
-    })
+    await assert.rejects(policyHandler(event, input), approvalCancelled)
     assert.equal(confirmationRequests.at(-1)?.kind, 'approval-policy')
     assert.equal(operationApprovals(fixture.resources).policy(task.taskId, conversationId)?.policy, 'ask')
     allow = true
@@ -173,25 +193,7 @@ test('cancelling a plugin operation aborts its pending trusted confirmation befo
   })
   const url = 'file:///app/index.html'
   const scope = { scopeId: 'scope', generation: 'generation' }
-  const inspection = {
-    source: 'file:/canonical/plugin',
-    kind: 'local' as const,
-    packageName: 'plugin-pkg',
-    manifest: {
-      manifestVersion: 1,
-      abiVersion: 1,
-      id: 'plugin-id',
-      version: '1.0.0',
-      platforms: ['darwin', 'win32', 'linux'],
-      hostEntry: 'host.js',
-      tools: [],
-      skills: [],
-      settings: [],
-      resources: [],
-    },
-    compatible: true,
-    reason: null,
-  }
+  const inspection = pluginInspection
   let inspectCalls = 0
   let operateCalls = 0
   let cancelCalls = 0
@@ -252,10 +254,7 @@ test('cancelling a plugin operation aborts its pending trusted confirmation befo
     await started.promise
     assert.equal(confirmSignal?.aborted, false)
     await cancelHandler(pluginWindow.event, { ...scope, operationId })
-    await assert.rejects(pending, (error: unknown) => {
-      assert.match(error instanceof Error ? error.message : String(error), /操作已取消/)
-      return true
-    })
+    await assert.rejects(pending, approvalCancelled)
     assert.equal(confirmSignal?.aborted, true)
     assert.equal(inspectCalls, 1)
     assert.equal(cancelCalls, 1)
@@ -266,10 +265,7 @@ test('cancelling a plugin operation aborts its pending trusted confirmation befo
     await started.promise
     useUnavailable = true
     await assert.rejects(cancelHandler(pluginWindow.event, { ...scope, operationId: secondOperationId }), /Profile lifecycle/)
-    await assert.rejects(secondPending, (error: unknown) => {
-      assert.match(error instanceof Error ? error.message : String(error), /操作已取消/)
-      return true
-    })
+    await assert.rejects(secondPending, approvalCancelled)
     assert.equal(confirmSignal?.aborted, true)
     assert.equal(cancelCalls, 1, 'profile failure must not skip the pending prompt abort')
     assert.equal(operateCalls, 0)
@@ -524,14 +520,8 @@ test('native IPC handlers enforce trusted consent, reject expired selections and
   const module = await loadMainIpcBundle('capabilities/native/native-ipc.ts', { ipcMain })
   const registerNativeIpc = module.registerNativeIpc as (native: unknown, controller: unknown, window: unknown, url: string, trusted: TrustedConfirmation) => () => Promise<void>
   const { window, event } = createFakeWindow()
-  const requests: TrustedConfirmationRequest[] = []
   let allow = false
-  const trusted: TrustedConfirmation = {
-    confirm: async (request): Promise<boolean> => {
-      requests.push(request)
-      return allow
-    },
-  }
+  const { requests, trusted } = createTrustedRecorder(() => allow)
   const consentCalls: Array<[string, 'always' | 'deny']> = []
   const permissionCalls: Array<['accessibility' | 'screenRecording', 'request' | 'settings']> = []
   let suspended = 0
@@ -655,25 +645,7 @@ test('closing the management window aborts a pending plugin confirmation and cle
   })
   const url = 'file:///app/index.html'
   const scope = { scopeId: 'scope', generation: 'generation' }
-  const inspection = {
-    source: 'file:/canonical/plugin',
-    kind: 'local' as const,
-    packageName: 'plugin-pkg',
-    manifest: {
-      manifestVersion: 1,
-      abiVersion: 1,
-      id: 'plugin-id',
-      version: '1.0.0',
-      platforms: ['darwin', 'win32', 'linux'],
-      hostEntry: 'host.js',
-      tools: [],
-      skills: [],
-      settings: [],
-      resources: [],
-    },
-    compatible: true,
-    reason: null,
-  }
+  const inspection = pluginInspection
   let allow = false
   let started = Promise.withResolvers<void>()
   let confirmSignal: AbortSignal | undefined

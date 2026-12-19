@@ -1,5 +1,6 @@
-import type { BrowserHandoff, TaskState, BrowserObservation, LocalScopeInput } from '@workspace/shared'
-import { taskTerminal } from '@workspace/shared/tasks'
+import type { BrowserHandoff, BrowserObservation } from '@workspace/shared/capabilities'
+import { type TaskState, taskTerminal } from '@workspace/shared/tasks'
+import type { LocalScopeInput } from '@workspace/shared/shell'
 import { actorActivations } from '../../execution/agent/actor-activations.ts'
 import { BrowserError } from './browser-error.ts'
 

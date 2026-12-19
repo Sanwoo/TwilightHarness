@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { defaultWebSearchConfig } from '@workspace/shared/capabilities'
-import { requiresWebSettingsConfirmation, webSettingsConfirmation } from '../src/app/authorization-policy.ts'
+import { requiresWebSettingsConfirmation, webSettingsConfirmation } from '../src/kernel/policy/index.ts'
 import { normalizeWebSearchConfig } from '../src/capabilities/web/web-settings.ts'
 
 test('web search config normalization is idempotent so confirmed and saved endpoints match', (): void => {

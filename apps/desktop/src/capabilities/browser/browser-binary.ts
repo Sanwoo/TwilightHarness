@@ -27,25 +27,33 @@ export const configureBrowserBinary = (resources: string): void => {
   packagedRoot = join(resources, 'browser')
 }
 
+const assertBrowserManifest = (manifest: BrowserManifest): void => {
+  if (
+    manifest.format !== 1 ||
+    manifest.playwright !== browserPin.playwright ||
+    manifest.revision !== browserPin.revision ||
+    manifest.version !== browserPin.version ||
+    manifest.platform !== process.platform ||
+    manifest.arch !== process.arch
+  )
+    throw new Error('Browser version mismatch')
+  if (typeof manifest.executable !== 'string' || isAbsolute(manifest.executable) || manifest.executable.split(/[\\/]/).includes('..')) throw new Error('Browser path rejected')
+}
+
+const resolveBundledBrowser = async (root: string, manifest: BrowserManifest): Promise<string> => {
+  assertBrowserManifest(manifest)
+  const executable = join(root, manifest.executable)
+  if (!existsSync(executable) || !statSync(executable).isFile() || relative(realpathSync(root), realpathSync(executable)).startsWith(`..${sep}`)) throw new Error('Browser binary missing')
+  if ((await fileDigest(executable)) !== manifest.sha256) throw new Error('Browser hash mismatch')
+  return executable
+}
+
 /** Resolve the pinned installation binary, failing closed without cache/system-browser fallback. */
 export const browserExecutable = async (root: string | undefined = packagedRoot): Promise<string> => {
   if (!root) return chromium.executablePath()
   try {
     const manifest = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8')) as BrowserManifest
-    if (
-      manifest.format !== 1 ||
-      manifest.playwright !== browserPin.playwright ||
-      manifest.revision !== browserPin.revision ||
-      manifest.version !== browserPin.version ||
-      manifest.platform !== process.platform ||
-      manifest.arch !== process.arch
-    )
-      throw new Error('Browser version mismatch')
-    if (typeof manifest.executable !== 'string' || isAbsolute(manifest.executable) || manifest.executable.split(/[\\/]/).includes('..')) throw new Error('Browser path rejected')
-    const executable = join(root, manifest.executable)
-    if (!existsSync(executable) || !statSync(executable).isFile() || relative(realpathSync(root), realpathSync(executable)).startsWith(`..${sep}`)) throw new Error('Browser binary missing')
-    if ((await fileDigest(executable)) !== manifest.sha256) throw new Error('Browser hash mismatch')
-    return executable
+    return await resolveBundledBrowser(root, manifest)
   } catch {
     throw new Error('Browser unavailable: bundled Chromium missing or incompatible; reinstall the application. Other local features remain available.')
   }

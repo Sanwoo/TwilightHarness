@@ -1,21 +1,17 @@
-import type {
-  CapabilityPin,
-  CapabilityState,
-  ImageAttachmentRef,
-  JsonValue,
-  OperationApprovalScope,
-  PermissionPreset,
-  PluginAction,
-  PluginReceipt,
-  PresentedFile,
-  PresentResult,
-  ToolContent,
-  ToolFileRefSchema,
-  ToolResult,
-} from '@workspace/shared'
-import { canonicalJson, snapshotJsonValue } from '@workspace/shared/common'
-import { capabilityPinKey, ToolContentSchema } from '@workspace/shared/capabilities'
-import { createHash } from 'node:crypto'
+import {
+  type CapabilityPin,
+  type ImageAttachmentRef,
+  type PluginAction,
+  type PluginReceipt,
+  type ToolContent,
+  type ToolFileRefSchema,
+  type ToolResult,
+  capabilityPinKey,
+  ToolContentSchema,
+} from '@workspace/shared/capabilities'
+import { type JsonValue, snapshotJsonValue } from '@workspace/shared/common'
+import type { OperationApprovalScope, PermissionPreset } from '@workspace/shared/tasks'
+import type { PresentedFile, PresentResult } from '@workspace/shared/resources'
 import type { Static, TSchema } from 'typebox'
 import { Value } from 'typebox/value'
 import { type BrowserToolExecution } from '../../capabilities/browser/browser-tools.ts'
@@ -28,33 +24,47 @@ import type { WorkflowExecution } from '../../automation/workflows/workflow-tool
 import { type WorktreeExecution } from '../../capabilities/worktrees/worktree-tools.ts'
 import { type JobToolExecution } from '../../automation/jobs/job-tools.ts'
 import { type WorkspaceToolExecution } from '../../resources/workspace/workspace-tools.ts'
+import {
+  drainRegistryTool,
+  isRegistryPinWithdrawn,
+  registerRegistryTool,
+  replaceRegistryTools,
+  retainRegistryTool,
+  validateRegistryReplacement,
+  type RegistryState,
+} from './tool-registry-lifecycle.ts'
+
+/** Hash the code-owned tool shape and approval marker into a stable capability pin. */
+export { registryToolPin } from './tool-registry-lifecycle.ts'
 
 export interface ToolContext {
-  readonly permissionPreset?: PermissionPreset
+  readonly permissionPreset?: PermissionPreset | undefined
   readonly callId: string
   readonly rootCallId: string
   readonly sessionId: string
   readonly stepId: string
   readonly projectId: string
   readonly signal: AbortSignal
-  readonly plugins?: {
-    approval: (args: PluginAction) => OperationApprovalScope | undefined | Promise<OperationApprovalScope | undefined>
-    execute: (args: PluginAction) => Promise<PluginReceipt>
-  }
-  readonly native?: NativeBinding
-  readonly browser?: BrowserToolExecution
-  readonly web?: WebProviders
-  readonly todo?: { allowParallelInProgress: boolean }
-  readonly exitPlanMode?: (plan: string) => Promise<{ approved: boolean }>
-  readonly present?: (files: PresentedFile[]) => PresentResult
-  readonly worktree?: WorktreeExecution
-  readonly workspace?: WorkspaceToolExecution
-  readonly process?: ProcessToolExecution
-  readonly ptc?: PtcExecution
-  readonly workflow?: WorkflowExecution
-  readonly jobs?: JobToolExecution
+  readonly plugins?:
+    | {
+        approval: (args: PluginAction) => OperationApprovalScope | undefined | Promise<OperationApprovalScope | undefined>
+        execute: (args: PluginAction) => Promise<PluginReceipt>
+      }
+    | undefined
+  readonly native?: NativeBinding | undefined
+  readonly browser?: BrowserToolExecution | undefined
+  readonly web?: WebProviders | undefined
+  readonly todo?: { allowParallelInProgress: boolean } | undefined
+  readonly exitPlanMode?: ((plan: string) => Promise<{ approved: boolean }>) | undefined
+  readonly present?: ((files: PresentedFile[]) => PresentResult) | undefined
+  readonly worktree?: WorktreeExecution | undefined
+  readonly workspace?: WorkspaceToolExecution | undefined
+  readonly process?: ProcessToolExecution | undefined
+  readonly ptc?: PtcExecution | undefined
+  readonly workflow?: WorkflowExecution | undefined
+  readonly jobs?: JobToolExecution | undefined
   readonly attachments: {
-    saveImages?: (images: { data: Buffer; mediaType: ImageAttachmentRef['mediaType']; name: string }[]) => Promise<ImageAttachmentRef[]>
+    saveImages?: ((images: { data: Buffer; mediaType: ImageAttachmentRef['mediaType']; name: string }[]) => Promise<ImageAttachmentRef[]>) | undefined
     handle: (ref: ImageAttachmentRef | Static<typeof ToolFileRefSchema>) => { kind: 'handle'; id: string }
   }
   readonly inputs: { list: () => { id: string; name: string; bytes: number }[]; readText: (fileId: string) => string }
@@ -100,92 +110,27 @@ export interface ToolRegistry {
 
 /** A code-owned registry. Removed registrations reject new calls; retained definitions can finish their bodies. */
 export const createToolRegistry = (): ToolRegistry => {
-  const entries = new Map<string, ToolDefinition>()
-  const withdrawn = new Set<string>()
-  const retired = new Set<string>()
-  const executions = new WeakMap<ToolDefinition, { count: number; drained: Set<() => void> }>()
-  const validateReplacement: ToolRegistry['validateReplacement'] = (previous, next) => {
-    const owned = new Set(previous)
-    const names = new Set(next.map((tool) => tool.name))
-    if (names.size !== next.length || next.some((tool) => !/^[a-z][A-Za-z0-9_-]{0,63}$/.test(tool.name) || (entries.has(tool.name) && !owned.has(entries.get(tool.name)!))))
-      throw new Error('Invalid, conflicting or excessive tool catalog')
-    const remaining = 64 - entries.size + previous.filter((tool) => entries.get(tool.name) === tool).length
-    if (next.length > remaining) throw new Error(`Tool catalog exceeds B07 registry limit (64 total; ${remaining} slots available)`)
-  }
+  const state: RegistryState = { entries: new Map(), withdrawn: new Set(), retired: new Set(), executions: new WeakMap() }
   return {
     setWithdrawn: (pins) => {
-      withdrawn.clear()
-      pins.forEach((pin) => withdrawn.add(capabilityPinKey(pin)))
+      state.withdrawn.clear()
+      pins.forEach((pin) => state.withdrawn.add(capabilityPinKey(pin)))
     },
     rememberRetired: (pins) => {
-      pins.forEach((pin) => retired.add(capabilityPinKey(pin)))
+      pins.forEach((pin) => state.retired.add(capabilityPinKey(pin)))
     },
-    validateReplacement,
-    isWithdrawn: (pin) => retired.has(capabilityPinKey(pin)) || (!entries.has(pin.name) && withdrawn.has(capabilityPinKey(pin))),
-    replace: (previous, next) => {
-      const owned = new Set(previous)
-      validateReplacement(previous, next)
-      const prepared = next.map((tool) => {
-        const old = entries.get(tool.name)
-        if (old && owned.has(old) && canonicalJson(registryToolPin(old)) === canonicalJson(registryToolPin(tool))) return old
-        return Object.freeze({ ...tool, parameters: structuredClone(tool.parameters), output: Object.freeze({ ...tool.output, schema: structuredClone(tool.output.schema) }) })
-      })
-      previous.forEach((tool) => {
-        if (entries.get(tool.name) === tool && !prepared.includes(tool)) {
-          entries.delete(tool.name)
-          const pin = registryToolPin(tool)
-          retired.add(capabilityPinKey(pin))
-        }
-      })
-      prepared.forEach((tool) => {
-        entries.set(tool.name, tool)
-        const pin = registryToolPin(tool)
-        retired.delete(capabilityPinKey(pin))
-        if (!executions.has(tool)) executions.set(tool, { count: 0, drained: new Set() })
-      })
-      return prepared
-    },
-    retain: (definition) => {
-      const state = executions.get(definition)
-      if (!state) throw new Error('Tool definition is not owned by this registry')
-      state.count++
-      let active = true
-      return (): void => {
-        if (!active) return
-        active = false
-        if (--state.count === 0) {
-          state.drained.forEach((resolve) => resolve())
-          state.drained.clear()
-        }
-      }
-    },
-    drain: (definition) => {
-      const state = executions.get(definition)
-      return state?.count
-        ? new Promise((resolve) => {
-            state.drained.add(resolve)
-          })
-        : Promise.resolve()
-    },
-    register: (definition): (() => void) => {
-      if (!/^[a-z][A-Za-z0-9_-]{0,63}$/.test(definition.name) || entries.has(definition.name) || entries.size >= 64) throw new Error('Invalid, duplicate or excessive tool registration')
-      const entry = Object.freeze({
-        ...definition,
-        parameters: structuredClone(definition.parameters),
-        output: Object.freeze({ ...definition.output, schema: structuredClone(definition.output.schema) }),
-      })
-      entries.set(entry.name, entry)
-      executions.set(entry, { count: 0, drained: new Set() })
-      return (): void => {
-        if (entries.get(entry.name) === entry) entries.delete(entry.name)
-      }
-    },
-    get: (name) => entries.get(name),
-    list: () => [...entries.values()],
+    validateReplacement: (previous, next) => validateRegistryReplacement(state, previous, next),
+    isWithdrawn: (pin) => isRegistryPinWithdrawn(state, pin),
+    replace: (previous, next) => replaceRegistryTools(state, previous, next),
+    retain: (definition) => retainRegistryTool(state, definition),
+    drain: (definition) => drainRegistryTool(state, definition),
+    register: (definition) => registerRegistryTool(state, definition),
+    get: (name) => state.entries.get(name),
+    list: () => [...state.entries.values()],
     snapshot: (names) =>
       new Map(
         names.flatMap((name) => {
-          const entry = entries.get(name)
+          const entry = state.entries.get(name)
           return entry ? [[name, entry]] : []
         }),
       ),
@@ -210,17 +155,6 @@ export const defineTool = <I extends TSchema, O extends TSchema>(
     approval?: (args: Static<I>, context: ToolContext) => OperationApprovalScope | undefined | Promise<OperationApprovalScope | undefined>
   },
 ): ToolDefinition => definition as unknown as ToolDefinition
-
-export const registryToolPin = (tool: ToolDefinition): CapabilityState['tools'][number] => ({
-  name: tool.name,
-  description: tool.description,
-  version: tool.version,
-  hash: createHash('sha256')
-    .update(
-      canonicalJson({ name: tool.name, parameters: tool.parameters, output: tool.output.schema, description: tool.description, version: tool.version, ...(tool.approval ? { approval: true } : {}) }),
-    )
-    .digest('hex'),
-})
 
 export const concurrencySafe = (tool: ToolDefinition | undefined, args: unknown): boolean => {
   try {

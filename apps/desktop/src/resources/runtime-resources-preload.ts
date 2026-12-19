@@ -1,7 +1,6 @@
-import { validatedSubscribe, validatedNoInput } from '../app/ipc/preload-invoke.ts'
-import type { RuntimeResourcesBridge } from '@workspace/shared'
+import { validatedSubscribe, validatedNoInput } from '../platform/ipc/preload-invoke.ts'
+import { type RuntimeResourcesBridge, runtimeResourceChannels, RuntimeResourcesSchema } from '@workspace/shared/capabilities'
 import { parseDto } from '@workspace/shared/common'
-import { runtimeResourceChannels, RuntimeResourcesSchema } from '@workspace/shared/capabilities'
 
 export const runtimeResourcesBridge: RuntimeResourcesBridge = {
   getRuntimeResources: validatedNoInput(runtimeResourceChannels.status, RuntimeResourcesSchema),

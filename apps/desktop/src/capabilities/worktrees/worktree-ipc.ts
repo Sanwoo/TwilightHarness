@@ -1,7 +1,7 @@
 import { worktreeMethods, type WorktreeView } from '@workspace/shared/sessions'
 import { ipcMain, type BrowserWindow } from 'electron'
-import type { ProfileController } from '../../app/profile-controller.ts'
-import { createIpcRegistration } from '../../app/ipc/ipc-registration.ts'
+import type { ProfileController } from '../../kernel/contracts/controller.ts'
+import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
 import { assertSessionScope } from '../../sessions/session-manager.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
 

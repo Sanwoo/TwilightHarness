@@ -2,18 +2,25 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Type } from 'typebox'
 import type { IpcMainInvokeEvent } from 'electron'
-import { createIpcRegistration } from '../src/app/ipc/ipc-registration.ts'
+import { createIpcRegistration } from '../src/platform/ipc/ipc-registration.ts'
 import { guardedProfileOperation } from '../src/app/guarded-operation.ts'
-import type { TrustedConfirmation, TrustedConfirmationRequest } from '../src/app/authorization-policy.ts'
-import type { ProfileResources } from '../src/app/profile-resources.ts'
-import { LocalOperationError } from '../src/storage/local-error.ts'
+import type { TrustedConfirmation, TrustedConfirmationRequest } from '../src/kernel/policy/index.ts'
+import type { ProfileScopePort } from '../src/kernel/contracts/profile.ts'
+import type { LocalScopeInput } from '@workspace/shared/shell'
+import { domainErrorCode, LocalOperationError, OperationCancelledError, StorageRecoveryError } from '../src/kernel/errors/domain-error.ts'
+
+/** Deliberately narrow consumer-defined resource: guarded operation must not require the full composition type. */
+interface TestResources extends ProfileScopePort {
+  label: string
+}
 
 const request: TrustedConfirmationRequest = { kind: 'execution-settings', title: '确认', message: '确认', detail: '确认', confirmLabel: '确认' }
+const scope = { scopeId: 'scope', generation: 'generation', projectId: 'project' } as unknown as LocalScopeInput
+const resources = (label = 'narrow'): TestResources => ({ scope, assertScope: () => {}, revision: () => 1, label })
+const controllerFor = (value: TestResources) => ({ use: async <T>(operation: (resources: TestResources) => T | Promise<T>): Promise<T> => operation(value) })
 
 test('guardedProfileOperation rejects a transition that appears after planning even without a prompt', async (): Promise<void> => {
   const state = { value: 1 }
-  const resources = state as unknown as ProfileResources
-  const controller = { use: async <T>(operation: (value: ProfileResources) => T | Promise<T>): Promise<T> => operation(resources) }
   let prompts = 0
   const trusted: TrustedConfirmation = {
     confirm: async () => {
@@ -23,7 +30,7 @@ test('guardedProfileOperation rejects a transition that appears after planning e
   }
   await assert.rejects(
     guardedProfileOperation({
-      controller,
+      controller: controllerFor(resources()),
       trusted,
       inspect: (): { binding: string; request?: TrustedConfirmationRequest } => {
         if (state.value === 1) {
@@ -41,9 +48,7 @@ test('guardedProfileOperation rejects a transition that appears after planning e
   assert.equal(prompts, 0)
 })
 
-test('guardedProfileOperation confirms once then rechecks and commits the current binding', async (): Promise<void> => {
-  const resources = {} as unknown as ProfileResources
-  const controller = { use: async <T>(operation: (value: ProfileResources) => T | Promise<T>): Promise<T> => operation(resources) }
+test('guardedProfileOperation confirms once then rechecks and commits the current binding using the narrow resource', async (): Promise<void> => {
   const seen: TrustedConfirmationRequest[] = []
   const trusted: TrustedConfirmation = {
     confirm: async (value) => {
@@ -52,21 +57,19 @@ test('guardedProfileOperation confirms once then rechecks and commits the curren
     },
   }
   const committed = await guardedProfileOperation({
-    controller,
+    controller: controllerFor(resources()),
     trusted,
-    inspect: () => ({ request, binding: 'same' }),
-    commit: () => 'committed',
+    inspect: (value) => ({ request, binding: value.label }),
+    commit: (value) => `committed:${value.label}`,
   })
-  assert.equal(committed, 'committed')
+  assert.equal(committed, 'committed:narrow')
   assert.equal(seen.length, 1)
 })
 
 test('guardedProfileOperation rejects cancellation and binding drift', async (): Promise<void> => {
-  const resources = {} as unknown as ProfileResources
-  const controller = { use: async <T>(operation: (value: ProfileResources) => T | Promise<T>): Promise<T> => operation(resources) }
   await assert.rejects(
     guardedProfileOperation({
-      controller,
+      controller: controllerFor(resources()),
       trusted: { confirm: async () => false },
       inspect: () => ({ request, binding: 'planned' }),
       commit: () => 'never',
@@ -76,7 +79,7 @@ test('guardedProfileOperation rejects cancellation and binding drift', async ():
   let inspections = 0
   await assert.rejects(
     guardedProfileOperation({
-      controller,
+      controller: controllerFor(resources()),
       trusted: { confirm: async () => true },
       inspect: () => ({ request, binding: inspections++ === 0 ? 'planned' : 'changed' }),
       commit: () => 'never',
@@ -109,4 +112,11 @@ test('IPC registration sanitizes action errors and preserves explicit domain err
   await assert.rejects(handler(event, { ok: true }), (error: unknown) => error instanceof Error && error.message.includes('本地操作未完成'))
   registration.dispose()
   assert.equal(handlers.size, 0)
+})
+
+test('domain errors expose stable categories without colliding with domain code fields', () => {
+  assert.equal(domainErrorCode(new LocalOperationError('x')), 'local-operation')
+  assert.equal(domainErrorCode(new OperationCancelledError()), 'operation-cancelled')
+  assert.equal(domainErrorCode(new StorageRecoveryError('x')), 'storage-recovery')
+  assert.equal(domainErrorCode(new Error('x')), 'internal')
 })

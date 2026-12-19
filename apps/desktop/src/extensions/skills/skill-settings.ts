@@ -1,6 +1,5 @@
-import type { SkillSettings, SkillRoot } from '@workspace/shared'
+import { type SkillSettings, type SkillRoot, SkillSettingsSchema } from '@workspace/shared/capabilities'
 import { parseDto } from '@workspace/shared/common'
-import { SkillSettingsSchema } from '@workspace/shared/capabilities'
 import { openDurableStore } from '../../storage/durable-store.ts'
 import { createFilesystemSkills, type FilesystemSkills } from './filesystem-skills.ts'
 import { normalizeSkillRoots } from './skill-paths.ts'

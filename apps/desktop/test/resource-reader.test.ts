@@ -1,4 +1,4 @@
-import { type ResourceScope, type WorkspaceChangesSummary } from '@workspace/shared'
+import { type ResourceScope, type WorkspaceChangesSummary } from '@workspace/shared/resources'
 import assert from 'node:assert/strict'
 import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

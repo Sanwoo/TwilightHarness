@@ -1,19 +1,19 @@
 import type { ModelInput, ModelRoute, ModelSettings } from '@workspace/shared/capabilities'
 import type { TaskState } from '@workspace/shared/tasks'
 import { canonicalJson } from '@workspace/shared/common'
-import type { ProfileResources } from '../../app/profile-resources.ts'
+import type { ExecutionResources, ModelChatResources, TaskApi } from '../../kernel/contracts/profile.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
 
 type ConfirmedModelRoute = Pick<ModelRoute, 'provider' | 'id' | 'baseURL' | 'api'>
 type AgentState = NonNullable<TaskState['agent']>
-type TaskModelCommitResources = Pick<ProfileResources, 'updateTask' | 'models' | 'taskControl' | 'modelTransaction'>
+type TaskModelCommitResources = Pick<TaskApi, 'updateTask'> & Pick<ModelChatResources, 'models' | 'modelTransaction'> & Pick<ExecutionResources, 'taskControl'>
 export interface TaskContextSnapshot {
   context: AgentState['context']
   contextVersion: AgentState['contextVersion']
   checkpointMessages: AgentState['checkpointMessages']
-  contextGeneration?: AgentState['contextGeneration']
-  contextResources?: AgentState['contextResources']
-  compaction?: AgentState['compaction']
+  contextGeneration?: NonNullable<AgentState['contextGeneration']>
+  contextResources?: NonNullable<AgentState['contextResources']>
+  compaction?: NonNullable<AgentState['compaction']>
 }
 
 /** Snapshot task transcript fields mutated by compaction before committing a model switch. */
@@ -51,7 +51,7 @@ const restoredAgentContext = (agent: AgentState, snapshot: TaskContextSnapshot):
 
 /** Restore compacted context only while the task still holds the expected original model. */
 export const restoreTaskContext = async (
-  resources: Pick<ProfileResources, 'readTask' | 'updateTask'>,
+  resources: Pick<TaskApi, 'readTask' | 'updateTask'>,
   input: Pick<ModelInput<'selectTaskModel'>, 'taskId' | 'expectedModel'>,
   snapshot: TaskContextSnapshot,
   guard?: () => void,

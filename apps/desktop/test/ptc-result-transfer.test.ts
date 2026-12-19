@@ -1,4 +1,6 @@
-import { defaultPtcSettings, parseDto, PtcRunResultSchema, WorkspaceSearchResultSchema, type JsonValue, type ProcessResult, type PtcSettings } from '@workspace/shared'
+import { defaultPtcSettings, PtcRunResultSchema, type ProcessResult, type PtcSettings } from '@workspace/shared/capabilities'
+import { parseDto, type JsonValue } from '@workspace/shared/common'
+import { WorkspaceSearchResultSchema } from '@workspace/shared/resources'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'

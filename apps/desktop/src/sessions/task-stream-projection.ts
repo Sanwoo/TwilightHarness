@@ -1,4 +1,4 @@
-import type { TaskStream } from '@workspace/shared'
+import type { TaskStream } from '@workspace/shared/resources'
 import { createHash } from 'node:crypto'
 
 /** Derive a stable display identity before tokens arrive, reused by the committed reservation. */

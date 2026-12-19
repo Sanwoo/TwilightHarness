@@ -32,6 +32,15 @@ export const resolveOutboundProxy = (environment: Readonly<Record<string, string
   return { ...(httpProxy ? { httpProxy } : {}), ...(httpsProxy ? { httpsProxy } : {}), noProxy: read('no_proxy')?.value ?? '' }
 }
 
+/** Local and loopback destinations always bypass any configured outbound proxy. */
+const isLoopbackHost = (host: string, mapped: string | undefined): boolean =>
+  host === 'localhost' ||
+  host.endsWith('.localhost') ||
+  ['::1', '::', '0.0.0.0'].includes(host) ||
+  (isIP(host) === 4 && host.startsWith('127.')) ||
+  (mapped !== undefined && Number.parseInt(mapped, 16) >>> 8 === 127) ||
+  (host.startsWith('::ffff:') && isIP(host.slice(7)) === 4 && host.slice(7).startsWith('127.'))
+
 export const proxyForUrl = (policy: OutboundProxyPolicy, url: URL): string | undefined => {
   const proxy = url.protocol === 'https:' ? policy.httpsProxy : url.protocol === 'http:' ? policy.httpProxy : undefined
   if (!proxy) return undefined
@@ -40,15 +49,7 @@ export const proxyForUrl = (policy: OutboundProxyPolicy, url: URL): string | und
     .replace(/\.$/, '')
     .toLowerCase()
   const mapped = /^::ffff:([0-9a-f]{1,4}):[0-9a-f]{1,4}$/.exec(host)?.[1]
-  if (
-    host === 'localhost' ||
-    host.endsWith('.localhost') ||
-    ['::1', '::', '0.0.0.0'].includes(host) ||
-    (isIP(host) === 4 && host.startsWith('127.')) ||
-    (mapped !== undefined && Number.parseInt(mapped, 16) >>> 8 === 127) ||
-    (host.startsWith('::ffff:') && isIP(host.slice(7)) === 4 && host.slice(7).startsWith('127.'))
-  )
-    return undefined
+  if (isLoopbackHost(host, mapped)) return undefined
   const port = url.port || (url.protocol === 'https:' ? '443' : '80')
   const bypass = policy.noProxy.split(/[,\s]+/).some((entry) => {
     if (entry === '*') return true

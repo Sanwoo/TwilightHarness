@@ -1,7 +1,6 @@
 import { ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { WorkbenchBridge } from '@workspace/shared'
+import { type WorkbenchBridge, TaskStreamWatchInput, TaskStreamNoticeSchema, taskStreamWatchChannel, taskStreamUnwatchChannel, taskStreamChangedChannel } from '@workspace/shared/resources'
 import { parseDto } from '@workspace/shared/common'
-import { TaskStreamWatchInput, TaskStreamNoticeSchema, taskStreamWatchChannel, taskStreamUnwatchChannel, taskStreamChangedChannel } from '@workspace/shared/resources'
 
 /** Bind a single scoped invalidation listener before subscribing; discard late or duplicate notices. */
 export const onTaskStream: WorkbenchBridge['onTaskStream'] = (input, listener): (() => void) => {

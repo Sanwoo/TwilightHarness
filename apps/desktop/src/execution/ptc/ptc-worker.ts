@@ -1,5 +1,4 @@
-import type { JsonValue } from '@workspace/shared'
-import { createSerialQueue, parseDto } from '@workspace/shared/common'
+import { type JsonValue, createSerialQueue, parseDto } from '@workspace/shared/common'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createRequire } from 'node:module'
 import { Socket } from 'node:net'
@@ -16,7 +15,7 @@ import { processTopLevelAwait } from './ptc-script-await.ts'
 const maxBytes = Number(process.argv[2])
 const channel = new Socket({ fd: 7, readable: true, writable: true })
 const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>()
-const evaluations = new AsyncLocalStorage<{ token: string; active: boolean; reject?: (error: Error) => void }>()
+const evaluations = new AsyncLocalStorage<{ token: string; active: boolean; reject?: ((error: Error) => void) | undefined }>()
 const toolCalls = createSerialQueue()
 let activeOutput: { token: string; bytes: number; limit: number; overflowed: boolean } | undefined
 let sequence = 0
@@ -95,18 +94,30 @@ class ToolCallError extends Error {
   }
 }
 // Accept plain JSON from any evaluator realm without invoking accessors or silently dropping values.
+const assertPlainJsonObject = (value: object): void => {
+  const prototype: object | null = Object.getPrototypeOf(value)
+  if (!Array.isArray(value) && prototype !== null && Object.getPrototypeOf(prototype) !== null) throw new Error('Expected a plain JSON object')
+}
+
+const assertJsonProperties = (value: object, descriptors: PropertyDescriptorMap): void => {
+  if (Reflect.ownKeys(value).some((key) => typeof key !== 'string' || (key !== 'length' && (!descriptors[key]?.enumerable || !('value' in descriptors[key]!)))))
+    throw new Error('JSON cannot contain accessors or hidden properties')
+}
+
+const assertJsonArrayShape = (value: unknown[]): void => {
+  if (Object.keys(value).length !== value.length || Object.keys(value).some((key) => !/^(0|[1-9][0-9]*)$/.test(key) || Number(key) >= value.length))
+    throw new Error('JSON cannot contain sparse or decorated arrays')
+}
+
 const json = (value: unknown, seen = new Set<object>()): JsonValue => {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value
   if (typeof value === 'number' && Number.isFinite(value) && !Object.is(value, -0)) return value
   if (!value || typeof value !== 'object' || seen.has(value)) throw new Error('Expected a lossless JSON value')
-  const prototype: object | null = Object.getPrototypeOf(value)
-  if (!Array.isArray(value) && prototype !== null && Object.getPrototypeOf(prototype) !== null) throw new Error('Expected a plain JSON object')
+  assertPlainJsonObject(value)
   seen.add(value)
   const descriptors = Object.getOwnPropertyDescriptors(value)
-  if (Reflect.ownKeys(value).some((key) => typeof key !== 'string' || (key !== 'length' && (!descriptors[key]?.enumerable || !('value' in descriptors[key]!)))))
-    throw new Error('JSON cannot contain accessors or hidden properties')
-  if (Array.isArray(value) && (Object.keys(value).length !== value.length || Object.keys(value).some((key) => !/^(0|[1-9][0-9]*)$/.test(key) || Number(key) >= value.length)))
-    throw new Error('JSON cannot contain sparse or decorated arrays')
+  assertJsonProperties(value, descriptors)
+  if (Array.isArray(value)) assertJsonArrayShape(value)
   const result = Array.isArray(value) ? value.map((entry) => json(entry, seen)) : Object.fromEntries(Object.entries(descriptors).map(([key, descriptor]) => [key, json(descriptor.value, seen)]))
   seen.delete(value)
   return result

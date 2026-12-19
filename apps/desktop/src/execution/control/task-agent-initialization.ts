@@ -1,6 +1,7 @@
-import type { BlobRef, PiCreate, TaskState } from '@workspace/shared'
+import type { BlobRef } from '@workspace/shared/common'
+import type { PiCreate, TaskState } from '@workspace/shared/tasks'
 import { randomUUID } from 'node:crypto'
-import type { ProfileResources } from '../../app/profile-resources.ts'
+import type { ModelChatResources, PluginRuntime, ProfileScopeResources } from '../../kernel/contracts/profile.ts'
 import type { buildChatContext } from '../../sessions/chat-service.ts'
 import { captureInputs } from '../agent/input-dependencies.ts'
 import { initialAgentState } from '../agent/pi-actor.ts'
@@ -8,7 +9,7 @@ import { initialCapabilities } from '../agent/pi-capabilities.ts'
 
 /** Assemble an initial Agent from the current project's admitted inputs inside the existing commit. */
 export const initializeTaskAgent = (
-  resources: Pick<ProfileResources, 'registry' | 'trustedSkills' | 'projectSnapshot' | 'models'>,
+  resources: Pick<PluginRuntime, 'registry' | 'trustedSkills'> & Pick<ProfileScopeResources, 'projectSnapshot'> & Pick<ModelChatResources, 'models'>,
   saved: TaskState,
   agent: PiCreate,
   prompt: BlobRef,

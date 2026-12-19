@@ -1,14 +1,16 @@
-import type { LocalScopeInput } from '@workspace/shared'
+import type { LocalScopeInput } from '@workspace/shared/shell'
 import { mcpMethods } from '@workspace/shared/capabilities'
 import { ipcMain, type BrowserWindow } from 'electron'
 
-import type { TrustedConfirmation } from '../../app/authorization-policy.ts'
-import type { ProfileController } from '../../app/profile-controller.ts'
-import type { ProfileResources } from '../../app/profile-resources.ts'
-import { createIpcRegistration } from '../../app/ipc/ipc-registration.ts'
-import { saveMcpSettingsGuarded } from '../../app/privileged-actions.ts'
+import type { TrustedConfirmation } from '../../kernel/policy/index.ts'
+import type { ProfileController } from '../../kernel/contracts/controller.ts'
+import type { CapabilityResources, ProfileScopeResources } from '../../kernel/contracts/profile.ts'
+import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
+import { saveMcpSettingsGuarded } from '../../app/privileged-actions/index.ts'
 import { LocalOperationError, localErrorMessage } from '../../storage/local-error.ts'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
+
+type McpIpcResources = Pick<ProfileScopeResources, 'scope'> & Pick<CapabilityResources, 'mcp'>
 
 export const registerMcpIpc = (controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation): (() => void) => {
   const registration = createIpcRegistration(ipcMain, window, url, {
@@ -17,7 +19,7 @@ export const registerMcpIpc = (controller: ProfileController, window: BrowserWin
     message: (error) => (error instanceof ToolExecutionError ? error.message : localErrorMessage(error, 'MCP 操作失败，请刷新设置并查看连接诊断。')),
   })
   const reads = new Map<string, AbortController>()
-  const use = <T>(input: LocalScopeInput, operation: (resources: ProfileResources) => T | Promise<T>): Promise<T> =>
+  const use = <T>(input: LocalScopeInput, operation: (resources: McpIpcResources) => T | Promise<T>): Promise<T> =>
     controller.use((resources) => {
       if (resources.scope.scopeId !== input.scopeId || resources.scope.generation !== input.generation || !resources.mcp) throw new LocalOperationError('MCP Profile 已改变，请刷新设置。')
       return operation(resources)

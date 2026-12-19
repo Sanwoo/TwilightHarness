@@ -1,8 +1,7 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { ImageContent, TextContent } from '@earendil-works/pi-ai'
-import type { ImageAttachmentRef, ModelRoute } from '@workspace/shared'
+import { type ImageAttachmentRef, type ModelRoute, ImageAttachmentRefSchema } from '@workspace/shared/capabilities'
 import { canonicalJson, parseDto } from '@workspace/shared/common'
-import { ImageAttachmentRefSchema } from '@workspace/shared/capabilities'
 import type { PiResources } from '../../execution/agent/pi-resources.ts'
 
 import { ImageAttachmentError, type NormalizedImage } from './chat-image.ts'

@@ -21,7 +21,7 @@ import { scheduleMethods, type ScheduleBridge } from '@workspace/shared/schedule
 import { sessionMethods, worktreeMethods, type SessionBridge, type WorktreeBridge } from '@workspace/shared/sessions'
 import { operationApprovalMethods, taskMethods, type OperationApprovalBridge, type TaskBridge } from '@workspace/shared/tasks'
 
-import { validatedMethods } from './preload-invoke.ts'
+import { validatedMethods } from '../../platform/ipc/preload-invoke.ts'
 
 export const browserBridge: BrowserBridge = validatedMethods(browserMethods)
 export const jobBridge: JobBridge = validatedMethods(jobMethods)

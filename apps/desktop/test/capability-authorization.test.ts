@@ -4,9 +4,9 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { localMethods, type ExecutionSettings, type LocalInput, type OperationApproval } from '@workspace/shared'
-import { defaultPtcSettings } from '@workspace/shared/capabilities'
-import { forgeMethods } from '@workspace/shared/capabilities'
+import { localMethods, type LocalInput } from '@workspace/shared/shell'
+import { type ExecutionSettings, type OperationApproval } from '@workspace/shared/tasks'
+import { defaultPtcSettings, forgeMethods } from '@workspace/shared/capabilities'
 import { parseDto } from '@workspace/shared/common'
 import {
   builtinPluginSettingChange,
@@ -21,9 +21,7 @@ import {
   requiresLocalPermissionsConfirmation,
   requiresModelProviderConfirmation,
   requiresModelSwitchConfirmation,
-  type TrustedConfirmation,
-  type TrustedConfirmationRequest,
-} from '../src/app/authorization-policy.ts'
+} from '../src/kernel/policy/index.ts'
 import {
   actForgeGuarded,
   chooseDirectoryGuarded,
@@ -37,20 +35,23 @@ import {
   saveMcpSettingsGuarded,
   saveModelProviderGuarded,
   setLocalPermissionsGuarded,
-} from '../src/app/privileged-actions.ts'
-import { baseSettings } from './fixtures/authorization.ts'
+} from '../src/app/privileged-actions/index.ts'
+import { baseSettings, createTrustedRecorder } from './fixtures/authorization.ts'
 
 test('authority expansion rules are monotonic and fail closed', (): void => {
-  assert.equal(requiresExecutionSettingsConfirmation(baseSettings, { ...baseSettings, permissionPreset: 'read-only' }), false)
-  assert.equal(requiresExecutionSettingsConfirmation(baseSettings, { ...baseSettings, permissionPreset: 'workspace-write' }), false)
-  assert.equal(requiresExecutionSettingsConfirmation(baseSettings, { ...baseSettings, permissionPreset: 'danger-full-access' }), true)
-  assert.equal(requiresExecutionSettingsConfirmation({ ...baseSettings, permissionPreset: 'danger-full-access' }, baseSettings), false)
-  assert.equal(requiresExecutionSettingsConfirmation(baseSettings, { ...baseSettings, approvalPolicy: 'never' }), true)
-  assert.equal(requiresExecutionSettingsConfirmation({ ...baseSettings, approvalPolicy: 'never' }, { ...baseSettings, approvalPolicy: 'ask' }), false)
-  assert.equal(requiresExecutionSettingsConfirmation(baseSettings, { ...baseSettings, browserEnabled: true }), true)
-  assert.equal(requiresExecutionSettingsConfirmation({ ...baseSettings, browserEnabled: true }, { ...baseSettings, browserEnabled: false }), false)
-  assert.equal(requiresExecutionSettingsConfirmation(baseSettings, { ...baseSettings, ptc: defaultPtcSettings() }), true)
-  assert.equal(requiresExecutionSettingsConfirmation({ ...baseSettings, ptc: defaultPtcSettings() }, { ...baseSettings, ptc: defaultPtcSettings() }), false)
+  const executionCases: { label: string; previous: ExecutionSettings; next: ExecutionSettings; expected: boolean }[] = [
+    { label: 'adds read-only preset', previous: baseSettings, next: { ...baseSettings, permissionPreset: 'read-only' }, expected: false },
+    { label: 'adds workspace-write preset', previous: baseSettings, next: { ...baseSettings, permissionPreset: 'workspace-write' }, expected: false },
+    { label: 'adds danger-full-access preset', previous: baseSettings, next: { ...baseSettings, permissionPreset: 'danger-full-access' }, expected: true },
+    { label: 'removes danger-full-access preset', previous: { ...baseSettings, permissionPreset: 'danger-full-access' }, next: baseSettings, expected: false },
+    { label: 'changes approvalPolicy to never', previous: baseSettings, next: { ...baseSettings, approvalPolicy: 'never' }, expected: true },
+    { label: 'restores approvalPolicy to ask', previous: { ...baseSettings, approvalPolicy: 'never' }, next: { ...baseSettings, approvalPolicy: 'ask' }, expected: false },
+    { label: 'enables browser', previous: baseSettings, next: { ...baseSettings, browserEnabled: true }, expected: true },
+    { label: 'disables browser', previous: { ...baseSettings, browserEnabled: true }, next: { ...baseSettings, browserEnabled: false }, expected: false },
+    { label: 'adds ptc settings', previous: baseSettings, next: { ...baseSettings, ptc: defaultPtcSettings() }, expected: true },
+    { label: 'keeps ptc settings', previous: { ...baseSettings, ptc: defaultPtcSettings() }, next: { ...baseSettings, ptc: defaultPtcSettings() }, expected: false },
+  ]
+  for (const { label, previous, next, expected } of executionCases) assert.equal(requiresExecutionSettingsConfirmation(previous, next), expected, label)
   const dangerAsk: ExecutionSettings = { ...baseSettings, permissionPreset: 'danger-full-access', approvalPolicy: 'ask' }
   const dangerOmitted: ExecutionSettings = { ...baseSettings, permissionPreset: 'danger-full-access' }
   assert.equal(requiresExecutionSettingsConfirmation(dangerAsk, dangerOmitted), true, 'omitting approvalPolicy under danger-full-access still resolves to never')
@@ -162,7 +163,7 @@ test('authority expansion rules are monotonic and fail closed', (): void => {
 })
 
 test('compromised renderer cannot self-escalate execution settings or local permissions', async (context): Promise<void> => {
-  const { initializeProfile } = await import('../src/app/profile.ts')
+  const { initializeProfile } = await import('../src/profile/directory.ts')
   const { openProfileResources } = await import('../src/app/profile-resources.ts')
   const { createBuiltinPlugins } = await import('../src/app/plugin-runtime.ts')
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-confused-deputy-'))
@@ -180,14 +181,8 @@ test('compromised renderer cannot self-escalate execution settings or local perm
     },
   }
   const opened = await openProfileResources(createBuiltinPlugins(), directory, identity, crypto, 'linux', () => {})
-  const requests: TrustedConfirmationRequest[] = []
   let allow = false
-  const trusted: TrustedConfirmation = {
-    confirm: async (request): Promise<boolean> => {
-      requests.push(request)
-      return allow
-    },
-  }
+  const { requests, trusted } = createTrustedRecorder(() => allow)
   try {
     const { resources } = opened
     const controller = { use: <T>(operation: (value: typeof resources) => T | Promise<T>): Promise<T> => Promise.resolve(operation(resources)) } as never
@@ -365,14 +360,8 @@ test('compromised renderer cannot self-escalate execution settings or local perm
 })
 
 test('native application consent and OS permission requests require main-owned confirmation', async (): Promise<void> => {
-  const requests: TrustedConfirmationRequest[] = []
   let allow = false
-  const trusted: TrustedConfirmation = {
-    confirm: async (request): Promise<boolean> => {
-      requests.push(request)
-      return allow
-    },
-  }
+  const { requests, trusted } = createTrustedRecorder(() => allow)
   const consentCalls: { selectionId: string; decision: 'always' | 'deny' }[] = []
   const permissionCalls: { permission: string; action: string }[] = []
   const native = {
@@ -409,14 +398,8 @@ test('native application consent and OS permission requests require main-owned c
 })
 
 test('remote PR actions and plugin host activation require main-owned confirmation', async (): Promise<void> => {
-  const requests: TrustedConfirmationRequest[] = []
   let allow = false
-  const trusted: TrustedConfirmation = {
-    confirm: async (request): Promise<boolean> => {
-      requests.push(request)
-      return allow
-    },
-  }
+  const { requests, trusted } = createTrustedRecorder(() => allow)
   const forgeCalls: unknown[] = []
   const forge = {
     act: async (input: unknown) => {
@@ -448,7 +431,7 @@ test('remote PR actions and plugin host activation require main-owned confirmati
   const operations: { operationId: string; request: unknown; authority?: { expectedRecord?: unknown; expectedInspection?: unknown } }[] = []
   const plugins = {
     operate: async (operationId: string, request: unknown, pluginAuthority?: { expectedRecord?: unknown; expectedInspection?: unknown }) => {
-      operations.push({ operationId, request, authority: pluginAuthority })
+      operations.push({ operationId, request, ...(pluginAuthority === undefined ? {} : { authority: pluginAuthority }) })
       return {} as never
     },
   }
@@ -523,15 +506,9 @@ test('MCP server additions, enabled-config changes, secret writes and actual inj
   const servers: import('@workspace/shared/capabilities').McpServer[] = []
   const secretStore: Record<string, string> = {}
   const scope = { scopeId: 'scope', generation: 'generation' }
-  const requests: TrustedConfirmationRequest[] = []
   let allow = false
   let saves = 0
-  const trusted: TrustedConfirmation = {
-    confirm: async (request): Promise<boolean> => {
-      requests.push(request)
-      return allow
-    },
-  }
+  const { requests, trusted } = createTrustedRecorder(() => allow)
   const resources = {
     scope,
     assertScope: (): void => {},
@@ -696,14 +673,8 @@ test('operation approval confirmation shows untruncated arguments and command; l
   assert.ok(confirmation.detail.includes(`${'a'.repeat(4500)}${tail}`), 'full command must be shown')
   assert.ok(confirmation.detail.includes(`"nested": "${tail}"`), 'full arguments must be shown')
 
-  const requests: TrustedConfirmationRequest[] = []
   let allow = false
-  const trusted: TrustedConfirmation = {
-    confirm: async (request): Promise<boolean> => {
-      requests.push(request)
-      return allow
-    },
-  }
+  const { requests, trusted } = createTrustedRecorder(() => allow)
   // Real-model task creation must be confirmed by main rather than by renderer-supplied fields.
   const prompt = '请总结这个项目'
   await assert.rejects(

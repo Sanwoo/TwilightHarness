@@ -1,4 +1,4 @@
-import type { ModelFailure } from '@workspace/shared'
+import type { ModelFailure } from '@workspace/shared/tasks'
 
 /** Capture HTTP metadata before Pi reduces an SDK error to a message string. */
 export const providerRetryAfter = (headers: Headers, now = Date.now()): number | undefined => {

@@ -7,14 +7,22 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { forgeMethods, mcpMethods, modelMethods, pluginMethods, webMethods } from '@workspace/shared/capabilities'
 import { taskMethods } from '@workspace/shared/tasks'
-import { type TrustedConfirmation, type TrustedConfirmationRequest } from '../src/app/authorization-policy.ts'
-import { loadMainIpcBundle, createFakeIpcMain, createFakeWindow } from './fixtures/authorization.ts'
+import { type TrustedConfirmation, type TrustedConfirmationRequest } from '../src/kernel/policy/index.ts'
+import { loadMainIpcBundle, createFakeIpcMain, createFakeWindow, createTrustedRecorder, emptyModelCatalog } from './fixtures/authorization.ts'
 
 test('actual main IPC handlers enforce trusted confirmation and reject route drift during the prompt', async (): Promise<void> => {
   const url = 'file:///app/index.html'
   const scope = { scopeId: 'scope', generation: 'generation' }
-  const emptyCatalog = { revision: 0, status: 'disabled' as const, updatedAt: null, error: null, models: [] }
-  const provider = (id: string, baseURL: string) => ({ id, name: id, baseURL, api: 'openai-completions' as const, models: [], hasKey: true, persistence: 'protected' as const, catalog: emptyCatalog })
+  const provider = (id: string, baseURL: string) => ({
+    id,
+    name: id,
+    baseURL,
+    api: 'openai-completions' as const,
+    models: [],
+    hasKey: true,
+    persistence: 'protected' as const,
+    catalog: emptyModelCatalog,
+  })
   const route = (p: { id: string; baseURL: string; api: 'openai-completions' }, model: string) => ({
     id: model,
     name: model,
@@ -197,7 +205,7 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
         request: { action?: string; source?: string; builds?: string[] },
         authority?: { expectedInspection?: unknown; approveBuilds?: (builds: string[], signal: AbortSignal) => Promise<boolean>; signal?: AbortSignal },
       ) => {
-        pluginOperations.push({ request, authority })
+        pluginOperations.push({ request, ...(authority === undefined ? {} : { authority }) })
         if (request.action === 'approve-builds') {
           if (!authority?.approveBuilds || !authority.signal) throw new Error('Missing build approval surface')
           if (!(await authority.approveBuilds(request.builds ?? [], authority.signal))) throw new Error('Build scripts were not approved')
@@ -330,14 +338,8 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
   const mcpModule = await loadMainIpcBundle('capabilities/mcp/mcp-ipc.ts', { ipcMain: mcpElectron.ipcMain })
   let mcpSaves = 0
   let servers: unknown[] = []
-  const mcpConfirmations: TrustedConfirmationRequest[] = []
   let mcpAllow = false
-  const mcpTrusted: TrustedConfirmation = {
-    confirm: async (request): Promise<boolean> => {
-      mcpConfirmations.push(request)
-      return mcpAllow
-    },
-  }
+  const { requests: mcpConfirmations, trusted: mcpTrusted } = createTrustedRecorder(() => mcpAllow)
   const mcpResources = {
     scope,
     assertScope: (): void => {},
@@ -381,14 +383,8 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
   const webElectron = createFakeIpcMain()
   const webModule = await loadMainIpcBundle('capabilities/web/web-ipc.ts', { ipcMain: webElectron.ipcMain })
   let webSaves = 0
-  const webRequests: TrustedConfirmationRequest[] = []
   let webAllow = false
-  const webTrusted: TrustedConfirmation = {
-    confirm: async (request): Promise<boolean> => {
-      webRequests.push(request)
-      return webAllow
-    },
-  }
+  const { requests: webRequests, trusted: webTrusted } = createTrustedRecorder(() => webAllow)
   const defaultWebConfig = { baseURL: 'https://api.deepseek.com/anthropic/v1', credentialRef: 'DEEPSEEK_API_KEY', model: 'deepseek-v4-flash', maxTokens: 4096, maxUses: 5 }
   const webResources = {
     scope,
@@ -464,14 +460,8 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
   const forgeElectron = createFakeIpcMain()
   const forgeModule = await loadMainIpcBundle('capabilities/forge/forge-ipc.ts', { ipcMain: forgeElectron.ipcMain })
   let forgeCalls = 0
-  const forgeConfirmations: TrustedConfirmationRequest[] = []
   let forgeAllow = false
-  const forgeTrusted: TrustedConfirmation = {
-    confirm: async (request): Promise<boolean> => {
-      forgeConfirmations.push(request)
-      return forgeAllow
-    },
-  }
+  const { requests: forgeConfirmations, trusted: forgeTrusted } = createTrustedRecorder(() => forgeAllow)
   const forgeResources = {
     scope,
     assertScope: (): void => {},
@@ -560,7 +550,7 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
       },
       save: async (input: { provider: { id: string; name: string; baseURL: string; api: 'openai-completions'; models: never[] } }) => {
         modelSaves++
-        modelProviders = [...modelProviders.filter((row) => row.id !== input.provider.id), { ...input.provider, hasKey: true, persistence: 'protected' as const, catalog: emptyCatalog }]
+        modelProviders = [...modelProviders.filter((row) => row.id !== input.provider.id), { ...input.provider, hasKey: true, persistence: 'protected' as const, catalog: emptyModelCatalog }]
         return { selection: defaultModel, providers: modelProviders }
       },
       remove: async (id: string) => {

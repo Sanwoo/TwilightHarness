@@ -6,7 +6,7 @@ import { createPiRuntimeHost, releasePiAgent } from '../src/execution/runtime/pi
 import { createFakeModel } from '../src/execution/models/pi-model.ts'
 import { parsePiTranscript } from '../src/execution/agent/pi-recovery.ts'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import type { TaskState } from '@workspace/shared'
+import type { TaskState } from '@workspace/shared/tasks'
 
 test('a fresh Agent resumes a paused Turn without submitting its user input again', async (): Promise<void> => {
   const f = await createPiFixture()

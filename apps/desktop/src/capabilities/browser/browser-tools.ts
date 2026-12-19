@@ -1,5 +1,5 @@
-import type { BrowserInput, BrowserObservation, OperationApprovalScope } from '@workspace/shared'
-import { BrowserObservationSchema, browserToolSchemas } from '@workspace/shared/capabilities'
+import { type BrowserInput, type BrowserObservation, BrowserObservationSchema, browserToolSchemas } from '@workspace/shared/capabilities'
+import type { OperationApprovalScope } from '@workspace/shared/tasks'
 import { defineTool, ToolExecutionError, type ToolRegistry } from '../../execution/tools/tool-registry.ts'
 import type { BrowserExecution, BrowserSession } from './browser-session.ts'
 

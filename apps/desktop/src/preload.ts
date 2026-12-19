@@ -35,7 +35,7 @@ import { chatBridge } from './sessions/chat-preload.ts'
 
 import { contextBridge, ipcRenderer } from 'electron'
 import { localBridge } from './app/ipc/local-preload.ts'
-import { validatedNoInput, validatedSubscribe } from './app/ipc/preload-invoke.ts'
+import { validatedNoInput, validatedSubscribe } from './platform/ipc/preload-invoke.ts'
 import { onTaskStream } from './sessions/task-stream-preload.ts'
 import { quitBridge } from './app/ipc/quit-preload.ts'
 

@@ -1,4 +1,4 @@
-import type { WorkspaceSearchResult, WorkspaceSearchValue } from '@workspace/shared'
+import type { WorkspaceSearchResult, WorkspaceSearchValue } from '@workspace/shared/resources'
 
 const metadataBytes = 65_536
 const inlineTokens = 12_500

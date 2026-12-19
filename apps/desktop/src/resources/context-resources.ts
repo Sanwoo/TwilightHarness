@@ -1,6 +1,5 @@
-import type { ImageAttachmentRef, JsonValue } from '@workspace/shared'
-import { ImageAttachmentRefSchema } from '@workspace/shared/capabilities'
-import { parseDto } from '@workspace/shared/common'
+import { type ImageAttachmentRef, ImageAttachmentRefSchema } from '@workspace/shared/capabilities'
+import { type JsonValue, parseDto } from '@workspace/shared/common'
 import type { ImageContent } from '@earendil-works/pi-ai'
 import type { PiResources } from '../execution/agent/pi-resources.ts'
 

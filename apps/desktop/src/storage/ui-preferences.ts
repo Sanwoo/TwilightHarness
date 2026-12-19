@@ -1,5 +1,5 @@
-import type { LocalInput, LocalScopeInput, ReadingAnchor, SessionResourceLayout, UiPreferencesView } from '@workspace/shared'
-import { projectPreferences } from '@workspace/shared/shell'
+import { type LocalInput, type LocalScopeInput, type ReadingAnchor, type UiPreferencesView, projectPreferences } from '@workspace/shared/shell'
+import type { SessionResourceLayout } from '@workspace/shared/resources'
 import type { DurableStore } from './durable-store.ts'
 import type { PreferencesState } from './profile-storage-schema.ts'
 

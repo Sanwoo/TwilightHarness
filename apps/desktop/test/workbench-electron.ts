@@ -1,5 +1,6 @@
 import { _electron, expect, type ElectronApplication } from '@playwright/test'
-import type { DesktopBridge, TaskView } from '@workspace/shared'
+import type { DesktopBridge } from '@workspace/shared/shell'
+import type { TaskView } from '@workspace/shared/tasks'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

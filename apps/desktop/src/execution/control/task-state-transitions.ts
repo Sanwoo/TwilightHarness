@@ -1,5 +1,4 @@
-import type { TaskState } from '@workspace/shared/tasks'
-import { taskTerminal } from '@workspace/shared/tasks'
+import { type TaskState, taskTerminal } from '@workspace/shared/tasks'
 import { stopChildren } from '../agent/pi-delegation.ts'
 import { hasUnknownPiEffects } from '../agent/pi-recovery.ts'
 

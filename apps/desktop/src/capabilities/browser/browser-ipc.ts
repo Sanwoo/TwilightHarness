@@ -1,17 +1,18 @@
-import type { BrowserScope, BrowserView } from '@workspace/shared'
-import { browserMethods } from '@workspace/shared/capabilities'
+import { type BrowserScope, type BrowserView, browserMethods } from '@workspace/shared/capabilities'
 import { ipcMain, type BrowserWindow } from 'electron'
 
-import type { ProfileController } from '../../app/profile-controller.ts'
-import type { ProfileResources } from '../../app/profile-resources.ts'
-import { createIpcRegistration } from '../../app/ipc/ipc-registration.ts'
+import type { ProfileController } from '../../kernel/contracts/controller.ts'
+import type { PluginRuntime, WorkspaceResources } from '../../kernel/contracts/profile.ts'
+import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
 import { resourceTaskIds, resourceToolFacts } from '../../resources/resource-service.ts'
 import { readConversationTask } from '../../sessions/history-pin.ts'
-import { desktopBrowserOwner, emptyBrowserView } from './browser-desktop.ts'
+import { desktopBrowserOwner, emptyBrowserView, type BrowserDesktopResources } from './browser-desktop.ts'
 import type { BrowserExecution } from './browser-session.ts'
 
+type BrowserIpcResources = BrowserDesktopResources & Pick<PluginRuntime, 'pluginHost'> & Pick<WorkspaceResources, 'importChatImages'>
+
 /** Reuse the tool broker's committed facts for history entries; persisted page refs never recreate a live browser. */
-const browserHistory = (resources: ProfileResources, input: BrowserScope): Pick<BrowserView, 'screenshots' | 'downloads'> => {
+const browserHistory = (resources: BrowserIpcResources, input: BrowserScope): Pick<BrowserView, 'screenshots' | 'downloads'> => {
   const screenshots = new Map<string, BrowserView['screenshots'][number]>()
   const downloads = new Map<string, BrowserView['downloads'][number]>()
   for (const taskId of resourceTaskIds(resources, input)) {

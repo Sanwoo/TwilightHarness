@@ -1,15 +1,14 @@
 import type { IPty } from 'node-pty'
-import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { Socket } from 'node:net'
 import { StringDecoder } from 'node:string_decoder'
 import timers from 'node:timers/promises'
-import { promisify } from 'node:util'
 import { Value } from 'typebox/value'
 import { readJsonLines } from './json-lines.ts'
 import { ProcessCommandSchema, ProgramCallSchema, type ProcessCommand, type ProcessEvent } from './process-protocol.ts'
 import { markPtyReady, ptyEndInput, ptyEnvironment, ptyInput, waitForPtyPid } from './pty-adapter.ts'
+import { createProcessTable, observeProcesses, type ProcessRow } from './process-table.ts'
 
-const execute = promisify(execFile)
 let child: ChildProcess | undefined
 let terminal: IPty | undefined
 let control: Socket | undefined
@@ -65,44 +64,8 @@ const receive = (stream: 'stdout' | 'stderr' | 'terminal', text: string): void =
   }
   void flush()
 }
-interface ProcessRow {
-  pid: number
-  parent: number
-  group: number
-  stamp: string
-  zombie: boolean
-}
-let sampling: Promise<ProcessRow[]> | undefined
-const processTable = (): Promise<ProcessRow[]> =>
-  (sampling ??= readProcessTable().finally((): void => {
-    sampling = undefined
-  }))
-const readProcessTable = async (): Promise<ProcessRow[]> => {
-  const { stdout } = await execute('/bin/ps', ['-axo', 'pid=,ppid=,pgid=,lstart=,stat='], { timeout: 3000, maxBuffer: 4000000, env: { PATH: '/usr/bin:/bin' } })
-  return stdout
-    .trim()
-    .split('\n')
-    .flatMap((line): ProcessRow[] => {
-      const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.{24})\s+(\S+)/u.exec(line)
-      return match ? [{ pid: Number(match[1]), parent: Number(match[2]), group: Number(match[3]), stamp: match[4]!, zombie: match[5]!.startsWith('Z') }] : []
-    })
-}
-const observe = (rows: ProcessRow[]): ProcessRow[] => {
-  const owned = new Set<number>(rootPid ? [rootPid] : [])
-  rows.forEach((row) => {
-    if (identities.get(row.pid) === row.stamp || row.group === rootPid) owned.add(row.pid)
-  })
-  let previous = -1
-  while (previous !== owned.size) {
-    previous = owned.size
-    rows.forEach((row) => {
-      if (owned.has(row.parent)) owned.add(row.pid)
-    })
-  }
-  const found = rows.filter((row) => owned.has(row.pid) && !row.zombie)
-  found.forEach((row) => identities.set(row.pid, row.stamp))
-  return found
-}
+const processTable = createProcessTable()
+const observe = (rows: ProcessRow[]): ProcessRow[] => observeProcesses(rows, rootPid, identities)
 const cleanup = (): Promise<void> => {
   // Reusing the cleanup promise must still clear any heartbeat left by startup.
   if (heartbeat) clearTimeout(heartbeat)

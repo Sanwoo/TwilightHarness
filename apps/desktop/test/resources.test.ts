@@ -1,4 +1,4 @@
-import { type ModelRoute } from '@workspace/shared'
+import { type ModelRoute } from '@workspace/shared/capabilities'
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

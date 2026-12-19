@@ -1,4 +1,4 @@
-import type { WebSearchResult, WebFetchResult } from '@workspace/shared'
+import type { WebSearchResult, WebFetchResult } from '@workspace/shared/capabilities'
 
 export interface WebSearchProvider {
   readonly id: string

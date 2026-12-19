@@ -1,7 +1,6 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import type { BlobRef, LifecycleEvent, TaskState, ToolRecovery } from '@workspace/shared'
-import { parseDto } from '@workspace/shared/common'
-import { TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN, ToolRecoverySchema, toolRecoveryText } from '@workspace/shared/tasks'
+import { type BlobRef, parseDto } from '@workspace/shared/common'
+import { type LifecycleEvent, type TaskState, type ToolRecovery, TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN, ToolRecoverySchema, toolRecoveryText } from '@workspace/shared/tasks'
 import { createHash } from 'node:crypto'
 import { Type } from 'typebox'
 import { rawLogMessageId } from '../../sessions/history-message.ts'
@@ -10,11 +9,12 @@ import type { PiActorState } from './pi-actor.ts'
 import { committedPiTranscript, pendingPiCalls, piTranscriptSegments, restorePiTranscript, samePiArguments } from './pi-recovery.ts'
 
 type Call = ReturnType<typeof pendingPiCalls>[number]
+type TailExecution = NonNullable<PiActorState['agent']['execution']>
 interface TailResult {
   call: Call
-  row?: TaskState['tools'][number]
+  row?: TaskState['tools'][number] | undefined
   output: PiReply
-  recovery?: ToolRecovery
+  recovery?: ToolRecovery | undefined
   message: AgentMessage
 }
 export interface PiTailPlan {
@@ -40,42 +40,7 @@ export const planPiTailRepair = (saved: PiActorState, actorId: string, read: (re
       ledger.set(intent.callId, row)
     }
   const timestamp = time ?? messages.at(-1)?.timestamp ?? 0
-  const results = pending.map((call): TailResult => {
-    const row = ledger.get(call.id)
-    if (row) {
-      const intent = parseDto(IntentSchema, JSON.parse(read(row.intent)) as unknown)
-      if (intent.name !== call.name || !samePiArguments(intent.args, call.arguments)) throw new Error('Tool ledger arguments changed')
-    }
-    const source = messages.find((message) => message.role === 'assistant' && message.content.some((part) => part.type === 'toolCall' && part.id === call.id))!
-    const recovery = row?.result
-      ? undefined
-      : parseDto(ToolRecoverySchema, {
-          code: row ? TOOL_OUTCOME_UNKNOWN : TOOL_NOT_STARTED,
-          cause,
-          callId: call.id,
-          messageId: `repair-${createHash('sha256')
-            .update(JSON.stringify([execution.sessionId, execution.turnId, call.id, cause]))
-            .digest('hex')}`,
-          sourceMessageId: rawLogMessageId('assistant', JSON.stringify(source)),
-          sourceIndex: source.role === 'assistant' ? source.content.findIndex((part) => part.type === 'toolCall' && part.id === call.id) : 0,
-        })
-    const output = row?.result ? parseDto(PiReplySchema, JSON.parse(read(row.result)) as unknown) : { text: toolRecoveryText(recovery!), stop: true, isError: true }
-    return {
-      call,
-      row,
-      output,
-      recovery,
-      message: {
-        role: 'toolResult',
-        toolCallId: call.id,
-        toolName: call.name,
-        content: output.modelContent ?? [{ type: 'text', text: output.text }],
-        isError: output.isError,
-        timestamp,
-        details: recovery ?? null,
-      },
-    }
-  })
+  const results = pending.map((call): TailResult => buildTailResult(execution, messages, read, call, ledger.get(call.id), cause, timestamp))
   pendingPiCalls([...messages, ...results.map((result) => result.message)])
   const event = (type: 'step/end' | 'turn/end'): LifecycleEvent => ({
     namespace: 'harness.lifecycle',
@@ -84,9 +49,53 @@ export const planPiTailRepair = (saved: PiActorState, actorId: string, read: (re
     turnId: execution.turnId,
     type,
     outcome: cause,
-    ...(type === 'step/end' ? { stepId: execution.stepId } : {}),
+    ...(type === 'step/end' && execution.stepId !== undefined ? { stepId: execution.stepId } : {}),
   })
   return { messages, results, events: [...(execution.stepId && execution.stepOutcome === undefined ? [event('step/end')] : []), event('turn/end')] }
+}
+
+const buildTailResult = (
+  execution: TailExecution,
+  messages: AgentMessage[],
+  read: (ref: BlobRef) => string,
+  call: Call,
+  row: TaskState['tools'][number] | undefined,
+  cause: ToolRecovery['cause'],
+  timestamp: number,
+): TailResult => {
+  if (row) {
+    const intent = parseDto(IntentSchema, JSON.parse(read(row.intent)) as unknown)
+    if (intent.name !== call.name || !samePiArguments(intent.args, call.arguments)) throw new Error('Tool ledger arguments changed')
+  }
+  const source = messages.find((message) => message.role === 'assistant' && message.content.some((part) => part.type === 'toolCall' && part.id === call.id))!
+  const recovery = row?.result
+    ? undefined
+    : parseDto(ToolRecoverySchema, {
+        code: row ? TOOL_OUTCOME_UNKNOWN : TOOL_NOT_STARTED,
+        cause,
+        callId: call.id,
+        messageId: `repair-${createHash('sha256')
+          .update(JSON.stringify([execution.sessionId, execution.turnId, call.id, cause]))
+          .digest('hex')}`,
+        sourceMessageId: rawLogMessageId('assistant', JSON.stringify(source)),
+        sourceIndex: source.role === 'assistant' ? source.content.findIndex((part) => part.type === 'toolCall' && part.id === call.id) : 0,
+      })
+  const output = row?.result ? parseDto(PiReplySchema, JSON.parse(read(row.result)) as unknown) : { text: toolRecoveryText(recovery!), stop: true, isError: true }
+  return {
+    call,
+    row,
+    output,
+    recovery,
+    message: {
+      role: 'toolResult',
+      toolCallId: call.id,
+      toolName: call.name,
+      content: output.modelContent ?? [{ type: 'text', text: output.text }],
+      isError: output.isError,
+      timestamp,
+      details: recovery ?? null,
+    },
+  }
 }
 
 /** Materialize planned result artifacts without publishing an actor or granting execution authority. */

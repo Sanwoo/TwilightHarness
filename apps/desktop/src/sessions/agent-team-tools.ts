@@ -1,6 +1,5 @@
-import type { JsonValue, TaskState } from '@workspace/shared'
-import { parseDto } from '@workspace/shared/common'
-import { projectTeamTask, TeamError, teamToolSchemas } from '@workspace/shared/tasks'
+import { type JsonValue, parseDto } from '@workspace/shared/common'
+import { type TaskState, projectTeamTask, TeamError, teamToolSchemas } from '@workspace/shared/tasks'
 import { SubagentError } from '../execution/agent/subagent-host.ts'
 import { teamCaller, teamHost } from './agent-team.ts'
 import { ToolExecutionError } from '../execution/tools/tool-registry.ts'

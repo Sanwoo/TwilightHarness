@@ -1,7 +1,6 @@
 import { Type } from 'typebox'
-import type { WebSource, WebSearchResult } from '@workspace/shared'
+import { type WebSource, type WebSearchResult, webDefaults } from '@workspace/shared/capabilities'
 import { parseDto } from '@workspace/shared/common'
-import { webDefaults } from '@workspace/shared/capabilities'
 import { webLinkUrl } from '@workspace/shared/resources'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
 import { readWebBody, withWebDeadline } from './web-http.ts'
@@ -29,6 +28,11 @@ const ResponseSchema = Type.Object({
   ),
 })
 type WireUsage = import('typebox').Static<typeof ResponseSchema>['usage']
+type DeepSeekSettings = Pick<WebSettingsStore, 'resolve' | 'view'>
+type DeepSeekOptions = Awaited<ReturnType<DeepSeekSettings['resolve']>>
+interface DeepSeekBatch {
+  failure?: unknown
+}
 
 export class WebSearchError extends ToolExecutionError {
   readonly usage: WebSearchResult['usage']
@@ -76,93 +80,109 @@ const mapDeepSeekSearch = (payload: unknown, reportUsage?: (usage: WireUsage) =>
   return { sources: [...sources.values()].slice(0, webDefaults.maxResults), truncated: sources.size > webDefaults.maxResults }
 }
 
+const createDeepSeekAttempt = (query: string, endpoint: string, options: DeepSeekOptions): WebSearchResult['usage'][number] => ({
+  query,
+  endpoint,
+  model: options.model,
+  inputTokens: null,
+  outputTokens: null,
+  cacheReadTokens: null,
+  cacheWriteTokens: null,
+  searches: null,
+})
+
+const deepSeekFetchOptions = (options: DeepSeekOptions, query: string, signal: AbortSignal) => ({
+  method: 'POST' as const,
+  redirect: 'error' as const,
+  signal,
+  headers: {
+    'x-api-key': options.key,
+    authorization: `Bearer ${options.key}`,
+    'anthropic-version': webDefaults.apiVersion,
+    'content-type': 'application/json',
+    accept: 'application/json',
+    'user-agent': 'TwilightHarness/0.0.1',
+  },
+  body: JSON.stringify({
+    model: options.model,
+    max_tokens: options.maxTokens,
+    messages: [{ role: 'user', content: [{ type: 'text', text: `Perform a web search for the query: ${query}` }] }],
+    tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: options.maxUses }],
+    thinking: { type: 'disabled' },
+  }),
+})
+
+const requestDeepSeekQuery = async (
+  options: DeepSeekOptions,
+  query: string,
+  endpoint: string,
+  batchSignal: AbortSignal,
+  controller: AbortController,
+  usage: WebSearchResult['usage'],
+  batch: DeepSeekBatch,
+): Promise<Pick<WebSearchResult, 'sources' | 'truncated'>> => {
+  try {
+    batchSignal.throwIfAborted()
+    const { fetch } = await import('undici')
+    batchSignal.throwIfAborted()
+    const attempt = createDeepSeekAttempt(query, endpoint, options)
+    usage.push(attempt)
+    const response = await fetch(endpoint, deepSeekFetchOptions(options, query, batchSignal))
+    if (!response.ok) {
+      await response.body?.cancel()
+      throw new ToolExecutionError('WEB_PROVIDER_ERROR', `DeepSeek 搜索 HTTP ${response.status}；请检查本机设置 → 网页检索中的独立端点和凭据。`)
+    }
+    const read = await readWebBody(response, webDefaults.maxResponseBytes, false)
+    return mapDeepSeekSearch(JSON.parse(read.bytes.toString('utf8')) as unknown, (reported) => {
+      attempt.inputTokens = reported?.input_tokens ?? null
+      attempt.outputTokens = reported?.output_tokens ?? null
+      attempt.cacheReadTokens = reported?.cache_read_input_tokens ?? null
+      attempt.cacheWriteTokens = reported?.cache_creation_input_tokens ?? null
+      attempt.searches = reported?.server_tool_use?.web_search_requests ?? null
+    })
+  } catch (error: unknown) {
+    if (!controller.signal.aborted) {
+      batch.failure = error
+      controller.abort()
+    }
+    throw error
+  }
+}
+
+const deepSeekSearchBatch = async (settings: DeepSeekSettings, queries: string[], signal: AbortSignal, usage: WebSearchResult['usage']): Promise<WebSearchResult> => {
+  const options = await settings.resolve()
+  signal.throwIfAborted()
+  const endpoint = `${options.baseURL}/messages`
+  const controller = new AbortController()
+  const batchSignal = AbortSignal.any([signal, controller.signal])
+  const batch: DeepSeekBatch = {}
+  const results = await Promise.allSettled([...new Set(queries)].map((query) => requestDeepSeekQuery(options, query, endpoint, batchSignal, controller, usage, batch)))
+  if (batch.failure !== undefined) throw batch.failure
+  const values = results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
+  const ranked = Array.from({ length: webDefaults.maxResults }, (_, rank) => values.flatMap((result) => (result.sources[rank] ? [result.sources[rank]!] : []))).flat()
+  const sources = [...new Map(ranked.map((source) => [source.url, source])).values()]
+  return {
+    kind: 'search',
+    provider: 'deepseek-official',
+    queries: [...new Set(queries)],
+    sources: sources.slice(0, webDefaults.maxResults),
+    truncated: sources.length > webDefaults.maxResults || values.some((result) => result.truncated),
+    usage,
+  }
+}
+
+const searchDeepSeek = async (settings: DeepSeekSettings, queries: string[], signal: AbortSignal): Promise<WebSearchResult> => {
+  const usage: WebSearchResult['usage'] = []
+  try {
+    return await withWebDeadline(signal, webDefaults.timeoutMs, 'SEARCH', (deadlineSignal) => deepSeekSearchBatch(settings, queries, deadlineSignal, usage))
+  } catch (error: unknown) {
+    throw new WebSearchError(error, usage)
+  }
+}
+
 /** The selected DSH Messages provider; capture endpoint/key together for every call, with no fallback. */
-export const createDeepSeekSearchProvider = (settings: Pick<WebSettingsStore, 'resolve' | 'view'>): WebSearchProvider => ({
+export const createDeepSeekSearchProvider = (settings: DeepSeekSettings): WebSearchProvider => ({
   id: 'deepseek-official',
   ready: () => settings.view().ready,
-  search: async (queries, signal) => {
-    const usage: WebSearchResult['usage'] = []
-    try {
-      return await withWebDeadline(signal, webDefaults.timeoutMs, 'SEARCH', async (signal): Promise<WebSearchResult> => {
-        const options = await settings.resolve()
-        signal.throwIfAborted()
-        const endpoint = `${options.baseURL}/messages`
-        const controller = new AbortController()
-        const batchSignal = AbortSignal.any([signal, controller.signal])
-        let failure: unknown
-        const results = await Promise.allSettled(
-          [...new Set(queries)].map(async (query) => {
-            try {
-              batchSignal.throwIfAborted()
-              const { fetch } = await import('undici')
-              batchSignal.throwIfAborted()
-              const attempt: WebSearchResult['usage'][number] = {
-                query,
-                endpoint,
-                model: options.model,
-                inputTokens: null,
-                outputTokens: null,
-                cacheReadTokens: null,
-                cacheWriteTokens: null,
-                searches: null,
-              }
-              usage.push(attempt)
-              const response = await fetch(endpoint, {
-                method: 'POST',
-                redirect: 'error',
-                signal: batchSignal,
-                headers: {
-                  'x-api-key': options.key,
-                  authorization: `Bearer ${options.key}`,
-                  'anthropic-version': webDefaults.apiVersion,
-                  'content-type': 'application/json',
-                  accept: 'application/json',
-                  'user-agent': 'TwilightHarness/0.0.1',
-                },
-                body: JSON.stringify({
-                  model: options.model,
-                  max_tokens: options.maxTokens,
-                  messages: [{ role: 'user', content: [{ type: 'text', text: `Perform a web search for the query: ${query}` }] }],
-                  tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: options.maxUses }],
-                  thinking: { type: 'disabled' },
-                }),
-              })
-              if (!response.ok) {
-                await response.body?.cancel()
-                throw new ToolExecutionError('WEB_PROVIDER_ERROR', `DeepSeek 搜索 HTTP ${response.status}；请检查本机设置 → 网页检索中的独立端点和凭据。`)
-              }
-              const read = await readWebBody(response, webDefaults.maxResponseBytes, false)
-              return mapDeepSeekSearch(JSON.parse(read.bytes.toString('utf8')) as unknown, (reported) => {
-                attempt.inputTokens = reported?.input_tokens ?? null
-                attempt.outputTokens = reported?.output_tokens ?? null
-                attempt.cacheReadTokens = reported?.cache_read_input_tokens ?? null
-                attempt.cacheWriteTokens = reported?.cache_creation_input_tokens ?? null
-                attempt.searches = reported?.server_tool_use?.web_search_requests ?? null
-              })
-            } catch (error: unknown) {
-              if (!controller.signal.aborted) {
-                failure = error
-                controller.abort()
-              }
-              throw error
-            }
-          }),
-        )
-        if (failure !== undefined) throw failure
-        const values = results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
-        const ranked = Array.from({ length: webDefaults.maxResults }, (_, rank) => values.flatMap((result) => (result.sources[rank] ? [result.sources[rank]!] : []))).flat()
-        const sources = [...new Map(ranked.map((source) => [source.url, source])).values()]
-        return {
-          kind: 'search',
-          provider: 'deepseek-official',
-          queries: [...new Set(queries)],
-          sources: sources.slice(0, webDefaults.maxResults),
-          truncated: sources.length > webDefaults.maxResults || values.some((result) => result.truncated),
-          usage,
-        }
-      })
-    } catch (error: unknown) {
-      throw new WebSearchError(error, usage)
-    }
-  },
+  search: (queries, signal) => searchDeepSeek(settings, queries, signal),
 })

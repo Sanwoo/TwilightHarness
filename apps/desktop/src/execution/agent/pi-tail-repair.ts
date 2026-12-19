@@ -1,10 +1,10 @@
-import type { BlobRef, LifecycleEvent, TaskState, ToolRecovery } from '@workspace/shared'
-import { projectTurnExecution, TOOL_OUTCOME_UNKNOWN } from '@workspace/shared/tasks'
-import type { ProfileResources } from '../../app/profile-resources.ts'
+import type { BlobRef } from '@workspace/shared/common'
+import { type LifecycleEvent, type TaskState, type ToolRecovery, projectTurnExecution, TOOL_OUTCOME_UNKNOWN } from '@workspace/shared/tasks'
+import type { ConversationResources, ProfileScopeResources, TaskApi, WorkspaceResources } from '../../kernel/contracts/profile.ts'
 import { applyPiActorChange, projectPiActor, type PiActor, type PiActorState } from './pi-actor.ts'
 import { materializePiTailResults, planPiTailRepair } from './pi-tail-plan.ts'
 
-type Resources = Pick<ProfileResources, 'scope' | 'readTask' | 'updateTask' | 'readArtifact' | 'writeArtifact'>
+type Resources = Pick<ProfileScopeResources, 'scope'> & Pick<TaskApi, 'readTask' | 'updateTask'> & Pick<WorkspaceResources, 'readArtifact' | 'writeArtifact'>
 
 /** Append facts from the durable prefix only. No executor, lifecycle hook or old Promise is invoked. */
 export const repairPiTail = async (resources: Resources, task: TaskState, actor: PiActor = { kind: 'main' }, cause: ToolRecovery['cause'] = 'interrupted'): Promise<boolean> => {
@@ -39,26 +39,30 @@ export const repairPiTail = async (resources: Resources, task: TaskState, actor:
     })
   }
   for (const event of plan.events.filter((event) => event.type === 'step/end')) await commit((value) => value, event)
-  await commit(
-    (value) => ({
-      ...value,
+  await commit((value) => {
+    const { control: _control, reservations: _reservations, runs: _runs, ...rest } = value
+    return {
+      ...rest,
       phase: 'requires_review',
-      reservations: value.reservations?.map((row) => (row.actorId === actorId && row.status === 'reserved' ? { ...row, status: 'failed', outcome: 'interrupted' } : row)),
-      runs: value.runs?.map((row) => (row.actorId === actorId && row.endedAt === undefined ? { ...row, status: 'interrupted', endedAt: Math.max(row.startedAt, timestamp) } : row)),
-      control: value.control ? { ...value.control, question_id: null } : undefined,
+      ...(value.reservations
+        ? { reservations: value.reservations.map((row) => (row.actorId === actorId && row.status === 'reserved' ? { ...row, status: 'failed', outcome: 'interrupted' } : row)) }
+        : {}),
+      ...(value.runs
+        ? { runs: value.runs.map((row) => (row.actorId === actorId && row.endedAt === undefined ? { ...row, status: 'interrupted', endedAt: Math.max(row.startedAt, timestamp) } : row)) }
+        : {}),
+      ...(value.control ? { control: { ...value.control, question_id: null } } : {}),
       agent: {
         ...value.agent,
         status: 'idle',
         notice: `旧轮已中断，恢复未执行任何工具。${value.tools.some((row) => (!row.actorId || row.actorId === actorId) && row.recovery?.code === TOOL_OUTCOME_UNKNOWN) ? '存在结果未知的工具调用，请先核验外部状态；可能有副作用时取得用户决定。' : ''}发送新输入将开启新轮，排队输入保持静置。`,
       },
-    }),
-    plan.events.at(-1)!,
-  )
+    }
+  }, plan.events.at(-1)!)
   return true
 }
 
 /** Repair under the existing writer leases before reopening execution admission. Inbox rows retain their claims. */
-export const repairInterruptedTasks = async (resources: Resources & Pick<ProfileResources, 'listTasks' | 'conversations'>): Promise<void> => {
+export const repairInterruptedTasks = async (resources: Resources & Pick<TaskApi, 'listTasks'> & Pick<ConversationResources, 'conversations'>): Promise<void> => {
   for (const task of resources.listTasks()) {
     if (!task.agent) continue
     const actors: PiActor[] = [
@@ -70,15 +74,20 @@ export const repairInterruptedTasks = async (resources: Resources & Pick<Profile
       if (projectPiActor(resources.readTask(task.taskId), actor).agent.compaction?.status === 'running')
         await resources.updateTask(task.taskId, (root) => {
           const current = projectPiActor(root, actor)
+          const { reservations: _reservations, ...currentRest } = current
           return applyPiActorChange(
             root,
             actor,
             {
-              ...current,
+              ...currentRest,
               agent: { ...current.agent, compaction: { ...current.agent.compaction!, status: 'failed', endedAt: Date.now(), error: '上次上下文维护已中断；恢复保留最后确认的模型视图，未重发摘要。' } },
-              reservations: current.reservations?.map((row) =>
-                row.actorId === actorId && row.purpose === 'compaction' && row.status === 'reserved' ? { ...row, status: 'failed', outcome: 'interrupted' } : row,
-              ),
+              ...(current.reservations
+                ? {
+                    reservations: current.reservations.map((row) =>
+                      row.actorId === actorId && row.purpose === 'compaction' && row.status === 'reserved' ? { ...row, status: 'failed', outcome: 'interrupted' } : row,
+                    ),
+                  }
+                : {}),
             },
             0,
           )
@@ -88,6 +97,10 @@ export const repairInterruptedTasks = async (resources: Resources & Pick<Profile
     const current = resources.readTask(task.taskId)
     const conversation = resources.conversations.find(task.taskId)
     if (current.agent?.execution?.outcome === 'interrupted' && conversation?.latestTaskId === task.taskId && (!conversation.held || conversation.reviewWake))
-      await resources.conversations.update(conversation.id, (state) => ({ ...state, held: true, reviewWake: undefined }))
+      await resources.conversations.update(conversation.id, (state) => {
+        const next = { ...state, held: true }
+        delete next.reviewWake
+        return next
+      })
   }
 }

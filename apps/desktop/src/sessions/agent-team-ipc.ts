@@ -1,9 +1,9 @@
 import { TeamError, teamChannels, teamMethods } from '@workspace/shared/tasks'
 import { ipcMain, type BrowserWindow } from 'electron'
-import { isTrustedDocument } from '../app/policy.ts'
-import type { ProfileController } from '../app/profile-controller.ts'
+import { isTrustedDocument } from '../platform/electron/window-policy.ts'
+import type { ProfileController } from '../kernel/contracts/controller.ts'
 import { SubagentError } from '../execution/agent/subagent-host.ts'
-import { createIpcRegistration } from '../app/ipc/ipc-registration.ts'
+import { createIpcRegistration } from '../platform/ipc/ipc-registration.ts'
 import { localErrorMessage } from '../storage/local-error.ts'
 import { teamHost, type TeamHost } from './agent-team.ts'
 

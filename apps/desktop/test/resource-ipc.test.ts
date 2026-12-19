@@ -1,5 +1,4 @@
-import { type ResourceScope } from '@workspace/shared'
-import { resourceMethods } from '@workspace/shared/resources'
+import { type ResourceScope, resourceMethods } from '@workspace/shared/resources'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { existsSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -10,7 +9,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { presentedResource } from '../src/resources/presented-files.ts'
-import type { TrustedConfirmation, TrustedConfirmationRequest } from '../src/app/authorization-policy.ts'
+import type { TrustedConfirmation, TrustedConfirmationRequest } from '../src/kernel/policy/index.ts'
 import type { ResourceResources } from '../src/resources/resource-service.ts'
 import { createWorkspaceFiles } from '../src/resources/workspace/workspace-tools.ts'
 import { newLocalProject } from '../src/storage/project-state.ts'
@@ -245,6 +244,8 @@ test('resource IPC clears preview documents and windows on renderer reload and c
     platform: 'node',
     format: 'cjs',
     external: ['electron'],
+    // Worker-only import.meta.url paths are unreachable in this CJS test bundle; avoid noisy esbuild warnings.
+    logOverride: { 'empty-import-meta': 'silent' },
   })
   const module = { exports: {} }
   const require = createRequire(import.meta.url)

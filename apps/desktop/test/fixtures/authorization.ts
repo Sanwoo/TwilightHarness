@@ -3,9 +3,28 @@ import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
 import type { IpcMainInvokeEvent } from 'electron'
-import type { ExecutionSettings } from '@workspace/shared'
+import type { ExecutionSettings } from '@workspace/shared/tasks'
+import type { TrustedConfirmation, TrustedConfirmationRequest } from '../../src/kernel/policy/index.ts'
 
 export const baseSettings: ExecutionSettings = { maxActiveSubagents: 8, maxDepth: 1 }
+
+export const emptyModelCatalog = { revision: 0, status: 'disabled' as const, updatedAt: null, error: null, models: [] }
+
+export const createTrustedRecorder = (
+  allow: () => boolean = () => false,
+): {
+  requests: TrustedConfirmationRequest[]
+  trusted: TrustedConfirmation
+} => {
+  const requests: TrustedConfirmationRequest[] = []
+  const trusted: TrustedConfirmation = {
+    confirm: async (request): Promise<boolean> => {
+      requests.push(request)
+      return allow()
+    },
+  }
+  return { requests, trusted }
+}
 
 export const loadMainIpcBundle = async (entry: string, electron: unknown): Promise<Record<string, unknown>> => {
   const bundled = await build({
@@ -15,6 +34,8 @@ export const loadMainIpcBundle = async (entry: string, electron: unknown): Promi
     platform: 'node',
     format: 'cjs',
     external: ['electron'],
+    // Worker-only import.meta.url paths are unreachable in this CJS test bundle; avoid noisy esbuild warnings.
+    logOverride: { 'empty-import-meta': 'silent' },
   })
   const module = { exports: {} }
   const require = createRequire(import.meta.url)

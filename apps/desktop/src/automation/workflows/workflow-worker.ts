@@ -1,4 +1,4 @@
-import type { WorkflowInput, WorkflowResult } from '@workspace/shared'
+import type { WorkflowInput, WorkflowResult } from '@workspace/shared/capabilities'
 import { Socket } from 'node:net'
 import { Script, createContext } from 'node:vm'
 import { readJsonLines } from '../../platform/process/json-lines.ts'

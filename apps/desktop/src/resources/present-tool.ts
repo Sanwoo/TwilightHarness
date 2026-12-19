@@ -1,5 +1,5 @@
-import type { PresentResult, ToolResult } from '@workspace/shared'
-import { PresentResultSchema, presentParameters } from '@workspace/shared/resources'
+import { type PresentResult, PresentResultSchema, presentParameters } from '@workspace/shared/resources'
+import type { ToolResult } from '@workspace/shared/capabilities'
 import { defineTool, ToolExecutionError, type ToolContext, type ToolRegistry } from '../execution/tools/tool-registry.ts'
 
 const pending = new WeakMap<ToolContext, PresentResult>()

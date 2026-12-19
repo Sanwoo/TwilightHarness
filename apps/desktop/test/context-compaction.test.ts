@@ -1,5 +1,5 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import type { ModelRoute } from '@workspace/shared'
+import type { ModelRoute } from '@workspace/shared/capabilities'
 import { parseDto } from '@workspace/shared/common'
 import { TaskStateSchema, type TaskState } from '@workspace/shared/tasks'
 import assert from 'node:assert/strict'

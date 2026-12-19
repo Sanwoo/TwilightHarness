@@ -63,12 +63,7 @@ export const runtimeFingerprint = async (root: string, signal?: AbortSignal): Pr
   return digest.digest('hex')
 }
 
-/** Verify every payload byte against a manifest anchored in the app, including libraries and engine assets. */
-export const verifyRuntimePayload = async (root: string, expected: string, platform: string, arch: string, signal?: AbortSignal): Promise<RuntimeManifest> => {
-  signal?.throwIfAborted()
-  const bytes = await readFile(join(root, 'manifest.json'))
-  if (!/^[a-f0-9]{64}$/.test(expected) || createHash('sha256').update(bytes).digest('hex') !== expected) throw new RuntimeResourceError('integrity', '运行资源清单 hash 不匹配。')
-  const manifest = parseDto(ManifestSchema, JSON.parse(bytes.toString()) as unknown)
+const assertManifestRuntime = (manifest: RuntimeManifest, platform: string, arch: string): void => {
   if (
     !runtimeTarget(platform, arch) ||
     manifest.platform !== platform ||
@@ -77,20 +72,39 @@ export const verifyRuntimePayload = async (root: string, expected: string, platf
     JSON.stringify(manifest.versions) !== JSON.stringify(runtimeVersions)
   )
     throw new RuntimeResourceError('incompatible', '运行资源版本或平台不匹配。')
-  if ((await lstat(root)).isSymbolicLink()) throw new RuntimeResourceError('integrity', '运行资源根目录不能为符号链接。')
-  const inventory = await payloadInventory(root, signal)
+}
+
+const verifiedPayloadNames = (inventory: { files: string[]; links: Record<string, string> }, manifest: RuntimeManifest): string[] => {
   const names = Object.keys(manifest.files).sort()
   if (JSON.stringify(inventory.files) !== JSON.stringify(names) || JSON.stringify(Object.entries(inventory.links).sort()) !== JSON.stringify(Object.entries(manifest.links).sort()))
     throw new RuntimeResourceError('integrity', '运行资源文件缺失或包含未登记内容。')
-  for (const name of names) {
-    const pin = manifest.files[name]!
-    const path = join(root, name)
-    if ((await fileDigest(path, signal)) !== pin.sha256 || (platform !== 'win32' && !!((await lstat(path)).mode & 0o111) !== pin.executable))
-      throw new RuntimeResourceError('integrity', `运行资源内容损坏：${name}`)
-  }
+  return names
+}
+
+const verifyPayloadFile = async (root: string, name: string, pin: { sha256: string; executable: boolean }, platform: string, signal?: AbortSignal): Promise<void> => {
+  const path = join(root, name)
+  if ((await fileDigest(path, signal)) !== pin.sha256 || (platform !== 'win32' && !!((await lstat(path)).mode & 0o111) !== pin.executable))
+    throw new RuntimeResourceError('integrity', `运行资源内容损坏：${name}`)
+}
+
+const assertRuntimePaths = async (root: string, platform: string): Promise<void> => {
   for (const [name, path] of Object.entries(runtimePaths(root, platform))) {
     const entry = await lstat(path)
     if (name === 'pythonPackages' ? !entry.isDirectory() : !entry.isFile()) throw new RuntimeResourceError('missing', '运行资源入口缺失。')
   }
+}
+
+/** Verify every payload byte against a manifest anchored in the app, including libraries and engine assets. */
+export const verifyRuntimePayload = async (root: string, expected: string, platform: string, arch: string, signal?: AbortSignal): Promise<RuntimeManifest> => {
+  signal?.throwIfAborted()
+  const bytes = await readFile(join(root, 'manifest.json'))
+  if (!/^[a-f0-9]{64}$/.test(expected) || createHash('sha256').update(bytes).digest('hex') !== expected) throw new RuntimeResourceError('integrity', '运行资源清单 hash 不匹配。')
+  const manifest = parseDto(ManifestSchema, JSON.parse(bytes.toString()) as unknown)
+  assertManifestRuntime(manifest, platform, arch)
+  if ((await lstat(root)).isSymbolicLink()) throw new RuntimeResourceError('integrity', '运行资源根目录不能为符号链接。')
+  const inventory = await payloadInventory(root, signal)
+  const names = verifiedPayloadNames(inventory, manifest)
+  for (const name of names) await verifyPayloadFile(root, name, manifest.files[name]!, platform, signal)
+  await assertRuntimePaths(root, platform)
   return manifest
 }

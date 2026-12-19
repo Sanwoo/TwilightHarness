@@ -1,5 +1,4 @@
-import type { JsonValue } from '@workspace/shared'
-import { snapshotJsonValue } from '@workspace/shared/common'
+import { type JsonValue, snapshotJsonValue } from '@workspace/shared/common'
 import { Type, type TSchema } from 'typebox'
 import { Format } from 'typebox/format'
 

@@ -3,8 +3,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { type ExecutionSettings, type OperationApproval } from '@workspace/shared'
-import { modelRouteState, type TrustedConfirmation, type TrustedConfirmationRequest } from '../src/app/authorization-policy.ts'
+import { type ExecutionSettings, type OperationApproval } from '@workspace/shared/tasks'
+import { modelRouteState, type TrustedConfirmation, type TrustedConfirmationRequest } from '../src/kernel/policy/index.ts'
 import {
   chooseDirectoryGuarded,
   createLocalTaskGuarded,
@@ -16,22 +16,15 @@ import {
   selectTaskModelGuarded,
   setApprovalPolicyGuarded,
   setLocalPermissionsGuarded,
-} from '../src/app/privileged-actions.ts'
+} from '../src/app/privileged-actions/index.ts'
 import { operationApprovals } from '../src/execution/approvals/operation-approvals.ts'
 import { prepareChatInput } from '../src/sessions/chat-service.ts'
 import { createPiFixture } from './fixtures/pi.ts'
-import { baseSettings } from './fixtures/authorization.ts'
+import { baseSettings, createTrustedRecorder, emptyModelCatalog } from './fixtures/authorization.ts'
 
 test('removing and re-adding a referenced provider id requires confirmation with reference warning', async (): Promise<void> => {
-  const requests: TrustedConfirmationRequest[] = []
   let allow = false
-  const trusted: TrustedConfirmation = {
-    confirm: async (request): Promise<boolean> => {
-      requests.push(request)
-      return allow
-    },
-  }
-  const emptyCatalog = { revision: 0, status: 'disabled' as const, updatedAt: null, error: null, models: [] }
+  const { requests, trusted } = createTrustedRecorder(() => allow)
   const providerView = (id: string, baseURL: string) => ({
     id,
     name: id,
@@ -40,7 +33,7 @@ test('removing and re-adding a referenced provider id requires confirmation with
     models: [],
     hasKey: true,
     persistence: 'protected' as const,
-    catalog: emptyCatalog,
+    catalog: emptyModelCatalog,
   })
   let providers = [providerView('openai', 'https://api.openai.com/v1')]
   const tasks = [{ taskId: 'task-1', projectId: 'project-1', agent: { model: { provider: 'openai', model: 'gpt' } } }]
@@ -60,7 +53,7 @@ test('removing and re-adding a referenced provider id requires confirmation with
       },
       save: async (input: { provider: { id: string; name: string; baseURL: string; api: 'openai-completions'; models: never[] } }) => {
         saveCalls++
-        providers = [...providers.filter((provider) => provider.id !== input.provider.id), { ...input.provider, hasKey: true, persistence: 'protected' as const, catalog: emptyCatalog }]
+        providers = [...providers.filter((provider) => provider.id !== input.provider.id), { ...input.provider, hasKey: true, persistence: 'protected' as const, catalog: emptyModelCatalog }]
         return { selection: null, providers }
       },
     },
@@ -93,7 +86,6 @@ test('removing and re-adding a referenced provider id requires confirmation with
 })
 
 test('provider save and remove reject state drift during trusted confirmation', async (): Promise<void> => {
-  const emptyCatalog = { revision: 0, status: 'disabled' as const, updatedAt: null, error: null, models: [] }
   const providerView = (baseURL: string, name = 'OpenAI') => ({
     id: 'openai',
     name,
@@ -102,7 +94,7 @@ test('provider save and remove reject state drift during trusted confirmation', 
     models: [],
     hasKey: true,
     persistence: 'protected' as const,
-    catalog: emptyCatalog,
+    catalog: emptyModelCatalog,
   })
   let providers = [providerView('https://api.openai.com/v1')]
   let saves = 0
@@ -166,7 +158,6 @@ test('provider save and remove reject state drift during trusted confirmation', 
 })
 
 test('provider saves require confirmation for key-only changes and reject summary-target provider drift', async (): Promise<void> => {
-  const emptyCatalog = { revision: 0, status: 'disabled' as const, updatedAt: null, error: null, models: [] }
   const definition = (id: string, summaryTarget?: { provider: string; model: string }) => ({
     id,
     name: id,
@@ -184,7 +175,7 @@ test('provider saves require confirmation for key-only changes and reject summar
     models,
     hasKey: true,
     persistence: 'protected' as const,
-    catalog: { ...emptyCatalog, models },
+    catalog: { ...emptyModelCatalog, models },
   })
   let providers = [view('main', 'https://main.invalid/v1', [definition('m1')]), view('summary', 'https://summary.invalid/v1', [definition('s1')])]
   let saves = 0
@@ -434,8 +425,16 @@ test('guarded settings writes reject baseline drift between planning and commit'
 })
 
 test('real model task creation and task model switching bind the confirmed route across the prompt', async (): Promise<void> => {
-  const emptyCatalog = { revision: 0, status: 'disabled' as const, updatedAt: null, error: null, models: [] }
-  const provider = (id: string, baseURL: string) => ({ id, name: id, baseURL, api: 'openai-completions' as const, models: [], hasKey: true, persistence: 'protected' as const, catalog: emptyCatalog })
+  const provider = (id: string, baseURL: string) => ({
+    id,
+    name: id,
+    baseURL,
+    api: 'openai-completions' as const,
+    models: [],
+    hasKey: true,
+    persistence: 'protected' as const,
+    catalog: emptyModelCatalog,
+  })
   const route = (p: { id: string; baseURL: string; api: 'openai-completions' }, model: string) => ({
     id: model,
     name: model,
@@ -875,14 +874,8 @@ test('approval policy changes to never require main-owned confirmation', async (
   const initial = approvals.policyForConversation(conversationId, conversationId)
   assert.ok(initial)
   assert.equal(initial.policy, 'ask')
-  const requests: TrustedConfirmationRequest[] = []
   let allow = false
-  const trusted: TrustedConfirmation = {
-    confirm: async (request): Promise<boolean> => {
-      requests.push(request)
-      return allow
-    },
-  }
+  const { requests, trusted } = createTrustedRecorder(() => allow)
   const scopedResources = {
     ...fixture.resources,
     projectSnapshot: (id: string) =>

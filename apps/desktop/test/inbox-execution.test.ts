@@ -1,4 +1,5 @@
-import type { TaskState, InboxSend, ConversationTurn } from '@workspace/shared'
+import type { TaskState } from '@workspace/shared/tasks'
+import type { InboxSend, ConversationTurn } from '@workspace/shared/sessions'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'

@@ -1,5 +1,5 @@
-import type { TaskState, PiState, LocalProject } from '@workspace/shared'
-import { taskTerminal } from '@workspace/shared/tasks'
+import { type TaskState, type PiState, taskTerminal } from '@workspace/shared/tasks'
+import type { LocalProject } from '@workspace/shared/shell'
 
 import { toolPin, type ToolName } from './pi-capabilities.ts'
 import { Value } from 'typebox/value'

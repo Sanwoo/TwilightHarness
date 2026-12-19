@@ -1,10 +1,10 @@
 import { operationApprovalMethods } from '@workspace/shared/tasks'
 import { ipcMain, type BrowserWindow } from 'electron'
-import { operationApprovalConfirmation, type TrustedConfirmation } from '../../app/authorization-policy.ts'
-import { isTrustedDocument } from '../../app/policy.ts'
-import type { ProfileController } from '../../app/profile-controller.ts'
-import { createIpcRegistration } from '../../app/ipc/ipc-registration.ts'
-import { setApprovalPolicyGuarded } from '../../app/privileged-actions.ts'
+import { operationApprovalConfirmation, type TrustedConfirmation } from '../../kernel/policy/index.ts'
+import { isTrustedDocument } from '../../platform/electron/window-policy.ts'
+import type { ProfileController } from '../../kernel/contracts/controller.ts'
+import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
+import { setApprovalPolicyGuarded } from '../../app/privileged-actions/index.ts'
 import { operationApprovals } from './operation-approvals.ts'
 
 /** Main-owned confirmation answers approval requests; the renderer can only request safe policy changes. */

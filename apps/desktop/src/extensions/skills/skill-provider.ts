@@ -1,4 +1,4 @@
-import type { CapabilityState, CapabilityPin, SkillSummary, SkillDiagnostic } from '@workspace/shared'
+import type { CapabilityState, CapabilityPin, SkillSummary, SkillDiagnostic } from '@workspace/shared/capabilities'
 import type { CapabilityRole, TrustedSkills } from './trusted-skills.ts'
 
 export type SkillRead = ReturnType<TrustedSkills['read']>

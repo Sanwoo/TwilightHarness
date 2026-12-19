@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { installPreviewWindowPolicy } from '../src/app/policy.ts'
+import { installPreviewWindowPolicy } from '../src/platform/electron/window-policy.ts'
 
 const createFakeWindow = () => {
   const listeners = new Map<string, ((event: { url: string; isMainFrame: boolean; preventDefault: () => void }) => void)[]>()

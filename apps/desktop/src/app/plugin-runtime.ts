@@ -1,13 +1,10 @@
-import { createToolRegistry, type ToolRegistry } from '../execution/tools/tool-registry.ts'
-import { createPluginHost, type PluginHost } from '../extensions/plugins/plugin-host.ts'
+import { createToolRegistry } from '../execution/tools/tool-registry.ts'
+import { createPluginHost } from '../extensions/plugins/plugin-host.ts'
 import { activate, manifest } from './builtin-plugin.ts'
-import { createTrustedSkills, type TrustedSkills } from '../extensions/skills/trusted-skills.ts'
+import { createTrustedSkills } from '../extensions/skills/trusted-skills.ts'
+import type { PluginRuntime } from '../kernel/contracts/profile.ts'
 
-export interface PluginRuntime {
-  registry: ToolRegistry
-  pluginHost: PluginHost
-  trustedSkills: TrustedSkills
-}
+export type { PluginRuntime } from '../kernel/contracts/profile.ts'
 
 /** Each application or test explicitly owns its built-ins and their registration lifetime. */
 export const createBuiltinPlugins = (): PluginRuntime => {

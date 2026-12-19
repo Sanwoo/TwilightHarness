@@ -1,19 +1,41 @@
-import type { CreateSessionRequest, ForkSessionRequest, LocalScopeInput, ManageSessionRequest, SessionDirectory, SessionEntry, SessionListRequest, SessionMetadata, TaskState } from '@workspace/shared'
+import {
+  type CreateSessionRequest,
+  type ForkSessionRequest,
+  type ManageSessionRequest,
+  type SessionDirectory,
+  type SessionEntry,
+  type SessionListRequest,
+  type SessionMetadata,
+  sortSessions,
+} from '@workspace/shared/sessions'
+import type { LocalScopeInput } from '@workspace/shared/shell'
+import type { TaskState } from '@workspace/shared/tasks'
 import { canonicalJson, parseDto } from '@workspace/shared/common'
-import { sortSessions } from '@workspace/shared/sessions'
 import { randomUUID } from 'node:crypto'
-import type { ProfileResources } from '../app/profile-resources.ts'
+import type { CapabilityResources, ConversationResources, ModelChatResources, PluginRuntime, ProfileScopeResources, TaskApi, WorkspaceResources } from '../kernel/contracts/profile.ts'
 import { hasUnknownPiEffects } from '../execution/agent/pi-recovery.ts'
 import { verifyPiInputs } from '../execution/agent/pi-verifier.ts'
 import { verifyConversationHistory } from '../execution/control/conversation-execution.ts'
-import type { ConversationIdentity } from './conversation-store.ts'
 import { ForkSeedSchema } from './history-pin.ts'
+import { sessionEntryExecution } from './session-entry-state.ts'
 import { buildForkSeed } from './session-fork.ts'
 
-export type SessionDirectoryResources = Pick<ProfileResources, 'scope' | 'projectSnapshot' | 'readArtifact' | 'findTask' | 'taskSummaries' | 'conversations'>
+export type SessionDirectoryResources = Pick<ProfileScopeResources, 'scope' | 'projectSnapshot'> &
+  Pick<WorkspaceResources, 'readArtifact'> &
+  Pick<TaskApi, 'findTask' | 'taskSummaries'> &
+  Pick<ConversationResources, 'conversations'>
+
+type SessionManagerResources = SessionDirectoryResources &
+  Pick<ProfileScopeResources, 'scope' | 'projectSnapshot' | 'revision' | 'deviceId'> &
+  Pick<TaskApi, 'readTask' | 'readTaskVersion' | 'findTask' | 'taskSummaries'> &
+  Pick<ConversationResources, 'conversations' | 'sessionHeader' | 'sessionEvents'> &
+  Pick<WorkspaceResources, 'readArtifact' | 'writeArtifact' | 'readText' | 'workspace'> &
+  Pick<PluginRuntime, 'registry'> &
+  Partial<Pick<ModelChatResources, 'verifyChatInput'>> &
+  Pick<CapabilityResources, 'jobs' | 'schedules'>
 
 /** Reject stale generations and deleted projects before reading directory or body data. */
-export const assertSessionScope = (resources: Pick<ProfileResources, 'scope' | 'projectSnapshot'>, input: LocalScopeInput, projectId?: string): void => {
+export const assertSessionScope = (resources: Pick<ProfileScopeResources, 'scope' | 'projectSnapshot'>, input: LocalScopeInput, projectId?: string): void => {
   if (input.scopeId !== resources.scope.scopeId || input.generation !== resources.scope.generation) throw new Error('会话 Profile已改变，请刷新。')
   if (projectId && !resources.projectSnapshot(projectId)) throw new Error('项目不可访问。')
 }
@@ -34,30 +56,7 @@ const defaultTitle = (resources: SessionDirectoryResources, task?: TaskState): s
     return undefined
   }
 }
-/** Describe durable local execution separately from remote liveness; never infer completion from visibility. */
-const execution = (
-  resources: SessionDirectoryResources,
-  metadata: SessionMetadata,
-  index?: { conversations: Map<string, ConversationIdentity>; tasks: Map<string, ReturnType<ProfileResources['taskSummaries']>[number]> },
-): Pick<SessionEntry, 'taskId' | 'taskVersion' | 'status' | 'local' | 'draft' | 'blank' | 'completion' | 'unread' | 'needsAttention'> => {
-  const conversation = index ? index.conversations.get(metadata.id) : resources.conversations.identities().find((row) => row.id === metadata.id)
-  const taskId = conversation?.latestTaskId ?? metadata.rootTaskId
-  const task = index ? index.tasks.get(taskId) : resources.taskSummaries().find((row) => row.taskId === taskId)
-  const phase = task?.phase
-  const draft = !!conversation && !task
-  const blank = draft && !metadata.source && !resources.conversations.findById(metadata.id)?.turns.length
-  const version = task?.version ?? 0
-  const completion = phase === 'completed' ? `${taskId}:${version}:${task?.attempt ?? 0}` : ''
-  const labels: Record<string, string> = { ready: '准备就绪', running: '执行中', waiting: '等待用户', paused: '已暂停', completed: '已完成', cancelled: '已停止', requires_review: '需要核验' }
-  const failure = task?.failure
-  let status = draft ? (metadata.source ? '分支待发送' : '新会话') : failure ? '失败 · 需要核验' : (labels[phase ?? ''] ?? '状态不可用')
-  if (task?.agentStatus === 'waiting_human') status = '等待用户处理'
-  else if (task?.agentStatus === 'waiting_children') status = '等待子任务'
-  else if (phase === 'completed' && conversation?.lastFailed) status = '后续要求失败 · 待处理'
-  const needsAttention = task?.agentStatus === 'waiting_human' || task?.agentStatus === 'waiting_children' || (!draft && !failure && (phase === 'running' || phase === 'waiting'))
-  return { needsAttention, taskId, taskVersion: version, status, local: !!task || draft, draft, blank, completion, unread: !!completion && completion !== metadata.seen }
-}
-/** Reconcile all known sessions, including unopened tasks, without ever modifying a manual title. */
+/** Archive only quiescent sessions; queued work and uncertain side effects require explicit existing controls. */
 export const sessionDirectory = async (resources: SessionDirectoryResources): Promise<SessionDirectory> => {
   const index = { conversations: new Map(resources.conversations.identities().map((row) => [row.id, row])), tasks: new Map(resources.taskSummaries().map((row) => [row.taskId, row])) }
   const catalog = resources.conversations.catalog()
@@ -82,7 +81,7 @@ export const sessionDirectory = async (resources: SessionDirectoryResources): Pr
       entries.push(entry)
       byId.set(entry.id, entry)
     }
-    const view = execution(resources, entry, index)
+    const view = sessionEntryExecution(resources, entry, index)
     // Only meaningful task/version/status transitions affect recency, never polling, heartbeat or a rename.
     const observed = `${view.taskId}:${view.taskVersion}:${view.status.replace('等待执行设备 · ', '')}:${view.completion}`
     if (entry.observed !== observed) {
@@ -96,26 +95,26 @@ export const sessionDirectory = async (resources: SessionDirectoryResources): Pr
     revision: current.revision,
     sort: current.sort,
     entries: sortSessions(
-      current.entries.filter((row): boolean => !!resources.projectSnapshot(row.projectId)).map((row): SessionEntry => ({ ...row, ...execution(resources, row, index) })),
+      current.entries.filter((row): boolean => !!resources.projectSnapshot(row.projectId)).map((row): SessionEntry => ({ ...row, ...sessionEntryExecution(resources, row, index) })),
       current.sort,
     ),
   }
 }
 /** Archive only quiescent sessions; queued work and uncertain side effects require explicit existing controls. */
-const assertArchivable = (resources: ProfileResources, entry: SessionMetadata): void => {
+const assertArchivable = (resources: SessionManagerResources, entry: SessionMetadata): void => {
   if (resources.schedules?.list({ sessionId: entry.id }).tasks.some((task) => task.status === 'active')) throw new Error('此会话仍有启用的日程，请先在定时日程中停止会话日程，再归档。')
   if (resources.jobs?.list().some((job) => job.source.conversationId === entry.id && (job.status === 'running' || job.status === 'stopping')))
     throw new Error('仍有活动后台 Job。请先取消并等待进程清理后再归档。')
   const conversation = resources.conversations.findById(entry.id)
   if (conversation?.turns.some((turn): boolean => ['waiting', 'claimed', 'processing'].includes(turn.status))) throw new Error('仍有排队或执行中的要求。请先处理队列，再归档。')
-  const view = execution(resources, entry)
+  const view = sessionEntryExecution(resources, entry)
   if (view.draft) return
   const task = resources.findTask(view.taskId)
   if (!task) throw new Error('请在原执行设备确认任务结束后归档。')
   if (!['completed', 'cancelled'].includes(task.phase) || hasUnknownPiEffects(task)) throw new Error('任务仍在活动或需要核验。归档不会停止任务，请先在会话中处理。')
 }
 /** Apply a version-bound directory action inside the same serialization boundary as conversation admission. */
-export const manageSession = async (resources: ProfileResources, input: ManageSessionRequest): Promise<SessionDirectory> => {
+export const manageSession = async (resources: SessionManagerResources, input: ManageSessionRequest): Promise<SessionDirectory> => {
   assertSessionScope(resources, input)
   await resources.conversations.editCatalog((catalog) => {
     if (catalog.revision !== input.revision) throw new Error('会话列表已更新，请重试。')
@@ -137,7 +136,7 @@ export const manageSession = async (resources: ProfileResources, input: ManageSe
       if (action.value) assertArchivable(resources, entry)
       entry.archived = action.value
     } else if (action.kind === 'seen') {
-      if (execution(resources, entry).completion === action.completion) entry.seen = action.completion
+      if (sessionEntryExecution(resources, entry).completion === action.completion) entry.seen = action.completion
     } else if (action.kind === 'move') {
       const peers = sortSessions(
         catalog.entries.filter((row): boolean => row.projectId === entry.projectId && row.archived === entry.archived && row.pinned === entry.pinned),
@@ -156,7 +155,7 @@ export const manageSession = async (resources: ProfileResources, input: ManageSe
   return sessionDirectory(resources)
 }
 /** Freeze one durable source prefix; creating a branch never starts an actor or changes its parent. */
-export const forkSession = async (resources: ProfileResources, input: ForkSessionRequest): Promise<SessionEntry> => {
+export const forkSession = async (resources: SessionManagerResources, input: ForkSessionRequest): Promise<SessionEntry> => {
   assertSessionScope(resources, input, input.projectId)
   const selection = {
     taskId: input.taskId,
@@ -174,7 +173,7 @@ export const forkSession = async (resources: ProfileResources, input: ForkSessio
     const seed = parseDto(ForkSeedSchema, JSON.parse(resources.readArtifact(input.projectId, old.source.seed)) as unknown)
     verifyPiInputs(resources.registry, seed.task, seed.task.agent!, resources.projectSnapshot(input.projectId))
     verifyConversationHistory(resources, seed.task)
-    return { ...old, ...execution(resources, old) }
+    return { ...old, ...sessionEntryExecution(resources, old) }
   }
   const { source, boundary, seed, log, workspace } = buildForkSeed(resources, input)
   const entry = await resources.conversations.create(
@@ -208,11 +207,11 @@ export const forkSession = async (resources: ProfileResources, input: ForkSessio
     workspace,
     resources.conversations.goalAt(source.conversation?.id ?? input.conversationId, boundary),
   )
-  return { ...entry, ...execution(resources, entry) }
+  return { ...entry, ...sessionEntryExecution(resources, entry) }
 }
 
 /** Revalidate a proposed blank against durable admission and workspace identity before reusing it. */
-export const createSession = async (resources: ProfileResources, input: CreateSessionRequest): Promise<SessionEntry> => {
+export const createSession = async (resources: SessionManagerResources, input: CreateSessionRequest): Promise<SessionEntry> => {
   assertSessionScope(resources, input, input.projectId)
   const directory = await sessionDirectory(resources)
   const candidate = input.sessionId ? directory.entries.find((entry) => entry.id === input.sessionId) : undefined
@@ -243,11 +242,11 @@ export const createSession = async (resources: ProfileResources, input: CreateSe
     undefined,
     { ...(cwd ? { cwd } : {}) },
   )
-  return { ...entry, ...execution(resources, entry) }
+  return { ...entry, ...sessionEntryExecution(resources, entry) }
 }
 
 /** Page lightweight directory metadata; history bodies remain unopened. */
-export const listSessions = async (resources: ProfileResources, input: SessionListRequest): Promise<SessionDirectory> => {
+export const listSessions = async (resources: SessionManagerResources, input: SessionListRequest): Promise<SessionDirectory> => {
   assertSessionScope(resources, input)
   return sessionDirectory(resources)
 }

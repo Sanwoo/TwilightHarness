@@ -3,7 +3,7 @@ import { normalizeContext, type AssistantMessageEventStream, type SimpleStreamOp
 import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy'
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy'
 import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.lazy'
-import type { ModelRoute } from '@workspace/shared'
+import type { ModelRoute } from '@workspace/shared/capabilities'
 import { runtimeModel } from '../src/execution/models/pi-model.ts'
 
 const baseUrl = process.env.PI_LIVE_BASE_URL

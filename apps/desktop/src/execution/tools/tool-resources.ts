@@ -1,8 +1,7 @@
-import type { ImageAttachmentRef, ModelRoute, ToolContent } from '@workspace/shared'
-import { ImageAttachmentRefSchema, ToolFileRefSchema } from '@workspace/shared/capabilities'
+import { type ImageAttachmentRef, type ModelRoute, type ToolContent, ImageAttachmentRefSchema, ToolFileRefSchema } from '@workspace/shared/capabilities'
 import { parseDto } from '@workspace/shared/common'
 import { randomUUID } from 'node:crypto'
-import type { ProfileResources } from '../../app/profile-resources.ts'
+import type { ProfileScopeResources, WorkspaceResources } from '../../kernel/contracts/profile.ts'
 import type { PiResources } from '../agent/pi-resources.ts'
 import type { PiReply } from '../runtime/runtime-protocol.ts'
 import { storedImageContent } from '../../resources/attachments/request-images.ts'
@@ -68,7 +67,7 @@ export const createToolResources = (
 
 /** Attachments keep their authorization and model checks at the image storage boundary. */
 export const bindToolAttachments = (
-  resources: Pick<ProfileResources, 'scope'> & { importChatImages?: ProfileResources['importChatImages'] },
+  resources: Pick<ProfileScopeResources, 'scope'> & { importChatImages?: WorkspaceResources['importChatImages'] },
   projectId: string,
   options: { signal: AbortSignal; authorized: () => boolean; model: () => ModelRoute | undefined; handle: ToolContext['attachments']['handle'] },
 ): ToolContext['attachments'] => ({
@@ -84,7 +83,7 @@ export const bindToolAttachments = (
   },
 })
 export const bindToolInputs = (
-  resources: Pick<ProfileResources, 'projectSnapshot' | 'readText'>,
+  resources: Pick<ProfileScopeResources, 'projectSnapshot'> & Pick<WorkspaceResources, 'readText'>,
   projectId: string,
   options: {
     signal: AbortSignal

@@ -1,7 +1,6 @@
 import { readBoundedBody } from '../../capabilities/web/bounded-body.ts'
 import { Type, type TSchema, type TOptional, type TUnion, type TNull } from 'typebox'
-import type { CatalogModel, ModelProvider } from '@workspace/shared'
-import { ModelBadgeSchema, ModelDefinitionSchema } from '@workspace/shared/capabilities'
+import { type CatalogModel, type ModelProvider, ModelBadgeSchema, ModelDefinitionSchema } from '@workspace/shared/capabilities'
 import { parseDto } from '@workspace/shared/common'
 import { LocalOperationError } from '../../storage/local-error.ts'
 

@@ -114,18 +114,25 @@ type LabelEdit =
   | {
       kind: 'keep'
     }
+const releaseMergeAllocations = (api: Win32Bindings, descriptor: NativePtr | null, labelEdit: LabelEdit): void => {
+  if (descriptor !== null) api.localFree(descriptor) // frees the ACL block too
+  if (labelEdit.kind === 'apply') api.localFree(labelEdit.acl)
+}
+
+const assertLocalFree = (api: Win32Bindings, freed: NativePtr | null, detail: string): void => {
+  if (freed !== null && !isNullPtr(freed)) throwLastError(api, 'LocalFree', detail)
+}
+
 const mergeAndApply = (api: Win32Bindings, path: string, entries: Buffer, oldAcl: NativePtr | null, labelEdit: LabelEdit, descriptor: NativePtr | null, label: string): void => {
   const newAclSlot = allocPtrSlot()
   const mergeResult = api.setEntriesInAclW(entries.length / abi.EXPLICIT_ACCESS_W_SIZE, entries, oldAcl, newAclSlot)
   if (mergeResult !== abi.ERROR_SUCCESS) {
-    if (descriptor !== null) api.localFree(descriptor) // frees the ACL block too
-    if (labelEdit.kind === 'apply') api.localFree(labelEdit.acl)
+    releaseMergeAllocations(api, descriptor, labelEdit)
     throwWin32(api, 'SetEntriesInAclW', mergeResult, `${label}(${path})`)
   }
   const newAcl = decodePtr(newAclSlot)
   if (newAcl === null) {
-    if (descriptor !== null) api.localFree(descriptor)
-    if (labelEdit.kind === 'apply') api.localFree(labelEdit.acl)
+    releaseMergeAllocations(api, descriptor, labelEdit)
     throwWin32(api, 'SetEntriesInAclW', api.getLastError(), `${label}(${path}): null new ACL`)
   }
   // The descriptor block (oldAcl included) is dead after the merge — free it
@@ -143,9 +150,9 @@ const mergeAndApply = (api: Win32Bindings, path: string, entries: Buffer, oldAcl
   const freedNew = api.localFree(newAcl)
   const freedLabel = labelEdit.kind === 'apply' ? api.localFree(labelEdit.acl) : null
   if (applyResult !== abi.ERROR_SUCCESS) throwWin32(api, 'SetNamedSecurityInfoW', applyResult, `${label}(${path})`)
-  if (freedDescriptor !== null && !isNullPtr(freedDescriptor)) throwLastError(api, 'LocalFree', `${label}(${path}) descriptor`)
-  if (!isNullPtr(freedNew)) throwLastError(api, 'LocalFree', `${label}(${path}) new ACL`)
-  if (freedLabel !== null && !isNullPtr(freedLabel)) throwLastError(api, 'LocalFree', `${label}(${path}) label ACL`)
+  assertLocalFree(api, freedDescriptor, `${label}(${path}) descriptor`)
+  assertLocalFree(api, freedNew, `${label}(${path}) new ACL`)
+  assertLocalFree(api, freedLabel, `${label}(${path}) label ACL`)
 }
 const hasExactEntry = (acl: NativePtr, aceType: number, inheritance: number, mask: number, sidPtr: NativePtr): boolean => {
   const aclSize = decodeUint16At(acl, 2)

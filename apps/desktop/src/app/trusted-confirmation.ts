@@ -1,5 +1,5 @@
 import { dialog, type BrowserWindow, type MessageBoxOptions } from 'electron'
-import type { TrustedConfirmation, TrustedConfirmationRequest } from './authorization-policy.ts'
+import type { TrustedConfirmation, TrustedConfirmationRequest } from '../kernel/policy/index.ts'
 
 /** Main-owned native confirmation. Renderer content cannot draw, click or forge this dialog. */
 export const createTrustedConfirmation = (getWindow: () => BrowserWindow | undefined): TrustedConfirmation => {

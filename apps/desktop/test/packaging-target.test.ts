@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { packagingPlatform } from '../scripts/packaging-target.ts'
+import { packagingPlatform } from '../scripts/packaging-platforms.ts'
 
 test('packaging platform table matches electron-builder artifact and unpacked directories', (): void => {
   assert.equal(packagingPlatform('linux', 'x64').unpackedName('x64'), 'linux-unpacked')

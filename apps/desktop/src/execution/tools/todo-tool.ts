@@ -1,5 +1,5 @@
-import type { TodoResult, CapabilityState, ToolResult } from '@workspace/shared'
-import { TodoWriteSchema, TodoResultSchema, todoResult } from '@workspace/shared/tasks'
+import { type TodoResult, TodoWriteSchema, TodoResultSchema, todoResult } from '@workspace/shared/tasks'
+import type { CapabilityState, ToolResult } from '@workspace/shared/capabilities'
 import { defineTool, ToolExecutionError, type ToolContext, type ToolRegistry } from './tool-registry.ts'
 
 export const todoDescription = (allowParallelInProgress: boolean): string =>

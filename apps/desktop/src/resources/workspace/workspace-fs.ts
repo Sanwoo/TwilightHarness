@@ -18,23 +18,20 @@ import {
   writeSync,
   type BigIntStats,
 } from 'node:fs'
-import { open } from 'node:fs/promises'
+import { open, type FileHandle } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, sep, resolve } from 'node:path'
 import { homedir } from 'node:os'
-import type { WorkspaceTarget, WorkspaceReadResult } from '@workspace/shared'
+import type { WorkspaceTarget, WorkspaceReadResult } from '@workspace/shared/resources'
 import type { DirectoryGrant } from '../../storage/profile-storage-schema.ts'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
+import { assertWorkspaceTextSample, consumeWorkspaceReadChunk, createWorkspaceLineAccumulator, flushWorkspaceLine } from './workspace-fs-read.ts'
+import { workspaceLimits } from './workspace-fs-limits.ts'
 
-export const workspaceLimits = { fileBytes: 10000000, readLines: 2000, lineChars: 2000, readBytes: 51200 } as const
+export { workspaceLimits }
 export const missingFile = (error: unknown): boolean => error instanceof Error && 'code' in error && error.code === 'ENOENT'
 export const workspaceVersion = (stat: BigIntStats): string => `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`
 
-/** Preserve physical `symlink/..` traversal; an absent suffix is anchored to its real existing parent. */
-export const canonicalWorkspacePath = (cwd: string, input: string): { path: string; displayPath: string } => {
-  if (!input.trim() || input.includes('\0')) throw new ToolExecutionError('FS_INVALID_PATH', 'file_path must be a non-empty path without NUL')
-  const expanded = input === '~' || input.startsWith('~/') || (process.platform === 'win32' && input.startsWith('~\\')) ? `${homedir()}${input.slice(1)}` : input
-  const raw = isAbsolute(expanded) ? expanded : `${cwd}${sep}${expanded}`
-  const displayPath = process.platform === 'win32' || !/(?:^|[\\/])\.\.(?:[\\/]|$)/u.test(raw) ? resolve(raw) : raw
+const resolveWorkspaceAncestor = (displayPath: string): string => {
   let ancestor = displayPath
   const suffix: string[] = []
   while (true) {
@@ -43,7 +40,7 @@ export const canonicalWorkspacePath = (cwd: string, input: string): { path: stri
       // A dangling link is a real entry, never an absent target that write may replace.
       const canonical = realpathSync.native(ancestor)
       if (suffix.includes('..')) throw new ToolExecutionError('FS_NOT_FOUND', 'Parent traversal crosses a missing directory')
-      return { path: join(canonical, ...suffix), displayPath }
+      return join(canonical, ...suffix)
     } catch (error: unknown) {
       if (!missingFile(error)) throw error
       try {
@@ -57,6 +54,15 @@ export const canonicalWorkspacePath = (cwd: string, input: string): { path: stri
       ancestor = parent
     }
   }
+}
+
+/** Preserve physical `symlink/..` traversal; an absent suffix is anchored to its real existing parent. */
+export const canonicalWorkspacePath = (cwd: string, input: string): { path: string; displayPath: string } => {
+  if (!input.trim() || input.includes('\0')) throw new ToolExecutionError('FS_INVALID_PATH', 'file_path must be a non-empty path without NUL')
+  const expanded = input === '~' || input.startsWith('~/') || (process.platform === 'win32' && input.startsWith('~\\')) ? `${homedir()}${input.slice(1)}` : input
+  const raw = isAbsolute(expanded) ? expanded : `${cwd}${sep}${expanded}`
+  const displayPath = process.platform === 'win32' || !/(?:^|[\\/])\.\.(?:[\\/]|$)/u.test(raw) ? resolve(raw) : raw
+  return { path: resolveWorkspaceAncestor(displayPath), displayPath }
 }
 
 /** User filesystem policy is independent of private blob rules and does not exclude hidden/code files. */
@@ -134,6 +140,12 @@ export const readWorkspaceBytes = (target: WorkspaceTarget, check: () => void, m
   }
 }
 
+const assertWorkspaceReadStable = async (target: WorkspaceTarget, before: BigIntStats, handle: FileHandle): Promise<void> => {
+  const after = probeWorkspaceFile(target.path)
+  if (!after || workspaceVersion(after) !== workspaceVersion(before) || workspaceVersion(await handle.stat({ bigint: true })) !== workspaceVersion(before))
+    throw new ToolExecutionError('FS_STALE_VERSION', 'File changed while reading — re-read the file, then retry')
+}
+
 /** Bounded line buffering still scans to an exact total, including very large/newline-free files. */
 export const readWorkspaceWindow = async (target: WorkspaceTarget, offset: number, limit: number, check: () => void, signal: AbortSignal): Promise<WorkspaceReadResult> => {
   check()
@@ -141,61 +153,36 @@ export const readWorkspaceWindow = async (target: WorkspaceTarget, offset: numbe
   try {
     const before = await handle.stat({ bigint: true })
     if (!before.isFile()) throw new ToolExecutionError('FS_NOT_REGULAR_FILE', `cannot read "${target.path}": not a regular file`)
-    const lines: WorkspaceReadResult['lines'] = []
+    const accumulator = createWorkspaceLineAccumulator(offset, limit)
     const decoder = new TextDecoder('utf-8', { fatal: true })
-    let pending = ''
-    let totalLines = 0
-    let outputBytes = 0
-    let sampled = 0
-    let truncatedByBytes = false
-    let truncatedLines = false
-    const flush = (): void => {
-      totalLines++
-      const raw = pending.endsWith('\r') ? pending.slice(0, -1) : pending
-      pending = ''
-      if (truncatedByBytes || totalLines < offset || lines.length >= limit) return
-      const length = /[\uD800-\uDBFF]/u.test(raw[workspaceLimits.lineChars - 1] ?? '') ? workspaceLimits.lineChars - 1 : workspaceLimits.lineChars
-      const cut = raw.length > workspaceLimits.lineChars
-      const text = cut ? `${raw.slice(0, length)}... (line truncated to ${workspaceLimits.lineChars} chars)` : raw
-      const bytes = Buffer.byteLength(text) + (lines.length ? 1 : 0)
-      if (outputBytes + bytes > workspaceLimits.readBytes) {
-        truncatedByBytes = true
-        return
-      }
-      outputBytes += bytes
-      truncatedLines ||= cut
-      lines.push({ number: totalLines, text })
-    }
-    const consume = (chunk: string): void => {
-      let start = 0
-      let newline = chunk.indexOf('\n')
-      while (newline >= 0) {
-        pending += chunk.slice(start, Math.min(newline, start + workspaceLimits.lineChars + 1 - pending.length))
-        flush()
-        start = newline + 1
-        newline = chunk.indexOf('\n', start)
-      }
-      pending += chunk.slice(start, start + workspaceLimits.lineChars + 1 - pending.length)
-    }
     const buffer = Buffer.alloc(65536)
+    let sampled = 0
     while (true) {
       signal.throwIfAborted()
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, null)
       if (!bytesRead) break
       const chunk = buffer.subarray(0, bytesRead)
-      if (sampled < 8192 && chunk.subarray(0, 8192 - sampled).includes(0)) throw new ToolExecutionError('FS_NOT_TEXT', `cannot read "${target.path}": binary file`)
+      assertWorkspaceTextSample(chunk, sampled, target)
       sampled += chunk.length
-      consume(decoder.decode(chunk, { stream: true }))
+      consumeWorkspaceReadChunk(accumulator, decoder.decode(chunk, { stream: true }))
     }
-    consume(decoder.decode())
-    if (pending.length) flush()
+    consumeWorkspaceReadChunk(accumulator, decoder.decode())
+    if (accumulator.pending.length) flushWorkspaceLine(accumulator)
     check()
-    const after = probeWorkspaceFile(target.path)
-    if (!after || workspaceVersion(after) !== workspaceVersion(before) || workspaceVersion(await handle.stat({ bigint: true })) !== workspaceVersion(before))
-      throw new ToolExecutionError('FS_STALE_VERSION', 'File changed while reading — re-read the file, then retry')
-    if (offset > totalLines && !(totalLines === 0 && offset === 1)) throw new ToolExecutionError('FS_NOT_FOUND', `offset ${offset} is out of range for "${target.path}" (${totalLines} lines)`)
-    const end = lines.at(-1)?.number ?? offset - 1
-    return { target, version: workspaceVersion(before), offset, lines, totalLines, truncatedByBytes, truncatedLines, next: end < totalLines ? end + 1 : null }
+    await assertWorkspaceReadStable(target, before, handle)
+    if (offset > accumulator.totalLines && !(accumulator.totalLines === 0 && offset === 1))
+      throw new ToolExecutionError('FS_NOT_FOUND', `offset ${offset} is out of range for "${target.path}" (${accumulator.totalLines} lines)`)
+    const end = accumulator.lines.at(-1)?.number ?? offset - 1
+    return {
+      target,
+      version: workspaceVersion(before),
+      offset,
+      lines: accumulator.lines,
+      totalLines: accumulator.totalLines,
+      truncatedByBytes: accumulator.truncatedByBytes,
+      truncatedLines: accumulator.truncatedLines,
+      next: end < accumulator.totalLines ? end + 1 : null,
+    }
   } catch (error: unknown) {
     if (error instanceof TypeError) throw new ToolExecutionError('FS_NOT_TEXT', `cannot read "${target.path}": invalid UTF-8`)
     throw error
@@ -204,15 +191,42 @@ export const readWorkspaceWindow = async (target: WorkspaceTarget, offset: numbe
   }
 }
 
+type WorkspaceWriteSecurity = { copy: (source: string, target: string) => void; replace: (source: string, target: string) => void }
+
+const writeStagedWorkspaceFile = (temporary: string, bytes: Buffer, mode: number | undefined, expected: string | null, target: WorkspaceTarget, security?: WorkspaceWriteSecurity): void => {
+  const fd = openSync(temporary, 'wx', 0o600)
+  try {
+    if (security && expected !== null) security.copy(target.path, temporary)
+    let offset = 0
+    while (offset < bytes.length) offset += writeSync(fd, bytes, offset)
+    if (mode !== undefined && process.platform !== 'win32') {
+      // Use the descriptor, never a model path, to preserve existing POSIX access bits.
+      fchmodSync(fd, mode)
+    }
+    fsyncSync(fd)
+  } finally {
+    closeSync(fd)
+  }
+}
+
+const publishStagedWorkspaceFile = (temporary: string, target: WorkspaceTarget, expected: string | null, security?: WorkspaceWriteSecurity): void => {
+  const current = probeWorkspaceFile(target.path)
+  if (expected !== null && (!current || workspaceVersion(current) !== expected))
+    throw new ToolExecutionError('FS_STALE_VERSION', `cannot modify "${target.path}": file changed since it was read — re-read the file, then retry`)
+  if (expected === null) {
+    if (current) throw new ToolExecutionError('FS_NOT_OBSERVED', `cannot modify "${target.path}": file has not been read — read the file, then retry`)
+    try {
+      linkSync(temporary, target.path)
+    } catch (error: unknown) {
+      if (probeWorkspaceFile(target.path)) throw new ToolExecutionError('FS_NOT_OBSERVED', 'A concurrent writer created the target — read the file, then retry')
+      throw error
+    }
+  } else if (security) security.replace(target.path, temporary)
+  else renameSync(temporary, target.path)
+}
+
 /** The final version/path check and atomic publication have no asynchronous gap. */
-export const writeWorkspaceAtomic = (
-  target: WorkspaceTarget,
-  bytes: Buffer,
-  expected: string | null,
-  mode: number | undefined,
-  check: () => void,
-  security?: { copy: (source: string, target: string) => void; replace: (source: string, target: string) => void },
-): string => {
+export const writeWorkspaceAtomic = (target: WorkspaceTarget, bytes: Buffer, expected: string | null, mode: number | undefined, check: () => void, security?: WorkspaceWriteSecurity): string => {
   if (bytes.length > workspaceLimits.fileBytes) throw new ToolExecutionError('FS_SIZE_LIMIT', `Writes are limited to ${workspaceLimits.fileBytes} bytes`)
   check()
   mkdirSync(dirname(target.path), { recursive: true })
@@ -220,33 +234,9 @@ export const writeWorkspaceAtomic = (
   const staging = mkdtempSync(join(dirname(target.path), '.twilight-write-'))
   const temporary = join(staging, randomUUID())
   try {
-    const fd = openSync(temporary, 'wx', 0o600)
-    try {
-      if (security && expected !== null) security.copy(target.path, temporary)
-      let offset = 0
-      while (offset < bytes.length) offset += writeSync(fd, bytes, offset)
-      if (mode !== undefined && process.platform !== 'win32') {
-        // Use the descriptor, never a model path, to preserve existing POSIX access bits.
-        fchmodSync(fd, mode)
-      }
-      fsyncSync(fd)
-    } finally {
-      closeSync(fd)
-    }
+    writeStagedWorkspaceFile(temporary, bytes, mode, expected, target, security)
     check()
-    const current = probeWorkspaceFile(target.path)
-    if (expected !== null && (!current || workspaceVersion(current) !== expected))
-      throw new ToolExecutionError('FS_STALE_VERSION', `cannot modify "${target.path}": file changed since it was read — re-read the file, then retry`)
-    if (expected === null) {
-      if (current) throw new ToolExecutionError('FS_NOT_OBSERVED', `cannot modify "${target.path}": file has not been read — read the file, then retry`)
-      try {
-        linkSync(temporary, target.path)
-      } catch (error: unknown) {
-        if (probeWorkspaceFile(target.path)) throw new ToolExecutionError('FS_NOT_OBSERVED', 'A concurrent writer created the target — read the file, then retry')
-        throw error
-      }
-    } else if (security) security.replace(target.path, temporary)
-    else renameSync(temporary, target.path)
+    publishStagedWorkspaceFile(temporary, target, expected, security)
   } catch (error: unknown) {
     rmSync(staging, { recursive: true, force: true })
     throw error

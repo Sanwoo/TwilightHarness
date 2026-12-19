@@ -1,7 +1,6 @@
 import { canonicalJson } from '@workspace/shared/common'
-import type { TrustedConfirmation, TrustedConfirmationRequest } from './authorization-policy.ts'
-import type { ProfileController } from './profile-controller.ts'
-import type { ProfileResources } from './profile-resources.ts'
+import type { TrustedConfirmation, TrustedConfirmationRequest } from '../kernel/policy/index.ts'
+import type { ProfileScopePort } from '../kernel/contracts/profile.ts'
 import { LocalOperationError, OperationCancelledError } from '../storage/local-error.ts'
 
 /** A renderer-requested change is planned from current main state, optionally confirmed, then committed only if that state still matches. */
@@ -16,11 +15,16 @@ export const requireConfirmation = async (trusted: TrustedConfirmation, request:
   if (!(await trusted.confirm(request, options))) throw new OperationCancelledError()
 }
 
-export interface GuardedProfileOperation<Binding, Result> {
-  controller: Pick<ProfileController, 'use'>
+/** The operation only needs the serialized profile queue; each caller declares the resource facets it reads. */
+export interface GuardedOperationController<Resources> {
+  use: <T>(operation: (resources: Resources) => T | Promise<T>) => Promise<T>
+}
+
+export interface GuardedProfileOperation<Resources extends ProfileScopePort, Binding, Result> {
+  controller: GuardedOperationController<Resources>
   trusted: TrustedConfirmation
-  inspect: (resources: ProfileResources) => GuardedInspection<Binding> | Promise<GuardedInspection<Binding>>
-  commit: (resources: ProfileResources, binding: Binding) => Result | Promise<Result>
+  inspect: (resources: Resources) => GuardedInspection<Binding> | Promise<GuardedInspection<Binding>>
+  commit: (resources: Resources, binding: Binding) => Result | Promise<Result>
   driftMessage?: string
   signal?: AbortSignal
 }
@@ -29,14 +33,14 @@ export interface GuardedProfileOperation<Binding, Result> {
  * Plan under the Profile queue, prompt outside it, then re-inspect and commit atomically.
  * A transition that appeared or disappeared during the prompt is rejected as drift even when no prompt was shown.
  */
-export const guardedProfileOperation = async <Binding, Result>({
+export const guardedProfileOperation = async <Resources extends ProfileScopePort, Binding, Result>({
   controller,
   trusted,
   inspect,
   commit,
   driftMessage = '状态已变化，请刷新后重新确认。',
   signal,
-}: GuardedProfileOperation<Binding, Result>): Promise<Result> => {
+}: GuardedProfileOperation<Resources, Binding, Result>): Promise<Result> => {
   const planned = await controller.use((resources) => inspect(resources))
   if (planned.request) await requireConfirmation(trusted, planned.request, signal ? { signal } : undefined)
   return controller.use(async (resources) => {

@@ -1,9 +1,9 @@
 import { webMethods } from '@workspace/shared/capabilities'
 import { ipcMain, type BrowserWindow } from 'electron'
-import type { TrustedConfirmation } from '../../app/authorization-policy.ts'
-import type { ProfileController } from '../../app/profile-controller.ts'
-import { createIpcRegistration } from '../../app/ipc/ipc-registration.ts'
-import { saveWebSettingsGuarded } from '../../app/privileged-actions.ts'
+import type { TrustedConfirmation } from '../../kernel/policy/index.ts'
+import type { ProfileController } from '../../kernel/contracts/controller.ts'
+import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
+import { saveWebSettingsGuarded } from '../../app/privileged-actions/index.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
 
 export const registerWebIpc = (controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation): (() => void) => {

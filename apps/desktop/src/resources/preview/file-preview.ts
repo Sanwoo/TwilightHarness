@@ -137,11 +137,12 @@ const textPreview: FilePreview = {
   accepts: () => true,
   read: async (read) => {
     try {
+      const format = read.input.format === 'auto' || !read.input.format ? filePreviewFormats(read.target.path)[0] : read.input.format
       return {
         kind: 'workspace-file',
         name: basename(read.target.path).slice(0, 160),
         ...(await read.workspace.read(read.projectId, read.target, read.input.offset || 1, read.signal)),
-        format: read.input.format === 'auto' || !read.input.format ? filePreviewFormats(read.target.path)[0] : read.input.format,
+        ...(format === undefined ? {} : { format }),
       }
     } catch (error) {
       if (error instanceof ToolExecutionError && error.code === 'FS_NOT_TEXT') return unsupported(read)

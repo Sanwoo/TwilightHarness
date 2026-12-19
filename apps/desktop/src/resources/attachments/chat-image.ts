@@ -1,5 +1,5 @@
-import type { ImageAttachmentRef, ImageMediaType, ImagePolicy } from '@workspace/shared'
-import { imageAdmissionLimits, imageDimensions, imageNormalization, requestImageDimensions } from '@workspace/shared/resources'
+import type { ImageAttachmentRef } from '@workspace/shared/capabilities'
+import { type ImageMediaType, type ImagePolicy, imageAdmissionLimits, imageDimensions, imageNormalization, requestImageDimensions } from '@workspace/shared/resources'
 import type { Metadata, Sharp } from 'sharp'
 import { LocalOperationError } from '../../storage/local-error.ts'
 
@@ -54,42 +54,58 @@ export const withImageProcessing = async <T>(operation: () => Promise<T>): Promi
   }
 }
 
-/** Probe digest-verified objects without reapplying today's write policy or decoding their raster. */
-export const imageFacts = (bytes: Buffer): ImageFacts => {
+const pngFacts = (bytes: Buffer): ImageFacts | undefined => {
   if (bytes.length >= 24 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) && bytes.toString('ascii', 12, 16) === 'IHDR')
     return { mediaType: 'image/png', width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
+  return undefined
+}
+
+const gifFacts = (bytes: Buffer): ImageFacts | undefined => {
   if (bytes.length >= 10 && ['GIF87a', 'GIF89a'].includes(bytes.toString('ascii', 0, 6))) return { mediaType: 'image/gif', width: bytes.readUInt16LE(6), height: bytes.readUInt16LE(8) }
-  if (bytes.length >= 20 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') {
-    let offset = 12
-    while (offset + 8 <= bytes.length) {
-      const tag = bytes.toString('ascii', offset, offset + 4)
-      const size = bytes.readUInt32LE(offset + 4)
-      const start = offset + 8
-      if (start + size > bytes.length) break
-      if (tag === 'VP8X' && size >= 10) return { mediaType: 'image/webp', width: bytes.readUIntLE(start + 4, 3) + 1, height: bytes.readUIntLE(start + 7, 3) + 1 }
-      if (tag === 'VP8 ' && size >= 10 && bytes.toString('hex', start + 3, start + 6) === '9d012a')
-        return { mediaType: 'image/webp', width: bytes.readUInt16LE(start + 6) & 0x3fff, height: bytes.readUInt16LE(start + 8) & 0x3fff }
-      if (tag === 'VP8L' && size >= 5 && bytes[start] === 47) {
-        const bits = bytes.readUInt32LE(start + 1)
-        return { mediaType: 'image/webp', width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 }
-      }
-      offset = start + size + (size % 2)
+  return undefined
+}
+
+const webpFacts = (bytes: Buffer): ImageFacts | undefined => {
+  if (!(bytes.length >= 20 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP')) return undefined
+  let offset = 12
+  while (offset + 8 <= bytes.length) {
+    const tag = bytes.toString('ascii', offset, offset + 4)
+    const size = bytes.readUInt32LE(offset + 4)
+    const start = offset + 8
+    if (start + size > bytes.length) break
+    if (tag === 'VP8X' && size >= 10) return { mediaType: 'image/webp', width: bytes.readUIntLE(start + 4, 3) + 1, height: bytes.readUIntLE(start + 7, 3) + 1 }
+    if (tag === 'VP8 ' && size >= 10 && bytes.toString('hex', start + 3, start + 6) === '9d012a')
+      return { mediaType: 'image/webp', width: bytes.readUInt16LE(start + 6) & 0x3fff, height: bytes.readUInt16LE(start + 8) & 0x3fff }
+    if (tag === 'VP8L' && size >= 5 && bytes[start] === 47) {
+      const bits = bytes.readUInt32LE(start + 1)
+      return { mediaType: 'image/webp', width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 }
     }
+    offset = start + size + (size % 2)
   }
-  if (bytes[0] === 255 && bytes[1] === 216) {
-    let offset = 2
-    while (offset + 4 <= bytes.length) {
-      if (bytes[offset++] !== 255) break
-      while (bytes[offset] === 255) offset++
-      const marker = bytes[offset++]!
-      if (marker === 217 || marker === 218 || offset + 2 > bytes.length) break
-      const length = bytes.readUInt16BE(offset)
-      if (length < 2 || offset + length > bytes.length) break
-      if ([192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207].includes(marker) && length >= 7)
-        return { mediaType: 'image/jpeg', height: bytes.readUInt16BE(offset + 3), width: bytes.readUInt16BE(offset + 5) }
-      offset += length
-    }
+  return undefined
+}
+
+const jpegFacts = (bytes: Buffer): ImageFacts | undefined => {
+  if (!(bytes[0] === 255 && bytes[1] === 216)) return undefined
+  let offset = 2
+  while (offset + 4 <= bytes.length) {
+    if (bytes[offset++] !== 255) break
+    while (bytes[offset] === 255) offset++
+    const marker = bytes[offset++]!
+    if (marker === 217 || marker === 218 || offset + 2 > bytes.length) break
+    const length = bytes.readUInt16BE(offset)
+    if (length < 2 || offset + length > bytes.length) break
+    if ([192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207].includes(marker) && length >= 7)
+      return { mediaType: 'image/jpeg', height: bytes.readUInt16BE(offset + 3), width: bytes.readUInt16BE(offset + 5) }
+    offset += length
   }
+  return undefined
+}
+
+/** Probe digest-verified objects without reapplying today's write policy or decoding their raster. */
+export const imageFacts = (bytes: Buffer): ImageFacts => {
+  const facts = pngFacts(bytes) ?? gifFacts(bytes) ?? webpFacts(bytes) ?? jpegFacts(bytes)
+  if (facts) return facts
   throw new ImageAttachmentError('INVALID_IMAGE', '图片格式或尺寸无效。支持 PNG、JPEG、WebP、GIF。')
 }
 export const validateChatImage = (bytes: Buffer, mediaType: ChatImageType): { width: number; height: number } => {

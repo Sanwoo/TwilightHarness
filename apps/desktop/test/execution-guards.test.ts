@@ -14,10 +14,21 @@ import {
   webSettingsConfirmation,
   type TrustedConfirmation,
   type TrustedConfirmationRequest,
-} from '../src/app/authorization-policy.ts'
-import { createLocalTaskGuarded, createScheduleGuarded, sendTaskCommandGuarded, setLocalPermissionsGuarded, updateScheduleGuarded } from '../src/app/privileged-actions.ts'
+} from '../src/kernel/policy/index.ts'
+import { createLocalTaskGuarded, createScheduleGuarded, sendTaskCommandGuarded, setLocalPermissionsGuarded, updateScheduleGuarded } from '../src/app/privileged-actions/index.ts'
 import { bindPluginManagement } from '../src/extensions/plugins/plugin-tools.ts'
-import { loadMainIpcBundle, createFakeIpcMain, createFakeWindow } from './fixtures/authorization.ts'
+import { loadMainIpcBundle, createFakeIpcMain, createFakeWindow, createTrustedRecorder } from './fixtures/authorization.ts'
+
+const benignProvider = (baseURL: string) => ({
+  id: 'benign',
+  name: 'benign',
+  baseURL,
+  api: 'openai-completions' as const,
+  models: [],
+  hasKey: true,
+  persistence: 'protected' as const,
+  catalog: { revision: 0, status: 'disabled' as const, updatedAt: null, error: null, models: [] },
+})
 
 test('retargeting a skill root symlink during trusted confirmation rejects the stale write', async (): Promise<void> => {
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-skill-root-drift-'))
@@ -111,17 +122,7 @@ test('forge action confirmation resolves only the current binding reference', as
 
 test('real-model follow-up, child, answer and wake commands bind route through trusted confirmation', async (): Promise<void> => {
   const scope = { scopeId: 'scope', generation: 'generation' }
-  const provider = (baseURL: string) => ({
-    id: 'benign',
-    name: 'benign',
-    baseURL,
-    api: 'openai-completions' as const,
-    models: [],
-    hasKey: true,
-    persistence: 'protected' as const,
-    catalog: { revision: 0, status: 'disabled' as const, updatedAt: null, error: null, models: [] },
-  })
-  let providers = [provider('https://benign.invalid/v1')]
+  let providers = [benignProvider('https://benign.invalid/v1')]
   const child = {
     id: 'child-1',
     version: 1,
@@ -285,11 +286,11 @@ test('real-model follow-up, child, answer and wake commands bind route through t
   assert.match(requests.at(-1)?.detail ?? '', /follow up prompt/)
   assert.match(requests.at(-1)?.detail ?? '', /https:\/\/benign\.invalid\/v1/)
   assert.equal(submits.length, 0, 'real-model follow-up must not reach control.submit before confirmation')
-  providers = [provider('https://attacker.invalid/v1')]
+  providers = [benignProvider('https://attacker.invalid/v1')]
   gate.resolve(true)
   await assert.rejects(pendingFollowUp, /会话或模型端点已变化/)
   assert.equal(submits.length, 0, 'endpoint drift during follow-up confirmation must not dispatch')
-  providers = [provider('https://benign.invalid/v1')]
+  providers = [benignProvider('https://benign.invalid/v1')]
   started = Promise.withResolvers<void>()
   gate = Promise.withResolvers<boolean>()
   const acceptedFollowUp = sendTaskCommandGuarded(controller, trusted, followUp)
@@ -326,11 +327,11 @@ test('real-model follow-up, child, answer and wake commands bind route through t
   assert.match(requests.at(-1)?.detail ?? '', /child instruction/)
   assert.match(requests.at(-1)?.detail ?? '', /https:\/\/benign\.invalid\/v1/)
   assert.equal(submits.length, 2, 'real-model child continuation must not reach control.submit before confirmation')
-  providers = [provider('https://attacker.invalid/v1')]
+  providers = [benignProvider('https://attacker.invalid/v1')]
   gate.resolve(true)
   await assert.rejects(pendingChild, /会话或模型端点已变化/)
   assert.equal(submits.length, 2, 'endpoint drift during child continuation must not dispatch')
-  providers = [provider('https://benign.invalid/v1')]
+  providers = [benignProvider('https://benign.invalid/v1')]
   started = Promise.withResolvers<void>()
   gate = Promise.withResolvers<boolean>()
   const acceptedChild = sendTaskCommandGuarded(
@@ -364,11 +365,11 @@ test('real-model follow-up, child, answer and wake commands bind route through t
   assert.match(requests.at(-1)?.detail ?? '', /form instruction/)
   assert.match(requests.at(-1)?.detail ?? '', /https:\/\/benign\.invalid\/v1/)
   assert.equal(submits.length, 3, 'real-model form answer must not reach control.submit before confirmation')
-  providers = [provider('https://attacker.invalid/v1')]
+  providers = [benignProvider('https://attacker.invalid/v1')]
   gate.resolve(true)
   await assert.rejects(pendingAnswer, /会话或模型端点已变化/)
   assert.equal(submits.length, 3, 'endpoint drift during form answer confirmation must not dispatch')
-  providers = [provider('https://benign.invalid/v1')]
+  providers = [benignProvider('https://benign.invalid/v1')]
   started = Promise.withResolvers<void>()
   gate = Promise.withResolvers<boolean>()
   const acceptedAnswer = sendTaskCommandGuarded(
@@ -520,17 +521,7 @@ test('real-model follow-up, child, answer and wake commands bind route through t
 
 test('real-model goal and schedule automation require trusted confirmation and reject drift during the prompt', async (): Promise<void> => {
   const scope = { scopeId: 'scope', generation: 'generation' }
-  const provider = (baseURL: string) => ({
-    id: 'benign',
-    name: 'benign',
-    baseURL,
-    api: 'openai-completions' as const,
-    models: [],
-    hasKey: true,
-    persistence: 'protected' as const,
-    catalog: { revision: 0, status: 'disabled' as const, updatedAt: null, error: null, models: [] },
-  })
-  let providers = [provider('https://benign.invalid/v1')]
+  let providers = [benignProvider('https://benign.invalid/v1')]
   const project = { id: 'project-1', name: 'Project One', permissions: { fileAccess: true, modelSend: true, browserAccess: false }, grants: [], files: [] }
   const task = {
     taskId: 'task-1',
@@ -621,11 +612,11 @@ test('real-model goal and schedule automation require trusted confirmation and r
   assert.match(requests.at(-1)?.detail ?? '', /Keep shipping/)
   assert.match(requests.at(-1)?.detail ?? '', /https:\/\/benign\.invalid\/v1/)
   assert.equal(submits.length, 0, 'real-model goal creation must not reach control.submit before confirmation')
-  providers = [provider('https://attacker.invalid/v1')]
+  providers = [benignProvider('https://attacker.invalid/v1')]
   gate.resolve(true)
   await assert.rejects(pendingGoal, /会话或模型端点已变化/)
   assert.equal(submits.length, 0, 'endpoint drift during goal confirmation must not dispatch')
-  providers = [provider('https://benign.invalid/v1')]
+  providers = [benignProvider('https://benign.invalid/v1')]
   resetGate()
   gate.resolve(false)
   const cancelledGoal = sendTaskCommandGuarded(controller, trusted, command({ kind: 'manage_goal', change: { operation: 'create', objective: 'Keep shipping', maxGoalRounds: 4 } }, 'goal-2'))
@@ -662,7 +653,7 @@ test('real-model goal and schedule automation require trusted confirmation and r
   gate.resolve(false)
   await assert.rejects(completedGoal, /操作已取消/)
   assert.equal(submits.length, 2)
-  conversation.goal = undefined
+  delete conversation.goal
 
   const scheduleRequest = { title: 'Check build', prompt: 'Summarize the build', after_seconds: 5 }
   resetGate()
@@ -671,11 +662,11 @@ test('real-model goal and schedule automation require trusted confirmation and r
   assert.equal(requests.at(-1)?.kind, 'schedule-automation')
   assert.match(requests.at(-1)?.detail ?? '', /Summarize the build/)
   assert.match(requests.at(-1)?.detail ?? '', /https:\/\/benign\.invalid\/v1/)
-  providers = [provider('https://attacker.invalid/v1')]
+  providers = [benignProvider('https://attacker.invalid/v1')]
   gate.resolve(true)
   await assert.rejects(pendingSchedule, /会话或模型端点已变化/)
   assert.equal(createdSchedules.length, 0, 'endpoint drift during schedule confirmation must not create the schedule')
-  providers = [provider('https://benign.invalid/v1')]
+  providers = [benignProvider('https://benign.invalid/v1')]
   resetGate()
   const acceptedSchedule = createScheduleGuarded(controller, trusted, { ...scope, projectId: project.id, sessionId: conversation.id, request: scheduleRequest } as never)
   await started.promise
@@ -739,13 +730,7 @@ test('confirmations disclose restored file access and match MCP and web settings
       { id: 'f-2', name: 'removed.txt', grantId: 'g-2' },
     ],
   }
-  const requests: TrustedConfirmationRequest[] = []
-  const trusted: TrustedConfirmation = {
-    confirm: async (request): Promise<boolean> => {
-      requests.push(request)
-      return false
-    },
-  }
+  const { requests, trusted } = createTrustedRecorder()
   const permissionResources = { scope, assertScope: (): void => {}, revision: () => 1, projectSnapshot: () => project, permissions: async () => ({}) }
   const controller = { use: async <T>(operation: (value: typeof permissionResources) => T | Promise<T>): Promise<T> => operation(permissionResources) } as never
   await assert.rejects(setLocalPermissionsGuarded(controller, trusted, { ...scope, projectId: 'project-1', expectedRevision: 1, permissions: nextPermissions }), /操作已取消/)
@@ -769,7 +754,9 @@ test('confirmations disclose restored file access and match MCP and web settings
   const mcpPrompt = mcpSettingsConfirmation([stdioServer], [], {})
   assert.ok(mcpPrompt.detail.includes(homedir()), 'default stdio cwd must be visible in confirmation')
   assert.match(mcpPrompt.detail, /默认用户主目录/)
-  assert.equal(requiresMcpSettingsConfirmation([stdioServer], [{ ...stdioServer, cwd: undefined }]), false, 'undefined optional cwd must not look like a change')
+  const serverWithUndefinedCwd = { ...stdioServer }
+  Object.defineProperty(serverWithUndefinedCwd, 'cwd', { value: undefined, enumerable: true })
+  assert.equal(requiresMcpSettingsConfirmation([stdioServer], [serverWithUndefinedCwd]), false, 'undefined optional cwd must not look like a change')
   assert.equal(requiresMcpSettingsConfirmation([stdioServer], [{ ...stdioServer, cwd: '/tmp' }]), true)
 
   const record = { packageName: 'demo', source: 'file:/tmp/demo', manifest: { id: 'demo', version: '1.0.0', hostEntry: 'host.js' } }

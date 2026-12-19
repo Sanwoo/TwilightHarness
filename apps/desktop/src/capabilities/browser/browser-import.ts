@@ -1,17 +1,19 @@
-import type { LocalProject } from '@workspace/shared'
+import type { LocalProject } from '@workspace/shared/shell'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import type { ProfileResources } from '../../app/profile-resources.ts'
+import type { ConversationResources, TaskApi, WorkspaceResources } from '../../kernel/contracts/profile.ts'
 
-type BrowserImportServices = Pick<ProfileResources, 'readTask' | 'workspace' | 'conversations'> & {
-  verify: () => void
-  readProject: (id: string) => Pick<LocalProject, 'permissions'>
-}
+type BrowserImportServices = Pick<TaskApi, 'readTask'> &
+  Pick<WorkspaceResources, 'workspace'> &
+  Pick<ConversationResources, 'conversations'> & {
+    verify: () => void
+    readProject: (id: string) => Pick<LocalProject, 'permissions'>
+  }
 
 /** Publish a complete verified download only into this actor's authorized Session directory. */
 export const createBrowserImporter =
-  (services: BrowserImportServices): ProfileResources['acceptBrowserImport'] =>
+  (services: BrowserImportServices): WorkspaceResources['acceptBrowserImport'] =>
   async (task, input, childId, signal) => {
     services.verify()
     signal.throwIfAborted()

@@ -1,21 +1,7 @@
-import {
-  browserMethods,
-  quitChannels,
-  quitMethods,
-  type QuitBridge,
-  localChannels,
-  localMethods,
-  taskMethods,
-  resourceMethods,
-  mcpMethods,
-  workbenchMethods,
-  type BrowserBridge,
-  type BrowserView,
-  type LocalBridge,
-  type McpBridge,
-  type TaskBridge,
-  type ResourceBridge,
-} from '@workspace/shared'
+import { browserMethods, mcpMethods, type BrowserBridge, type BrowserView, type McpBridge } from '@workspace/shared/capabilities'
+import { quitChannels, quitMethods, type QuitBridge, localChannels, localMethods, type LocalBridge } from '@workspace/shared/shell'
+import { taskMethods, type TaskBridge } from '@workspace/shared/tasks'
+import { resourceMethods, workbenchMethods, type ResourceBridge } from '@workspace/shared/resources'
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
 import { build } from 'esbuild'
 import assert from 'node:assert/strict'
@@ -23,7 +9,7 @@ import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
-import { createIpcRegistration } from '../src/app/ipc/ipc-registration.ts'
+import { createIpcRegistration } from '../src/platform/ipc/ipc-registration.ts'
 
 interface Bridges {
   quitBridge: QuitBridge
@@ -32,7 +18,7 @@ interface Bridges {
   mcpBridge: McpBridge
   taskBridge: TaskBridge
   resourceBridge: ResourceBridge
-  workbenchBridge: Pick<import('@workspace/shared').WorkbenchBridge, keyof typeof workbenchMethods>
+  workbenchBridge: Pick<import('@workspace/shared/resources').WorkbenchBridge, keyof typeof workbenchMethods>
 }
 
 test('real preload bindings and main registration share DTO validation, arity and subscription cleanup', async (): Promise<void> => {
@@ -88,6 +74,8 @@ test('real preload bindings and main registration share DTO validation, arity an
     platform: 'node',
     format: 'cjs',
     external: ['electron'],
+    // Worker-only import.meta.url paths are unreachable in this CJS test bundle; avoid noisy esbuild warnings.
+    logOverride: { 'empty-import-meta': 'silent' },
   })
   const module = { exports: {} }
   const require = createRequire(import.meta.url)

@@ -1,5 +1,6 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import type { LifecycleRecord, ModelRoute, ModelFailure, TaskState, ToolResult } from '@workspace/shared'
+import type { LifecycleRecord, ModelFailure, TaskState } from '@workspace/shared/tasks'
+import type { ModelRoute, ToolResult } from '@workspace/shared/capabilities'
 import type { SessionJournal } from '../../sessions/session-journal.ts'
 import type { ToolContext } from '../tools/tool-registry.ts'
 
@@ -12,9 +13,9 @@ export interface ToolLifecycleContext extends RequestLifecycleContext {
 export interface RequestLifecycleContext {
   sessionId: string
   turnId: string
-  stepId?: string
-  attemptId?: string
-  model?: ModelRoute
+  stepId?: string | undefined
+  attemptId?: string | undefined
+  model?: ModelRoute | undefined
   context: AgentMessage[]
   signal: AbortSignal
   state: TaskState
@@ -23,7 +24,7 @@ export interface RequestLifecycleContext {
 type Recovery = 'retry' | 'fail' | undefined
 export interface RequestErrorContext extends RequestLifecycleContext {
   error: string
-  failure?: ModelFailure
+  failure?: ModelFailure | undefined
 }
 interface Stages {
   beforeExecute: (input: ToolLifecycleContext) => Promise<void>
@@ -46,18 +47,40 @@ export interface PiLifecycle {
   requestError: (input: RequestErrorContext) => Promise<Recovery>
 }
 
+const createStageHandlers = (): { [K in keyof Stages]: Set<Stages[K]> } => ({
+  beforeExecute: new Set(),
+  afterExecute: new Set(),
+  beforeTurn: new Set([async (input): Promise<void> => input.checkpoint('beforeTurn')]),
+  afterTurn: new Set([async (input): Promise<void> => input.checkpoint('afterTurn')]),
+  modelSelection: new Set(),
+  prepareRequest: new Set(),
+  requestError: new Set(),
+  retryRequest: new Set(),
+})
+
+const readLifecycleRecords = (journal: SessionJournal | undefined, sessionId: string, after?: number): LifecycleRecord[] =>
+  journal
+    ?.events(sessionId, after)
+    .flatMap((record): LifecycleRecord[] =>
+      record.operations.flatMap((operation): LifecycleRecord[] =>
+        operation.type === 'domain/event' && operation.data.namespace === 'harness.lifecycle' ? [{ seq: record.seq, time: record.time, event: operation.data }] : [],
+      ),
+    ) ?? []
+
+const subscribeLifecycle = (journal: SessionJournal | undefined, listener: (record: LifecycleRecord) => void | Promise<void>): (() => void) =>
+  journal?.subscribe((_session, record): void => {
+    for (const operation of record.operations) {
+      if (operation.type !== 'domain/event' || operation.data.namespace !== 'harness.lifecycle') continue
+      const event = operation.data
+      Promise.resolve()
+        .then(() => listener({ seq: record.seq, time: record.time, event }))
+        .catch((): void => {})
+    }
+  }) ?? ((): void => {})
+
 /** Awaited extension stages are separate from durable, non-blocking observation. */
 export const createPiLifecycle = (journal?: SessionJournal): PiLifecycle => {
-  const handlers: { [K in keyof Stages]: Set<Stages[K]> } = {
-    beforeExecute: new Set(),
-    afterExecute: new Set(),
-    beforeTurn: new Set([async (input): Promise<void> => input.checkpoint('beforeTurn')]),
-    afterTurn: new Set([async (input): Promise<void> => input.checkpoint('afterTurn')]),
-    modelSelection: new Set(),
-    prepareRequest: new Set(),
-    requestError: new Set(),
-    retryRequest: new Set(),
-  }
+  const handlers = createStageHandlers()
   return {
     beforeTool: async (input): Promise<void> => {
       for (const handler of handlers.beforeExecute) {
@@ -75,24 +98,8 @@ export const createPiLifecycle = (journal?: SessionJournal): PiLifecycle => {
         handlers[stage].delete(handler)
       }
     },
-    read: (sessionId, after) =>
-      journal
-        ?.events(sessionId, after)
-        .flatMap((record): LifecycleRecord[] =>
-          record.operations.flatMap((operation): LifecycleRecord[] =>
-            operation.type === 'domain/event' && operation.data.namespace === 'harness.lifecycle' ? [{ seq: record.seq, time: record.time, event: operation.data }] : [],
-          ),
-        ) ?? [],
-    subscribe: (listener) =>
-      journal?.subscribe((_session, record): void => {
-        for (const operation of record.operations) {
-          if (operation.type !== 'domain/event' || operation.data.namespace !== 'harness.lifecycle') continue
-          const event = operation.data
-          Promise.resolve()
-            .then(() => listener({ seq: record.seq, time: record.time, event }))
-            .catch((): void => {})
-        }
-      }) ?? ((): void => {}),
+    read: (sessionId, after) => readLifecycleRecords(journal, sessionId, after),
+    subscribe: (listener) => subscribeLifecycle(journal, listener),
     stage: async (stage, input): Promise<void> => {
       for (const handler of handlers[stage]) {
         // afterTurn observes the settled cancellation fact with the original signal.

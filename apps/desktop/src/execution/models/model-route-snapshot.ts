@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import type { ModelRoute, ModelRouteSnapshot, RecordedModelRoute, PiState, TaskState } from '@workspace/shared'
+import type { ModelRoute, ModelRouteSnapshot, RecordedModelRoute } from '@workspace/shared/capabilities'
+import type { PiState, TaskState } from '@workspace/shared/tasks'
 import { canonicalJson } from '@workspace/shared/common'
 
 /** Bind all route configuration, including the Host-only endpoint, without recording that endpoint. */

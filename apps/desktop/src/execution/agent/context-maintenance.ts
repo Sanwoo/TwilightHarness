@@ -1,14 +1,21 @@
-import type { ModelRoute, ModelSelection, TaskState } from '@workspace/shared'
-import type { ProfileResources } from '../../app/profile-resources.ts'
+import type { ModelRoute, ModelSelection } from '@workspace/shared/capabilities'
+import type { TaskState } from '@workspace/shared/tasks'
+import type { ModelChatResources, PluginRuntime, ProfileScopeResources, TaskApi, WorkspaceResources } from '../../kernel/contracts/profile.ts'
 import { verifyConversationHistory } from '../control/conversation-execution.ts'
 import { piModelRoute } from '../models/pi-model.ts'
 import { createContextCompactor, modelTranscript, type ConfirmedCompactionRoute } from './context-compaction.ts'
 import { projectPiActor } from './pi-actor.ts'
 import { verifyPiInputs } from './pi-verifier.ts'
 
+type ContextMaintenanceResources = Pick<ProfileScopeResources, 'scope' | 'projectSnapshot'> &
+  Pick<TaskApi, 'readTask' | 'readTaskVersion' | 'updateTask'> &
+  Pick<WorkspaceResources, 'readArtifact' | 'writeArtifact' | 'readText' | 'readImageAttachment' | 'requestImageAttachment'> &
+  Pick<ModelChatResources, 'models' | 'runtimeKey'> &
+  Pick<PluginRuntime, 'registry'>
+
 /** Maintenance borrows the controller's execution slot, with no new Turn, Step or Inbox claim. */
 export const compactTaskContext = async (
-  resources: ProfileResources,
+  resources: ContextMaintenanceResources,
   task: TaskState,
   signal: AbortSignal,
   admit: () => Promise<void>,

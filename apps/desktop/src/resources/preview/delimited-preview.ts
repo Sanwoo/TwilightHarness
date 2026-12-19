@@ -2,7 +2,7 @@ import { parseDto } from '@workspace/shared/common'
 import { previewLimits, type PreviewCellStyle, type SpreadsheetPreview } from '@workspace/shared/resources'
 import { Worker } from 'node:worker_threads'
 import { Type } from 'typebox'
-import { workerResources } from '../../app/packaged-resources.ts'
+import { workerResources } from '../../platform/resources/packaged-resources.ts'
 import { FilePreviewError } from './file-preview-error.ts'
 
 const defaultPreviewStyle: PreviewCellStyle = {

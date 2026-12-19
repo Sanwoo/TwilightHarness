@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Type } from 'typebox'
 import { fileDigestWithSize } from '../src/storage/file-digest.ts'
-import { packagingPlatform } from './packaging-target.ts'
+import { packagingPlatform } from './packaging-platforms.ts'
 
 /** Resolve one deterministic builder output from this source version and target platform. */
 const target = async (root: string): Promise<{ version: string; name: string; manifest: string }> => {

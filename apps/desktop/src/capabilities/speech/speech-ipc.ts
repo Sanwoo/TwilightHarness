@@ -1,8 +1,7 @@
-import type { SpeechTask } from '@workspace/shared'
-import { SpeechTaskInput, speechChannels, speechMethods } from '@workspace/shared/capabilities'
+import { type SpeechTask, SpeechTaskInput, speechChannels, speechMethods } from '@workspace/shared/capabilities'
 import { dialog, ipcMain, type BrowserWindow } from 'electron'
-import type { ProfileController } from '../../app/profile-controller.ts'
-import { createIpcRegistration } from '../../app/ipc/ipc-registration.ts'
+import type { ProfileController } from '../../kernel/contracts/controller.ts'
+import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
 import { checkChatScope } from '../../sessions/chat-service.ts'
 import type { SpeechService } from './speech-service.ts'
 

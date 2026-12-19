@@ -1,4 +1,4 @@
-import { emptyDependencies, type TaskState } from '@workspace/shared'
+import { emptyDependencies, type TaskState } from '@workspace/shared/tasks'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createConversationHistory } from '../src/sessions/conversation-history.ts'
@@ -86,8 +86,9 @@ test('search applies the archive range before consuming the twenty-result budget
   const f = await createPiFixture()
   const original = f.current()
   const tasks = new Map([[original.taskId, original]])
+  const { conversation: _conversation, ...archived } = original
   for (let n = 0; n < 22; n++) {
-    const task = { ...original, taskId: 'archived-' + n, conversation: undefined, agent: { ...original.agent!, sessionId: 'session-' + n } }
+    const task = { ...archived, taskId: 'archived-' + n, agent: { ...original.agent!, sessionId: 'session-' + n } }
     await f.resources.conversations.ensure(task)
     tasks.set(task.taskId, task)
   }

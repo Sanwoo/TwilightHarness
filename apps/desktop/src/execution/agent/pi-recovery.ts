@@ -1,7 +1,6 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import type { BlobRef, PiState, TaskState } from '@workspace/shared'
-import { canonicalJson } from '@workspace/shared/common'
-import { TOOL_OUTCOME_UNKNOWN } from '@workspace/shared/tasks'
+import { type BlobRef, canonicalJson } from '@workspace/shared/common'
+import { type PiState, type TaskState, TOOL_OUTCOME_UNKNOWN } from '@workspace/shared/tasks'
 
 /** Keep complete transcript artifacts bounded without splitting a UTF-16 surrogate pair. */
 export const piTranscriptSegments = (text: string, write: (text: string) => BlobRef): BlobRef[] => {

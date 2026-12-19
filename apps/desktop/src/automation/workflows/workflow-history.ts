@@ -1,6 +1,5 @@
-import type { WorkflowDirectory, WorkflowEvent, WorkflowRecord } from '@workspace/shared'
+import { type WorkflowDirectory, type WorkflowEvent, type WorkflowRecord, WorkflowRecordSchema } from '@workspace/shared/capabilities'
 import { parseDto } from '@workspace/shared/common'
-import { WorkflowRecordSchema } from '@workspace/shared/capabilities'
 import type { SessionJournal } from '../../sessions/session-journal.ts'
 import type { DurableStore } from '../../storage/durable-store.ts'
 
@@ -12,73 +11,95 @@ export interface WorkflowHistory {
   drain: () => Promise<void>
   recover: () => Promise<void>
 }
+interface WorkflowHistoryContext {
+  journal: SessionJournal
+  guard: () => void
+  changed: (record: WorkflowRecord) => void
+  stores: Map<string, DurableStore<WorkflowRecord>>
+  live: Set<string>
+}
+
+const historySummary = (context: WorkflowHistoryContext, projectId: string, conversationId: string): { count: number; active: number } => {
+  context.guard()
+  const records = context.journal
+    .entries('workflow:')
+    .map((entry) => parseDto(WorkflowRecordSchema, entry.metadata))
+    .filter((row) => row.source.projectId === projectId && row.source.conversationId === conversationId)
+  return { count: records.length, active: records.filter((row) => context.live.has(row.runId)).length }
+}
+
+const recordWorkflowEvent = async (context: WorkflowHistoryContext, info: Omit<WorkflowRecord, 'revision' | 'event'>, event: WorkflowEvent): Promise<void> => {
+  let store = context.stores.get(info.runId)
+  if (!store) {
+    store = context.journal.open({
+      session: info.owner,
+      key: `workflow:${info.runId}`,
+      projectId: info.source.projectId,
+      ...(info.source.childId ? { parentSession: info.source.conversationId } : {}),
+      initial: { revision: 0, ...info, event },
+      validate: (value) => parseDto(WorkflowRecordSchema, value),
+      metadata: (value) => value,
+    })
+    context.stores.set(info.runId, store)
+  }
+  const saved = await store.commit(store.revision(), context.guard, (previous) => ({ revision: previous.revision + 1, ...info, event }))
+  if (event.type === 'workflow/end') context.live.delete(info.runId)
+  else context.live.add(info.runId)
+  context.changed(saved)
+}
+
+const workflowSessionEvents = (journal: SessionJournal, session: string): Map<string, WorkflowEvent[]> => {
+  const grouped = new Map<string, WorkflowEvent[]>()
+  for (const event of journal.events(session)) {
+    const values = event.operations.flatMap((operation) => (operation.type === 'domain/event' && operation.data.namespace === 'harness.workflow' ? [operation.data] : []))
+    if (!values.length) continue
+    const prior = grouped.get(event.key)
+    if (prior) prior.push(...values)
+    else grouped.set(event.key, values)
+  }
+  return grouped
+}
+
+const listWorkflowHistory = (context: WorkflowHistoryContext, projectId: string, conversationId: string): WorkflowDirectory => {
+  context.guard()
+  const records = context.journal
+    .entries('workflow:')
+    .map((entry) => ({ entry, record: parseDto(WorkflowRecordSchema, entry.metadata) }))
+    .filter(({ record }) => record.source.projectId === projectId && record.source.conversationId === conversationId)
+    .slice(-100)
+    .reverse()
+
+  const events = new Map<string, Map<string, WorkflowEvent[]>>()
+  for (const { entry } of records) {
+    if (events.has(entry.session)) continue
+    events.set(entry.session, workflowSessionEvents(context.journal, entry.session))
+  }
+  return records.map(({ entry, record }) => ({ record, events: events.get(entry.session)!.get(entry.key) ?? [] }))
+}
+
+const closeWorkflowHistory = async (context: WorkflowHistoryContext): Promise<void> => {
+  context.live.clear()
+  await Promise.all([...context.stores.values()].map((store) => store.close()))
+}
+
+const drainWorkflowHistory = async (context: WorkflowHistoryContext): Promise<void> => {
+  await Promise.all([...context.stores.values()].map((store) => store.drain()))
+}
+
+const recoverWorkflowHistory = async (context: WorkflowHistoryContext): Promise<void> => {
+  context.live.clear()
+  await Promise.all([...context.stores.values()].map((store) => store.recover()))
+}
 
 /** Ordinary Session journal facts only: opening history never recreates a process or a Promise. */
 export const openWorkflowHistory = (journal: SessionJournal, guard: () => void, changed: (record: WorkflowRecord) => void = () => {}): WorkflowHistory => {
-  const stores = new Map<string, DurableStore<WorkflowRecord>>()
-  const live = new Set<string>()
+  const context: WorkflowHistoryContext = { journal, guard, changed, stores: new Map(), live: new Set() }
   return {
-    summary: (projectId, conversationId) => {
-      guard()
-      const records = journal
-        .entries('workflow:')
-        .map((entry) => parseDto(WorkflowRecordSchema, entry.metadata))
-        .filter((row) => row.source.projectId === projectId && row.source.conversationId === conversationId)
-      return { count: records.length, active: records.filter((row) => live.has(row.runId)).length }
-    },
-    record: async (info, event): Promise<void> => {
-      let store = stores.get(info.runId)
-      if (!store) {
-        store = journal.open({
-          session: info.owner,
-          key: `workflow:${info.runId}`,
-          projectId: info.source.projectId,
-          ...(info.source.childId ? { parentSession: info.source.conversationId } : {}),
-          initial: { revision: 0, ...info, event },
-          validate: (value) => parseDto(WorkflowRecordSchema, value),
-          metadata: (value) => value,
-        })
-        stores.set(info.runId, store)
-      }
-      const saved = await store.commit(store.revision(), guard, (saved) => ({ revision: saved.revision + 1, ...info, event }))
-      if (event.type === 'workflow/end') live.delete(info.runId)
-      else live.add(info.runId)
-      changed(saved)
-    },
-    list: (projectId, conversationId) => {
-      guard()
-      const records = journal
-        .entries('workflow:')
-        .map((entry) => ({ entry, record: parseDto(WorkflowRecordSchema, entry.metadata) }))
-        .filter(({ record }) => record.source.projectId === projectId && record.source.conversationId === conversationId)
-        .slice(-100)
-        .reverse()
-
-      const events = new Map<string, Map<string, WorkflowEvent[]>>()
-      for (const { entry } of records) {
-        if (events.has(entry.session)) continue
-        const grouped = new Map<string, WorkflowEvent[]>()
-        for (const event of journal.events(entry.session)) {
-          const values = event.operations.flatMap((operation) => (operation.type === 'domain/event' && operation.data.namespace === 'harness.workflow' ? [operation.data] : []))
-          if (!values.length) continue
-          const prior = grouped.get(event.key)
-          if (prior) prior.push(...values)
-          else grouped.set(event.key, values)
-        }
-        events.set(entry.session, grouped)
-      }
-      return records.map(({ entry, record }) => ({ record, events: events.get(entry.session)!.get(entry.key) ?? [] }))
-    },
-    close: async () => {
-      live.clear()
-      await Promise.all([...stores.values()].map((store) => store.close()))
-    },
-    drain: async () => {
-      await Promise.all([...stores.values()].map((store) => store.drain()))
-    },
-    recover: async () => {
-      live.clear()
-      await Promise.all([...stores.values()].map((store) => store.recover()))
-    },
+    summary: (projectId, conversationId) => historySummary(context, projectId, conversationId),
+    record: (info, event) => recordWorkflowEvent(context, info, event),
+    list: (projectId, conversationId) => listWorkflowHistory(context, projectId, conversationId),
+    close: () => closeWorkflowHistory(context),
+    drain: () => drainWorkflowHistory(context),
+    recover: () => recoverWorkflowHistory(context),
   }
 }

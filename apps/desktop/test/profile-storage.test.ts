@@ -7,7 +7,7 @@ import { createCredentials } from '../src/storage/credential-storage.ts'
 import { openDurableStore } from '../src/storage/durable-store.ts'
 
 test('project drafts round-trip through owned blobs, including empty text and retired scope rejection', async (context): Promise<void> => {
-  const { initializeProfile } = await import('../src/app/profile.ts')
+  const { initializeProfile } = await import('../src/profile/directory.ts')
   const { openProfileResources } = await import('../src/app/profile-resources.ts')
   const { createBuiltinPlugins } = await import('../src/app/plugin-runtime.ts')
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-draft-'))
@@ -158,7 +158,7 @@ test('backup manifests reject legacy formats explicitly and accept the current f
 })
 
 test('Profile startup archives v1 stores and never overwrites unknown data', async (context): Promise<void> => {
-  const { initializeProfile, localDirectory } = await import('../src/app/profile.ts')
+  const { initializeProfile, localDirectory } = await import('../src/profile/directory.ts')
   const { mkdir } = await import('node:fs/promises')
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-profile-format-'))
   context.after(() => rm(directory, { recursive: true, force: true }))

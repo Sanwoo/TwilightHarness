@@ -1,9 +1,8 @@
 import { Type } from 'typebox'
-import type { JsonValue, ToolContent } from '@workspace/shared'
+import { type JsonValue, JsonValueSchema, parseDto } from '@workspace/shared/common'
+import { type ToolContent, ImageAttachmentRefSchema } from '@workspace/shared/capabilities'
 import { piToolSchemas, roleTools, subagentToolSchemas, teamToolSchemas, UserQuestionResultSchema, ReviewResultSchema } from '@workspace/shared/tasks'
 import { scheduleToolSchemas } from '@workspace/shared/schedules'
-import { JsonValueSchema, parseDto } from '@workspace/shared/common'
-import { ImageAttachmentRefSchema } from '@workspace/shared/capabilities'
 import type { ToolRegistry } from './tool-registry.ts'
 
 const descriptions: Record<keyof typeof piToolSchemas, string> = {

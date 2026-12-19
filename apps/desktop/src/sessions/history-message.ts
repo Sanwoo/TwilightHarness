@@ -1,8 +1,10 @@
-import type { InboxSource, TaskConversationView, TaskState } from '@workspace/shared'
+import type { InboxSource } from '@workspace/shared/sessions'
+import type { TaskConversationView } from '@workspace/shared/resources'
+import type { TaskState } from '@workspace/shared/tasks'
 import { createHash } from 'node:crypto'
 import { streamMessageId } from './task-stream-projection.ts'
 
-type AssistantText = Pick<TaskConversationView['messages'][number], 'text' | 'at' | 'interrupted'>
+type AssistantText = { text: string; at: number; interrupted: boolean }
 
 /** Read public assistant text from one raw log record; malformed JSON remains a caller-owned read failure. */
 export const projectAssistantMessage = (value: unknown): AssistantText | null => {

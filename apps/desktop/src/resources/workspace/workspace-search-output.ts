@@ -1,6 +1,5 @@
-import type { WorkspaceTarget } from '@workspace/shared'
+import { type WorkspaceTarget, WorkspaceTargetSchema } from '@workspace/shared/resources'
 import { parseDto } from '@workspace/shared/common'
-import { WorkspaceTargetSchema } from '@workspace/shared/resources'
 import { randomUUID } from 'node:crypto'
 import { lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
@@ -15,6 +14,11 @@ interface SearchOutputCache {
   resolve: (projectId: string, base: string, input: string, grantIds?: readonly string[]) => WorkspaceTarget | undefined
   save: (projectId: string, source: WorkspaceTarget, name: string, content: string, check: () => void, grantIds?: readonly string[]) => Promise<{ target: WorkspaceTarget; bytes: number }>
 }
+
+const isAllowedSearchOutputLocation = (root: string, path: string): boolean => containsPath(root, path) && dirname(dirname(path)) === root && /^[a-f0-9-]{36}$/u.test(basename(dirname(path)))
+
+const matchesSearchOutputMetadata = (metadata: Static<typeof metadataSchema>, projectId: string, path: string): boolean =>
+  metadata.projectId === projectId && metadata.target.path === path && metadata.target.grantId === 'search-output' && metadata.source.grantId !== 'search-output'
 
 /** Only exact issued files inherit their original search authority; the cache is never a directory grant. */
 export const createSearchOutputCache = (directory: string, authorize: (projectId: string, source: WorkspaceTarget, grantIds?: readonly string[]) => void): SearchOutputCache => {
@@ -35,13 +39,13 @@ export const createSearchOutputCache = (directory: string, authorize: (projectId
     const denied = (): never => {
       throw new ToolExecutionError('FS_ACCESS_DENIED', 'Search output is unavailable, expired or no longer authorized')
     }
-    if (!containsPath(root, location.path) || dirname(dirname(location.path)) !== root || !/^[a-f0-9-]{36}$/u.test(basename(dirname(location.path)))) return denied()
+    if (!isAllowedSearchOutputLocation(root, location.path)) return denied()
     try {
       const metadataPath = join(dirname(location.path), 'metadata.json')
       const stat = lstatSync(metadataPath)
       if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 262144) return denied()
       const metadata = parseDto(metadataSchema, JSON.parse(readFileSync(metadataPath, 'utf8')))
-      if (metadata.projectId !== projectId || metadata.target.path !== location.path || metadata.target.grantId !== 'search-output' || metadata.source.grantId === 'search-output') return denied()
+      if (!matchesSearchOutputMetadata(metadata, projectId, location.path)) return denied()
       authorize(projectId, metadata.source, grantIds)
       const file = lstatSync(location.path, { bigint: true })
       if (!file.isFile() || file.isSymbolicLink() || workspaceVersion(file) !== metadata.version) return denied()
