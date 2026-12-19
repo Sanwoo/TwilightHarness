@@ -2,7 +2,9 @@ import { Type, type Static } from 'typebox'
 import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
 import { LocalId, Revision } from '../common/identity.js'
 import { ScopeInput } from '../common/ipc-contract.js'
+import { TeamError, applyTeamTaskUpdate, required, teamTaskReady, writeScopes } from './team-task-rules.js'
 import { teamMessageLimit } from './team-message.js'
+export { TeamError, teamTaskReady }
 
 const exact = { additionalProperties: false }
 const text = (maxLength: number): ReturnType<typeof Type.String> => Type.String({ minLength: 1, maxLength })
@@ -152,16 +154,7 @@ export interface TeamBridge extends IpcMethodsBridge<typeof teamMethods> {
   onTeamChanged: (listener: () => void) => () => void
 }
 
-export class TeamError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-  ) {
-    super(message)
-  }
-}
 export const emptyTeam = (id: string): TeamState => ({ id, revision: 0, members: [], tasks: [] })
-export const teamTaskReady = (team: TeamState, task: TeamTask): boolean => task.blockedBy.every((id) => team.tasks.some((other) => other.id === id && other.status === 'completed'))
 
 /** Validate the whole current DAG, including edits made to an already assigned task. */
 export const validateTeamGraph = (tasks: TeamTask[]): void => {
@@ -180,20 +173,6 @@ export const validateTeamGraph = (tasks: TeamTask[]): void => {
   }
   rows.forEach((task) => visit(task.id))
 }
-const required = (value: string): string => {
-  if (!value.trim()) throw new TeamError('TEAM_INVALID_ARGUMENT', '任务标题和说明不能为空。')
-  return value.trim()
-}
-const writeScopes = (values: string[]): string[] => [
-  ...new Set(
-    values.map((value) => {
-      const path = value.replaceAll('\\', '/').replace(/^\.\//u, '').replace(/\/+$/u, '')
-      if (!path || path.startsWith('/') || /^[a-z]:/iu.test(path) || path.split('/').some((part) => !part || part === '.' || part === '..'))
-        throw new TeamError('TEAM_INVALID_WRITE_SCOPE', `写入范围须为工作区相对路径：${value}`)
-      return path
-    }),
-  ),
-]
 export const projectTeamTask = (team: TeamState, task: TeamTask): TeamTaskView => ({
   ...task,
   ...(task.ownerId ? { ownerName: task.ownerId === team.id ? 'lead' : team.members.find((member) => member.id === task.ownerId)!.name } : {}),
@@ -222,59 +201,7 @@ export const createTeamTask = (team: TeamState, input: TeamCreateTask): TeamTask
 export const updateTeamTask = (team: TeamState, callerId: string, input: TeamUpdateTask): TeamTask => {
   const current = team.tasks.find((task) => task.id === input.taskId)
   if (!current) throw new TeamError('TEAM_TASK_NOT_FOUND', '团队任务不存在。')
-  if (current.revision !== input.expectedRevision) throw new TeamError('TEAM_TASK_STALE_REVISION', `任务已更新，请刷新（当前 r${current.revision}）。`)
-  if (current.status === 'deleted') throw new TeamError('TEAM_TASK_DELETED', '任务已删除。')
-  const lead = callerId === team.id
-  if (input.action !== 'claim' && input.action !== 'reassign' && !lead && current.ownerId !== callerId) throw new TeamError('TEAM_TASK_UNAUTHORIZED', '此操作需要任务 owner 或 Lead。')
-  let next = { ...current }
-  switch (input.action) {
-    case 'claim':
-      if (current.ownerId && current.ownerId !== callerId) throw new TeamError('TEAM_TASK_ALREADY_CLAIMED', '任务已有其他 owner。')
-      if (current.status !== 'pending' || !teamTaskReady(team, current)) throw new TeamError('TEAM_TASK_BLOCKED', '任务当前不可认领；请核对状态与依赖。')
-      next = { ...current, status: 'in_progress', ownerId: callerId }
-      break
-    case 'release':
-    case 'complete':
-      if (current.status !== 'in_progress') throw new TeamError('TEAM_TASK_INVALID_TRANSITION', '只有进行中的任务可释放或完成。')
-      next.status = input.action === 'release' ? 'pending' : 'completed'
-      if (input.action === 'release') delete next.ownerId
-      break
-    case 'reopen':
-      if (current.status !== 'completed') throw new TeamError('TEAM_TASK_INVALID_TRANSITION', '只有已完成任务可重新打开。')
-      next.status = 'pending'
-      delete next.ownerId
-      break
-    case 'reassign': {
-      if (!lead) throw new TeamError('TEAM_LEAD_REQUIRED', '只有 Lead 可改派任务。')
-      if (!['pending', 'in_progress'].includes(current.status)) throw new TeamError('TEAM_TASK_INVALID_TRANSITION', '请先重新打开已完成任务。')
-      const name = input.owner?.trim()
-      if (!name) {
-        next.status = 'pending'
-        delete next.ownerId
-        break
-      }
-      if (!teamTaskReady(team, current)) throw new TeamError('TEAM_TASK_BLOCKED', '任务依赖尚未完成。')
-      const id = name === 'lead' ? team.id : team.members.find((member) => member.name === name && member.phase === 'active')?.id
-      if (!id) throw new TeamError('TEAM_MEMBER_NOT_FOUND', '目标队友不存在或尚未成功创建。')
-      next = { ...current, ownerId: id, status: 'in_progress' }
-      break
-    }
-    case 'edit':
-      if (input.subject === undefined && input.description === undefined && input.writeScopes === undefined) throw new TeamError('TEAM_INVALID_ARGUMENT', '请提供要修改的任务字段。')
-      if (input.subject !== undefined) next.subject = required(input.subject)
-      if (input.description !== undefined) next.description = required(input.description)
-      if (input.writeScopes !== undefined) next.writeScopes = writeScopes(input.writeScopes)
-      break
-    case 'set_dependencies':
-      if (!input.blockedBy) throw new TeamError('TEAM_INVALID_ARGUMENT', '请提供完整的依赖列表。')
-      next.blockedBy = input.blockedBy
-      break
-    case 'delete':
-      if (team.tasks.some((task) => task.id !== current.id && task.status !== 'deleted' && task.blockedBy.includes(current.id)))
-        throw new TeamError('TEAM_TASK_HAS_DEPENDENTS', '其他任务仍依赖此任务。')
-      next.status = 'deleted'
-      break
-  }
+  const next = { ...applyTeamTaskUpdate(team, callerId, current, input) }
   next.revision++
   validateTeamGraph(team.tasks.map((task) => (task.id === next.id ? next : task)))
   return next

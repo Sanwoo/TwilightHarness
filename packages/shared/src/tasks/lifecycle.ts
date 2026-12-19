@@ -59,26 +59,89 @@ export const TurnExecutionSchema = Type.Object(
 )
 export type TurnExecution = Static<typeof TurnExecutionSchema>
 
+const currentTurnExecution = (previous: TurnExecution | undefined, event: LifecycleEvent): TurnExecution =>
+  previous?.turnId === event.turnId ? previous : { sessionId: event.sessionId, turnId: event.turnId, status: 'idle', stepCount: 0 }
+
+const applyRetryEvent = (current: TurnExecution, event: LifecycleEvent & { retry: NonNullable<LifecycleEvent['retry']> }): TurnExecution => {
+  const retry = event.retry
+  return {
+    ...current,
+    retries: [
+      ...(current.retries ?? []).filter((entry) => entry.provider !== retry.provider || entry.policyKey !== retry.policyKey),
+      { ...retry, status: event.type === 'llm/retry' ? 'waiting' : 'started' },
+    ],
+  }
+}
+
+const startTurnExecution = (current: TurnExecution): TurnExecution => {
+  const { outcome: _outcome, ...rest } = current
+  return { ...rest, status: 'running' }
+}
+
+const endTurnExecution = (current: TurnExecution, outcome: LifecycleEvent['outcome']): TurnExecution => {
+  const { outcome: _outcome, retries: _retries, ...rest } = current
+  const retries = settledRetries(_retries)
+  return {
+    ...rest,
+    status: 'idle',
+    ...(outcome === undefined ? {} : { outcome }),
+    ...(retries === undefined ? {} : { retries }),
+  }
+}
+
+const startStepExecution = (current: TurnExecution, stepId: LifecycleEvent['stepId']): TurnExecution => {
+  const { stepId: _stepId, stepOutcome: _stepOutcome, ...rest } = current
+  return {
+    ...rest,
+    status: 'running',
+    stepCount: current.stepCount + 1,
+    ...(stepId === undefined ? {} : { stepId }),
+    retries: [],
+  }
+}
+
+const endStepExecution = (current: TurnExecution, outcome: LifecycleEvent['outcome']): TurnExecution => {
+  const { stepOutcome: _stepOutcome, retries: _retries, ...rest } = current
+  const retries = settledRetries(_retries)
+  return {
+    ...rest,
+    ...(outcome === undefined ? {} : { stepOutcome: outcome }),
+    ...(retries === undefined ? {} : { retries }),
+  }
+}
+
+const commitAssistantMessage = (current: TurnExecution): TurnExecution => {
+  const { retries: _retries, ...rest } = current
+  const retries = settledRetries(_retries)
+  return retries === undefined ? rest : { ...rest, retries }
+}
+
+const projectTurnLifecycleEvent = (current: TurnExecution, event: LifecycleEvent): TurnExecution | undefined => {
+  switch (event.type) {
+    case 'turn/start':
+      return startTurnExecution(current)
+    case 'turn/end':
+      return endTurnExecution(current, event.outcome)
+    case 'turn/status':
+      return { ...current, status: event.status ?? current.status }
+    case 'step/start':
+      return startStepExecution(current, event.stepId)
+    case 'step/end':
+      return endStepExecution(current, event.outcome)
+    case 'message/committed':
+      return event.role === 'assistant' ? commitAssistantMessage(current) : undefined
+    default:
+      return undefined
+  }
+}
+
 /** The same reducer is used for live facts and replayed lifecycle records. */
 export const projectTurnExecution = (previous: TurnExecution | undefined, event: LifecycleEvent): TurnExecution => {
-  const current: TurnExecution = previous?.turnId === event.turnId ? previous : { sessionId: event.sessionId, turnId: event.turnId, status: 'idle', stepCount: 0 }
-  if (event.type === 'turn/start') return { ...current, status: 'running', outcome: undefined }
-  if (event.type === 'turn/end') return { ...current, status: 'idle', outcome: event.outcome, retries: settledRetries(current.retries) }
-  if (event.type === 'turn/status') return { ...current, status: event.status ?? current.status }
-  if (event.type === 'step/start') return { ...current, status: 'running', stepCount: current.stepCount + 1, stepId: event.stepId, stepOutcome: undefined, retries: [] }
-  if (event.type === 'step/end') return { ...current, stepOutcome: event.outcome, retries: settledRetries(current.retries) }
-  if (event.type === 'message/committed' && event.role === 'assistant') return { ...current, retries: settledRetries(current.retries) }
+  const current = currentTurnExecution(previous, event)
+  const projected = projectTurnLifecycleEvent(current, event)
+  if (projected) return projected
   if (event.type === 'request/dispatched') return { ...current, requestCount: (current.requestCount ?? 0) + 1 }
-  if ((event.type === 'llm/retry' || event.type === 'llm/retry-started') && event.retry) {
-    const retry = event.retry
-    return {
-      ...current,
-      retries: [
-        ...(current.retries ?? []).filter((entry) => entry.provider !== retry.provider || entry.policyKey !== retry.policyKey),
-        { ...retry, status: event.type === 'llm/retry' ? 'waiting' : 'started' },
-      ],
-    }
-  }
+  if ((event.type === 'llm/retry' || event.type === 'llm/retry-started') && event.retry) return applyRetryEvent(current, event as LifecycleEvent & { retry: NonNullable<LifecycleEvent['retry']> })
   return current
 }
 

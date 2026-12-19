@@ -177,20 +177,21 @@ export const isTaskCommandRetry = (saved: TaskCommand, incoming: TaskCommand): b
 /** Identify states that cannot accept new local execution work. */
 export const taskTerminal = (phase: TaskViewState['phase']): boolean => phase === 'completed' || phase === 'cancelled' || phase === 'requires_review'
 
+const isContinuationAction = (action: TaskCommand['action']): boolean => action.kind === 'continue_child' || action.kind === 'cancel_child' || action.kind === 'retry_child'
+
+const commandActionScope = (action: TaskCommand['action']): { exactState: boolean; flexible: boolean } => {
+  const conversation = isConversationAction(action)
+  const continuation = isContinuationAction(action)
+  const stop = action.kind === 'stop'
+  const answer = action.kind === 'submit_form'
+  return { exactState: !conversation && !continuation && !stop && !answer, flexible: conversation || continuation || answer }
+}
+
 /** Check the common command boundary against a fresh projection; each host separately verifies live authority and effects. */
 export const commandBoundaryRejection = (state: Pick<TaskViewState, 'task_version' | 'revision' | 'phase'>, command: TaskCommand, now: number): string | null => {
   if (command.expires_at <= now) return 'expired'
-  const conversation = isConversationAction(command.action)
-  const continuation = command.action.kind === 'continue_child' || command.action.kind === 'cancel_child' || command.action.kind === 'retry_child'
-  const stop = command.action.kind === 'stop'
-  const answer = command.action.kind === 'submit_form'
-  const exactState = !conversation && !continuation && !stop && !answer
-  if (
-    command.task_version !== state.task_version ||
-    (exactState && command.expected_revision !== state.revision) ||
-    ((conversation || continuation || answer) && command.expected_revision > state.revision)
-  )
-    return 'version_changed'
+  const { exactState, flexible } = commandActionScope(command.action)
+  if (command.task_version !== state.task_version || (exactState && command.expected_revision !== state.revision) || (flexible && command.expected_revision > state.revision)) return 'version_changed'
   if (exactState && taskTerminal(state.phase)) return 'terminal'
   if (exactState && command.expected_state !== state.phase) return 'state_changed'
   return null

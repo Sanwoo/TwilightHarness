@@ -82,29 +82,28 @@ export type SpeechBridge = IpcMethodsBridge<typeof speechMethods> & {
   onSpeechChanged: (listener: (status: SpeechStatus) => void) => () => void
 }
 
+const wavTag = (audio: Uint8Array, offset: number): string => String.fromCharCode(...audio.subarray(offset, offset + 4))
+
+const wavTagsValid = (audio: Uint8Array): boolean => wavTag(audio, 0) === 'RIFF' && wavTag(audio, 8) === 'WAVE' && wavTag(audio, 12) === 'fmt ' && wavTag(audio, 36) === 'data'
+
+const wavFormatValid = (view: DataView): boolean =>
+  view.getUint32(16, true) === 16 &&
+  view.getUint16(20, true) === 1 &&
+  view.getUint16(22, true) === speechFormat.channels &&
+  view.getUint32(24, true) === speechFormat.sampleRate &&
+  view.getUint32(28, true) === speechFormat.bytesPerSecond &&
+  view.getUint16(32, true) === speechFormat.blockAlign &&
+  view.getUint16(34, true) === speechFormat.bitsPerSample
+
+const wavDataValid = (audio: Uint8Array, view: DataView): boolean =>
+  view.getUint32(4, true) === audio.byteLength - 8 && view.getUint32(40, true) === audio.byteLength - speechFormat.headerBytes && audio.byteLength % speechFormat.blockAlign === 0
+
 /** The microphone emits canonical mono PCM16 WAV; reject other containers before native code. */
 export const validateSpeechWav = (audio: Uint8Array): number => {
   if (audio.byteLength <= speechFormat.headerBytes) throw new Error('空音频：请重新录音。')
   if (audio.byteLength > speechLimits.audioBytes) throw new Error('录音最多 60 秒。')
   const view = new DataView(audio.buffer, audio.byteOffset, audio.byteLength)
-  const tag = (offset: number): string => String.fromCharCode(...audio.subarray(offset, offset + 4))
-  if (
-    tag(0) !== 'RIFF' ||
-    tag(8) !== 'WAVE' ||
-    tag(12) !== 'fmt ' ||
-    tag(36) !== 'data' ||
-    view.getUint32(4, true) !== audio.byteLength - 8 ||
-    view.getUint32(16, true) !== 16 ||
-    view.getUint16(20, true) !== 1 ||
-    view.getUint16(22, true) !== speechFormat.channels ||
-    view.getUint32(24, true) !== speechFormat.sampleRate ||
-    view.getUint32(28, true) !== speechFormat.bytesPerSecond ||
-    view.getUint16(32, true) !== speechFormat.blockAlign ||
-    view.getUint16(34, true) !== speechFormat.bitsPerSample ||
-    view.getUint32(40, true) !== audio.byteLength - speechFormat.headerBytes ||
-    audio.byteLength % speechFormat.blockAlign
-  )
-    throw new Error('音频格式无效：需要 16 kHz、单声道 PCM16 WAV。')
+  if (!wavTagsValid(audio) || !wavFormatValid(view) || !wavDataValid(audio, view)) throw new Error('音频格式无效：需要 16 kHz、单声道 PCM16 WAV。')
   const seconds = (audio.byteLength - speechFormat.headerBytes) / speechFormat.bytesPerSecond
   if (seconds < 0.25) throw new Error('空音频：录音不足 0.25 秒，请重新录音。')
   return seconds

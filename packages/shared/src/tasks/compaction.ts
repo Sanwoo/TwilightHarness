@@ -20,6 +20,14 @@ export const CompactionPolicySchema = Type.Object(
 export type CompactionPolicy = Static<typeof CompactionPolicySchema>
 export const compactionDefaults = { thresholdRatio: 0.8, retainRatio: 0.16, headroomTokens: 65536, compactionRetries: 1, maxOverflowRetries: 1 } as const
 
+/** Reject cross-field budgets that would compress without headroom or retain beyond the threshold. */
+const invalidCompactionBudget = (policy: CompactionPolicy, thresholdTokens: number, retainTokens: number, maxTokens: number, ratio: number, thresholdRatio: number): boolean =>
+  thresholdTokens <= 0 ||
+  maxTokens <= 0 ||
+  retainTokens >= thresholdTokens ||
+  (policy.retainTokens !== undefined && policy.retainRatio !== undefined) ||
+  (policy.retainTokens === undefined && ratio >= thresholdRatio)
+
 /** DSH 0.2.2-alpha.2 budgets. Small windows require an explicit route policy. */
 export const resolveCompactionPolicy = (model: {
   provider: string
@@ -41,13 +49,7 @@ export const resolveCompactionPolicy = (model: {
   const ratio = policy.retainRatio ?? compactionDefaults.retainRatio
   const retainTokens = policy.retainTokens ?? Math.floor((model.contextWindow - model.maxTokens) * ratio)
   const maxTokens = policy.maxTokens ?? headroom
-  if (
-    thresholdTokens <= 0 ||
-    maxTokens <= 0 ||
-    retainTokens >= thresholdTokens ||
-    (policy.retainTokens !== undefined && policy.retainRatio !== undefined) ||
-    (policy.retainTokens === undefined && ratio >= thresholdRatio)
-  )
+  if (invalidCompactionBudget(policy, thresholdTokens, retainTokens, maxTokens, ratio, thresholdRatio))
     throw new Error(`模型 ${model.provider}/${model.id} 的压缩预算无效，请在模型设置中显式配置 headroom、保留预算及摘要输出上限。`)
   return {
     thresholdTokens,

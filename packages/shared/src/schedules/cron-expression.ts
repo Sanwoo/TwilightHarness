@@ -42,45 +42,46 @@ const cronFieldStep = (text: string, spec: CronFieldSpec): number => {
   return step
 }
 
+const rangeValues = (start: number, last: number, step: number): number[] => {
+  const values: number[] = []
+  for (let value = start; value <= last; value += step) values.push(value)
+  return values
+}
+
+const starCronElement = (element: string, spec: CronFieldSpec): number[] => {
+  if (element === '*') return rangeValues(spec.min, spec.max, 1)
+  const stepText = /^\*\/(?<step>\d+)$/.exec(element)?.groups?.['step']
+  if (stepText === undefined) throw invalidCronField(spec, element)
+  return rangeValues(spec.min, spec.max, cronFieldStep(stepText, spec))
+}
+
+const rangeCronElement = (element: string, spec: CronFieldSpec): number[] => {
+  const groups = /^(?<start>\d+)(?:-(?<end>\d+))?(?:\/(?<step>\d+))?$/.exec(element)?.groups
+  if (groups === undefined) throw invalidCronField(spec, element)
+  const startText = groups['start']
+  if (startText === undefined) throw invalidCronField(spec, element)
+  const start = cronFieldValue(startText, spec)
+  const end = groups['end']
+  const stepText = groups['step']
+  if (end === undefined) {
+    if (stepText !== undefined) throw invalidCronField(spec, element)
+    return [start]
+  }
+  const last = cronFieldValue(end, spec)
+  if (start > last) {
+    throw new ScheduleInputError('invalid_rule', `cron.expression ${spec.name} field range ${start}-${last} is inverted.`)
+  }
+  return rangeValues(start, last, stepText === undefined ? 1 : cronFieldStep(stepText, spec))
+}
+
 const cronFieldValues = (raw: string, spec: CronFieldSpec): number[] => {
   const matched = new Set<number>()
   for (const element of raw.split(',')) {
     if (element.length === 0) {
       throw new ScheduleInputError('invalid_rule', `cron.expression ${spec.name} field must not contain an empty list element.`)
     }
-    if (element === '*') {
-      for (let value = spec.min; value <= spec.max; value += 1) matched.add(value)
-      continue
-    }
-    if (element.startsWith('*')) {
-      const stepped = /^\*\/(?<step>\d+)$/.exec(element)
-      const groups = stepped?.groups
-      if (groups === undefined) throw invalidCronField(spec, element)
-      const stepText = groups['step']
-      if (stepText === undefined) throw invalidCronField(spec, element)
-      const step = cronFieldStep(stepText, spec)
-      for (let value = spec.min; value <= spec.max; value += step) matched.add(value)
-      continue
-    }
-    const parsed = /^(?<start>\d+)(?:-(?<end>\d+))?(?:\/(?<step>\d+))?$/.exec(element)
-    const groups = parsed?.groups
-    if (groups === undefined) throw invalidCronField(spec, element)
-    const startText = groups['start']
-    if (startText === undefined) throw invalidCronField(spec, element)
-    const start = cronFieldValue(startText, spec)
-    const end = groups['end']
-    const stepText = groups['step']
-    if (end === undefined) {
-      if (stepText !== undefined) throw invalidCronField(spec, element)
-      matched.add(start)
-      continue
-    }
-    const last = cronFieldValue(end, spec)
-    if (start > last) {
-      throw new ScheduleInputError('invalid_rule', `cron.expression ${spec.name} field range ${start}-${last} is inverted.`)
-    }
-    const step = stepText === undefined ? 1 : cronFieldStep(stepText, spec)
-    for (let value = start; value <= last; value += step) matched.add(value)
+    const values = element === '*' || element.startsWith('*') ? starCronElement(element, spec) : rangeCronElement(element, spec)
+    for (const value of values) matched.add(value)
   }
   const values = new Set<number>()
   for (const value of matched) {

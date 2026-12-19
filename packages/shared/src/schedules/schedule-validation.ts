@@ -1,188 +1,33 @@
+/**
+ * Module: schedules/schedule-validation
+ * Responsibility: schedule input errors, title/time-zone/rule validation and calendar error translation.
+ * Boundary: pure validation over shared schedule inputs; calendar parsing is delegated to schedule-calendar.
+ */
 import { Temporal } from '@js-temporal/polyfill'
 import { LOCAL_CLOCK_PATTERN, MAX_TITLE_LENGTH } from './schedule-constants.js'
 import type { LocalAtInput } from './schedule.js'
+import {
+  MAX_FOUR_DIGIT_YEAR_MS,
+  MIN_FOUR_DIGIT_YEAR_MS,
+  formatFourDigitYearInstant,
+  formatScheduleLocalDateTime,
+  inFourDigitYearRange,
+  parseLocalCalendar,
+  parseOffsetInstant,
+  parseScheduleTimeZone,
+  resolveLocalInstant,
+  type LocalCalendarRejection,
+  type LocalCalendarTime,
+  type TimeZoneRejection,
+} from './schedule-calendar.js'
 export { MAX_TITLE_LENGTH, MIN_EVERY_INTERVAL_SECONDS } from './schedule-constants.js'
-
-export const MIN_FOUR_DIGIT_YEAR_MS = Date.parse('0001-01-01T00:00:00.000Z')
-
-export const MAX_FOUR_DIGIT_YEAR_MS = Date.parse('9999-12-31T23:59:59.999Z')
-
-/** Fill a local date-time control without reinterpreting UTC clock fields in another zone. */
-export const formatScheduleLocalDateTime = (instant: string, timeZone: string): string =>
-  Temporal.Instant.from(instant).toZonedDateTimeISO(timeZone).toPlainDateTime().toString({ smallestUnit: 'millisecond' })
-
-const UTC_INSTANT = /^(?!0000)\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d\.\d{3}Z$/
-
-const OFFSET_INSTANT = new RegExp(
-  String.raw`^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})` +
-    String.raw`T(?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2})` +
-    String.raw`(?:\.(?<fraction>\d{1,3}))?(?<zone>Z|(?<sign>[+-])` +
-    String.raw`(?<offsetHour>\d{2}):(?<offsetMinute>\d{2}))$`,
-)
-
-const LOCAL_DATE = /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})$/
-
-const LOCAL_TIME = /^(?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2})(?:\.(?<fraction>\d{1,3}))?$/
-
-const IANA_TIME_ZONE = /^[A-Za-z][A-Za-z0-9_+.-]*(?:\/[A-Za-z0-9_+.-]+)+$/
-
-interface LocalCalendarTime {
-  readonly year: number
-  readonly month: number
-  readonly day: number
-  readonly hour: number
-  readonly minute: number
-  readonly second: number
-  readonly millisecond: number
-}
-
-type InstantRejection = 'not_rfc3339' | 'out_of_range' | 'not_a_calendar_date' | 'invalid_numeric_offset'
-
-type LocalCalendarRejection = 'malformed' | 'out_of_range' | 'not_a_calendar_date'
-
-type TimeZoneRejection = 'blank' | 'padded' | 'not_area_location' | 'unsupported' | 'not_canonical_shape'
-
-type InstantResult =
-  | {
-      readonly kind: 'accepted'
-      readonly epoch: number
-    }
-  | {
-      readonly kind: 'rejected'
-      readonly reason: InstantRejection
-    }
-
-type LocalCalendarResult =
-  | {
-      readonly kind: 'accepted'
-      readonly time: LocalCalendarTime
-    }
-  | {
-      readonly kind: 'rejected'
-      readonly reason: LocalCalendarRejection
-    }
-
-type TimeZoneResult =
-  | {
-      readonly kind: 'accepted'
-      readonly timeZone: string
-    }
-  | {
-      readonly kind: 'rejected'
-      readonly reason: TimeZoneRejection
-      readonly cause?: unknown
-    }
-
-export const rejected = <Reason extends string>(
-  reason: Reason,
-): {
-  kind: 'rejected'
-  reason: Reason
-} => {
-  return Object.freeze({ kind: 'rejected', reason } as const)
-}
-
-const groupNumber = (groups: Record<string, string | undefined>, name: string): number => {
-  const value = groups[name]
-  if (value === undefined) throw new TypeError(`missing required regex group ${name}`)
-  return Number(value)
-}
-
-const fractionalMilliseconds = (value: string | undefined): number => {
-  return value === undefined ? 0 : Number(value.padEnd(3, '0'))
-}
-
-export const inFourDigitYearRange = (epoch: number): boolean => {
-  return Number.isSafeInteger(epoch) && epoch >= MIN_FOUR_DIGIT_YEAR_MS && epoch <= MAX_FOUR_DIGIT_YEAR_MS
-}
-
-const plainDateTime = (time: LocalCalendarTime): Temporal.PlainDateTime | undefined => {
-  try {
-    return Temporal.PlainDateTime.from(time, { overflow: 'reject' })
-  } catch (error: unknown) {
-    if (error instanceof RangeError) return undefined
-    throw error
-  }
-}
-
-const calendarFields = (dateGroups: Record<string, string | undefined>, timeGroups: Record<string, string | undefined>): LocalCalendarTime => ({
-  year: groupNumber(dateGroups, 'year'),
-  month: groupNumber(dateGroups, 'month'),
-  day: groupNumber(dateGroups, 'day'),
-  hour: groupNumber(timeGroups, 'hour'),
-  minute: groupNumber(timeGroups, 'minute'),
-  second: groupNumber(timeGroups, 'second'),
-  millisecond: fractionalMilliseconds(timeGroups['fraction']),
-})
-
-const parseLocalCalendar = (date: string, time: string): LocalCalendarResult => {
-  const dateMatch = LOCAL_DATE.exec(date)
-  const timeMatch = LOCAL_TIME.exec(time)
-  const dateGroups = dateMatch?.groups
-  const timeGroups = timeMatch?.groups
-  if (dateGroups === undefined || timeGroups === undefined) return rejected('malformed')
-  const parts = calendarFields(dateGroups, timeGroups)
-  if (parts.year === 0 || parts.hour > 23 || parts.minute > 59 || parts.second > 59) {
-    return rejected('out_of_range')
-  }
-  if (plainDateTime(parts) === undefined) return rejected('not_a_calendar_date')
-  return Object.freeze({ kind: 'accepted', time: parts })
-}
-
-const parseOffsetInstant = (value: string): InstantResult => {
-  const groups = OFFSET_INSTANT.exec(value)?.groups
-  if (groups === undefined) return rejected('not_rfc3339')
-  const parts = calendarFields(groups, groups)
-  if (parts.year === 0 || parts.hour > 23 || parts.minute > 59 || parts.second > 59) {
-    return rejected('out_of_range')
-  }
-  const local = plainDateTime(parts)
-  if (local === undefined) return rejected('not_a_calendar_date')
-  const localEpoch = local.toZonedDateTime('UTC').epochMilliseconds
-  if (groups['zone'] === 'Z') return Object.freeze({ kind: 'accepted', epoch: localEpoch })
-  const offsetHour = groupNumber(groups, 'offsetHour')
-  const offsetMinute = groupNumber(groups, 'offsetMinute')
-  if (offsetHour > 23 || offsetMinute > 59 || (groups['sign'] === '-' && offsetHour === 0 && offsetMinute === 0)) {
-    return rejected('invalid_numeric_offset')
-  }
-  const direction = groups['sign'] === '+' ? 1 : -1
-  return Object.freeze({
-    kind: 'accepted',
-    epoch: localEpoch - direction * (offsetHour * 60 + offsetMinute) * 60000,
-  })
-}
-
-const formatFourDigitYearInstant = (epoch: number): string | undefined => {
-  if (!inFourDigitYearRange(epoch)) return undefined
-  const instant = new Date(epoch).toISOString()
-  if (!UTC_INSTANT.test(instant)) return undefined
-  return instant
-}
-
-const parseScheduleTimeZone = (value: string): TimeZoneResult => {
-  if (value.length === 0) return rejected('blank')
-  if (value.trim() !== value) return rejected('padded')
-  if (value !== 'UTC' && !IANA_TIME_ZONE.test(value)) return rejected('not_area_location')
-  let canonical: string
-  try {
-    canonical = new Intl.DateTimeFormat('en-US', { timeZone: value }).resolvedOptions().timeZone
-  } catch (error: unknown) {
-    return Object.freeze({ kind: 'rejected', reason: 'unsupported', cause: error } as const)
-  }
-  if (canonical !== 'UTC' && !IANA_TIME_ZONE.test(canonical)) return rejected('not_canonical_shape')
-  return Object.freeze({ kind: 'accepted', timeZone: canonical })
-}
-
-export const resolveLocalInstant = (time: LocalCalendarTime | Temporal.PlainDateTime, timeZone: string): number | undefined => {
-  const local = time instanceof Temporal.PlainDateTime ? time : Temporal.PlainDateTime.from(time, { overflow: 'reject' })
-  const zoned = local.toZonedDateTime(timeZone, { disambiguation: 'earlier' })
-  return zoned.toPlainDateTime().equals(local) ? zoned.epochMilliseconds : undefined
-}
+export { MAX_FOUR_DIGIT_YEAR_MS, MIN_FOUR_DIGIT_YEAR_MS, formatScheduleLocalDateTime, inFourDigitYearRange, resolveLocalInstant }
 
 export const CRON_SEARCH_HORIZON_YEARS = 400
 
 const LOCAL_CLOCK_TIME = new RegExp(LOCAL_CLOCK_PATTERN)
 
+/** Error raised when a persisted schedule log cannot be accepted as a schedule fact. */
 export class ScheduleLogError extends Error {
   readonly code = 'corrupt_schedule_log' as const
   constructor(message: string) {
@@ -191,6 +36,7 @@ export class ScheduleLogError extends Error {
   }
 }
 
+/** Typed validation failure for user-supplied schedule selectors and fields. */
 export class ScheduleInputError extends Error {
   readonly code: 'invalid_prompt' | 'invalid_selector' | 'invalid_rule' | 'invalid_time_zone' | 'not_future' | 'time_out_of_range' | 'frequency_too_high' | 'subagent_session'
   constructor(code: ScheduleInputError['code'], message: string, options?: ErrorOptions) {
@@ -200,10 +46,12 @@ export class ScheduleInputError extends Error {
   }
 }
 
+/** Return whether an unknown value is a non-null, non-array record. */
 export const isRecord = (value: unknown): value is Record<string, unknown> => {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/** Return whether a record contains every required key and no additional keys. */
 export const hasExactKeys = (value: Record<string, unknown>, expected: readonly string[]): boolean => {
   const allowed = new Set(expected)
   return expected.every((key) => key in value) && Object.keys(value).every((key) => allowed.has(key))
@@ -211,6 +59,7 @@ export const hasExactKeys = (value: Record<string, unknown>, expected: readonly 
 
 export const REQUIRED_TITLE_MESSAGE = 'title is required and must be non-empty after trimming.'
 
+/** Validate and normalize a non-empty, bounded schedule title. */
 export const scheduleTitle = (title: string): string => {
   if (typeof title !== 'string' || title.trim().length === 0) {
     throw new ScheduleInputError('invalid_prompt', REQUIRED_TITLE_MESSAGE)
@@ -239,12 +88,14 @@ const timeZoneError = (reason: TimeZoneRejection, cause?: unknown): ScheduleInpu
   }
 }
 
+/** Validate and canonicalize a schedule time zone. */
 export const canonicalizeTimeZone = (value: string): string => {
   const resolved = parseScheduleTimeZone(value)
   if (resolved.kind === 'rejected') throw timeZoneError(resolved.reason, resolved.cause)
   return resolved.timeZone
 }
 
+/** Validate a local schedule date-time input and return its calendar fields. */
 export const parseLocalAt = (value: LocalAtInput): LocalCalendarTime => {
   const parsed = parseLocalCalendar(value.date, value.time)
   if (parsed.kind === 'rejected') {
@@ -268,6 +119,7 @@ const localCalendarDiagnostic = (reason: LocalCalendarRejection): string => {
   }
 }
 
+/** Resolve a parsed local time in the given zone, rejecting nonexistent local times. */
 export const resolveLocalAt = (parts: LocalCalendarTime, timeZone: string): number => {
   const target = resolveLocalInstant(parts, timeZone)
   if (target === undefined) {
@@ -276,6 +128,7 @@ export const resolveLocalAt = (parts: LocalCalendarTime, timeZone: string): numb
   return target
 }
 
+/** Format a future epoch as RFC 3339 while enforcing the four-digit-year and now constraints. */
 export const futureInstant = (epoch: number, now: number): string => {
   const instant = formatFourDigitYearInstant(epoch)
   if (!Number.isSafeInteger(now) || instant === undefined) {
@@ -287,6 +140,7 @@ export const futureInstant = (epoch: number, now: number): string => {
   return instant
 }
 
+/** Parse an explicit-offset RFC 3339 instant into epoch milliseconds. */
 export const parseAtOffsetInstant = (value: string): number => {
   const parsed = parseOffsetInstant(value)
   if (parsed.kind === 'accepted') return parsed.epoch
@@ -312,14 +166,17 @@ const localClockTime = (value: string, selector: string): Temporal.PlainTime => 
   return Temporal.PlainTime.from(value)
 }
 
+/** Validate a daily schedule local clock time. */
 export const dailyTime = (value: string): Temporal.PlainTime => {
   return localClockTime(value, 'daily')
 }
 
+/** Validate a weekly schedule local clock time. */
 export const weeklyTime = (value: string): Temporal.PlainTime => {
   return localClockTime(value, 'weekly')
 }
 
+/** Validate, deduplicate and sort ISO weekday numbers. */
 export const normalizeWeekdays = (weekdays: unknown): number[] => {
   if (!Array.isArray(weekdays) || weekdays.length === 0) {
     throw new ScheduleInputError('invalid_rule', 'weekly.weekdays must be a non-empty array of ISO weekday numbers.')

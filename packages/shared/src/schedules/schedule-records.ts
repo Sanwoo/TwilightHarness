@@ -43,8 +43,7 @@ export type ScheduleTimingIntent = { timing: ScheduleTiming } | { current: Sched
 export const resolveScheduleTiming = (intent: ScheduleTimingIntent, now: number): { timing: TimingFields; retained: boolean } => {
   if ('timing' in intent) return { timing: calculateTiming(intent.timing, now), retained: false }
   if (intent.change && !sameScheduleTiming(intent.current, intent.change)) return { timing: calculateTiming(intent.change, now), retained: false }
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Only timing fields belong in this result.
-  const { id, title, prompt, ...timing } = intent.current
+  const { id: _id, title: _title, prompt: _prompt, ...timing } = intent.current
   return { timing, retained: true }
 }
 
