@@ -23,15 +23,15 @@ export const cleanupJsonPartials = (directory: string, name?: string): void => {
   }
 }
 
-/** Replace a private JSON file atomically, flushing both contents and the directory entry. */
-export const writeJsonFile = (path: string, value: unknown): void => {
+/** Replace a private JSON file atomically with already-serialized contents, flushing file and directory. */
+export const writeJsonText = (path: string, text: string): void => {
   const directory = dirname(path)
   mkdirSync(directory, { recursive: true, mode: 0o700 })
   const temporary = `${path}.${randomUUID()}.partial`
   try {
     const fd = openSync(temporary, 'wx', 0o600)
     try {
-      writeFileSync(fd, JSON.stringify(value), 'utf8')
+      writeFileSync(fd, text, 'utf8')
       fsyncSync(fd)
     } finally {
       closeSync(fd)
@@ -42,4 +42,9 @@ export const writeJsonFile = (path: string, value: unknown): void => {
     throw error
   }
   syncDirectory(directory)
+}
+
+/** Replace a private JSON file atomically, flushing both contents and the directory entry. */
+export const writeJsonFile = (path: string, value: unknown): void => {
+  writeJsonText(path, JSON.stringify(value))
 }

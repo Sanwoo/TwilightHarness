@@ -1,7 +1,7 @@
 /**
  * Module: sessions/conversation-history-cursor
  * Responsibility: sign, verify and bind opaque history cursors and immutable entry-prefix fingerprints.
- * Boundary: pure HMAC/hash framing over cursor payloads and entry arrays; no cache or resource access.
+ * Boundary: HMAC/hash framing over cursor payloads and entry arrays; module-level prefix WeakMap is invalidated when entries are reordered or replaced.
  */
 import { createHmac } from 'node:crypto'
 import type { TaskState } from '@workspace/shared/tasks'
@@ -35,9 +35,26 @@ export const decodeHistoryCursor = (secret: Buffer, token: string, binding: stri
   return value
 }
 
+const prefixCache = new WeakMap<Entry[], Map<number, string>>()
+
+/** Drop cached prefix hashes after entries are reordered or replaced in place. */
+export const invalidateHistoryPrefix = (entries: Entry[]): void => {
+  prefixCache.delete(entries)
+}
+
 /** Fingerprint the immutable entry prefix so later appends cannot move existing seats. */
-export const historyPrefix = (entries: Entry[], position: number): string =>
-  hash(entries.slice(0, position).map((entry) => [entry.message.taskId, entry.version, entry.attempt, entry.message.id, entry.hash, entry.source]))
+export const historyPrefix = (entries: Entry[], position: number): string => {
+  let cache = prefixCache.get(entries)
+  if (cache === undefined) {
+    cache = new Map()
+    prefixCache.set(entries, cache)
+  }
+  const cached = cache.get(position)
+  if (cached !== undefined) return cached
+  const prefix = hash(entries.slice(0, position).map((entry) => [entry.message.taskId, entry.version, entry.attempt, entry.message.id, entry.hash, entry.source]))
+  cache.set(position, prefix)
+  return prefix
+}
 
 /** Build a signed positional page cursor for either chronological direction. */
 export const historyPositionToken = (secret: Buffer, binding: string, tasks: TaskState[], entries: Entry[], position: number, direction: 'older' | 'newer'): string =>

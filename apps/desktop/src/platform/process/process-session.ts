@@ -5,9 +5,8 @@
  */
 import type { ChildProcess } from 'node:child_process'
 import { ProcessResultSchema, type ProcessLaunch, type ProcessOutput, type ProcessResult } from '@workspace/shared/capabilities'
-import { parseDto, snapshotJsonValue } from '@workspace/shared/common'
+import { matchesSchema, parseDto, snapshotJsonValue } from '@workspace/shared/common'
 import { rm } from 'node:fs/promises'
-import { Value } from 'typebox/value'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
 import type { ConfinedProcess } from '../sandbox/sandbox.ts'
 import { classifyProcess } from './process-classify.ts'
@@ -124,7 +123,7 @@ const revokeProcessTools = async (session: ProcessSession): Promise<void> => {
 }
 
 const handleProcessMessage = (session: ProcessSession, message: unknown): void => {
-  if (!Value.Check(ProcessEventSchema, message)) {
+  if (!matchesSchema(ProcessEventSchema, message)) {
     session.failure = { code: 'PROCESS_PROTOCOL_INVALID', message: 'Supervisor returned an invalid frame' }
     abortProcessSession(session)
     return

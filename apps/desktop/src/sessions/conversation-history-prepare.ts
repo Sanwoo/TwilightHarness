@@ -8,6 +8,7 @@ import { type TaskState } from '@workspace/shared/tasks'
 import { childHistoryInput, resolveSubagent } from '../execution/agent/subagent-access.ts'
 import { emptyIndex, hash, type Index, observeEvent, sameRef, type Resources, taskPrefix, type TaskPrefix } from './conversation-history-index.ts'
 import { createHistoryRead, filesAuthorized, type HistoryHead, type HistoryRead, projectOutline } from './conversation-history-model.ts'
+import { invalidateHistoryPrefix } from './conversation-history-cursor.ts'
 import type { ConversationHistoryState } from './conversation-history-state.ts'
 import { readConversationTask } from './history-pin.ts'
 
@@ -147,6 +148,7 @@ const resumeHistoryIndex = (resources: Resources, index: Index, tasks: TaskState
     index.task = changed
     Object.assign(index, position)
     const retained = new Set(tasks.slice(0, changed + 1).map((task) => task.taskId))
+    invalidateHistoryPrefix(index.entries)
     index.entries = index.entries.filter(
       (entry) => entry.message.taskId !== undefined && retained.has(entry.message.taskId) && !(entry.message.taskId === tasks[changed]!.taskId && entry.message.id.startsWith('draft-')),
     )

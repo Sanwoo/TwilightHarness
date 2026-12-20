@@ -45,7 +45,8 @@ export interface TrustedConfirmation {
   confirm: (request: TrustedConfirmationRequest, options?: { signal?: AbortSignal }) => Promise<boolean>
 }
 
-const unsafeConfirmationCode = (code: number): boolean =>
+/** Whether a Unicode code point is a control, bidi or line-separator character that must not pass through plain text. */
+export const unsafeControlCode = (code: number): boolean =>
   code < 0x20 ||
   (code >= 0x7f && code <= 0x9f) ||
   code === 0x061c ||
@@ -60,7 +61,7 @@ const escapeUnsafeUnicode = (value: string, allowNewline = false): string =>
   [...value]
     .map((char): string => {
       const code = char.codePointAt(0)!
-      return code === 0x0a && allowNewline ? char : unsafeConfirmationCode(code) ? `\\u${code.toString(16).padStart(4, '0')}` : char
+      return code === 0x0a && allowNewline ? char : unsafeControlCode(code) ? `\\u${code.toString(16).padStart(4, '0')}` : char
     })
     .join('')
 

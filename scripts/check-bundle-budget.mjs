@@ -12,14 +12,17 @@ export const measureBundle = (distDir) => {
   const manifestPath = join(distDir, '.vite/manifest.json')
   if (!existsSync(manifestPath)) throw new Error(`Missing Vite manifest: ${manifestPath}`)
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  const names = new Set()
+  for (const entry of Object.values(manifest)) {
+    if (entry.file && /\.(?:js|css)$/u.test(entry.file)) names.add(entry.file)
+    for (const file of entry.css ?? []) if (/\.css$/u.test(file)) names.add(file)
+  }
   const files = new Map()
-  for (const [key, entry] of Object.entries(manifest)) {
-    const file = entry.file
-    if (!file || !/\.(?:js|css)$/u.test(file) || files.has(file)) continue
+  for (const file of names) {
     const path = join(distDir, file)
     if (!existsSync(path)) continue
     const raw = readFileSync(path)
-    files.set(file, { key, rawBytes: raw.length, gzipBytes: gzipSync(raw, { level: 9 }).length })
+    files.set(file, { key: file, rawBytes: raw.length, gzipBytes: gzipSync(raw, { level: 9 }).length })
   }
   const assets = [...files.entries()].map(([file, metadata]) => ({ file, ...metadata })).sort((left, right) => right.gzipBytes - left.gzipBytes)
   const totalGzipKb = assets.reduce((sum, asset) => sum + asset.gzipBytes, 0) / 1024
@@ -52,7 +55,9 @@ const main = () => {
   const output = join(repoRoot, 'apps/renderer/coverage/bundle-report.json')
   mkdirSync(dirname(output), { recursive: true })
   writeFileSync(output, `${JSON.stringify(report, null, 2)}\n`)
-  console.log(`Bundle report: ${report.files} JS/CSS assets, total ${report.totalGzipKb} KiB gzip, largest ${report.largestChunk?.file ?? 'n/a'} ${report.largestChunk?.gzipKb ?? 0} KiB, markdown vendor ${report.markdownVendorGzipKb} KiB`)
+  console.log(
+    `Bundle report: ${report.files} JS/CSS assets, total ${report.totalGzipKb} KiB gzip, largest ${report.largestChunk?.file ?? 'n/a'} ${report.largestChunk?.gzipKb ?? 0} KiB, markdown vendor ${report.markdownVendorGzipKb} KiB`,
+  )
   if (!result.passed) {
     console.error('Bundle budget failed:')
     for (const violation of result.violations) console.error(`- ${violation}`)

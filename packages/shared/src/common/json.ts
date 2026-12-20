@@ -8,43 +8,84 @@ export const JsonValueSchema = Type.Unsafe<JsonValue>(
   ),
 )
 
+const encodeJsonString = (value: string): string => {
+  if (value.length === 0) return '""'
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index)
+    if (code < 0x20 || code === 0x22 || code === 0x5c || (code >= 0xd800 && code <= 0xdfff)) return JSON.stringify(value)
+  }
+  return `"${value}"`
+}
+
 /** Encode approved business fields deterministically; object key order is never a wire hash dependency. */
 export const canonicalJson = (value: unknown): string => {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null'
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
-  const record = value as Record<string, unknown>
-  return `{${Object.keys(record)
-    .sort()
-    .map((key: string): string => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
-    .join(',')}}`
+  if (typeof value === 'string') return encodeJsonString(value)
+  if (value === null) return 'null'
+  const kind = typeof value
+  if (kind === 'number') return Number.isFinite(value) ? String(value) : 'null'
+  if (kind === 'boolean') return value ? 'true' : 'false'
+  if (kind === 'object') {
+    if (Array.isArray(value)) {
+      let text = '['
+      for (let index = 0; index < value.length; index++) {
+        if (index > 0) text += ','
+        text += canonicalJson(value[index])
+      }
+      return `${text}]`
+    }
+    const record = value as Record<string, unknown>
+    const keys = Object.keys(record)
+    if (keys.length > 1) keys.sort()
+    let text = '{'
+    for (let index = 0; index < keys.length; index++) {
+      if (index > 0) text += ','
+      const key = keys[index]!
+      text += `${encodeJsonString(key)}:${canonicalJson(record[key])}`
+    }
+    return `${text}}`
+  }
+  return JSON.stringify(value) ?? 'null'
 }
 
 const assertPlainJsonObject = (item: object): void => {
   if (!Array.isArray(item) && Object.getPrototypeOf(item) !== Object.prototype && Object.getPrototypeOf(item) !== null) throw new Error('Tool value must be plain JSON')
 }
 
-const assertJsonProperties = (item: object, descriptors: PropertyDescriptorMap): void => {
-  if (Reflect.ownKeys(item).some((key) => typeof key !== 'string' || (!(Array.isArray(item) && key === 'length') && (!descriptors[key]?.enumerable || !('value' in descriptors[key]!)))))
-    throw new Error('Tool value contains non-JSON properties')
+const snapshotProperty = (item: object, key: PropertyKey): PropertyDescriptor => {
+  if (typeof key !== 'string') throw new Error('Tool value contains non-JSON properties')
+  const descriptor = Object.getOwnPropertyDescriptor(item, key)
+  if (descriptor === undefined || !descriptor.enumerable || !('value' in descriptor)) throw new Error('Tool value contains non-JSON properties')
+  return descriptor
 }
 
-const assertJsonArrayKeys = (item: unknown[]): void => {
-  if (Array.isArray(item) && (Object.keys(item).length !== item.length || Object.keys(item).some((key) => !/^(0|[1-9][0-9]*)$/.test(key) || Number(key) >= item.length)))
-    throw new Error('Tool value contains a sparse or decorated array')
+const snapshotArray = (item: unknown[], seen: Set<object>): JsonValue => {
+  for (const key of Reflect.ownKeys(item)) if (key !== 'length') snapshotProperty(item, key)
+  const keys = Object.keys(item)
+  if (keys.length !== item.length || keys.some((key) => !/^(0|[1-9][0-9]*)$/.test(key) || Number(key) >= item.length)) throw new Error('Tool value contains a sparse or decorated array')
+  const result = new Array<JsonValue>(item.length)
+  for (let index = 0; index < item.length; index++) result[index] = visitSnapshotValue(item[index], seen)
+  return result
+}
+
+const snapshotRecord = (item: Record<string, unknown>, seen: Set<object>): JsonValue => {
+  const result: Record<string, JsonValue> = {}
+  for (const key of Reflect.ownKeys(item)) {
+    const descriptor = snapshotProperty(item, key)
+    Object.defineProperty(result, key as string, { value: visitSnapshotValue(descriptor.value, seen), enumerable: true, writable: true, configurable: true })
+  }
+  return result
 }
 
 const visitSnapshotValue = (item: unknown, seen: Set<object>): JsonValue => {
   if (item === null || typeof item === 'string' || typeof item === 'boolean') return item
-  if (typeof item === 'number' && Number.isFinite(item) && !Object.is(item, -0)) return item
+  if (typeof item === 'number') {
+    if (Number.isFinite(item) && !Object.is(item, -0)) return item
+    throw new Error('Tool value must be lossless JSON')
+  }
   if (typeof item !== 'object' || !item || seen.has(item)) throw new Error('Tool value must be lossless JSON')
   assertPlainJsonObject(item)
   seen.add(item)
-  const descriptors = Object.getOwnPropertyDescriptors(item)
-  assertJsonProperties(item, descriptors)
-  if (Array.isArray(item)) assertJsonArrayKeys(item)
-  const result = Array.isArray(item)
-    ? item.map((entry) => visitSnapshotValue(entry, seen))
-    : Object.fromEntries(Object.entries(descriptors).map(([key, descriptor]) => [key, visitSnapshotValue(descriptor.value, seen)]))
+  const result = Array.isArray(item) ? snapshotArray(item, seen) : snapshotRecord(item as Record<string, unknown>, seen)
   seen.delete(item)
   Object.freeze(result)
   return result

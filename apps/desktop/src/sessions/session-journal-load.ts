@@ -32,6 +32,8 @@ interface LoadState {
   offset: number
   pending: Buffer
   recovered: SessionEvent[]
+  events: SessionEvent[]
+  eventBytes: number
   visitor?: ((key: string, value: unknown) => void) | undefined
   until?: { key: string; revision: number } | undefined
   observe?: ((event: SessionEvent) => void) | undefined
@@ -57,6 +59,8 @@ const applyJournalLine = (state: LoadState, line: string, salvage = false): void
   if (event.seq >= (state.session.header.seedEventCount ?? 0) || event.key.startsWith('input:'))
     state.entries.set(event.key, { session: relative(state.root, dirname(state.session.path)), key: event.key, metadata: event.metadata })
   if (salvage) state.recovered.push(event)
+  state.events.push(event)
+  state.eventBytes += Buffer.byteLength(line)
   if (state.until?.key === event.key && state.until.revision === event.revision) state.stopped = true
 }
 
@@ -131,7 +135,10 @@ const finalizeSessionLoad = (ctx: SessionLoadContext, session: Session, state: L
   session.values = state.values
   session.sizes = entitySizeMap(state.values)
   session.valueBytes = entityValueBytes(state.values, session.sizes)
-  ctx.touch(session, session.valueBytes)
+  session.events = state.events
+  session.eventsFingerprint = session.fingerprint
+  session.eventsBytes = state.eventBytes
+  ctx.touch(session, session.valueBytes + state.eventBytes)
 }
 
 /** Replay a session log into an in-memory snapshot or a pinned revision, reusing clean cached values. */
@@ -157,6 +164,8 @@ export const loadSession = (
     offset: 0,
     pending: Buffer.alloc(0),
     recovered: [],
+    events: [],
+    eventBytes: 0,
     visitor,
     until,
     observe,

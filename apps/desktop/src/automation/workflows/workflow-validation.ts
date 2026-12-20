@@ -1,6 +1,6 @@
 import { Script } from 'node:vm'
+import { type JsonValue, matchesSchema } from '@workspace/shared/common'
 import { Value } from 'typebox/value'
-import type { JsonValue } from '@workspace/shared/common'
 import { type WorkflowErrorCode, type WorkflowInput, WorkflowError, WorkflowMetaSchema } from '@workspace/shared/capabilities'
 
 const schemaKeys = ['label', 'phase', 'schema', 'provider', 'model']
@@ -89,7 +89,7 @@ const validateWorkflowSchema = (schema: JsonValue, opts: WorkflowAgentOptions, f
 }
 
 export const validateWorkflow = (input: WorkflowInput): void => {
-  if (!Value.Check(WorkflowMetaSchema, input.meta))
+  if (!matchesSchema(WorkflowMetaSchema, input.meta))
     throw new WorkflowError('META_INVALID', [...Value.Errors(WorkflowMetaSchema, input.meta)].map((error) => `${error.instancePath}: ${error.message}`).join('; '))
   try {
     new Script(`(async () => {\n${input.script}\n})()`)

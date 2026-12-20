@@ -1,15 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import {
-  createAssistantMessageEventStream,
-  type AssistantMessage,
-  type AssistantMessageEventStream,
-  type JsonObject,
-  type ToolCall,
-  type TranscriptContext,
-  type SimpleStreamOptions,
-  type Model,
-  type Api,
-} from '@earendil-works/pi-ai'
+import { createAssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
+import type { AssistantMessage, AssistantMessageEventStream, JsonObject, ToolCall, TranscriptContext, SimpleStreamOptions, Model, Api } from '@earendil-works/pi-ai'
 
 import type { ModelRoute } from '@workspace/shared/capabilities'
 import type { StreamFn } from '@earendil-works/pi-agent-core'

@@ -22,6 +22,7 @@ interface ScanContext {
   steering: Map<string, string>
   receiptInputs: Map<string, string>
   bytes: number
+  turns: Map<string, NonNullable<TaskConversationView['turns']>[number]>
 }
 
 /** Account every blob before reading it, preserving the checkpoint when the per-call budget runs out. */
@@ -32,6 +33,41 @@ const readScanBlob = (ctx: ScanContext, task: TaskState, ref: BlobRef): string |
   return ctx.resources.readArtifact(task.projectId, ref)
 }
 
+const messagePrefixes = new WeakMap<readonly BlobRef[], { readonly refs: readonly BlobRef[]; readonly prefix: number[] }>()
+interface LogLocator {
+  readonly blob: number
+  readonly offset: number
+  readonly endBlob: number
+}
+const locateLogBlob = (messages: readonly BlobRef[], start: number, end: number): LogLocator | undefined => {
+  const cached = messagePrefixes.get(messages)
+  let prefix: number[]
+  if (cached !== undefined && cached.refs.length === messages.length && cached.refs.every((ref, index) => ref === messages[index])) prefix = cached.prefix
+  else {
+    prefix = new Array<number>(messages.length + 1)
+    prefix[0] = 0
+    for (let index = 0; index < messages.length; index++) prefix[index + 1] = prefix[index]! + messages[index]!.bytes
+    messagePrefixes.set(messages, { refs: [...messages], prefix })
+  }
+  if (messages.length === 0 || prefix[messages.length]! < end || start > end) return undefined
+  let low = 0
+  let high = messages.length - 1
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (prefix[middle + 1]! >= end) high = middle
+    else low = middle + 1
+  }
+  const endBlob = low
+  low = 0
+  high = endBlob
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (prefix[middle + 1]! > start) high = middle
+    else low = middle + 1
+  }
+  return { blob: low, offset: prefix[low]!, endBlob }
+}
+
 /** Add a unique message identity and its original source locator, with a short user-only outline preview. */
 const addIndexEntry = (ctx: ScanContext, task: TaskState, message: Message, source: Source, committedBoundary?: number): void => {
   const key = `${task.taskId}/${message.id}`
@@ -40,18 +76,12 @@ const addIndexEntry = (ctx: ScanContext, task: TaskState, message: Message, sour
     if (committedBoundary !== undefined) old.message.forkAtSeq = committedBoundary
     return
   }
-  const turn = ctx.view.turns!.find((row): boolean => row.taskId === task.taskId)!
+  const turn = ctx.turns.get(task.taskId) ?? ctx.view.turns!.find((row): boolean => row.taskId === task.taskId)!
+  ctx.turns.set(task.taskId, turn)
   const { text, ...metadata } = message
-  let bytes = 0
-  const ref =
-    source.kind === 'blob'
-      ? source.ref
-      : source.kind === 'log'
-        ? task.messages.find((ref) => {
-            bytes += ref.bytes
-            return bytes >= source.end
-          })
-        : undefined
+  const located = source.kind === 'log' ? locateLogBlob(task.messages, source.start, source.end) : undefined
+  const locator = located === undefined ? undefined : { blob: located.blob, offset: located.offset }
+  const ref = located !== undefined ? task.messages[located.endBlob] : source.kind === 'blob' ? source.ref : undefined
   const forkAtSeq = committedBoundary ?? (message.role === 'assistant' && ref ? ctx.index.boundaries.get(ref.id) : undefined)
   const entry: Entry = {
     version: task.version,
@@ -60,6 +90,7 @@ const addIndexEntry = (ctx: ScanContext, task: TaskState, message: Message, sour
     source,
     hash: hash(text),
     bytes: Buffer.byteLength(text),
+    ...(locator === undefined ? {} : { locator }),
     ...(message.role === 'user' ? { preview: text.replace(/\s+/g, ' ').slice(0, 120) } : {}),
   }
   ctx.index.entries.push(entry)
@@ -152,16 +183,19 @@ const applyLogLine = (ctx: ScanContext, task: TaskState, line: string, end: numb
 }
 
 const scanPendingLines = (ctx: ScanContext, task: TaskState): void => {
-  let newline = ctx.index.pending.indexOf('\n')
+  let cursor = 0
+  let newline = ctx.index.pending.indexOf('\n', cursor)
   while (newline >= 0) {
-    const line = ctx.index.pending.slice(0, newline)
-    const end = ctx.index.pendingStart + Buffer.byteLength(line)
-    if (Buffer.byteLength(line) > recordBytes) throw new Error('History record exceeds limit')
+    const line = ctx.index.pending.slice(cursor, newline)
+    const lineBytes = Buffer.byteLength(line)
+    if (lineBytes > recordBytes) throw new Error('History record exceeds limit')
+    const end = ctx.index.pendingStart + lineBytes
     applyLogLine(ctx, task, line, end)
-    ctx.index.pending = ctx.index.pending.slice(newline + 1)
     ctx.index.pendingStart = end + 1
-    newline = ctx.index.pending.indexOf('\n')
+    cursor = newline + 1
+    newline = ctx.index.pending.indexOf('\n', cursor)
   }
+  ctx.index.pending = ctx.index.pending.slice(cursor)
   if (Buffer.byteLength(ctx.index.pending) > recordBytes) throw new Error('History record exceeds limit')
 }
 
@@ -181,7 +215,8 @@ const scanTaskDraft = (ctx: ScanContext, task: TaskState): boolean => {
   if (!task.agent?.draft) return true
   const text = readScanBlob(ctx, task, task.agent.draft)
   if (text === null) return false
-  if (!ctx.index.entries.some((entry): boolean => entry.message.taskId === task.taskId && entry.message.role === 'assistant' && entry.hash === hash(text)))
+  const digest = hash(text)
+  if (!ctx.index.entries.some((entry): boolean => entry.message.taskId === task.taskId && entry.message.role === 'assistant' && entry.hash === digest))
     addIndexEntry(ctx, task, { id: `draft-${task.taskId}`, role: 'assistant', text, at: 0 }, { kind: 'blob', ref: task.agent.draft })
   return true
 }
@@ -203,10 +238,10 @@ const scanTask = (ctx: ScanContext, task: TaskState): boolean => {
   return true
 }
 
-const orderChildEntries = (index: Index): void => {
+const orderChildEntries = (index: Index, sort: boolean): void => {
   // A continuation is admitted only after the prior run settles, so its receipt timestamp orders it between runs.
   const time = (entry: Entry): number => (entry.message.id.startsWith('draft-') ? Number.MAX_SAFE_INTEGER : entry.message.at)
-  index.entries.sort((left, right): number => time(left) - time(right))
+  if (sort) index.entries = [...index.entries].sort((left, right): number => time(left) - time(right))
   index.entries.forEach((entry, order): void => {
     entry.message.order = order
   })
@@ -223,8 +258,11 @@ export const scanHistory = (index: Index, tasks: TaskState[], view: TaskConversa
     steering,
     receiptInputs: new Map([...steering].map(([input, command]) => [command, `command-${input}`])),
     bytes: 0,
+    turns: new Map(),
   }
   while (index.task < tasks.length) if (!scanTask(ctx, tasks[index.task]!)) return
-  if (child) orderChildEntries(index)
+  if (child) {
+    orderChildEntries(index, index.task === tasks.length)
+  }
   index.done = true
 }

@@ -48,7 +48,7 @@ const claimWriter = (session: Session, state: EntityState): void => {
 }
 
 const validateNextValue = <T extends { revision: number }>(input: EntityOptions<T>, previous: T, revision: number, update: (saved: T) => T): T => {
-  const next = input.validate(JSON.parse(JSON.stringify(update(structuredClone(previous)))) as unknown)
+  const next = input.validate(JSON.parse(JSON.stringify(update(previous))) as unknown)
   if (next.revision !== revision + 1) throw new Error('Invalid revision increment')
   return next
 }
@@ -126,13 +126,17 @@ const applyCommitSuccess = <T extends { revision: number }>(
   session.recovered = []
   session.acknowledged = event.seq + 1
   session.fingerprint = fingerprint(session.path)
+  if (session.events !== undefined) {
+    session.events.push(event)
+    session.eventsBytes = (session.eventsBytes ?? 0) + Buffer.byteLength(JSON.stringify(event))
+  }
   delete input.initial
   delete session.seed
   const size = entityRecordBytes(input.key, next)
   session.valueBytes = valueBytes + size - (sizes.get(input.key) ?? 0) + (!sizes.has(input.key) && sizes.size ? 1 : 0)
   sizes.set(input.key, size)
   session.sizes = sizes
-  values.set(input.key, structuredClone(next))
+  values.set(input.key, next)
   session.values = values
   session.index = {
     bytes: statSync(session.path).size,
@@ -141,7 +145,7 @@ const applyCommitSuccess = <T extends { revision: number }>(
     entries: [...session.index.entries.filter((entry) => entry.key !== input.key), { session: relative(ctx.root, dirname(session.path)), key: input.key, metadata: event.metadata }],
   }
   ctx.entriesByKey.set(input.key, session.index.entries.at(-1)!)
-  ctx.touch(session, session.valueBytes)
+  ctx.touch(session, session.valueBytes + (session.eventsBytes ?? 0))
   cacheSessionIndex(session)
   for (const listener of ctx.listeners) {
     try {
@@ -186,6 +190,9 @@ const recoverEntity = async (ctx: SessionJournalContext, session: Session): Prom
   session.values = undefined
   session.sizes = undefined
   session.valueBytes = undefined
+  session.events = undefined
+  session.eventsFingerprint = undefined
+  session.eventsBytes = undefined
   session.torn = undefined
   ctx.load(session)
   if (session.index.seq < acknowledged) throw new StorageRecoveryError('本地日志回退，请恢复已确认的数据。')

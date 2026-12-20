@@ -62,6 +62,7 @@ export const proxyForUrl = (policy: OutboundProxyPolicy, url: URL): string | und
 
 /** One matcher owns routing for Node fetch and undici fetch, including every redirect origin. */
 export const installOutboundProxy = async (policy: OutboundProxyPolicy): Promise<() => Promise<void>> => {
+  if (policy.httpProxy === undefined && policy.httpsProxy === undefined) return async (): Promise<void> => {}
   const { Agent, Pool, ProxyAgent, getGlobalDispatcher, setGlobalDispatcher } = await import('undici')
   const previous = getGlobalDispatcher()
   const agent = new Agent({

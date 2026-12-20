@@ -4,9 +4,8 @@
  * Boundary: runs in main through ProcessHost; all real agent work delegates to the existing Pi child Host.
  */
 import { WorkflowError, WorkflowResultSchema, type ModelSelection, type WorkflowEvent, type WorkflowInput, type WorkflowMember, type WorkflowResult } from '@workspace/shared/capabilities'
-import { parseDto, snapshotJsonValue, type JsonValue } from '@workspace/shared/common'
+import { matchesSchema, parseDto, snapshotJsonValue, type JsonValue } from '@workspace/shared/common'
 import { Type, type Static } from 'typebox'
-import { Value } from 'typebox/value'
 import type { PiResources } from '../../execution/agent/pi-resources.ts'
 import { subagentHost, type SubagentParent } from '../../execution/agent/subagent-host.ts'
 import type { JobHandle } from '../jobs/job-registry.ts'
@@ -106,7 +105,7 @@ const resolveWorkflowAgentModel = (context: WorkflowChannelContext, opts: Workfl
 const settleWorkflowMember = async (context: WorkflowChannelContext, childId: string, member: WorkflowMemberState, opts: WorkflowAgentOptions): Promise<void> => {
   let settled: WorkflowMemberSettlement | undefined
   while (!settled) settled = (await context.children.wait(context.parent, [childId], context.abort.signal, 30000))[0]
-  const valid = settled.phase === 'completed' && (!opts.schema || (settled.structured !== undefined && Value.Check(opts.schema, settled.structured)))
+  const valid = settled.phase === 'completed' && (!opts.schema || (settled.structured !== undefined && matchesSchema(opts.schema, settled.structured)))
   const value = valid ? (opts.schema ? settled.structured! : settled.output) : null
   await disposeWorkflowMember(context, childId, member)
   await endWorkflowMember(context, member, valid ? 'completed' : 'failed')

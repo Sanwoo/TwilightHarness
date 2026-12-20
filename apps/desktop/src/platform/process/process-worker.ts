@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { Socket } from 'node:net'
 import { StringDecoder } from 'node:string_decoder'
 import timers from 'node:timers/promises'
-import { Value } from 'typebox/value'
+import { matchesSchema } from '@workspace/shared/common'
 import { readJsonLines } from './json-lines.ts'
 import { ProcessCommandSchema, ProgramCallSchema, type ProcessCommand, type ProcessEvent } from './process-protocol.ts'
 import { markPtyReady, ptyEndInput, ptyEnvironment, ptyInput, waitForPtyPid } from './pty-adapter.ts'
@@ -137,7 +137,7 @@ process.on('SIGTERM', () => cancel('host-terminated'))
 process.on('SIGINT', () => cancel('host-interrupted'))
 
 process.on('message', (message: unknown): void => {
-  if (!Value.Check(ProcessCommandSchema, message)) {
+  if (!matchesSchema(ProcessCommandSchema, message)) {
     cancel()
     return
   }
@@ -222,7 +222,7 @@ process.on('message', (message: unknown): void => {
           (line): void => {
             try {
               const value: unknown = JSON.parse(line)
-              if (!Value.Check(ProgramCallSchema, value)) throw new Error('Invalid tool request')
+              if (!matchesSchema(ProgramCallSchema, value)) throw new Error('Invalid tool request')
               if (value.id <= lastCall || pending.size >= (command.maxPendingCalls ?? 16)) throw new Error('Repeated or excessive tool request')
               lastCall = value.id
               pending.add(value.id)

@@ -7,12 +7,25 @@ import { createHash, randomUUID } from 'node:crypto'
 import { chmod, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { chromium, type Browser, type Download, type Page } from 'playwright-core'
+import type { Browser, Download, Page } from 'playwright-core'
 import { browserExecutable } from './browser-binary.ts'
 import { BrowserError } from './browser-error.ts'
 import { browserDownloadUrl, browserLimits, browserUrl } from './browser-policy.ts'
 import { guardBrowser, holdBrowser, invalidateTab, notifyBrowserHandoff } from './browser-session-observation.ts'
 import type { BrowserExecution, BrowserSessionOptions, BrowserSessionState, Tab } from './browser-session-types.ts'
+
+let chromiumModule: Promise<typeof import('playwright-core').chromium> | undefined
+
+const playwrightChromium = (): Promise<typeof import('playwright-core').chromium> => {
+  chromiumModule ??= import('playwright-core').then(
+    (module) => module.chromium,
+    (error: unknown) => {
+      chromiumModule = undefined
+      throw error
+    },
+  )
+  return chromiumModule
+}
 
 const createBrowserState = (options: BrowserSessionOptions, staging: string): BrowserSessionState => ({
   options,
@@ -193,7 +206,12 @@ const launchBrowser = async (state: BrowserSessionState): Promise<void> => {
   state.options.signal.throwIfAborted()
   const executablePath = await browserExecutable()
   await guardBrowser(state)
-  state.browser = await (state.options.launch ?? chromium.launch.bind(chromium))({
+  let launch = state.options.launch
+  if (launch === undefined) {
+    const chromium = await playwrightChromium()
+    launch = chromium.launch.bind(chromium)
+  }
+  state.browser = await launch({
     executablePath,
     headless: false,
     chromiumSandbox: true,

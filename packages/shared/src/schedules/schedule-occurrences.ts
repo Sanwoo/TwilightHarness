@@ -1,4 +1,3 @@
-import { Temporal } from '@js-temporal/polyfill'
 import { type ParsedCronExpression, parseCronExpression } from './cron-expression.js'
 import {
   CRON_SEARCH_HORIZON_YEARS,
@@ -8,12 +7,32 @@ import {
   dailyTime,
   inFourDigitYearRange,
   normalizeWeekdays,
-  resolveLocalInstant,
   weeklyTime,
+  type PlainTimeValue,
 } from './schedule-validation.js'
 import type { CronScheduleRecord, DailyScheduleRecord, EveryScheduleRecord, RecurringOccurrence, RecurringScheduleRecord, ScheduleRecord, WeeklyScheduleRecord } from './schedule.js'
+import {
+  addCivilYears,
+  civilDateAt,
+  civilDateTimeAt,
+  civilFromDays,
+  clockMilliseconds,
+  daysFromCivil,
+  localDayNumber,
+  resolveZoneInstant,
+  utcDayNumber,
+  weekdayFromDayNumber,
+  type CivilDate,
+  type ClockTime,
+} from './schedule-zone.js'
 
 type EveryOccurrenceInput = Pick<EveryScheduleRecord, 'everySeconds' | 'scheduledAt'>
+
+type DayMatch = (day: number, date: CivilDate) => boolean
+
+const toClock = (time: PlainTimeValue): ClockTime => ({ hour: time.hour, minute: time.minute, second: time.second, millisecond: time.millisecond })
+const dayOfCivil = (date: CivilDate): number => daysFromCivil(date.year, date.month, date.day)
+const maxSearchDay = (): number => daysFromCivil(10000, 1, 1)
 
 export const resolveEveryOccurrence = (record: EveryOccurrenceInput, acceptedAt: number): RecurringOccurrence => {
   const target = Date.parse(record.scheduledAt)
@@ -43,28 +62,22 @@ export const resolveEveryOccurrence = (record: EveryOccurrenceInput, acceptedAt:
   })
 }
 
-const localDate = (epoch: number, timeZone: string): Temporal.PlainDate => {
-  return Temporal.Instant.fromEpochMilliseconds(epoch).toZonedDateTimeISO(timeZone).toPlainDate()
-}
+const EVERY_DATE: DayMatch = () => true
 
-type WeekdayMatch = (date: Temporal.PlainDate) => boolean
-
-const EVERY_DATE: WeekdayMatch = () => true
-
-const weekdaySet = (weekdays: readonly number[]): WeekdayMatch => {
+const weekdaySet = (weekdays: readonly number[]): DayMatch => {
   const selected = new Set(weekdays)
-  return (date) => selected.has(date.dayOfWeek)
+  return (day) => selected.has(weekdayFromDayNumber(day))
 }
 
-const nextMatchingTarget = (time: Temporal.PlainTime, timeZone: string, now: number, matches: WeekdayMatch, afterDate?: Temporal.PlainDate): string | undefined => {
-  let date = localDate(now, timeZone)
-  const lastDate = localDate(MAX_FOUR_DIGIT_YEAR_MS, 'UTC').add({ days: 1 })
-  if (afterDate !== undefined && Temporal.PlainDate.compare(date, afterDate) <= 0) {
-    date = afterDate.add({ days: 1 })
-  }
-  for (; Temporal.PlainDate.compare(date, lastDate) <= 0; date = date.add({ days: 1 })) {
-    if (!matches(date)) continue
-    const target = resolveLocalInstant(date.toPlainDateTime(time), timeZone)
+const nextMatchingTarget = (clock: ClockTime, timeZone: string, now: number, matches: DayMatch, afterDay?: number): string | undefined => {
+  const first = civilDateAt(timeZone, now)
+  const lastDay = maxSearchDay()
+  let day = dayOfCivil(first)
+  if (afterDay !== undefined && day <= afterDay) day = afterDay + 1
+  for (; day <= lastDay; day += 1) {
+    const date = civilFromDays(day)
+    if (!matches(day, date)) continue
+    const target = resolveZoneInstant(timeZone, date, clock)
     if (target === undefined) continue
     if (target > MAX_FOUR_DIGIT_YEAR_MS) return undefined
     if (target >= MIN_FOUR_DIGIT_YEAR_MS && target > now) return new Date(target).toISOString()
@@ -72,13 +85,15 @@ const nextMatchingTarget = (time: Temporal.PlainTime, timeZone: string, now: num
   return undefined
 }
 
-const latestDueOccurrence = (timeZone: string, matches: WeekdayMatch, time: Temporal.PlainTime, acceptedAt: number, savedTarget: number): number => {
-  let date = localDate(acceptedAt, 'UTC').add({ days: 1 })
-  for (; ; date = date.subtract({ days: 1 })) {
-    if (!matches(date)) continue
-    const candidate = resolveLocalInstant(date.toPlainDateTime(time), timeZone)
-    if (candidate === undefined || candidate > acceptedAt) continue
-    return Math.max(candidate, savedTarget)
+const latestDueOccurrence = (timeZone: string, matches: DayMatch, clock: ClockTime, acceptedAt: number, savedTarget: number): number => {
+  let day = utcDayNumber(acceptedAt) + 1
+  for (;;) {
+    const date = civilFromDays(day)
+    if (matches(day, date)) {
+      const candidate = resolveZoneInstant(timeZone, date, clock)
+      if (candidate !== undefined && candidate <= acceptedAt) return Math.max(candidate, savedTarget)
+    }
+    day -= 1
   }
 }
 
@@ -89,73 +104,74 @@ const acceptedDecision = (selector: string, acceptedAt: number): number => {
   return acceptedAt
 }
 
-export const nextDailyTarget = (time: Temporal.PlainTime, timeZone: string, now: number, afterDate?: Temporal.PlainDate): string | undefined => {
-  return nextMatchingTarget(time, timeZone, now, EVERY_DATE, afterDate)
+export const nextDailyTarget = (time: PlainTimeValue, timeZone: string, now: number, afterDate?: CivilDate): string | undefined => {
+  return nextMatchingTarget(toClock(time), timeZone, now, EVERY_DATE, afterDate === undefined ? undefined : dayOfCivil(afterDate))
 }
 
 const resolveCalendarOccurrence = (record: DailyScheduleRecord | WeeklyScheduleRecord, acceptedAt: number): RecurringOccurrence => {
   const decision = acceptedDecision(record.kind, acceptedAt)
   const savedTarget = Date.parse(record.scheduledAt)
   if (decision < savedTarget) throw new ScheduleLogError(`${record.kind} dispatch cannot precede the active scheduledAt`)
-  const time = record.kind === 'daily' ? dailyTime(record.time) : weeklyTime(record.time)
+  const clock = toClock(record.kind === 'daily' ? dailyTime(record.time) : weeklyTime(record.time))
   const matches = record.kind === 'daily' ? EVERY_DATE : weekdaySet(normalizeWeekdays(record.weekdays))
-  const occurrence = latestDueOccurrence(record.timeZone, matches, time, decision, savedTarget)
+  const occurrence = latestDueOccurrence(record.timeZone, matches, clock, decision, savedTarget)
   const occurrenceAt = new Date(occurrence).toISOString()
-  const nextScheduledAt = nextMatchingTarget(time, record.timeZone, decision, matches, localDate(occurrence, record.timeZone))
+  const nextScheduledAt = nextMatchingTarget(clock, record.timeZone, decision, matches, localDayNumber(record.timeZone, occurrence))
   return Object.freeze(nextScheduledAt === undefined ? { occurrenceAt } : { occurrenceAt, nextScheduledAt })
 }
 
 export const resolveDailyOccurrence = (record: DailyScheduleRecord, acceptedAt: number): RecurringOccurrence => resolveCalendarOccurrence(record, acceptedAt)
 
-export const nextWeeklyTarget = (time: Temporal.PlainTime, timeZone: string, weekdays: readonly number[], now: number, afterDate?: Temporal.PlainDate): string | undefined =>
-  nextMatchingTarget(time, timeZone, now, weekdaySet(weekdays), afterDate)
+export const nextWeeklyTarget = (time: PlainTimeValue, timeZone: string, weekdays: readonly number[], now: number, afterDate?: CivilDate): string | undefined =>
+  nextMatchingTarget(toClock(time), timeZone, now, weekdaySet(weekdays), afterDate === undefined ? undefined : dayOfCivil(afterDate))
 
 export const resolveWeeklyOccurrence = (record: WeeklyScheduleRecord, acceptedAt: number): RecurringOccurrence => resolveCalendarOccurrence(record, acceptedAt)
 
-const cronDateMatch = (parsed: ParsedCronExpression): WeekdayMatch => {
+const cronDateMatch = (parsed: ParsedCronExpression): DayMatch => {
   const months = new Set(parsed.months)
   const daysOfMonth = new Set(parsed.daysOfMonth)
   const daysOfWeek = new Set(parsed.daysOfWeek)
   const dayOfMonthRestricted = !parsed.dayOfMonthStar
   const dayOfWeekRestricted = !parsed.dayOfWeekStar
-  return (date) => {
+  return (day, date) => {
     if (!months.has(date.month)) return false
     const dayOfMonth = daysOfMonth.has(date.day)
-    const dayOfWeek = daysOfWeek.has(date.dayOfWeek % 7)
+    const dayOfWeek = daysOfWeek.has(weekdayFromDayNumber(day) % 7)
     if (dayOfMonthRestricted && dayOfWeekRestricted) return dayOfMonth || dayOfWeek
     return dayOfMonth && dayOfWeek
   }
 }
 
-const cronTimes = (parsed: ParsedCronExpression): readonly Temporal.PlainTime[] => {
-  return parsed.hours.flatMap((hour) => parsed.minutes.map((minute) => Temporal.PlainTime.from({ hour, minute })))
+const cronTimes = (parsed: ParsedCronExpression): readonly ClockTime[] => {
+  return parsed.hours.flatMap((hour) => parsed.minutes.map((minute) => ({ hour, minute, second: 0, millisecond: 0 })))
 }
 
 export const nextCronTarget = (parsed: ParsedCronExpression, timeZone: string, floor: number): string | undefined => {
   const times = cronTimes(parsed)
   const matches = cronDateMatch(parsed)
   const months = new Set(parsed.months)
-  const firstDate = localDate(floor, timeZone)
-  let date = firstDate
-  const floorTime = Temporal.Instant.fromEpochMilliseconds(floor).toZonedDateTimeISO(timeZone).toPlainTime()
-  const ceiling = localDate(MAX_FOUR_DIGIT_YEAR_MS, 'UTC').add({ days: 1 })
-  const horizon = date.add({ years: CRON_SEARCH_HORIZON_YEARS })
-  const lastDate = Temporal.PlainDate.compare(horizon, ceiling) < 0 ? horizon : ceiling
-  while (Temporal.PlainDate.compare(date, lastDate) <= 0) {
+  const first = civilDateAt(timeZone, floor)
+  const firstDay = dayOfCivil(first)
+  let day = firstDay
+  const floorClock = clockMilliseconds(civilDateTimeAt(timeZone, floor))
+  const horizon = addCivilYears(first, CRON_SEARCH_HORIZON_YEARS)
+  const lastDay = Math.min(dayOfCivil(horizon), maxSearchDay())
+  while (day <= lastDay) {
+    const date = civilFromDays(day)
     if (!months.has(date.month)) {
-      date = date.add({ months: 1 }).with({ day: 1 })
+      day = daysFromCivil(date.month === 12 ? date.year + 1 : date.year, date.month === 12 ? 1 : date.month + 1, 1)
       continue
     }
-    if (matches(date)) {
+    if (matches(day, date)) {
       for (const time of times) {
-        if (date.equals(firstDate) && Temporal.PlainTime.compare(time, floorTime) < 0) continue
-        const target = resolveLocalInstant(date.toPlainDateTime(time), timeZone)
+        if (day === firstDay && clockMilliseconds(time) < floorClock) continue
+        const target = resolveZoneInstant(timeZone, date, time)
         if (target === undefined) continue
         if (target > MAX_FOUR_DIGIT_YEAR_MS) return undefined
         if (target >= MIN_FOUR_DIGIT_YEAR_MS && target > floor) return new Date(target).toISOString()
       }
     }
-    date = date.add({ days: 1 })
+    day += 1
   }
   return undefined
 }
@@ -164,28 +180,29 @@ const latestCronOccurrence = (parsed: ParsedCronExpression, timeZone: string, de
   const times = cronTimes(parsed)
   const matches = cronDateMatch(parsed)
   const months = new Set(parsed.months)
-  let date = localDate(decision, 'UTC').add({ days: 1 })
-  const floorDate = localDate(MIN_FOUR_DIGIT_YEAR_MS, timeZone)
-  const horizon = date.subtract({ years: CRON_SEARCH_HORIZON_YEARS })
-  const firstDate = Temporal.PlainDate.compare(horizon, floorDate) > 0 ? horizon : floorDate
-  while (Temporal.PlainDate.compare(date, firstDate) >= 0) {
+  let day = utcDayNumber(decision) + 1
+  const floorDate = civilDateAt(timeZone, MIN_FOUR_DIGIT_YEAR_MS)
+  const horizon = addCivilYears(civilFromDays(day), -CRON_SEARCH_HORIZON_YEARS)
+  const firstDay = Math.max(dayOfCivil(horizon), dayOfCivil(floorDate))
+  while (day >= firstDay) {
+    const date = civilFromDays(day)
     if (!months.has(date.month)) {
-      date = date.with({ day: 1 }).subtract({ days: 1 })
+      day = daysFromCivil(date.year, date.month, 1) - 1
       continue
     }
-    if (matches(date)) {
-      const earliest = times.reduce<number | undefined>((found, time) => found ?? resolveLocalInstant(date.toPlainDateTime(time), timeZone), undefined)
+    if (matches(day, date)) {
+      const earliest = times.reduce<number | undefined>((found, time) => found ?? resolveZoneInstant(timeZone, date, time), undefined)
       if (earliest !== undefined && earliest > decision) {
-        date = date.subtract({ days: 1 })
+        day -= 1
         continue
       }
-      for (const time of [...times].reverse()) {
-        const candidate = resolveLocalInstant(date.toPlainDateTime(time), timeZone)
+      for (let index = times.length - 1; index >= 0; index -= 1) {
+        const candidate = resolveZoneInstant(timeZone, date, times[index]!)
         if (candidate === undefined || candidate > decision || candidate < MIN_FOUR_DIGIT_YEAR_MS) continue
         return Math.max(candidate, savedTarget)
       }
     }
-    date = date.subtract({ days: 1 })
+    day -= 1
   }
   return savedTarget
 }

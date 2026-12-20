@@ -1,8 +1,8 @@
+import { matchesSchema } from '@workspace/shared/common'
 import { type TaskState, type PiState, taskTerminal } from '@workspace/shared/tasks'
 import type { LocalProject } from '@workspace/shared/shell'
 
 import { toolPin, type ToolName } from './pi-capabilities.ts'
-import { Value } from 'typebox/value'
 import type { TSchema } from 'typebox'
 import type { ToolRegistry } from '../tools/tool-registry.ts'
 
@@ -41,7 +41,7 @@ export const verifyPiCompletion = (registry: ToolRegistry, task: TaskState, acto
   if (!agent.draft || !readBlob(agent.draft).trim()) throw new Error('Missing final reply')
   if (agent.pendingInputs.length) throw new Error('Unconsumed user input')
   const schema = task.children.find((child) => child.id === actorId)?.work?.activation?.outputSchema
-  if (schema && !Value.Check(schema as TSchema, JSON.parse(readBlob(agent.draft)))) throw new Error('Child output does not match this activation schema')
+  if (schema && !matchesSchema(schema as TSchema, JSON.parse(readBlob(agent.draft)))) throw new Error('Child output does not match this activation schema')
   if (owned.some((child): boolean => !!child.work?.required && !child.work.startRejection && child.phase !== 'completed') || owned.some((child): boolean => !taskTerminal(child.phase)))
     throw new Error('Required subtasks incomplete')
   if (task.tools.some((tool): boolean => !tool.result && (!tool.actorId || tool.actorId === (actorId ?? task.taskId)))) throw new Error('Unresolved tool effect')

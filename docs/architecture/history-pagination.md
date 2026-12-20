@@ -3,7 +3,7 @@
 ## 职责划分
 
 - `sessions/session-journal.ts`：会话事实日志、帧追加与恢复，是唯一事实来源。
-- `sessions/conversation-history-index.ts`：从日志扫描并维护可重建索引（消息位置、顺序、元数据）。
+- `sessions/conversation-history-index.ts`：从日志扫描并维护可重建索引（消息位置、顺序、元数据）；`locator` 指向行起始 blob，前缀/游标缓存有界并在条目重排或替换时失效。
 - `sessions/conversation-history.ts`：读取内容、游标分页、范围查询、搜索与概览。
 
 ## 读取流程

@@ -29,6 +29,8 @@ export {
   canonicalizeTimeZone,
   formatScheduleLocalDateTime,
   normalizeWeekdays,
+  resolveLocalInstant,
   scheduleTitle,
   weeklyTime,
 } from './schedule-validation.js'
+export type { LocalCalendarTime } from './schedule-calendar.js'

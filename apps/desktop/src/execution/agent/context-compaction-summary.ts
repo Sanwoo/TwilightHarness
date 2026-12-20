@@ -1,6 +1,7 @@
 /** Summary request planning, pinned-route dispatch and checkpoint publication for context compaction. */
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import { getCurrentSystemMessage, normalizeContext, type AssistantMessage, type Message } from '@earendil-works/pi-ai'
+import { getCurrentSystemMessage, normalizeContext } from '@earendil-works/pi-ai/utils/transcript'
+import type { AssistantMessage, Message } from '@earendil-works/pi-ai'
 import type { ModelRoute } from '@workspace/shared/capabilities'
 import { canonicalJson } from '@workspace/shared/common'
 import { randomUUID } from 'node:crypto'

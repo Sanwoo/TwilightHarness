@@ -23,6 +23,7 @@ export interface SessionJournalContext extends SessionLoadContext {
   encodingPath: string
   listeners: Set<(session: string, event: SessionEvent) => void>
   sessions: Map<string, Session>
+  sessionIds: Map<string, Session>
   encode: (value: unknown) => Buffer
   load: (session: Session, visitor?: (key: string, value: unknown) => void, until?: { key: string; revision: number }, observe?: (event: SessionEvent) => void) => Map<string, unknown>
   get: (id: string, projectId?: string, parentSession?: string, delegationDepth?: number) => Session
@@ -90,17 +91,36 @@ const createSessionCache = (): ((session: Session, bytes?: number) => void) => {
       first.values = undefined
       first.sizes = undefined
       first.valueBytes = undefined
+      first.events = undefined
+      first.eventsFingerprint = undefined
+      first.eventsBytes = undefined
     }
   }
 }
 
-const getSession = (sessions: Map<string, Session>, root: string, filename: string, id: string, projectId = '_host', parentSession?: string, delegationDepth?: number): Session => {
-  const existing = sessions.get(id) ?? [...sessions.values()].find((row) => row.header.id === id)
+const getSession = (
+  sessions: Map<string, Session>,
+  sessionIds: Map<string, Session>,
+  root: string,
+  filename: string,
+  id: string,
+  projectId?: string,
+  parentSession?: string,
+  delegationDepth?: number,
+): Session => {
+  const owner = projectId ?? '_host'
+  if (projectId === undefined) {
+    const indexed = sessionIds.get(id)
+    if (indexed) return indexed
+  }
+  const existing = sessions.get(id)
   if (existing) return existing
-  const location = `${segment(projectId)}/${segment(id)}`
+  const location = `${segment(owner)}/${segment(id)}`
+  const located = sessions.get(location)
+  if (located) return located
   const path = join(root, location, filename)
   const session: Session = {
-    header: { type: 'session', version: 2, id, projectId, createdAt: Date.now(), ...(parentSession ? { parentSession, origin: 'subagent', delegationDepth: delegationDepth ?? 1 } : {}) },
+    header: { type: 'session', version: 2, id, projectId: owner, createdAt: Date.now(), ...(parentSession ? { parentSession, origin: 'subagent', delegationDepth: delegationDepth ?? 1 } : {}) },
     path,
     acknowledged: 0,
     index: { bytes: 0, seq: 0, entries: [] },
@@ -110,6 +130,8 @@ const getSession = (sessions: Map<string, Session>, root: string, filename: stri
     claims: 0,
   }
   sessions.set(location, session)
+  const indexed = sessionIds.get(id)
+  if (indexed === undefined || (indexed.header.projectId === '_host' && owner !== '_host')) sessionIds.set(id, session)
   return session
 }
 
@@ -163,6 +185,7 @@ export const createSessionJournalContext = (directory: string, freeze: () => voi
   assertSessionEncoding(encodingPath, compressed)
   const listeners = new Set<(session: string, event: SessionEvent) => void>()
   const sessions = new Map<string, Session>()
+  const sessionIds = new Map<string, Session>()
   const entriesByKey = new Map<string, JournalEntry>()
   const touch = createSessionCache()
   const encode = (value: unknown): Buffer => encodeJournalFrame(compressed, value)
@@ -174,11 +197,12 @@ export const createSessionJournalContext = (directory: string, freeze: () => voi
     encodingPath,
     listeners,
     sessions,
+    sessionIds,
     entriesByKey,
     touch,
     encode,
     load: (session, visitor, until, observe) => loadSession(ctx, session, visitor, until, observe),
-    get: (id, projectId = '_host', parentSession, delegationDepth) => getSession(sessions, root, filename, id, projectId, parentSession, delegationDepth),
+    get: (id, projectId, parentSession, delegationDepth) => getSession(sessions, sessionIds, root, filename, id, projectId, parentSession, delegationDepth),
   }
   scanExistingSessions(ctx)
   return ctx

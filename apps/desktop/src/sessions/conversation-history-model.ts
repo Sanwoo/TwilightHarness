@@ -5,7 +5,7 @@
  */
 import { type ConversationView } from '@workspace/shared/sessions'
 import { type TaskConversationView } from '@workspace/shared/resources'
-import { type HistoryPin, type TaskState } from '@workspace/shared/tasks'
+import { type BlobRef, type HistoryPin, type TaskState } from '@workspace/shared/tasks'
 import { type Resources, scanBytes } from './conversation-history-index.ts'
 import { readHistoryPin } from './history-pin.ts'
 
@@ -68,36 +68,41 @@ export const createHistoryRead = (resources: Resources): HistoryRead => {
 
 /** Verify every file pin is still readable and actively granted in the project snapshot. */
 export const filesAuthorized = (task: TaskState, project: ReturnType<Resources['projectSnapshot']>): boolean => {
-  const files = task.agent?.inputs?.files
-  return (
-    !!project &&
-    !!files &&
-    files.every(
-      (pin) =>
-        project.permissions.fileAccess &&
-        project.files.some(
-          (file) => file.readable && file.id === pin.fileId && file.version === pin.version && file.hash === pin.hash && project.grants.some((grant) => grant.id === file.grantId && grant.active),
-        ),
-    )
-  )
+  const pins = task.agent?.inputs?.files
+  if (!project || !pins) return false
+  if (pins.length === 0) return true
+  if (!project.permissions.fileAccess) return false
+  const activeGrants = new Set(project.grants.filter((grant) => grant.active).map((grant) => grant.id))
+  return pins.every((pin) => project.files.some((file) => file.readable && file.id === pin.fileId && file.version === pin.version && file.hash === pin.hash && activeGrants.has(file.grantId)))
+}
+
+const firstByKey = <T>(rows: readonly T[], key: (row: T) => string): Map<string, T> => {
+  const index = new Map<string, T>()
+  for (const row of rows) {
+    const id = key(row)
+    if (!index.has(id)) index.set(id, row)
+  }
+  return index
 }
 
 /** A broken lineage suppresses sensitive fields globally; otherwise authority follows the turn prefix. */
 export const projectOutline = (resources: Resources, history: ResolvedHistory): TaskConversationView => {
   let authorized = !history.missing
-  const ancestors = history.turns.slice(0, -1)
+  const ancestors = firstByKey(history.turns.slice(0, -1), ({ task }) => `${task.taskId}/${task.version}`)
+  const identityTurns = firstByKey(
+    (history.identity?.turns ?? []).flatMap((turn) => (turn.taskId === undefined ? [] : [{ taskId: turn.taskId, preview: turn.text.replace(/\s+/g, ' ').slice(0, 120) }])),
+    (turn) => turn.taskId,
+  )
+  const taskPins = history.task.conversation?.history ?? []
   const turns = history.turns.map(({ task, authorized: allowed }, order): NonNullable<TaskConversationView['turns']>[number] => {
     authorized &&= allowed
     const rootId = history.identity?.rootTaskId === task.taskId ? history.identity.firstTurnId : undefined
     const previousPin = task.conversation?.history.at(-1)
-    const previous = previousPin ? ancestors.find(({ task }) => task.taskId === previousPin.taskId && task.version === previousPin.version)?.task : undefined
-    const pin = history.task.conversation?.history.find((pin) => pin.taskId === task.taskId && pin.version === task.version)
+    const previous = previousPin ? ancestors.get(`${previousPin.taskId}/${previousPin.version}`)?.task : undefined
+    const pin = taskPins.find((pin) => pin.taskId === task.taskId && pin.version === task.version)
     const inherited = history.inherited || !!pin?.snapshot
     const boundary = pin?.boundary ?? (inherited ? (pin ? undefined : history.boundary) : resources.taskBoundary?.(task.taskId, task.version, task.revision))
-    const preview = history.identity?.turns
-      .find((turn) => turn.taskId === task.taskId)
-      ?.text.replace(/\s+/g, ' ')
-      .slice(0, 120)
+    const preview = identityTurns.get(task.taskId)?.preview
     return {
       ...(boundary === undefined ? {} : { forkBoundary: boundary }),
       ...(inherited ? { inherited: true } : {}),
@@ -121,20 +126,32 @@ export const projectOutline = (resources: Resources, history: ResolvedHistory): 
 }
 
 /** Share verified blobs within one authorized call and charge each physical read once. */
-export const budgetReader = (readArtifact: Resources['readArtifact'], message: string): { read: Resources['readArtifact']; exhausted: Error } => {
+export const budgetReader = (
+  readArtifact: Resources['readArtifact'],
+  message: string,
+): { read: Resources['readArtifact']; exhausted: Error; readBytes: (projectId: string, ref: BlobRef) => Buffer } => {
   let bytes = 0
   const blobs = new Map<string, string>()
+  const encoded = new Map<string, Buffer>()
   const exhausted = new Error(message)
+  const text = (projectId: string, ref: BlobRef): string => {
+    const cached = blobs.get(ref.id)
+    if (cached !== undefined) return cached
+    if (bytes + ref.bytes > scanBytes) throw exhausted
+    bytes += ref.bytes
+    const value = readArtifact(projectId, ref)
+    blobs.set(ref.id, value)
+    return value
+  }
   return {
     exhausted,
-    read: (projectId, ref) => {
-      const cached = blobs.get(ref.id)
+    read: text,
+    readBytes: (projectId, ref) => {
+      const cached = encoded.get(ref.id)
       if (cached !== undefined) return cached
-      if (bytes + ref.bytes > scanBytes) throw exhausted
-      bytes += ref.bytes
-      const text = readArtifact(projectId, ref)
-      blobs.set(ref.id, text)
-      return text
+      const value = Buffer.from(text(projectId, ref))
+      encoded.set(ref.id, value)
+      return value
     },
   }
 }

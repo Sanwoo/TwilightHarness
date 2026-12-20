@@ -5,23 +5,10 @@ import { type McpServer, type McpSettings, type McpInput, McpServerSchema, McpSe
 import { canonicalJson, parseDto } from '@workspace/shared/common'
 import { createCredentials, type SecretCrypto } from '../../storage/credential-storage.ts'
 import { openDurableStore, type DurableStore } from '../../storage/durable-store.ts'
+import { unsafeControlCode } from '../../kernel/policy/shared.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
 
-const unsafeControlChar = (value: string): boolean =>
-  [...value].some((char) => {
-    const code = char.codePointAt(0)!
-    return (
-      code < 0x20 ||
-      (code >= 0x7f && code <= 0x9f) ||
-      code === 0x061c ||
-      code === 0x200e ||
-      code === 0x200f ||
-      code === 0x2028 ||
-      code === 0x2029 ||
-      (code >= 0x202a && code <= 0x202e) ||
-      (code >= 0x2066 && code <= 0x2069)
-    )
-  })
+const unsafeControlChar = (value: string): boolean => [...value].some((char) => unsafeControlCode(char.codePointAt(0)!))
 
 const canonicalMcpCwd = (cwd: string): string => {
   if (unsafeControlChar(cwd)) throw new LocalOperationError('MCP 工作目录不得包含控制字符。')

@@ -36,6 +36,9 @@ export interface Session {
   claims: number
   release?: (() => void) | undefined
   seed?: SessionEvent[] | undefined
+  events?: SessionEvent[] | undefined
+  eventsFingerprint?: string | undefined
+  eventsBytes?: number | undefined
 }
 /** Seed events inherited by a forked session before its first commit. */
 export interface SessionSeed {

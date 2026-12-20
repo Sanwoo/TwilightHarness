@@ -16,6 +16,7 @@
 - 移除的旧入口（retired service）不得出现在产物；冗余 worker 入口禁止打包。
 - 发布工作流覆盖 macOS / Windows / Linux 矩阵，并在发布产物中附带 CycloneDX SBOM（根目录 `sbom-*.cdx.json`）；打包前安装所需 Playwright 浏览器并验证平台冒烟。
 - 不引入签名证书自动发现；发布为未签名交付物，签名策略另行立项。
+- preload 由 `build-preload.ts` 以 esbuild 打包为单文件 CJS，并开启 `minify` 与 `keepNames`：压缩桥接样板体积，同时保留函数/类名以避免依赖名称反射的行为变化；产物仍受 `audit-package` 的 `preload.cjs` 存在性校验约束。
 - 所有第三方 GitHub Actions 固定到完整 commit SHA；`.github/dependabot.yml` 维护 Actions 与依赖升级（不自动合并 major 升级）；如切换 Renovate 必须先移除 Dependabot 配置。
 
 ## 供应链安全门禁
@@ -36,4 +37,4 @@
 
 ## 验证
 
-`pnpm package:installer`、`pnpm check:audit`、`pnpm check:licenses`、`apps/desktop/scripts/audit-package.ts`、`.github/workflows/delivery.yml`、`.github/workflows/security.yml`、`scripts/audit-allowlist.json`、`docs/reference/audit-policy.md`、`docs/reference/license-policy.md`。
+`pnpm package:installer`、`pnpm check:audit`、`pnpm check:licenses`、`apps/desktop/scripts/build-preload.ts`、`apps/desktop/scripts/audit-package.ts`、`.github/workflows/delivery.yml`、`.github/workflows/security.yml`、`scripts/audit-allowlist.json`、`docs/reference/audit-policy.md`、`docs/reference/license-policy.md`。

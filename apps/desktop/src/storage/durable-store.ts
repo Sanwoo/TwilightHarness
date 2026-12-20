@@ -1,7 +1,7 @@
 import { createSerialQueue } from '@workspace/shared/common'
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
-import { cleanupJsonPartials, writeJsonFile } from './atomic-json.ts'
+import { cleanupJsonPartials, writeJsonText } from './atomic-json.ts'
 import { parseSnapshotState, snapshotEnvelope } from './envelope.ts'
 import { RevisionConflict, StorageRecoveryError } from './local-error.ts'
 import { DURABLE_STORE_VERSION } from './storage-format.ts'
@@ -60,10 +60,9 @@ const freezeStore = <T extends { revision: number }>(runtime: DurableRuntime<T>,
 }
 
 /** Only verified disk contents become visible to readers and later commits. */
-const writeConfirmed = <T extends { revision: number }>(runtime: DurableRuntime<T>, next: T): T => {
-  const snapshot = snapshotEnvelope(runtime.version, next)
+const writeConfirmed = <T extends { revision: number }>(runtime: DurableRuntime<T>, next: T, envelopeText: string): T => {
   try {
-    writeJsonFile(runtime.path, snapshot)
+    writeJsonText(runtime.path, envelopeText)
     const actual = readRuntimeDisk(runtime)
     if (!actual || actual.version !== runtime.version || JSON.stringify(actual.state) !== JSON.stringify(next)) throw new Error('Disk verification failed')
     return structuredClone(runtime.validate(actual.state))
@@ -98,8 +97,9 @@ const commitDurable = <T extends { revision: number }>(runtime: DurableRuntime<T
   assertDiskUnchanged(runtime)
   const next = runtime.validate(update(structuredClone(state.confirmed)))
   if (next.revision !== state.confirmed.revision + 1) throw new Error('Invalid revision increment')
-  if (Buffer.byteLength(JSON.stringify(snapshotEnvelope(runtime.version, next))) > runtime.limit) throw new Error('Snapshot exceeds limit')
-  state.confirmed = writeConfirmed(runtime, next)
+  const envelopeText = JSON.stringify(snapshotEnvelope(runtime.version, next))
+  if (Buffer.byteLength(envelopeText) > runtime.limit) throw new Error('Snapshot exceeds limit')
+  state.confirmed = writeConfirmed(runtime, next, envelopeText)
   state.firstWrite = false
   return structuredClone(state.confirmed)
 }
