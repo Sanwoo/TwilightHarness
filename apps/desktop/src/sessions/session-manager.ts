@@ -59,12 +59,17 @@ const defaultTitle = (resources: SessionDirectoryResources, task?: TaskState): s
 /** Archive only quiescent sessions; queued work and uncertain side effects require explicit existing controls. */
 export const sessionDirectory = async (resources: SessionDirectoryResources): Promise<SessionDirectory> => {
   const index = { conversations: new Map(resources.conversations.identities().map((row) => [row.id, row])), tasks: new Map(resources.taskSummaries().map((row) => [row.taskId, row])) }
+  const projects = new Map<string, ReturnType<SessionDirectoryResources['projectSnapshot']>>()
+  const project = (projectId: string): ReturnType<SessionDirectoryResources['projectSnapshot']> => {
+    if (!projects.has(projectId)) projects.set(projectId, resources.projectSnapshot(projectId))
+    return projects.get(projectId)
+  }
   const catalog = resources.conversations.catalog()
   const entries = structuredClone(catalog.entries)
   const byId = new Map(entries.map((entry) => [entry.id, entry]))
   const local = [...index.conversations.values()].map((row) => ({ id: row.id, projectId: row.projectId, rootTaskId: row.rootTaskId }))
   for (const identity of local) {
-    if (!resources.projectSnapshot(identity.projectId)) continue
+    if (!project(identity.projectId)) continue
     let entry = byId.get(identity.id)
     if (!entry) {
       entry = {
@@ -91,11 +96,12 @@ export const sessionDirectory = async (resources: SessionDirectoryResources): Pr
   }
   let current = catalog
   if (canonicalJson(entries) !== canonicalJson(catalog.entries)) current = await resources.conversations.editCatalog((saved) => ({ ...saved, entries }))
+  projects.clear()
   return {
     revision: current.revision,
     sort: current.sort,
     entries: sortSessions(
-      current.entries.filter((row): boolean => !!resources.projectSnapshot(row.projectId)).map((row): SessionEntry => ({ ...row, ...sessionEntryExecution(resources, row, index) })),
+      current.entries.filter((row): boolean => !!project(row.projectId)).map((row): SessionEntry => ({ ...row, ...sessionEntryExecution(resources, row, index) })),
       current.sort,
     ),
   }

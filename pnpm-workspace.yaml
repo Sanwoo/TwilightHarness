@@ -15,7 +15,6 @@ catalog:
   '@electron-internal/extract-zip': 1.0.11
   '@electron/asar': 4.3.4
   '@eslint/js': ^10.0.1
-  '@js-temporal/polyfill': 0.5.1
   '@lexical/clipboard': 0.54.0
   '@lexical/react': 0.54.0
   '@modelcontextprotocol/client': 2.4.0

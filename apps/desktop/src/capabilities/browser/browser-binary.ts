@@ -3,7 +3,6 @@ import { fileDigest } from '../../storage/file-digest.ts'
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
-import { chromium } from 'playwright-core'
 
 export interface BrowserManifest {
   format: 1
@@ -16,10 +15,35 @@ export interface BrowserManifest {
   sha256: string
 }
 const require = createRequire(import.meta.url)
-const packagePath = require.resolve('playwright-core/package.json')
-const metadata = JSON.parse(readFileSync(join(dirname(packagePath), 'browsers.json'), 'utf8')) as { browsers: { name: string; revision: string; browserVersion: string }[] }
-const chromiumPin = metadata.browsers.find((browser): boolean => browser.name === 'chromium')!
-export const browserPin = { playwright: (JSON.parse(readFileSync(packagePath, 'utf8')) as { version: string }).version, revision: chromiumPin.revision, version: chromiumPin.browserVersion }
+
+interface BrowserPin {
+  readonly playwright: string
+  readonly revision: string
+  readonly version: string
+}
+
+const loadBrowserPin = (): BrowserPin => {
+  const packagePath = require.resolve('playwright-core/package.json')
+  const metadata = JSON.parse(readFileSync(join(dirname(packagePath), 'browsers.json'), 'utf8')) as { browsers: { name: string; revision: string; browserVersion: string }[] }
+  const chromiumPin = metadata.browsers.find((browser): boolean => browser.name === 'chromium')!
+  return { playwright: (JSON.parse(readFileSync(packagePath, 'utf8')) as { version: string }).version, revision: chromiumPin.revision, version: chromiumPin.browserVersion }
+}
+
+let pin: BrowserPin | undefined
+export const browserPin: BrowserPin = {
+  get playwright() {
+    pin ??= loadBrowserPin()
+    return pin.playwright
+  },
+  get revision() {
+    pin ??= loadBrowserPin()
+    return pin.revision
+  },
+  get version() {
+    pin ??= loadBrowserPin()
+    return pin.version
+  },
+}
 let packagedRoot: string | undefined
 
 /** Set the installed resource root once from main; pages and model inputs cannot choose executables. */
@@ -50,7 +74,7 @@ const resolveBundledBrowser = async (root: string, manifest: BrowserManifest): P
 
 /** Resolve the pinned installation binary, failing closed without cache/system-browser fallback. */
 export const browserExecutable = async (root: string | undefined = packagedRoot): Promise<string> => {
-  if (!root) return chromium.executablePath()
+  if (!root) return (await import('playwright-core')).chromium.executablePath()
   try {
     const manifest = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8')) as BrowserManifest
     return await resolveBundledBrowser(root, manifest)

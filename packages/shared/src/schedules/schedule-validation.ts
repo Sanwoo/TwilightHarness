@@ -3,9 +3,9 @@
  * Responsibility: schedule input errors, title/time-zone/rule validation and calendar error translation.
  * Boundary: pure validation over shared schedule inputs; calendar parsing is delegated to schedule-calendar.
  */
-import { Temporal } from '@js-temporal/polyfill'
 import { LOCAL_CLOCK_PATTERN, MAX_TITLE_LENGTH } from './schedule-constants.js'
 import type { LocalAtInput } from './schedule.js'
+import { pad, type ClockTime } from './schedule-zone.js'
 import {
   MAX_FOUR_DIGIT_YEAR_MS,
   MIN_FOUR_DIGIT_YEAR_MS,
@@ -159,20 +159,45 @@ export const parseAtOffsetInstant = (value: string): number => {
   }
 }
 
-const localClockTime = (value: string, selector: string): Temporal.PlainTime => {
+/** Validated local clock time with Temporal-compatible three-digit millisecond formatting. */
+export interface PlainTimeValue extends ClockTime {
+  toString(options?: { readonly fractionalSecondDigits?: number }): string
+}
+
+const clockText = (time: ClockTime, fractionalSecondDigits?: number): string => {
+  const base = `${pad(time.hour, 2)}:${pad(time.minute, 2)}:${pad(time.second, 2)}`
+  if (fractionalSecondDigits === 0 || (fractionalSecondDigits === undefined && time.millisecond === 0)) return base
+  const fraction = pad(time.millisecond, 3)
+  return fractionalSecondDigits !== undefined ? `${base}.${fraction.slice(0, fractionalSecondDigits)}` : `${base}.${fraction.replace(/0+$/u, '')}`
+}
+
+/** Parse a regex-validated HH:mm:ss[.fraction] value into a Temporal-compatible PlainTime substitute. */
+const parseClockTime = (value: string): PlainTimeValue => {
+  const hour = Number(value.slice(0, 2))
+  const minute = Number(value.slice(3, 5))
+  const second = Number(value.slice(6, 8))
+  const millisecond = value.length > 8 ? Number(value.slice(9).padEnd(3, '0')) : 0
+  const time: ClockTime = { hour, minute, second, millisecond }
+  return Object.freeze({
+    ...time,
+    toString: (options?: { readonly fractionalSecondDigits?: number }): string => clockText(time, options?.fractionalSecondDigits),
+  })
+}
+
+const localClockTime = (value: string, selector: string): PlainTimeValue => {
   if (!LOCAL_CLOCK_TIME.test(value)) {
     throw new ScheduleInputError('invalid_rule', `${selector}.time must use HH:mm:ss with optional 1-3 fractional digits, without leap seconds or 24:00.`)
   }
-  return Temporal.PlainTime.from(value)
+  return parseClockTime(value)
 }
 
 /** Validate a daily schedule local clock time. */
-export const dailyTime = (value: string): Temporal.PlainTime => {
+export const dailyTime = (value: string): PlainTimeValue => {
   return localClockTime(value, 'daily')
 }
 
 /** Validate a weekly schedule local clock time. */
-export const weeklyTime = (value: string): Temporal.PlainTime => {
+export const weeklyTime = (value: string): PlainTimeValue => {
   return localClockTime(value, 'weekly')
 }
 

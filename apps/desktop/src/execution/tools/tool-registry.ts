@@ -9,11 +9,10 @@ import {
   capabilityPinKey,
   ToolContentSchema,
 } from '@workspace/shared/capabilities'
-import { type JsonValue, snapshotJsonValue } from '@workspace/shared/common'
+import { type JsonValue, matchesSchema, snapshotJsonValue } from '@workspace/shared/common'
 import type { OperationApprovalScope, PermissionPreset } from '@workspace/shared/tasks'
 import type { PresentedFile, PresentResult } from '@workspace/shared/resources'
 import type { Static, TSchema } from 'typebox'
-import { Value } from 'typebox/value'
 import { type BrowserToolExecution } from '../../capabilities/browser/browser-tools.ts'
 import { type NativeBinding } from '../../capabilities/native/native-service.ts'
 import { type ProcessToolExecution } from '../../platform/process/process-tools.ts'
@@ -158,7 +157,7 @@ export const defineTool = <I extends TSchema, O extends TSchema>(
 
 export const concurrencySafe = (tool: ToolDefinition | undefined, args: unknown): boolean => {
   try {
-    return !!tool && Value.Check(tool.parameters, args) && tool.isConcurrencySafe?.(args) === true
+    return !!tool && matchesSchema(tool.parameters, args) && tool.isConcurrencySafe?.(args) === true
   } catch {
     return false
   }
@@ -181,9 +180,9 @@ export const toolFailure = (code: string, message: string, name = 'ToolExecution
 export const dispatchTool = async (tool: ToolDefinition, args: unknown, context: ToolContext): Promise<ToolResult> => {
   try {
     const value = snapshotJsonValue(await tool.execute(args, context))
-    if (!Value.Check(tool.output.schema, value)) throw new ToolExecutionError('INVALID_TOOL_OUTPUT', `Tool "${tool.name}" returned invalid output`)
+    if (!matchesSchema(tool.output.schema, value)) throw new ToolExecutionError('INVALID_TOOL_OUTPUT', `Tool "${tool.name}" returned invalid output`)
     const content = tool.output.project ? await tool.output.project(args, value, context) : tool.output.render(args, value)
-    if (!Value.Check(ToolContentSchema, content)) throw new ToolExecutionError('INVALID_TOOL_OUTPUT', 'Tool returned invalid model content')
+    if (!matchesSchema(ToolContentSchema, content)) throw new ToolExecutionError('INVALID_TOOL_OUTPUT', 'Tool returned invalid model content')
     const meta = tool.output.presentation?.(args, value)
     const error = tool.output.failure?.(value)
     return { value, content: snapshotJsonValue(content) as ToolContent, ...(error ? { error } : {}), ...(meta ? { meta: { renderer: meta.renderer, data: snapshotJsonValue(meta.data) } } : {}) }

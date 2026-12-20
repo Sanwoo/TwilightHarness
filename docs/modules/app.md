@@ -5,7 +5,7 @@
 
 ## 公开边界与端口
 
-- `main.ts` / `preload.ts`：仅进程入口与桥暴露。
+- `main.ts` / `preload.ts`：仅进程入口与桥暴露；preload 经 esbuild 压缩并保留名称，见 `apps/desktop/scripts/build-preload.ts`。
 - `app/profile-controller.ts`：Profile 生命周期实现，实现 `kernel/contracts/controller.ts` 的 `ProfileController`。
 - `app/profile-resources.ts`：唯一组装完整 `ProfileResources` 的地方；领域只接收窄 facet。
 - `app/lifecycle/registry.ts`：跨域退出顺序与依赖。

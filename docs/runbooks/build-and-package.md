@@ -16,7 +16,7 @@ pnpm --filter @workspace/renderer build
 pnpm build
 ```
 
-Desktop 构建会编译 worker、原生辅助程序与 preload；Renderer 生成带 manifest 的静态产物；打包脚本消费 Renderer dist，不引用其源码。
+Desktop 构建会编译 worker、原生辅助程序与 preload；preload 以 esbuild 打包为 CJS 并启用 `minify` 与 `keepNames`（保留函数/类名）；Renderer 生成带 manifest 的静态产物；打包脚本消费 Renderer dist，不引用其源码。
 
 ## 打包与审计
 

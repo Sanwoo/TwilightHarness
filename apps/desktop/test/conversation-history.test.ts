@@ -229,3 +229,37 @@ test('history rejects changed pin identity while overview degrades to unavailabl
     history.dispose()
   }
 })
+
+test('history reads log lines split across multiple message blobs', async (): Promise<void> => {
+  const f = await createPiFixture()
+  const original = f.current()
+  const text = 'a'.repeat(70_000)
+  const line = `${JSON.stringify({ role: 'assistant', content: [{ type: 'text', text }], timestamp: 60 })}\n`
+  const bytes = Buffer.from(line)
+  const first = f.resources.writeArtifact({ ...f.resources.scope, projectId: original.projectId }, bytes.subarray(0, 64_000))
+  const second = f.resources.writeArtifact({ ...f.resources.scope, projectId: original.projectId }, bytes.subarray(64_000))
+  await f.resources.updateTask(original.taskId, (task) => ({
+    ...task,
+    messages: [second, first],
+    agent: { ...task.agent!, inputs: emptyDependencies() },
+  }))
+  await f.resources.updateTask(original.taskId, (task) => ({ ...task, messages: [first, second] }))
+  const task = f.current()
+  const resources = { ...f.resources }
+  const input = historyInput(resources, task)
+  const history = createConversationHistory()
+  try {
+    const view = history.page(resources, input)
+    const message = view.messages.find((row) => row.role === 'assistant')
+    assert.ok(message)
+    assert.equal(message.truncated, true)
+    assert.equal(message.contentBytes, Buffer.byteLength(text))
+    assert.equal(history.search(resources, input, 'aaa', 0).unavailable, false)
+    assert.equal(history.search(resources, input, 'missing', 0).snippet, null)
+    const content = history.content(resources, { ...input, messageId: message.id, contentCursor: message.contentCursor! })
+    assert.equal(content.totalBytes, Buffer.byteLength(text))
+    assert.ok(content.text.startsWith('aaaa'))
+  } finally {
+    history.dispose()
+  }
+})

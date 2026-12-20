@@ -1,6 +1,7 @@
 /** Pi agent hooks: request preparation, tool intent admission, turn settlement, steering and event commits. */
 import type { Agent, AgentContext, AgentMessage, AgentRequestUpdate, AgentTurnContext, AgentTurnDecision, BeforeToolCallContext, BeforeToolCallResult } from '@earendil-works/pi-agent-core'
-import { getCurrentSystemMessage, getCurrentTools, getToolStateChanges, toToolDeclaration, type SystemMessage } from '@earendil-works/pi-ai'
+import { getCurrentSystemMessage, getCurrentTools, getToolStateChanges, toToolDeclaration } from '@earendil-works/pi-ai/utils/transcript'
+import type { SystemMessage } from '@earendil-works/pi-ai'
 import { CapabilityStateSchema, ToolDeclarationsSchema } from '@workspace/shared/capabilities'
 import { parseDto } from '@workspace/shared/common'
 import { randomUUID } from 'node:crypto'

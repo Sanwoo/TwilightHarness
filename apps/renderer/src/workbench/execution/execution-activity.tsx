@@ -6,7 +6,7 @@ import { useState, type ReactElement } from 'react'
 import { Button } from '@workspace/ui/components/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@workspace/ui/components/collapsible'
 import { useWorkbench } from '../workbench-state.ts'
-import { SubagentDirectory } from '../sessions/subagent-directory.tsx'
+import { SubagentDirectoryContent } from '../sessions/subagent-directory-parts.tsx'
 import { phaseLabel, taskDisplayState } from '../sessions/task-label.ts'
 import { ModelRetryStatus } from './model-retry-status.tsx'
 import { StatusIcon } from './execution-status-icon.tsx'
@@ -109,7 +109,7 @@ export const ExecutionActivity = ({
             : undefined
         }
       />
-      <SubagentDirectory scope={scope} row={row} turn={turn} disabled={disabled} send={send} />
+      <SubagentDirectoryContent scope={scope} row={row} turn={turn} disabled={disabled} send={send} />
     </div>
   )
 }

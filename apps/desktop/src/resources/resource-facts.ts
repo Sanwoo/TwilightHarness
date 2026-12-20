@@ -8,7 +8,7 @@ import { BrowserObservationSchema } from '@workspace/shared/capabilities'
 import { WorkspaceImageResultSchema, WorkspaceMutationResultSchema, WorkspaceReadResultSchema, WorkspaceSearchResultSchema } from '@workspace/shared/resources'
 import { LRUCache } from 'lru-cache'
 import type { Static } from 'typebox'
-import { Value } from 'typebox/value'
+import { matchesSchema } from '@workspace/shared/common'
 import { PiReplySchema } from '../execution/runtime/runtime-protocol.ts'
 import type { ResourceResources } from './resource-types.ts'
 
@@ -43,12 +43,12 @@ const cacheFor = (resources: ToolFactResources, scope: string): FactCache => {
 
 const parseToolFact = (resources: ToolFactResources, projectId: string, result: ToolResultRef): ToolFactMetadata | null => {
   const reply: unknown = JSON.parse(resources.readArtifact(projectId, result))
-  const value = Value.Check(PiReplySchema, reply) && !reply.isError ? reply.result?.value : undefined
-  if (Value.Check(BrowserObservationSchema, value)) return { kind: 'browser', value: { ...(value.screenshot === undefined ? {} : { screenshot: value.screenshot }), downloads: value.downloads } }
-  if (Value.Check(WorkspaceReadResultSchema, value)) return { kind: 'read', value: { ...value, lines: [] } }
-  if (Value.Check(WorkspaceSearchResultSchema, value)) return { kind: 'search', value: { ...value, matches: value.matches.map((row) => ({ ...row, text: '' })) } }
-  if (Value.Check(WorkspaceMutationResultSchema, value)) return { kind: 'mutation', value }
-  if (Value.Check(WorkspaceImageResultSchema, value)) return { kind: 'image', value }
+  const value = matchesSchema(PiReplySchema, reply) && !reply.isError ? reply.result?.value : undefined
+  if (matchesSchema(BrowserObservationSchema, value)) return { kind: 'browser', value: { ...(value.screenshot === undefined ? {} : { screenshot: value.screenshot }), downloads: value.downloads } }
+  if (matchesSchema(WorkspaceReadResultSchema, value)) return { kind: 'read', value: { ...value, lines: [] } }
+  if (matchesSchema(WorkspaceSearchResultSchema, value)) return { kind: 'search', value: { ...value, matches: value.matches.map((row) => ({ ...row, text: '' })) } }
+  if (matchesSchema(WorkspaceMutationResultSchema, value)) return { kind: 'mutation', value }
+  if (matchesSchema(WorkspaceImageResultSchema, value)) return { kind: 'image', value }
   return null
 }
 

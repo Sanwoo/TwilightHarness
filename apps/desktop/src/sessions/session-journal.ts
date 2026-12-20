@@ -7,16 +7,26 @@ import { type SessionEvent } from '@workspace/shared/sessions'
 import { existsSync } from 'node:fs'
 import type { DurableStore } from '../storage/durable-store.ts'
 import { openJournalEntity } from './session-journal-entity.ts'
+import { fingerprint } from './session-journal-format.ts'
+import type { Session } from './session-journal-types.ts'
 import { createSessionJournalContext, type SessionJournalContext } from './session-journal-context.ts'
 import type { EntityOptions, JournalOptions, SessionJournal } from './session-journal-types.ts'
 
 export type { JournalEntry, SessionJournal, SessionSeed } from './session-journal-types.ts'
 
+const cachedEvents = (session: Session, after: number): SessionEvent[] | undefined => {
+  if (session.events === undefined || session.eventsFingerprint === undefined || session.eventsFingerprint !== fingerprint(session.path)) return undefined
+  return session.events.filter((event) => event.seq > after).map((event) => structuredClone(event))
+}
+
 const createSessionJournalApi = (ctx: SessionJournalContext): SessionJournal => ({
   root: ctx.root,
   events: (id, after = -1) => {
+    const session = ctx.get(id)
+    const cached = cachedEvents(session, after)
+    if (cached !== undefined) return cached
     const events: SessionEvent[] = []
-    ctx.load(ctx.get(id), undefined, undefined, (event) => {
+    ctx.load(session, undefined, undefined, (event) => {
       if (event.seq > after) events.push(event)
     })
     return events

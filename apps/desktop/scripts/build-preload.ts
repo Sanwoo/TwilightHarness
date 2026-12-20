@@ -9,4 +9,6 @@ await build({
   format: 'cjs',
   target: 'node24',
   external: ['electron'],
+  minify: true,
+  keepNames: true,
 })

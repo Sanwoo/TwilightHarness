@@ -3,7 +3,7 @@
  * Responsibility: collect and schema-validate committed profile stores, session journals and referenced blobs.
  * Boundary: read-only traversal over a quiesced profile; callers decide backup placement and restore quarantine.
  */
-import { type BlobRef, BlobRefSchema, parseDto } from '@workspace/shared/common'
+import { type BlobRef, BlobRefSchema, matchesSchema, parseDto } from '@workspace/shared/common'
 import { type ImageAttachmentRef, ImageAttachmentRefSchema } from '@workspace/shared/capabilities'
 import { ChatFileSchema, parseChatDocument } from '@workspace/shared/sessions'
 import { ExecutionSettingsStateSchema, TaskStateSchema } from '@workspace/shared/tasks'
@@ -12,7 +12,6 @@ import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { Type, type TSchema } from 'typebox'
-import { Value } from 'typebox/value'
 import { validateSchedules } from '../automation/schedules/schedule-storage.ts'
 import { createImageAttachments } from '../resources/attachments/image-attachments.ts'
 import { ConversationStateSchema, SavedChatDraftSchema, SavedChatInputSchema } from '../sessions/conversation-schema.ts'
@@ -99,7 +98,7 @@ const collectImages = (ctx: BackupCollectContext, project: string, value: unknow
 }
 
 const collectChatFileImages = (ctx: BackupCollectContext, project: string, value: object): boolean => {
-  if (!(Value.Check(ChatFileSchema, value) && value.image)) return false
+  if (!(matchesSchema(ChatFileSchema, value) && value.image)) return false
   collectImages(ctx, project, value.image)
   if (value.imageSource) {
     const source = ctx.images.exportSource(value.image, value.imageSource)
@@ -129,7 +128,7 @@ const inspectBackupText = (ctx: BackupCollectContext, project: string, text: str
 }
 
 const inspectContextEntry = (ctx: BackupCollectContext, project: string, key: string, entry: unknown): boolean => {
-  if (key !== 'context' || !Array.isArray(entry) || !entry.every((ref) => Value.Check(BlobRefSchema, ref))) return false
+  if (key !== 'context' || !Array.isArray(entry) || !entry.every((ref) => matchesSchema(BlobRefSchema, ref))) return false
   const refs = entry as BlobRef[]
   const identity = `${project}/context/${refs.map((ref) => ref.hash).join(':')}`
   if (!ctx.inspected.has(identity)) {
@@ -151,7 +150,7 @@ const inspectBlobEntry = (ctx: BackupCollectContext, project: string, key: strin
 }
 
 const inspectSnapshotEntry = (ctx: BackupCollectContext, project: string, key: string, entry: unknown): boolean => {
-  if (!(key === 'snapshot' || key === 'seed') || !Value.Check(BlobRefSchema, entry)) return false
+  if (!(key === 'snapshot' || key === 'seed') || !matchesSchema(BlobRefSchema, entry)) return false
   const identity = `${project}/${entry.id}`
   if (!ctx.inspected.has(identity)) {
     ctx.inspected.add(identity)

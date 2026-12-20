@@ -25,7 +25,7 @@ import { teamBridge } from './sessions/agent-team-preload.ts'
 import { forgeBridge } from './capabilities/forge/forge-preload.ts'
 import { speechBridge } from './capabilities/speech/speech-preload.ts'
 
-import { Type } from 'typebox'
+import { Void } from 'typebox'
 import { modelBridge } from './execution/models/model-preload.ts'
 import { skillBridge } from './extensions/skills/skill-preload.ts'
 
@@ -97,7 +97,7 @@ if (process.isMainFrame) {
     /** Read validated Runtime status; accepts no channel or payload. */
     getStatus: async (): Promise<RuntimeStatus> => parseStatus(await ipcRenderer.invoke(channels.status)),
     /** Start the fixed local checkpoint probe; accepts no executable input. */
-    startProbe: validatedNoInput(channels.probe, Type.Void()),
+    startProbe: validatedNoInput(channels.probe, Void()),
     /** Subscribe to validated status values and return an exact unsubscribe. */
     onStatus: validatedSubscribe(channels.changed, (value) => parseStatus(value)),
   }

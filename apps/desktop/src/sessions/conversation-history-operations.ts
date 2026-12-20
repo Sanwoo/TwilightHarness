@@ -65,22 +65,21 @@ export const searchHistory = (
   const { tasks, index, view, steering } = prepareHistory(state, resources, input)
   if (!index.done) scanHistory(index, tasks, view, resources, !!input.child, steering)
   if (!index.done) return { snippet: null, next: offset, unavailable: partialHistoryUnavailable(index) }
-  const { read, exhausted } = budgetReader(resources.readArtifact, 'Search read budget')
+  const { read, readBytes, exhausted } = budgetReader(resources.readArtifact, 'Search read budget')
+  const taskById = new Map<string, (typeof tasks)[number]>()
+  for (const task of tasks) if (!taskById.has(task.taskId)) taskById.set(task.taskId, task)
+  const needle = query.toLocaleLowerCase()
   for (let i = offset; i < index.entries.length; i++) {
     const entry = index.entries[i]!
     let text: string
     try {
-      text = readEntry(
-        entry,
-        tasks.find((task): boolean => task.taskId === entry.message.taskId)!,
-        read,
-      )
+      text = readEntry(entry, taskById.get(entry.message.taskId ?? '')!, read, readBytes)
     } catch (error) {
       if (error === exhausted && i > offset) return { snippet: null, next: i, unavailable: partialHistoryUnavailable(index) }
       throw error
     }
     if (hash(text) !== entry.hash) throw new Error('Search source changed')
-    const position = text.toLocaleLowerCase().indexOf(query.toLocaleLowerCase())
+    const position = text.toLocaleLowerCase().indexOf(needle)
     if (position >= 0) return { snippet: searchSnippet(text, position), next: null, unavailable: partialHistoryUnavailable(index) }
   }
   return { snippet: null, next: null, unavailable: partialHistoryUnavailable(index) }

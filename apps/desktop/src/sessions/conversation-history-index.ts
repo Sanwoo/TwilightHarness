@@ -27,6 +27,7 @@ export interface Entry {
   hash: string
   bytes: number
   preview?: string
+  locator?: { readonly blob: number; readonly offset: number }
 }
 export interface TaskPrefix {
   taskId: string
@@ -69,27 +70,47 @@ export interface Index {
 export { hash, versions } from './conversation-history-hash.ts'
 export { scanBytes, scanHistory } from './conversation-history-scan.ts'
 
+const prefixCache = new WeakMap<readonly BlobRef[], { readonly refs: readonly BlobRef[]; readonly prefix: number[] }>()
+const blobPrefix = (messages: readonly BlobRef[]): number[] => {
+  const cached = prefixCache.get(messages)
+  if (cached !== undefined && cached.refs.length === messages.length && cached.refs.every((ref, index) => ref === messages[index])) return cached.prefix
+  const prefix = new Array<number>(messages.length + 1)
+  prefix[0] = 0
+  for (let index = 0; index < messages.length; index++) prefix[index + 1] = prefix[index]! + messages[index]!.bytes
+  prefixCache.set(messages, { refs: [...messages], prefix })
+  return prefix
+}
+
+const logBuffers = (task: TaskState, start: number, end: number, locator: Entry['locator'], encode: (ref: BlobRef) => Buffer): Buffer[] => {
+  const buffers: Buffer[] = []
+  const prefix = blobPrefix(task.messages)
+  const located = locator !== undefined && locator.blob < task.messages.length && prefix.length === task.messages.length + 1 && prefix[locator.blob] === locator.offset && locator.offset <= start
+  let position = located ? locator.offset : 0
+  let bytes = 0
+  for (let index = located ? locator.blob : 0; index < task.messages.length; index++) {
+    const ref = task.messages[index]!
+    if (position < end && position + ref.bytes > start) {
+      bytes += ref.bytes
+      if (bytes > scanBytes) throw new Error('History record exceeds read budget')
+      buffers.push(encode(ref).subarray(Math.max(0, start - position), Math.min(ref.bytes, end - position)))
+    }
+    position += ref.bytes
+    if (position >= end) break
+  }
+  return buffers
+}
+
 /** Read a committed line's overlapping immutable blobs only; each call has a separate strict I/O budget. */
-export const readEntry = (entry: Entry, task: TaskState, read: Resources['readArtifact']): string => {
+export const readEntry = (entry: Entry, task: TaskState, read: Resources['readArtifact'], readBytes?: (projectId: string, ref: BlobRef) => Buffer): string => {
   if (entry.source.kind === 'blob') return read(task.projectId, entry.source.ref)
   if (entry.source.kind === 'receipt') {
     const action = task.control?.receipts[entry.source.index]?.command.action
     return action?.kind === 'continue_child' ? action.text : action?.kind === 'submit_form' ? questionAnswerText(action.values) : ''
   }
   const { start, end } = entry.source
-  const buffers: Buffer[] = []
-  let position = 0,
-    bytes = 0
-  for (const ref of task.messages) {
-    if (position < end && position + ref.bytes > start) {
-      bytes += ref.bytes
-      if (bytes > scanBytes) throw new Error('History record exceeds read budget')
-      buffers.push(Buffer.from(read(task.projectId, ref)).subarray(Math.max(0, start - position), Math.min(ref.bytes, end - position)))
-    }
-    position += ref.bytes
-    if (position >= end) break
-  }
-  const line = Buffer.concat(buffers).toString('utf8')
+  const encode = (ref: BlobRef): Buffer => (readBytes ? readBytes(task.projectId, ref) : Buffer.from(read(task.projectId, ref)))
+  const buffers = logBuffers(task, start, end, entry.locator, encode)
+  const line = (buffers.length === 1 ? buffers[0]! : Buffer.concat(buffers)).toString('utf8')
   const record = decodeHistoryMessage(line)
   return projectUserMessage(record)?.text ?? projectAssistantMessage(record)?.text ?? ''
 }

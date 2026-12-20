@@ -2,9 +2,8 @@ import { AgentRoleSchema, ModelFailureSchema, PiModeSchema, SubagentOutputSchema
 import { CapabilityStateSchema, ImageAttachmentRefSchema, ModelRouteSchema, ModelSelectionSchema, ToolDeclarationsSchema, ToolNameSchema, ToolResultSchema } from '@workspace/shared/capabilities'
 import { CheckpointSchema, RuntimeStatusSchema } from '@workspace/shared/shell'
 import { ImageMediaTypeSchema } from '@workspace/shared/resources'
-import { LocalId, Revision } from '@workspace/shared/common'
+import { LocalId, Revision, matchesSchema } from '@workspace/shared/common'
 import { Type, type Static } from 'typebox'
-import { Value } from 'typebox/value'
 
 const exact = { additionalProperties: false }
 const text = Type.String({ maxLength: 16000000 })
@@ -120,7 +119,7 @@ export type RuntimeCommand = Static<typeof RuntimeCommandSchema>
 export type RuntimeEvent = Static<typeof RuntimeEventSchema>
 
 /** Validate only the finite command union on the private utility port. */
-export const isRuntimeCommand = (value: unknown): value is RuntimeCommand => Value.Check(RuntimeCommandSchema, value)
+export const isRuntimeCommand = (value: unknown): value is RuntimeCommand => matchesSchema(RuntimeCommandSchema, value)
 
 /** Validate only the finite event union on the private utility port. */
-export const isRuntimeEvent = (value: unknown): value is RuntimeEvent => Value.Check(RuntimeEventSchema, value)
+export const isRuntimeEvent = (value: unknown): value is RuntimeEvent => matchesSchema(RuntimeEventSchema, value)

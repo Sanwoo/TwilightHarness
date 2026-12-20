@@ -1,4 +1,4 @@
-import { type JsonValue, createSerialQueue, parseDto } from '@workspace/shared/common'
+import { type JsonValue, createSerialQueue, matchesSchema, parseDto } from '@workspace/shared/common'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createRequire } from 'node:module'
 import { Socket } from 'node:net'
@@ -6,7 +6,6 @@ import { resolve } from 'node:path'
 import { start, type REPLServer } from 'node:repl'
 import { PassThrough, Writable } from 'node:stream'
 import { Script, constants, createContext, type Context } from 'node:vm'
-import { Value } from 'typebox/value'
 import { readJsonLines } from '../../platform/process/json-lines.ts'
 import { PtcEvaluationSchema, PtcInvocationReplySchema, PtcResultChunkReplySchema, type PtcCompletion, type PtcEvaluation } from './ptc-protocol.ts'
 import { processTopLevelAwait } from './ptc-script-await.ts'
@@ -218,7 +217,7 @@ const run = async (): Promise<void> => {
   for (;;) {
     const raw = await rpc('ptc_next', null)
     if (raw === null) return
-    if (!Value.Check(PtcEvaluationSchema, raw)) return nativeExit(72)
+    if (!matchesSchema(PtcEvaluationSchema, raw)) return nativeExit(72)
     const owner = { token: raw.token, active: true }
     const output = { token: raw.token, bytes: 0, limit: raw.maxOutputBytes, overflowed: false }
     activeOutput = output

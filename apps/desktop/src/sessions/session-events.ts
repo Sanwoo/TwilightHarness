@@ -11,7 +11,7 @@ type DomainRecord = Partial<Pick<TaskState, 'agent'>> & {
 }
 type DomainDocument = DomainRecord & Record<string, unknown>
 
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b)
 const identity = (row: Record<string, unknown>): unknown => row.requestId ?? row.runId ?? row.id ?? (row.command as { command_id?: string } | undefined)?.command_id
 const keyed = {
   reservations: 'request/record',
@@ -106,15 +106,23 @@ const collectionOperations = (key: string, before: Record<string, unknown>, afte
   return operations
 }
 
+const messagesOperations = (before: Record<string, unknown>, after: Record<string, unknown>): SessionOperation[] => {
+  if (before.messages === after.messages) return []
+  const beforeMessages = before.messages
+  const afterMessages = after.messages
+  if (Array.isArray(beforeMessages) && Array.isArray(afterMessages) && beforeMessages.length === afterMessages.length && beforeMessages.every((value, index) => same(value, afterMessages[index])))
+    return []
+  const old = (beforeMessages ?? []) as unknown[]
+  const messages = afterMessages as unknown[]
+  const append = old.length <= messages.length && old.every((value, index) => same(value, messages[index]))
+  return [{ type: append ? 'message/append' : 'message/reset', data: append ? messages.slice(old.length) : messages }]
+}
+
 /** Translate one changed actor field into its wire operation form. */
 const applyFieldDiff = (key: string, before: Record<string, unknown>, after: Record<string, unknown>, operations: SessionOperation[], state: Record<string, unknown>, removed: string[]): void => {
-  if (same(before[key], after[key])) return
-  if (key === 'messages') {
-    const old = (before.messages ?? []) as unknown[]
-    const messages = after.messages as unknown[]
-    const append = old.length <= messages.length && old.every((value, index) => same(value, messages[index]))
-    operations.push({ type: append ? 'message/append' : 'message/reset', data: append ? messages.slice(old.length) : messages })
-  } else if (key === 'agent') operations.push({ type: 'agent/state', data: after.agent ?? null })
+  if (key === 'messages') operations.push(...messagesOperations(before, after))
+  else if (same(before[key], after[key])) return
+  else if (key === 'agent') operations.push({ type: 'agent/state', data: after.agent ?? null })
   else if (key === 'children') operations.push({ type: 'subagent/catalog', data: after.children })
   else if (Object.hasOwn(keyed, key)) operations.push(...collectionOperations(key, before, after))
   else if (Object.hasOwn(after, key)) state[key] = after[key]

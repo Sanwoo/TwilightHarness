@@ -5,8 +5,8 @@
  */
 import { type ConversationHistoryRequest, type TaskConversationView } from '@workspace/shared/resources'
 import { type TaskState } from '@workspace/shared/tasks'
-import { decodeHistoryCursor, encodeHistoryCursor, historyPositionToken, historyPrefix } from './conversation-history-cursor.ts'
-import { hash, type Index, type Message, type Resources, readEntry, scanHistory, versions } from './conversation-history-index.ts'
+import { decodeHistoryCursor, encodeHistoryCursor, historyPositionToken, historyPrefix, invalidateHistoryPrefix } from './conversation-history-cursor.ts'
+import { hash, type Entry, type Index, type Message, type Resources, readEntry, scanHistory, versions } from './conversation-history-index.ts'
 import { budgetReader, createHistoryRead, cut, pageBytes, previewBytes } from './conversation-history-model.ts'
 import { prepareHistory } from './conversation-history-prepare.ts'
 import type { ConversationHistoryState } from './conversation-history-state.ts'
@@ -35,48 +35,59 @@ const resolveAnchorTarget = (index: Index, input: ConversationHistoryRequest): n
   return target
 }
 
+const firstTaskIndex = (tasks: TaskState[]): Map<string, TaskState> => {
+  const index = new Map<string, TaskState>()
+  for (const task of tasks) if (!index.has(task.taskId)) index.set(task.taskId, task)
+  return index
+}
+
+const pageMessage = (ctx: PageReadContext, entry: Entry, position: number, full: string): Message => {
+  const text = cut(full, previewBytes)
+  const truncated = Buffer.byteLength(text) < entry.bytes
+  return {
+    ...entry.message,
+    text,
+    truncated,
+    contentBytes: entry.bytes,
+    contentVersion: entry.hash,
+    ...(truncated
+      ? {
+          contentCursor: encodeHistoryCursor(ctx.state.secret, {
+            binding: ctx.binding,
+            history: versions(ctx.tasks),
+            turns: ctx.tasks.length,
+            position,
+            prefix: hash([entry.hash, entry.version, entry.attempt]),
+            direction: 'content',
+            message: entry.message.id,
+            offset: 0,
+          }),
+        }
+      : {}),
+  }
+}
+
 const collectPageMessages = (ctx: PageReadContext): { messages: Message[]; start: number; end: number } => {
   let start = ctx.boundary,
     end = ctx.boundary,
     bytes = 0
   const messages: Message[] = []
-  const { read, exhausted } = budgetReader(ctx.resources.readArtifact, 'History page I/O budget reached')
+  const { read, readBytes, exhausted } = budgetReader(ctx.resources.readArtifact, 'History page I/O budget reached')
+  const taskById = firstTaskIndex(ctx.tasks)
   for (let i = ctx.forward ? ctx.boundary : ctx.boundary - 1; i >= 0 && i < ctx.index.entries.length && messages.length < 40; i += ctx.forward ? 1 : -1) {
     const entry = ctx.index.entries[i]!
-    const task = ctx.tasks.find((row): boolean => row.taskId === entry.message.taskId)!
+    const task = taskById.get(entry.message.taskId ?? '')!
     if (bytes + Math.min(entry.bytes, previewBytes) > pageBytes) break
     let full: string
     try {
-      full = readEntry(entry, task, read)
+      full = readEntry(entry, task, read, readBytes)
     } catch (error) {
       if (error === exhausted && messages.length) break
       throw error
     }
     if (hash(full) !== entry.hash) throw new Error('History content changed')
-    const text = cut(full, previewBytes)
-    const truncated = Buffer.byteLength(text) < entry.bytes
-    const message: Message = {
-      ...entry.message,
-      text,
-      truncated,
-      contentBytes: entry.bytes,
-      contentVersion: entry.hash,
-      ...(truncated
-        ? {
-            contentCursor: encodeHistoryCursor(ctx.state.secret, {
-              binding: ctx.binding,
-              history: versions(ctx.tasks),
-              turns: ctx.tasks.length,
-              position: i,
-              prefix: hash([entry.hash, entry.version, entry.attempt]),
-              direction: 'content',
-              message: entry.message.id,
-              offset: 0,
-            }),
-          }
-        : {}),
-    }
-    bytes += Buffer.byteLength(text)
+    const message = pageMessage(ctx, entry, i, full)
+    bytes += Buffer.byteLength(message.text)
     if (ctx.forward) {
       messages.push(message)
       end = i + 1
@@ -89,10 +100,20 @@ const collectPageMessages = (ctx: PageReadContext): { messages: Message[]; start
 }
 
 const buildPageResponse = (view: TaskConversationView, index: Index, messages: Message[], start: number, end: number, secret: Buffer, binding: string, tasks: TaskState[]): TaskConversationView => {
+  const messageTurns = new Set(messages.flatMap((message) => (message.turnId === undefined ? [] : [message.turnId])))
   const turns = view.turns
-    ?.filter((turn, position, turns) => messages.some((message) => message.turnId === turn.id) || position >= turns.length - 20)
-    .slice(-100)
-    .map((turn) => ({ ...turn, preview: index.entries.find((entry): boolean => entry.message.turnId === turn.id && entry.preview !== undefined)?.preview ?? '' }))
+    ? (() => {
+        const previews = new Map<string, string>()
+        for (const entry of index.entries) {
+          const turnId = entry.message.turnId
+          if (turnId !== undefined && entry.preview !== undefined && !previews.has(turnId)) previews.set(turnId, entry.preview)
+        }
+        return view.turns
+          .filter((turn, position, turns) => messageTurns.has(turn.id) || position >= turns.length - 20)
+          .slice(-100)
+          .map((turn) => ({ ...turn, preview: previews.get(turn.id) ?? '' }))
+      })()
+    : undefined
   return {
     ...view,
     messages,
@@ -118,7 +139,10 @@ export const pageHistory = (state: ConversationHistoryState, resources: Resource
   const { tasks, index, binding, view, steering } = prepareHistory(state, resources, input, context)
   const cursor = input.cursor ? decodeHistoryCursor(state.secret, input.cursor, binding, tasks) : undefined
   try {
-    if (!index.done) scanHistory(index, tasks, view, resources, !!input.child, steering)
+    if (!index.done) {
+      invalidateHistoryPrefix(index.entries)
+      scanHistory(index, tasks, view, resources, !!input.child, steering)
+    }
   } catch (error) {
     state.indexes.delete(binding)
     throw error
