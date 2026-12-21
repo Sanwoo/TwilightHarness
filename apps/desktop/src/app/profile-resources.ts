@@ -57,6 +57,53 @@ const createProfileResourceHost = (
   allowFakeModel: options.allowFakeModel === true,
 })
 
+const openProfileRuntime = async (input: {
+  host: ProfileResourceHost
+  directory: string
+  artifacts: string
+  scope: ProfileResourceScope
+  state: ProfileResourceState
+  freeze: ReturnType<typeof createProfileWriteFreeze>
+  handles: ProfileStoreHandle[]
+}) => {
+  const { host, directory, artifacts, scope, state, freeze, handles } = input
+  const projects = await openProfileProjectStore(directory, artifacts, freeze, handles)
+  const preferences = await openProfilePreferenceStores(directory, freeze, handles)
+  const capabilities = await openProfileCapabilityStores(host, directory, scope, state, freeze, handles)
+  const guard = createProfileScopeGuard(scope, state)
+  const { project, readProject } = createProjectAccessors(projects)
+  const imageAccess = createProfileImageAccess(directory, scope, guard, readProject)
+  const history = await openProfileHistoryStores(host, directory, artifacts, scope, projects, readProject, guard, freeze, handles)
+  const readProjectSnapshot = createReadProjectSnapshotAction(scope, guard, projects)
+  const snapshot = createProfileSnapshotAction({ scope, guard, projects, models: capabilities.models, execution: preferences.execution, protectedStorage: capabilities.protectedStorage })
+  const change = createProfileChangeAction({ scope, guard, projects, publish: host.publish, snapshot })
+  const revision = createProfileRevisionAction(scope, guard, projects)
+  const checkSequence = createProfileCheckSequenceAction(scope, guard, projects)
+  const resources = buildProfileResources({
+    host,
+    directory,
+    artifacts,
+    scope,
+    guard,
+    freeze,
+    projects,
+    preferences: preferences.preferences,
+    execution: preferences.execution,
+    capabilities,
+    history,
+    project,
+    readProject,
+    readProjectSnapshot,
+    snapshot,
+    change,
+    revision,
+    checkSequence,
+    imageAccess,
+    modelTransactions: createSerialQueue(),
+  })
+  return { resources, history, projects, guard }
+}
+
 /** Hydrate profile-local stores without reading or importing the old shell probe snapshot. */
 export const openProfileResources = async (
   plugins: PluginRuntime,
@@ -75,40 +122,7 @@ export const openProfileResources = async (
   const handles: ProfileStoreHandle[] = []
   const freeze = createProfileWriteFreeze(state)
   try {
-    const projects = await openProfileProjectStore(directory, artifacts, freeze, handles)
-    const preferences = await openProfilePreferenceStores(directory, freeze, handles)
-    const capabilities = await openProfileCapabilityStores(host, directory, scope, state, freeze, handles)
-    const guard = createProfileScopeGuard(scope, state)
-    const { project, readProject } = createProjectAccessors(projects)
-    const imageAccess = createProfileImageAccess(directory, scope, guard, readProject)
-    const history = await openProfileHistoryStores(host, directory, artifacts, scope, projects, readProject, guard, freeze, handles)
-    const readProjectSnapshot = createReadProjectSnapshotAction(scope, guard, projects)
-    const snapshot = createProfileSnapshotAction({ scope, guard, projects, models: capabilities.models, execution: preferences.execution, protectedStorage: capabilities.protectedStorage })
-    const change = createProfileChangeAction({ scope, guard, projects, publish, snapshot })
-    const revision = createProfileRevisionAction(scope, guard, projects)
-    const checkSequence = createProfileCheckSequenceAction(scope, guard, projects)
-    const resources = buildProfileResources({
-      host,
-      directory,
-      artifacts,
-      scope,
-      guard,
-      freeze,
-      projects,
-      preferences: preferences.preferences,
-      execution: preferences.execution,
-      capabilities,
-      history,
-      project,
-      readProject,
-      readProjectSnapshot,
-      snapshot,
-      change,
-      revision,
-      checkSequence,
-      imageAccess,
-      modelTransactions: createSerialQueue(),
-    })
+    const { resources, history, projects, guard } = await openProfileRuntime({ host, directory, artifacts, scope, state, freeze, handles })
     const storage = createProfileStorage({
       state,
       handles,
