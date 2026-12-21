@@ -3,7 +3,7 @@ import { baseConfig } from '@workspace/eslint-config/base'
 /** @type {import('eslint').Linter.Config[]} */
 export default [
   ...baseConfig,
-  { ignores: ['dist/**', '.runtime/**'] },
+  { ignores: ['dist/**', '.harness/**', '.runtime/**'] },
   {
     files: ['**/*.ts'],
     languageOptions: {

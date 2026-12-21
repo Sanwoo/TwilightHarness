@@ -172,7 +172,7 @@ test('chat confirmation and model context use Host-normalized reference and atta
     persistence: 'memory',
   })
   await f.resources.models.select({ provider: 'local', model: 'm1' })
-  const staged = await prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id: randomUUID(), document, mode: 'real' })
+  const staged = await prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id: randomUUID(), document })
   assert.ok(staged.text.includes('@secret-image.png'))
   assert.equal(staged.text.includes('benign'), false)
   const submitted = readChatSubmission(f.resources, f.scope.projectId, staged.id)
@@ -203,7 +203,7 @@ test('chat confirmation and model context use Host-normalized reference and atta
       ...f.resources.scope,
       projectId: f.scope.projectId,
       confirmLocalInputs: true,
-      agent: { mode: 'real', prompt: staged.text, chatInputId: staged.id, model: { provider: 'local', model: 'm1' } },
+      agent: { prompt: staged.text, chatInputId: staged.id, model: { provider: 'local', model: 'm1' } },
     }),
     /操作已取消/,
   )
@@ -249,32 +249,15 @@ test('retrying a prepared chat submission keeps its identity when mutable labels
   )
 })
 
-test('structured submission retries reject execution-mode changes for the same identity', async (context): Promise<void> => {
+test('structured submission retries ignore legacy execution-mode fields and never persist a mode', async (context): Promise<void> => {
   const f = await fixture(context)
   const id = randomUUID()
   const document: ChatDocument = { version: 1, submissionId: id, parts: [{ kind: 'text', text: 'Mode identity' }], attachments: [] }
-  const prepared = await prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id, mode: 'real', document })
-  assert.equal(readChatSubmission(f.resources, f.scope.projectId, id).document.mode, 'real')
-  assert.deepEqual(await prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id, mode: 'real', document }), prepared)
-  await assert.rejects(prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id, mode: 'fake', document }), /Submission identity changed/)
-  const secondId = randomUUID()
-  await prepareChatInput(f.resources, {
-    ...f.scope,
-    conversationId: 'new',
-    id: secondId,
-    mode: 'fake',
-    document: { version: 1, submissionId: secondId, parts: [{ kind: 'text', text: 'Fake first' }], attachments: [] },
-  })
-  await assert.rejects(
-    prepareChatInput(f.resources, {
-      ...f.scope,
-      conversationId: 'new',
-      id: secondId,
-      mode: 'real',
-      document: { version: 1, submissionId: secondId, parts: [{ kind: 'text', text: 'Fake first' }], attachments: [] },
-    }),
-    /Submission identity changed/,
-  )
+  const legacy: ChatDocument = { ...document, mode: 'fake' }
+  const prepared = await prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id, document: legacy })
+  assert.equal('mode' in readChatSubmission(f.resources, f.scope.projectId, id).document, false)
+  assert.deepEqual(await prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id, document }), prepared)
+  await assert.rejects(prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id, document: { ...document, parts: [{ kind: 'text', text: 'Changed' }] } }), /Submission identity changed/)
 })
 
 test('revoked attachment revalidation reports the revocation instead of an unfinished attachment', async (context): Promise<void> => {

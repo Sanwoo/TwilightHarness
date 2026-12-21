@@ -1,6 +1,8 @@
 import { type ChatReference, type ChatScope, type CreateWorktree, chatDocument, chatText } from '@workspace/shared/sessions'
 import type { LocalScopeInput } from '@workspace/shared/shell'
 import { imageAdmissionLimits } from '@workspace/shared/resources'
+import { Button } from '@workspace/ui/components/button'
+import { Link } from 'react-router'
 import { WorktreeSelection } from '../sessions/session-worktree.tsx'
 import { ModelCatalogAlerts, ModelPicker } from '../../settings/model-picker.tsx'
 import { DraftFeedback } from './draft-feedback.tsx'
@@ -11,6 +13,7 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactElement } from '
 import { ChatAttachmentButton, ChatAttachmentList, ChatFilePreview } from './editor/chat-attachments.tsx'
 import { useStructuredDraft } from './editor/structured-drafts.ts'
 
+import { isTestHarness } from '../../app/clients/desktop-bridge.ts'
 import { useLocalView } from '../../app/local-state.ts'
 import { ipcErrorMessage } from '../../app/ipc-error.ts'
 import { refreshWorkbench, selectWorkbench, useWorkbench, workbenchNavigation } from '../workbench-state.ts'
@@ -33,9 +36,9 @@ interface NewTaskPanelProps {
   preview: ChatReference | null
   busy: boolean
   disabled: boolean
+  modelReady: boolean
   message: string
   worktree: CreateWorktree | undefined
-  mode: 'fake' | 'real'
   onCreate: () => void
   onPreview: (reference: ChatReference | null) => void
   onWorktreeChange: (worktree: CreateWorktree | undefined) => void
@@ -61,33 +64,39 @@ interface CreateTaskInput {
   projectId: string
   sessionId: string
   draft: ReturnType<typeof useStructuredDraft>
-  mode: 'fake' | 'real'
+  harnessTask: boolean
   worktree: CreateWorktree | undefined
   workspace: Draft<{ worktree: CreateWorktree | undefined }>
   setPanel: (update: Partial<NewTaskState>) => void
   onCreated: () => void
 }
 
+/** A saved selection is usable only while its provider, key and catalog model still exist. */
+const hasUsableModel = (models: NonNullable<ReturnType<typeof useLocalView.getState>['snapshot']>['models'] | undefined): boolean => {
+  const selection = models?.selection
+  return !!selection && !!models?.providers.some((provider) => provider.id === selection.provider && provider.hasKey && provider.catalog.models.some((model) => model.id === selection.model))
+}
+
 /** Create from the prepared draft and clear only the input acknowledged by this profile. */
-const createNewTask = async ({ scope, projectId, sessionId, draft, mode, worktree, workspace, setPanel, onCreated }: CreateTaskInput): Promise<void> => {
+const createNewTask = async ({ scope, projectId, sessionId, draft, harnessTask, worktree, workspace, setPanel, onCreated }: CreateTaskInput): Promise<void> => {
   const navigation = workbenchNavigation()
   const models = useLocalView.getState().snapshot?.models
-  if (
-    mode === 'real' &&
-    !models?.providers.some((provider) => provider.id === models.selection?.provider && provider.hasKey && provider.catalog.models.some((model) => model.id === models.selection?.model))
-  ) {
+  if (!harnessTask && !hasUsableModel(models)) {
     setPanel({ message: '请先配置模型与 Key，再发送此任务。文件和历史仍可使用。' })
     return
   }
-  const prepared = await draft.prepare(mode)
-  const result = await desktopClient.createLocalTask({
+  const prepared = await draft.prepare()
+  const testHarness = harnessTask ? desktopClient.testHarness : undefined
+  if (harnessTask && !testHarness) throw new Error('测试 Harness 不可用，无法创建演示任务。')
+  const input = {
     ...scope,
     projectId,
-    confirmLocalInputs: true,
-    agent: { mode, prompt: prepared.text, chatInputId: prepared.id },
+    confirmLocalInputs: true as const,
+    agent: { prompt: prepared.text, chatInputId: prepared.id },
     sessionId,
     ...(worktree ? { worktree } : {}),
-  })
+  }
+  const result = testHarness ? await testHarness.createFakeTask(input) : await desktopClient.createLocalTask(input)
   if (useLocalView.getState().snapshot?.scopeId !== scope.scopeId || useLocalView.getState().snapshot?.generation !== scope.generation) return
   workspace.reset(workspace.value)
   void draft.acknowledge(prepared.document)
@@ -102,12 +111,20 @@ const createNewTask = async ({ scope, projectId, sessionId, draft, mode, worktre
 const NewTaskPanel = (props: NewTaskPanelProps): ReactElement => (
   <div className="welcome-start">
     {props.sourceMode ? <p className="conversation-note">此分支尚未执行。发送将使用已固定的截点历史，按当前项目许可开启独立新轮；父分支可能已在截点后执行工具。</p> : null}
-    {props.mode === 'real' ? (
-      <div className="mb-4 min-w-0">
-        <ModelPicker />
-        <ModelCatalogAlerts />
-      </div>
-    ) : null}
+    <div className="mb-4 min-w-0">
+      <ModelPicker />
+      <ModelCatalogAlerts />
+      {!props.modelReady ? (
+        <p role="status" className="model-picker-notice">
+          尚未配置可用模型。
+          <Button asChild variant="link" size="sm">
+            <Link viewTransition to="/settings?tab=models">
+              配置模型
+            </Link>
+          </Button>
+        </p>
+      ) : null}
+    </div>
     <WorktreeSelection value={props.worktree} onChange={props.onWorktreeChange} disabled={props.busy} />
     <TaskComposer
       document={props.draft.document}
@@ -122,13 +139,9 @@ const NewTaskPanel = (props: NewTaskPanelProps): ReactElement => (
           <ChatAttachmentList items={props.draft.document.attachments} remove={props.attachments.remove} retry={props.attachments.retry} open={props.onPreview} />
         </div>
       }
-      mode={props.mode}
-      onModeChange={(mode: 'fake' | 'real'): void => {
-        props.draft.change({ ...props.draft.document, mode })
-      }}
+      disabled={(!!props.worktree && (!props.worktree.repository.trim() || !props.worktree.from.trim())) || !props.draft.ready || props.disabled || !props.modelReady}
       onSubmit={props.onCreate}
       busy={props.busy || !props.draft.ready}
-      disabled={(!!props.worktree && (!props.worktree.repository.trim() || !props.worktree.from.trim())) || !props.draft.ready || props.disabled}
     />
     <p className="composer-caption">
       PNG、JPEG、WebP、GIF · 单张 ≤ {imageAdmissionLimits.fileBytes / 1024 ** 2} MiB · 每条最多 {imageAdmissionLimits.count} 张 / {imageAdmissionLimits.messageBytes / 1024 ** 2} MiB
@@ -143,18 +156,20 @@ const NewTaskPanel = (props: NewTaskPanelProps): ReactElement => (
   </div>
 )
 
-/** Create an independent task with local inputs and execution mode; main owns real-model confirmation. */
+/** Create an independent real-model task; no execution adapter is selectable from product input. */
 export const NewTask = ({ scope, projectId, sessionId, onCreated }: { sessionId: string; scope: LocalScopeInput; projectId: string; onCreated: () => void }): ReactElement => {
   const initialPrompt = useWorkspaceShell((state): string => state.draft)
   const sourceMode = useWorkbench((state) => state.snapshot?.sessions.entries.find((entry) => entry.id === sessionId)?.source?.mode)
+  const harnessTask = isTestHarness()
+  const models = useLocalView((state) => state.snapshot?.models)
+  const modelReady = harnessTask || hasUsableModel(models)
   const [{ busy, message }, setPanel] = useMergeState((): NewTaskState => ({
     busy: false,
     message: '',
   }))
   const chatScope = { ...scope, projectId, conversationId: sessionId }
   const draft = useStructuredDraft(chatScope)
-  const mode = draft.document.mode ?? sourceMode ?? 'fake'
-  const { pending: attachmentsPending, notice: imageNotice } = attachmentSubmitState(draft.document, mode)
+  const { pending: attachmentsPending, notice: imageNotice } = attachmentSubmitState(draft.document)
   const attachments = useChatAttachments(chatScope, busy || !draft.ready)
   const [preview, setPreview] = useState<ChatReference | null>(null)
   const workspace = workspaceDrafts.useDraft(scope, JSON.stringify([projectId, sessionId]), { worktree: undefined })
@@ -178,7 +193,7 @@ export const NewTask = ({ scope, projectId, sessionId, onCreated }: { sessionId:
   }
   const createTask = (): Promise<void> =>
     run(async (): Promise<void> => {
-      await createNewTask({ scope, projectId, sessionId, draft, mode: mode as 'fake' | 'real', worktree, workspace, setPanel, onCreated })
+      await createNewTask({ scope, projectId, sessionId, draft, harnessTask, worktree, workspace, setPanel, onCreated })
     })
   return (
     <NewTaskPanel
@@ -190,9 +205,9 @@ export const NewTask = ({ scope, projectId, sessionId, onCreated }: { sessionId:
       preview={preview}
       busy={busy}
       disabled={attachmentsPending}
+      modelReady={modelReady}
       message={message}
       worktree={worktree}
-      mode={mode}
       onCreate={(): void => {
         void createTask()
       }}

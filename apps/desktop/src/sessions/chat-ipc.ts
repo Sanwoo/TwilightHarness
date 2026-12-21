@@ -36,9 +36,15 @@ const importChatPaths = async (resources: ChatIpcResources, input: ChatScope, pa
   }
 }
 
+/** Persist new drafts without the retired execution-mode field while still reading legacy documents. */
+const withoutLegacyMode = (document: import('@workspace/shared/sessions').ChatDocument): import('@workspace/shared/sessions').ChatDocument => {
+  const { mode: _legacyMode, ...clean } = document
+  return parseChatDocument(clean)
+}
+
 const saveChatDraftAction = async (resources: ChatIpcResources, input: ChatMethodInput<'saveChatDraft'>) => {
   checkChatScope(resources, input)
-  const document = parseChatDocument(input.document)
+  const document = withoutLegacyMode(parseChatDocument(input.document))
   const blob = resources.writeArtifact(input, Buffer.from(JSON.stringify(document)))
   const saved = await resources.conversations.saveChatDraft({ projectId: input.projectId, conversationId: input.conversationId, revision: input.expectedRevision, blob }, input.expectedRevision)
   return { revision: saved.revision, document, issues: [] }
@@ -46,7 +52,7 @@ const saveChatDraftAction = async (resources: ChatIpcResources, input: ChatMetho
 
 const restoreChatInputAction = (resources: ChatIpcResources, input: ChatMethodInput<'restoreChatInput'>) => {
   checkChatScope(resources, input)
-  return validateChatDraft(resources, input.projectId, readChatSubmission(resources, input.projectId, input.id, input.conversationId).document, true).document
+  return withoutLegacyMode(validateChatDraft(resources, input.projectId, readChatSubmission(resources, input.projectId, input.id, input.conversationId).document, true).document)
 }
 
 const readChatInputAction = (resources: ChatIpcResources, input: ChatMethodInput<'readChatInput'>) => {
@@ -54,7 +60,7 @@ const readChatInputAction = (resources: ChatIpcResources, input: ChatMethodInput
   const task = readConversationTask(resources, input).task
   const document = task.agent?.chatInputId ? readChatSubmission(resources, input.projectId, task.agent.chatInputId).document : null
   // Historical labels remain attributable; file opening always performs a fresh resource check.
-  return document ? validateChatDraft(resources, input.projectId, document).document : null
+  return document ? withoutLegacyMode(validateChatDraft(resources, input.projectId, document).document) : null
 }
 
 const importChatImagesAction = async (resources: ChatIpcResources, input: Static<typeof ChatImageInput>) => {

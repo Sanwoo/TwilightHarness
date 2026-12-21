@@ -47,7 +47,6 @@ export const checkChatScope = (resources: ChatServiceResources, input: ChatScope
 const chatDocumentIdentity = (document: ChatDocument): string =>
   canonicalJson({
     version: document.version,
-    mode: document.mode ?? 'fake',
     parts: document.parts.map((part): ChatDocument['parts'][number] => {
       if (part.kind === 'text') return part
       if (part.kind === 'folder') return { ...part, label: '', files: part.files.map((file): ChatFile => ({ ...file, label: '' })) }
@@ -171,7 +170,7 @@ export const admitChatInput = (
 export const buildChatContext = (
   resources: ChatServiceResources,
   input: ChatInput,
-  mode: 'fake' | 'real' = 'fake',
+  mode: 'fake' | 'real' = 'real',
   selection?: import('@workspace/shared/capabilities').ModelSelection,
 ): { context: BlobRef[]; inputIds: string[]; content: (TextContent | ImageContent)[] } => {
   const { projectId } = input
@@ -180,7 +179,7 @@ export const buildChatContext = (
   const files = parts.flatMap((part) => (part.kind === 'file' ? [part] : part.kind === 'folder' ? part.files : []))
   const inputIds = [...new Set(files.filter((file) => !file.image).map((file) => file.id))]
   if (files.some((file) => file.mediaType) && (mode !== 'real' || !resources.models.resolve(selection).model.input.includes('image')))
-    throw new LocalOperationError('MODEL_IMAGE_UNSUPPORTED: 当前模式不支持图片；输入已保留。')
+    throw new LocalOperationError('MODEL_IMAGE_UNSUPPORTED: 当前模型不支持图片；输入已保留。')
   const resolved = parts.map((ref) => {
     if (ref.kind !== 'session') return ref
     const source = checkedSession(resources, projectId, ref)
@@ -215,13 +214,13 @@ export const buildChatContext = (
     context: [],
   }
 }
-/** Validate a parsed staged chat document against scope, submission identity and execution mode. */
-const prepareChatDocument = (resources: ChatServiceResources, input: ChatScope & { id: string; document: ChatDocument }, mode: 'fake' | 'real'): ChatDocument => {
+/** Validate a parsed staged chat document against scope and submission identity; product submissions never persist a legacy mode. */
+const prepareChatDocument = (resources: ChatServiceResources, input: ChatScope & { id: string; document: ChatDocument }): ChatDocument => {
   checkChatScope(resources, input)
   const parsed = parseChatDocument(input.document)
   if (parsed.submissionId && parsed.submissionId !== input.id) throw new Error('草稿与提交身份不一致。')
-  if (parsed.mode && parsed.mode !== mode) throw new Error('草稿执行模式已改变。')
-  return parseChatDocument({ ...validateChatDraft(resources, input.projectId, parsed, false, false, false).document, mode })
+  const { mode: _legacyMode, ...document } = validateChatDraft(resources, input.projectId, parsed, false, false, false).document
+  return parseChatDocument(document)
 }
 
 /** First input may be long; later turns in an existing conversation stay bounded. */
@@ -238,27 +237,26 @@ const isFirstChatInput = (
 }
 
 /** Reuse an immutable stored input on retry; changed identity or contents are refused. */
-const reuseSavedChatInput = (resources: ChatServiceResources, input: ChatScope & { id: string }, document: ChatDocument, mode: 'fake' | 'real'): { id: string; text: string } | undefined => {
+const reuseSavedChatInput = (resources: ChatServiceResources, input: ChatScope & { id: string }, document: ChatDocument): { id: string; text: string } | undefined => {
   const existing = resources.conversations.chatInputs().find((row): boolean => row.id === input.id)
   if (!existing) return undefined
   if (existing.projectId !== input.projectId || existing.conversationId !== input.conversationId) throw new Error('Submission identity changed')
   const stored = parseChatDocument(JSON.parse(resources.readArtifact(input.projectId, existing.blob)) as unknown)
-  if ((stored.mode ?? 'fake') !== mode || chatDocumentIdentity(stored) !== chatDocumentIdentity(document)) throw new Error('Submission identity changed')
+  if (chatDocumentIdentity(stored) !== chatDocumentIdentity(document)) throw new Error('Submission identity changed')
   return { id: input.id, text: chatText(stored) }
 }
 
-/** Reserve immutable input before any business command; retries keep its preallocated identity. */
-export const prepareChatInput = async (resources: ChatServiceResources, input: ChatScope & { id: string; document: ChatDocument; mode?: 'fake' | 'real' }): Promise<{ id: string; text: string }> => {
-  const mode = input.mode ?? 'fake'
-  const document = prepareChatDocument(resources, input, mode)
+/** Reserve immutable input for a real-model task; legacy stored mode fields are ignored and never written. */
+export const prepareChatInput = async (resources: ChatServiceResources, input: ChatScope & { id: string; document: ChatDocument }): Promise<{ id: string; text: string }> => {
+  const document = prepareChatDocument(resources, input)
   const text = chatText(document)
   if (!text.trim()) throw new Error('请输入任务要求。')
   const identity = resources.conversations.identities().find((row) => row.id === input.conversationId)
   const firstInput = isFirstChatInput(resources, input, identity)
   if (!firstInput && text.length > 2000) throw new Error('后续要求最多 2000 字。')
   const selection = identity ? resources.findTask(identity.latestTaskId)?.agent?.model : undefined
-  admitChatInput(resources, { ...input, document }, mode, selection)
-  const reused = reuseSavedChatInput(resources, input, document, mode)
+  admitChatInput(resources, { ...input, document }, 'real', selection)
+  const reused = reuseSavedChatInput(resources, input, document)
   if (reused) return reused
   const blob = resources.writeArtifact(input, Buffer.from(JSON.stringify(document)))
   await resources.conversations.saveChatInput({

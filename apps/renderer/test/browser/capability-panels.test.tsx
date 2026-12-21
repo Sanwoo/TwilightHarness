@@ -133,6 +133,40 @@ test('Job output retries the failed page and rejects output from retired authori
   }
 })
 
+test('read-only job history hides cancellation while live jobs remain actionable', async () => {
+  const job: JobView = {
+    id: 'live-job',
+    owner: 'host',
+    kind: 'process',
+    label: 'running job',
+    source: { ...scope, taskVersion: 1, toolId: 'tool' },
+    status: 'running',
+    delivery: 'quiet',
+    startedAt: 1,
+    output: { earliest: 0, total: 0 },
+  }
+  const fixture = mountBrowserTest({
+    getActivitySummary: async () => ({ jobs: { count: 1, active: 1 }, workflows: { count: 0, active: 0 } }),
+    getJobs: async () => ({ live: [job], history: [] }),
+    cancelJob: async () => ({ outcome: 'requested', job: { ...job, status: 'stopping' } }),
+  })
+  try {
+    await settleBrowserTest(() => fixture.root.render(<JobsPanel input={scope} readOnly />))
+    await settleBrowserTest(() => {
+      fixture.container.querySelector('details')!.open = true
+    })
+    await expect.poll(() => fixture.container.textContent).toContain('running job')
+    expect(fixture.container.textContent).not.toContain('取消 Job')
+    await settleBrowserTest(() => fixture.root.render(<JobsPanel input={scope} />))
+    await settleBrowserTest(() => {
+      fixture.container.querySelector<HTMLDetailsElement>('[data-job-id]')!.open = true
+    })
+    await expect.element(page.getByRole('button', { name: '取消 Job', exact: true })).toBeVisible()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 test('Workflow refresh retries its failed scoped summary', async () => {
   let summaries = 0
   const fixture = mountBrowserTest({

@@ -22,8 +22,9 @@
 
 - 日志是事实来源；索引可重建；未完成尾帧不污染已提交历史。
 - 读取历史时重验 scope/generation、会话成员与授权。
-- Fork 复制截点历史，不还原工作区文件。
-- 团队改派只更新记录，旧 worker 可继续运行。
+- Fork 复制截点历史，不还原工作区文件；正式入口拒绝 fake 来源分支与旧 fake 会话继续执行，只有测试 Harness 传入 `allowFakeModel`。
+- 旧 fake 任务、会话历史与 `ChatDocument.mode` 保持只读兼容，不删除存储字段、不迁移；产品保存与结构化输入不再写入 mode（见 [ADR-0014](../adr/0014-formal-model-only-and-test-harness.md)）。
+- 团队改派只更新记录，旧 worker 可继续运行；正式入口团队操作拒绝旧 fake 会话继续执行。
 
 ## 测试入口
 

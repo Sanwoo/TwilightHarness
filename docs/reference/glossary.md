@@ -25,4 +25,5 @@
 | Unknown Pi Effects           | 任务中断或外部效果未确认的状态，进入 `requires_review`，禁止自动重放。                                                                |
 | Adapter                      | `platform/` 适配器与领域 `*-ipc.ts` / `*-preload.ts` 边界文件；可调用组合根授权动作。                                                 |
 | Composition Root             | `apps/desktop/src/app/`；唯一装配完整 `ProfileResources` 的地方。                                                                     |
+| Test Harness                 | `apps/desktop/test/harness/` 构建到 `.harness/` 的独立测试入口与 preload；以 `testHarness` 标记启用窄 fake 测试能力，不进入正式产物。 |
 | Domain Port / Facet          | `kernel/contracts/profile.ts` 中的窄接口（如 `WorkspaceResources`、`ModelChatResources`）；领域按需声明。                             |

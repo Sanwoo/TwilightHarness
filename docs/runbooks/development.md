@@ -2,7 +2,7 @@
 
 TwilightHarness 是一个以本机 Profile 为数据与权限边界的 Electron AI 工作台。用户在项目中管理文件和会话，使用 Pi 驱动模型与工具循环；项目、草稿、附件和执行记录保存在本机。
 
-接手时先跑通**离线探针 → 模拟会话 → 自动检查**，再按要修改的功能阅读代码。真实模型需要在应用内配置接口与 Key。桌面应用无需 PostgreSQL、Mailpit 或邮箱登录。
+接手时先跑通**离线探针 → 模型引导 → 自动检查**，再按要修改的功能阅读代码。正式版任务只使用真实模型，需要在应用内配置接口与 Key；fake 模型替身仅存在于开发与测试 Harness。桌面应用无需 PostgreSQL、Mailpit 或邮箱登录。
 
 ## 阅读导航
 
@@ -39,18 +39,18 @@ pnpm dev
 
 `pnpm dev` 同时启动 Renderer 的 Vite 和 Desktop 开发脚本。Desktop 等待 `http://127.0.0.1:5173/` 就绪，构建共享包和桌面资源后启动 Electron。看到工作台窗口才表示桌面链路已启动；单独打开 Vite 地址只能预览界面。
 
-### 2. 不配置 Key，确认本地链路
+### 2. 不配置 Key，确认本地链路与模型引导
 
-1. 首次欢迎弹窗选择“稍后设置”。进入“本机设置 → 通用偏好”，确认 Runtime 显示“已就绪”。
+1. 首次欢迎弹窗显示“连接模型”，选择“稍后设置”。进入“本机设置 → 通用偏好”，确认 Runtime 显示“已就绪”。
 2. 点击“运行离线探针”，等待“本地探针完成次数”增加。这验证 Runtime 与 main 的检查点保存链路。
-3. 创建项目，在新会话中保持“模拟模式”，输入任意文字并发送。
-4. 回答 FakeModel 关于文本风格的问题，确认出现标有 `FakeModel` 的文本草稿。它按固定脚本验证 Pi 的多步工具循环，不会生成真实模型回答。
+3. 创建项目，在新会话中确认显示“尚未配置可用模型。”与“配置模型”入口；任务创建按钮保持禁用，主进程也不接受无模型的创建请求。
+4. 页面不存在模拟模式文案或选择器。旧 fake 任务只作为只读历史保留，不能继续、重试或 fork；加载旧草稿会清理历史 mode 字段。
 
-模拟模式只替换模型流，仍使用真实的权限、工具与存储管线。相关实现见 [pi-model.ts](../../apps/desktop/src/execution/models/pi-model.ts)，回归测试见 [pi-agent-runtime.test.ts](../../apps/desktop/test/pi-agent-runtime.test.ts)。
+fake 模型替身仅由独立测试 Harness（`apps/desktop/test/harness/`）装配到 `apps/desktop/.harness/`，由 `pnpm test:workbench` 等测试脚本单独构建和启动，不进入 `dist` 或安装包。确定性单元测试继续在内部控制器显式开启 `allowFakeModel` 验证 fake 流。相关实现见 [pi-model.ts](../../apps/desktop/src/execution/models/pi-model.ts) 与 [ADR-0014](../adr/0014-formal-model-only-and-test-harness.md)，回归测试见 [pi-agent-runtime.test.ts](../../apps/desktop/test/pi-agent-runtime.test.ts) 与工作台场景 B01–B05。
 
 ### 3. 按需连接真实模型
 
-进入“本机设置 → 模型接口”，填写 Provider ID、接口名称、Base URL、API 协议和 Key，获取模型列表或手动填写模型 ID，保存并选择模型。在新会话中切换到“真实模型”，提交时由主进程原生确认窗口确认本次模型发送。
+进入“本机设置 → 模型接口”，填写 Provider ID、接口名称、Base URL、API 协议和 Key，获取模型列表或手动填写模型 ID，保存并选择模型。配置可用模型后即可在新会话创建任务；提交时由主进程原生确认窗口确认本次模型发送。
 
 模型配置由桌面服务管理，不通过服务端 `.env` 配置。受保护存储不可用时，设置页支持仅在内存中保存 Key。
 
@@ -62,14 +62,14 @@ Renderer 修改由 Vite 更新；Desktop 或 shared 等被监听输入修改后�
 
 ## 项目结构与进程分工
 
-| 路径 / package name                                    | 职责                                                   | 先读这里                                                                                                                                                   |
-| ------------------------------------------------------ | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/desktop` / `@workspace/desktop`                  | Electron main、preload、执行控制、持久化、工具与安装包 | [main.ts](../../apps/desktop/src/main.ts)                                                                                                                  |
-| `apps/renderer` / `@workspace/renderer`                | React 工作台、设置、会话与资源预览                     | [main.tsx](../../apps/renderer/src/main.tsx) → [router.tsx](../../apps/renderer/src/app/router.tsx) → [layout.tsx](../../apps/renderer/src/app/layout.tsx) |
-| `packages/shared` / `@workspace/shared`                | 跨进程协议、TypeBox schema、类型及公共逻辑             | [领域入口](../../packages/shared/src/tasks/index.ts)、[导出配置](../../packages/shared/package.json)                                                       |
-| `packages/ui` / `@workspace/ui`                        | 共享 UI 组件、样式与 hooks                             | [组件目录](../../packages/ui/src/components)、[导出配置](../../packages/ui/package.json)                                                                   |
-| `packages/eslint-config`、`packages/typescript-config` | 共享检查配置                                           | 各目录内的 README 与配置文件                                                                                                                               |
-| `turbo/generators`、`scripts`                          | 应用生成器与仓库级脚本                                 | [根脚本](../../package.json)                                                                                                                               |
+| 路径 / package name                                    | 职责                                                                                                | 先读这里                                                                                                                                                   |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/desktop` / `@workspace/desktop`                  | Electron main/bootstrap、preload、执行控制、持久化、工具与安装包；测试 Harness 位于 `test/harness/` | [main.ts](../../apps/desktop/src/main.ts) → [bootstrap.ts](../../apps/desktop/src/bootstrap.ts)                                                            |
+| `apps/renderer` / `@workspace/renderer`                | React 工作台、设置、会话与资源预览                                                                  | [main.tsx](../../apps/renderer/src/main.tsx) → [router.tsx](../../apps/renderer/src/app/router.tsx) → [layout.tsx](../../apps/renderer/src/app/layout.tsx) |
+| `packages/shared` / `@workspace/shared`                | 跨进程协议、TypeBox schema、类型及公共逻辑                                                          | [领域入口](../../packages/shared/src/tasks/index.ts)、[导出配置](../../packages/shared/package.json)                                                       |
+| `packages/ui` / `@workspace/ui`                        | 共享 UI 组件、样式与 hooks                                                                          | [组件目录](../../packages/ui/src/components)、[导出配置](../../packages/ui/package.json)                                                                   |
+| `packages/eslint-config`、`packages/typescript-config` | 共享检查配置                                                                                        | 各目录内的 README 与配置文件                                                                                                                               |
+| `turbo/generators`、`scripts`                          | 应用生成器与仓库级脚本                                                                              | [根脚本](../../package.json)                                                                                                                               |
 
 应用之间不直接引用源码。公共逻辑进入 `packages/shared`，共享 UI 进入 `packages/ui`，并通过公开包入口导入，例如 `@workspace/shared/tasks`、`@workspace/ui/components/button`。Desktop 打包消费 Renderer 的构建产物。
 
@@ -83,7 +83,7 @@ flowchart LR
 ```
 
 - **main** 是应用的组装与授权中心，持有 Profile、模型凭据、存储和服务生命周期。窗口重建后，这些服务继续存在；显式退出时才停止执行并排空写入。
-- **preload** 将固定方法暴露为 `window.harness`。窗口启用 `contextIsolation`、`sandbox`，关闭 `nodeIntegration`；Renderer 通过桥提交操作和读取状态。
+- **preload** 将固定方法暴露为 `window.harness`；正式 preload 不暴露测试桥，只有独立 Harness preload 带 `testHarness` 标记。窗口启用 `contextIsolation`、`sandbox`，关闭 `nodeIntegration`；Renderer 通过桥提交操作和读取状态。
 - **Pi Runtime** 是独立的 Electron utility process，使用 Pi 驱动模型与工具循环。工具代理向 main 请求执行，main 核验并保存相应事实后确认。
 - **执行宿主** 管理实际进程、取消与清理，浏览器和原生操作另有会话与许可检查。
 
@@ -160,6 +160,7 @@ flowchart LR
 - **打包元数据单表驱动。** unpacked 目录名、AppImage 架构名、安装包文件名和资源路径由 [packaging-target.ts](../../apps/desktop/scripts/packaging-platforms.ts) 的 `packagingPlatforms` 提供；打包脚本与审计不得再手写平台条件。
 - **受信任资源不随平台换行漂移。** `.gitattributes` 固定文本文件以 LF 检出，受信任技能等按字节计算 SHA-256 的资源在 Windows 上也必须保持稳定。
 - **不可信内容不进入带桥文档。** preload 只向主 frame 暴露固定桥；HTML/PDF 预览由 main 打开独立、无 preload 的沙箱窗口；外部插件客户端代码不会导入主工作台文档，子 frame 导航和 `window.open` 保持禁用。
+- **正式版只执行真实模型，旧 fake 数据只读兼容。** 正式入口拒绝 fake 运行、旧 fake 任务继续/重试/分支与相关日程/团队执行；保留旧任务与 `ChatDocument.mode` 兼容读取但不迁移、不删除任务字段。Harness 仅在测试装配中开启 fake 执行；入口见 [ADR-0014](../adr/0014-formal-model-only-and-test-harness.md)。
 - **以持久确认作为成功依据。** 配置存储在提交队列内核验 revision，写入确认后才发布新状态。会话日志记录事实，索引可重建；存储冻结后需要显式核对恢复。
 - **未确认提交保留原身份。** IPC 失败时 main 可能已保存命令；重试复用原始命令，回执只能清空与原提交一致的输入，避免丢掉用户后来编辑的内容。
 - **重建状态不重放副作用。** 冷恢复不自动重新点击浏览器、执行工具或恢复登录状态；未知外部效果需要核验。Fork 复制截点历史，不还原工作区文件。
@@ -194,15 +195,15 @@ Jobs 与 Workflow 通过作用域通知更新摘要，只在活动面板展开�
 
 以下均在仓库根目录执行，实际定义见 [package.json](../../package.json) 和 [turbo.json](../../turbo.json)。
 
-| 命令                                                                                    | 用途                                                           |
-| --------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `pnpm dev`                                                                              | 完整桌面开发环境                                               |
-| `pnpm --filter @workspace/shared build`，再执行 `pnpm --filter @workspace/renderer dev` | 只运行 Renderer；桌面功能需要 preload 桥                       |
-| `pnpm --filter @workspace/desktop runtime:prepare`                                      | 准备工具使用的 Primary Runtime；可能下载固定资源               |
-| `pnpm test:storage`                                                                     | 使用隔离 Electron Profile 验证真实持久化与重启                 |
-| `pnpm test:workbench`                                                                   | Electron 工作台交互检查                                        |
-| `pnpm test:live`                                                                        | 可选真实 Provider 冒烟（需 `PI_LIVE=1` 及目标地址、模型、Key） |
-| `pnpm check:unused`                                                                     | Knip 未使用代码检查，CI 也会执行                               |
+| 命令                                                                                    | 用途                                                             |
+| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `pnpm dev`                                                                              | 完整桌面开发环境                                                 |
+| `pnpm --filter @workspace/shared build`，再执行 `pnpm --filter @workspace/renderer dev` | 只运行 Renderer；桌面功能需要 preload 桥                         |
+| `pnpm --filter @workspace/desktop runtime:prepare`                                      | 准备工具使用的 Primary Runtime；可能下载固定资源                 |
+| `pnpm test:storage`                                                                     | 使用隔离 Electron Profile 验证真实持久化与重启                   |
+| `pnpm test:workbench`                                                                   | Electron 工作台交互检查（脚本先构建独立 `.harness`；含 B01–B05） |
+| `pnpm test:live`                                                                        | 可选真实 Provider 冒烟（需 `PI_LIVE=1` 及目标地址、模型、Key）   |
+| `pnpm check:unused`                                                                     | Knip 未使用代码检查，CI 也会执行                                 |
 
 ### 开发中先检查受影响部分
 
@@ -242,7 +243,7 @@ pnpm exec turbo run package --filter=@workspace/desktop  # 当前平台目录包
 
 Desktop 产物位于根目录 `release/`。打包需要对应平台的 Electron、Chromium、固定运行资源及原生工具链，资源缺失时可能需要网络；脚本使用 `--publish never` 禁止自动发布。跨平台交付流程见 [.github/workflows/delivery.yml](../../.github/workflows/delivery.yml)。
 
-不要直接编辑 `dist/`、`release/`、`.desktop-stage/`、`.runtime/` 或 `NativeProtocol.generated.swift`。原生协议来自 shared 的 `NativeToolInputSchema`，通过 [build-native.ts](../../apps/desktop/scripts/build-native.ts) 生成；构建资源的来源与目标文件名统一定义在 `packaged-resources.ts`。
+不要直接编辑 `dist/`、`.harness/`、`release/`、`.desktop-stage/`、`.runtime/` 或 `NativeProtocol.generated.swift`。原生协议来自 shared 的 `NativeToolInputSchema`，通过 [build-native.ts](../../apps/desktop/scripts/build-native.ts) 生成；构建资源的来源与目标文件名统一定义在 `packaged-resources.ts`。
 
 ## 常见问题
 
@@ -255,7 +256,7 @@ Desktop 产物位于根目录 `release/`。打包需要对应平台的 Electron�
 | `pnpm test` 提示缺少 Chromium                  | 执行 `pnpm --filter @workspace/renderer exec playwright install chromium`；Linux 额外系统依赖参考 CI                               |
 | Desktop 更新后仍是旧界面或旧行为               | 查看开发终端是否构建失败；失败时会保留旧 Electron 实例，修复错误后保存以触发重建                                                   |
 | 退出开发后 Key、项目与会话消失                 | 开发 Profile 是退出即清理的临时目录；跨重启持久化验证使用 `pnpm test:storage`                                                      |
-| 真实模型无法发送                               | 检查已保存的接口、Key、当前模型、项目许可以及主进程原生确认窗口中的本次模型发送确认                                                |
+| 真实模型无法发送或任务创建禁用                 | 先在“本机设置 → 模型接口”配置并选择可用模型（含 Key 与目录模型）；检查项目权限与主进程原生确认窗口                                 |
 | 工具运行提示 Primary Runtime 不可用            | 在“本机设置 → 本地资源”检查准备状态；开发时可运行 `pnpm --filter @workspace/desktop runtime:prepare`                               |
 | 操作提示版本变化、作用域过期或保存未确认       | 刷新并读取已保存状态；保留原输入，按错误信息核验权限或存储，重试未确认命令时保留其身份                                             |
 | 关闭窗口后应用仍运行                           | 关闭通常隐藏到托盘或 Dock；从应用菜单选择“退出”才结束 Runtime                                                                      |

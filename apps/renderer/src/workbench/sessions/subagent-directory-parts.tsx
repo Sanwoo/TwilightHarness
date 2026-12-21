@@ -99,7 +99,7 @@ const SubagentDirectoryItem = ({
         <p className="text-sm break-words">{child.title}</p>
         <small>
           尝试 {child.attempt} · {child.required ? '必需' : '可选'} · {child.elapsedMs === null ? '耗时未知' : elapsedLabel(child.elapsedMs)}
-          {child.usage ? ` · ${child.usage.input} 输入 / ${child.usage.output} 输出 tokens${child.usageKind === 'fake-placeholder' ? '（模拟）' : ''}` : ' · 用量未完整记录'}
+          {child.usage ? ` · ${child.usage.input} 输入 / ${child.usage.output} 输出 tokens` : ' · 用量未完整记录'}
         </small>
         {child.dependencies.length ? (
           <p className="text-xs">依赖：{child.dependencies.map((id): string => rows.find((other): boolean => other.id === id)?.title ?? id.slice(0, 8)).join('、')}</p>

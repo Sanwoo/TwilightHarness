@@ -18,7 +18,6 @@ export interface ForkConfirmationContext {
   sourceVersion: number
   sourceAttempt: number
   boundary?: number
-  mode?: 'fake' | 'real'
   messages: number
   bytes: number
 }
@@ -43,7 +42,7 @@ export const realModelTaskConfirmation = (input: {
     ...(input.fork
       ? [
           `分支来源会话：${escapedText(input.fork.sourceTitle ?? '（未知名称）')}（${escapedText(input.fork.sourceConversationId)}）`,
-          `分支来源轮次：${escapedText(input.fork.sourceTaskId)} · 版本 ${input.fork.sourceVersion} · 尝试 ${input.fork.sourceAttempt}${input.fork.boundary !== undefined ? ` · 截点 ${input.fork.boundary}` : ''}${input.fork.mode ? ` · 模式 ${input.fork.mode}` : ''}`,
+          `分支来源轮次：${escapedText(input.fork.sourceTaskId)} · 版本 ${input.fork.sourceVersion} · 尝试 ${input.fork.sourceAttempt}${input.fork.boundary !== undefined ? ` · 截点 ${input.fork.boundary}` : ''}`,
           `继承分支历史上下文：${input.fork.messages} 条消息，${input.fork.bytes} 字节；将随任务提示词发送给模型。`,
         ]
       : []),

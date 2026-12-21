@@ -77,6 +77,8 @@ export const auditPackage = async (root: string): Promise<void> => {
     'storage-smoke-journal',
   ])
     assert.ok(!files.some((name) => name.startsWith('dist/') && name.endsWith(`/${retired}.js`)), `Retired service packaged: ${retired}`)
+  assert.ok(!files.some((name) => name === '.harness' || name.startsWith('.harness/') || name.startsWith('test/harness/')), 'Test harness entry packaged')
+  assert.ok(!files.some((name) => name.startsWith('dist/') && /(?:^|\/)test-harness(?:\.js)?$/.test(name)), 'Test harness entry compiled into dist')
   assert.ok(
     !files
       .filter((name) => !native.allowedAddons.some((pattern) => pattern.test(name)))

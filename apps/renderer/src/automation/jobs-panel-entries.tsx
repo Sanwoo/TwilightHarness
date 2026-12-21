@@ -64,7 +64,7 @@ const JobOutputView = ({ input, job, visible }: { input: JobListRequest; job: Jo
   )
 }
 
-const JobRow = ({ input, job, refresh }: { input: JobListRequest; job: JobView; refresh: () => void }): ReactElement => {
+const JobRow = ({ input, job, refresh, readOnly }: { input: JobListRequest; job: JobView; refresh: () => void; readOnly?: boolean }): ReactElement => {
   const visible = useReadingVisible()
   const [open, setOpen] = useState(false)
   const [visited, setVisited] = useState(false)
@@ -87,7 +87,7 @@ const JobRow = ({ input, job, refresh }: { input: JobListRequest; job: JobView; 
       ) : null}
       {job.detail ? <p className="text-sm break-all">{job.detail}</p> : null}
       {job.resourcesMayRemain ? <p role="alert">清理未确认，系统资源可能仍有残留。</p> : null}
-      {!jobTerminal(job.status) ? (
+      {!readOnly && !jobTerminal(job.status) ? (
         <Button
           className="mt-3"
           size="sm"
@@ -123,12 +123,14 @@ export const JobDirectorySection = ({
   error,
   loading,
   refresh,
+  readOnly = false,
 }: {
   input: JobListRequest
   directory: JobDirectory | null
   error: string
   loading: boolean
   refresh: () => void
+  readOnly?: boolean
 }): ReactElement => (
   <>
     <Button className="mt-3" variant="ghost" size="sm" disabled={loading} onClick={refresh}>
@@ -139,7 +141,11 @@ export const JobDirectorySection = ({
     ) : directory ? (
       <>
         <h3 className="mt-3 text-sm font-medium">当前 Host</h3>
-        {directory.live.length ? directory.live.map((job) => <JobRow key={job.id} input={input} job={job} refresh={refresh} />) : <p className="text-muted-foreground text-sm">暂无 Job</p>}
+        {directory.live.length ? (
+          directory.live.map((job) => <JobRow key={job.id} input={input} job={job} refresh={refresh} readOnly={readOnly} />)
+        ) : (
+          <p className="text-muted-foreground text-sm">暂无 Job</p>
+        )}
         {directory.history.length ? (
           <>
             <h3 className="mt-3 text-sm font-medium">历史记录 · 不恢复进程</h3>

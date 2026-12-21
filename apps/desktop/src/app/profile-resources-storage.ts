@@ -9,6 +9,7 @@ import { readBlob } from '../storage/local-files.ts'
 import type { DurableStore } from '../storage/durable-store.ts'
 import { referenceAllowed } from '../execution/control/task-validation.ts'
 import { repairInterruptedTasks } from '../execution/agent/pi-tail-repair.ts'
+import { isReadOnlyFakeSession } from '../execution/control/legacy-fake.ts'
 import { userQuestions } from '../execution/control/user-questions.ts'
 import { operationApprovals } from '../execution/approvals/operation-approvals.ts'
 import { clearResourceFacts } from '../resources/resource-service.ts'
@@ -29,6 +30,7 @@ export interface ProfileStorageInput {
   projects: DurableStore<ProjectsState>
   artifacts: string
   resources: ProfileResources
+  allowFakeModel?: boolean | undefined
 }
 
 interface ProfileStorageRuntime {
@@ -69,7 +71,7 @@ const createProfileReconciler = (runtime: ProfileStorageRuntime): (() => Promise
     runtime.sealing = undefined
     runtime.input.state.recoveryRequired = false
     runtime.input.state.active = true
-    await repairProfileExecution(runtime.input.resources)
+    await repairProfileExecution(runtime.input.resources, { allowFakeModel: runtime.input.allowFakeModel })
     runtime.input.resources.workspaceChanges = createWorkspaceChanges(runtime.input.resources)
   }
 }
@@ -108,9 +110,40 @@ export const createProfileStorage = (input: ProfileStorageInput): OpenedProfile[
   }
 }
 
+/** Cancel matching session questions without touching legacy fake sessions in product composition. */
+export const cancelProfileQuestions = async (resources: ProfileResources, allowFakeModel: boolean, outcome: 'cancelled' | 'unavailable' = 'unavailable'): Promise<void> => {
+  const questions = userQuestions(resources)
+  const identities = resources.conversations.identities()
+  const hasReadOnlyFake = !allowFakeModel && identities.some((identity) => isReadOnlyFakeSession(resources, identity, allowFakeModel))
+  if (!hasReadOnlyFake) {
+    await questions.cancel(undefined, outcome)
+    return
+  }
+  for (const identity of identities) {
+    if (isReadOnlyFakeSession(resources, identity, allowFakeModel)) continue
+    await questions.cancel(identity.id, outcome)
+  }
+}
+
+/** Cancel matching session approvals without touching legacy fake sessions in product composition. */
+export const cancelProfileApprovals = async (resources: ProfileResources, allowFakeModel: boolean, outcome: 'cancelled' | 'unavailable' | 'rejected' = 'unavailable'): Promise<void> => {
+  const approvals = operationApprovals(resources)
+  const identities = resources.conversations.identities()
+  const hasReadOnlyFake = !allowFakeModel && identities.some((identity) => isReadOnlyFakeSession(resources, identity, allowFakeModel))
+  if (!hasReadOnlyFake) {
+    await approvals.cancel(undefined, outcome)
+    return
+  }
+  for (const identity of identities) {
+    if (isReadOnlyFakeSession(resources, identity, allowFakeModel)) continue
+    await approvals.cancelConversation(identity.id, outcome)
+  }
+}
+
 /** Cancel interrupted execution artifacts and clear approval/question prompts before a scope becomes usable. */
-export const repairProfileExecution = async (resources: ProfileResources): Promise<void> => {
-  await repairInterruptedTasks(resources)
-  await userQuestions(resources).cancel(undefined, 'unavailable')
-  await operationApprovals(resources).cancel(undefined, 'unavailable')
+export const repairProfileExecution = async (resources: ProfileResources, options: { allowFakeModel?: boolean | undefined } = {}): Promise<void> => {
+  const allowFakeModel = options.allowFakeModel === true
+  await repairInterruptedTasks(resources, { allowFakeModel })
+  await cancelProfileQuestions(resources, allowFakeModel, 'unavailable')
+  await cancelProfileApprovals(resources, allowFakeModel, 'unavailable')
 }

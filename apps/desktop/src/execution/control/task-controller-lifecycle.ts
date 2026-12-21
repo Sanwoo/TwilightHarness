@@ -5,6 +5,7 @@ import { LocalOperationError } from '../../storage/local-error.ts'
 import { actorActivations } from '../agent/actor-activations.ts'
 import { advanceConversation } from './conversation-execution.ts'
 import { receiveInbox } from '../../sessions/inbox-execution.ts'
+import { isReadOnlyFakeSession, isReadOnlyFakeTask } from './legacy-fake.ts'
 import { taskCommandReason, taskMaintenanceReason, type TaskCommandReasonContext, type TaskMaintenanceReasonContext } from './task-controller-reason.ts'
 import { serialTaskControl, type TaskControllerContext } from './task-controller-runtime.ts'
 import { pauseTaskState, stepFailurePauseState, stepInterruptionState } from './task-state-transitions.ts'
@@ -33,7 +34,7 @@ const ownedTaskStates = (context: TaskControllerContext): TaskState[] => {
     .taskSummaries()
     .filter((row) => row.owner === context.deviceId && (!taskTerminal(row.phase as TaskState['phase']) || pending.has(row.taskId)))
     .map((row) => context.resources.readTask(row.taskId))
-    .filter((state) => !!state.control && state.owner_device_id === context.deviceId)
+    .filter((state) => !!state.control && state.owner_device_id === context.deviceId && !isReadOnlyFakeTask(context.resources, state.taskId, context.options.allowFakeModel))
 }
 
 const activeTaskStates = (context: TaskControllerContext): TaskState[] => ownedTaskStates(context).filter((state): boolean => !context.deleted(state.projectId))
@@ -43,7 +44,9 @@ export const pauseTaskControl = async (context: TaskControllerContext, disconnec
   context.goals.disarm()
   if (disconnect) context.state.connected = false
   for (const [id, flight] of context.flights) if (!projectId || context.resources.readTask(id).projectId === projectId) flight.abort.abort()
-  for (const identity of context.resources.conversations.identities().filter((row) => row.pending && (!projectId || row.projectId === projectId))) {
+  for (const identity of context.resources.conversations
+    .identities()
+    .filter((row) => row.pending && (!projectId || row.projectId === projectId) && !isReadOnlyFakeSession(context.resources, row, context.options.allowFakeModel))) {
     const conversation = context.resources.conversations.findById(identity.id)!
     await context.resources.conversations.update(conversation.id, (saved) => {
       const next = { ...saved, held: true }
@@ -99,6 +102,7 @@ export const advanceTaskConversations = async (context: TaskControllerContext): 
       isTurnIdle: (taskId) => !context.flights.has(taskId) || !!context.flights.get(taskId)?.turnIdle,
       verify: context.options.verify,
       wake: () => wakeTaskControl(context),
+      allowFakeModel: context.options.allowFakeModel,
     })
   }
 }
@@ -110,7 +114,8 @@ export const reconnectTaskControl = async (context: TaskControllerContext): Prom
   context.state.connected = true
   for (const identity of context.resources.conversations.identities()) {
     const task = context.resources.findTask(identity.rootTaskId)
-    if (task?.agent && task.owner_device_id === context.deviceId && !context.deleted(task.projectId)) actorActivations(context.resources.scope).attach(task)
+    if (task?.agent && !isReadOnlyFakeTask(context.resources, task.taskId, context.options.allowFakeModel) && task.owner_device_id === context.deviceId && !context.deleted(task.projectId))
+      actorActivations(context.resources.scope).attach(task)
   }
   return context.observe()
 }
@@ -127,6 +132,7 @@ export const stepTaskFlight = async (context: TaskControllerContext, taskId: str
   if (flights.has(taskId)) return flights.get(taskId)!.done
   if (!context.state.connected || !options.agentExecutor) throw new Error('Local executor unavailable or busy')
   const piTask = resources.readTask(taskId)
+  if (isReadOnlyFakeTask(resources, taskId, context.options.allowFakeModel)) return
   if (context.deleted(piTask.projectId)) throw new Error('Shared project deleted')
   const abort = new AbortController()
   const turn = new AbortController()
@@ -200,6 +206,7 @@ export const wakeTaskControl = (context: TaskControllerContext): void => {
             .filter(
               (row) =>
                 !context.flights.has(row.taskId) &&
+                !isReadOnlyFakeTask(context.resources, row.taskId, context.options.allowFakeModel) &&
                 (row.phase === 'running' ||
                   (actors.has(row.taskId) &&
                     context.resources
@@ -217,6 +224,9 @@ export const wakeTaskControl = (context: TaskControllerContext): void => {
 export const sendInboxInput = (context: TaskControllerContext, sessionId: string, value: InboxSend, team: boolean): Promise<InboxReceipt> =>
   serialTaskControl(context, async (): Promise<InboxReceipt> => {
     await context.options.verify()
+    const conversation = context.resources.conversations.findById(sessionId)
+    if (conversation && isReadOnlyFakeSession(context.resources, { rootTaskId: conversation.rootTaskId, latestTaskId: conversation.latestTaskId }, context.options.allowFakeModel))
+      throw new LocalOperationError('演示会话仅用于开发与测试，不能继续执行。')
     const result = await receiveInbox(context.resources, sessionId, value, {
       team,
       authorize: (task): void => {

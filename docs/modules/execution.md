@@ -21,6 +21,7 @@
 - 状态转移由 `version + attempt` 守卫，陈旧执行器不能覆盖。
 - 未知外部效果进入 `requires_review`，不自动重放。
 - 真实模型请求逐类确认，工具动作逐次重验项目/任务/工作区授权。
+- 正式装配只允许真实模型执行；fake 任务命令、维护、inbox/goal 投递与创建仅由 `TaskControllerOptions.allowFakeModel` 的测试夹显式开启。旧 fake 任务在正式入口只读：启动、重连、唤醒与对话推进跳过 fake 根任务，不会暂停、挂起或创建后续 fake turn；fork 来源校验同样拒绝 fake 历史（见 [ADR-0014](../adr/0014-formal-model-only-and-test-harness.md)）。
 - 取消与超时使用 AbortSignal；不吞掉原因。
 
 ## 测试入口

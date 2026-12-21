@@ -24,18 +24,19 @@ export const registerWorkbenchIpc = (
   readStream: RuntimeHost['taskStream'],
   watchStream: RuntimeHost['onTaskStream'],
   trusted: TrustedConfirmation,
+  options: { allowFakeModel?: boolean } = {},
 ): (() => Promise<void>) => {
   const registration = createIpcRegistration(ipcMain, window, url)
   const domains = {
     chat: registerChatIpc(controller, window, url),
-    schedules: registerScheduleIpc(controller, window, url, trusted),
-    teams: registerTeamIpc(controller, window, url),
+    schedules: registerScheduleIpc(controller, window, url, trusted, options),
+    teams: registerTeamIpc(controller, window, url, options),
     workflows: registerWorkflowIpc(controller, window, url),
-    jobs: registerJobIpc(controller, window, url),
-    approvals: registerOperationApprovalIpc(controller, window, url, trusted),
+    jobs: registerJobIpc(controller, window, url, options),
+    approvals: registerOperationApprovalIpc(controller, window, url, trusted, options),
   }
   const history = createConversationHistory()
-  const disposeSessions = registerSessionIpc(controller, window, url, history)
+  const disposeSessions = registerSessionIpc(controller, window, url, history, options)
   registerWorkbenchQueries(controller, registration, history, readStream)
   const disposeStream = registerTaskStreamWatch(controller, window, url, watchStream)
   const disposers: (() => void | Promise<void>)[] = [

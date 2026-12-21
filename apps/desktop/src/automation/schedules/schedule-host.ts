@@ -1,6 +1,7 @@
 import { inboxDelivery } from '@workspace/shared/sessions'
 import { ScheduleInputError } from '@workspace/shared/schedules'
 import type { CapabilityResources, ConversationResources, ExecutionResources, ProfileScopeResources, TaskApi } from '../../kernel/contracts/profile.ts'
+import { LocalOperationError } from '../../storage/local-error.ts'
 import type { ScheduleClock } from './schedule-runtime.ts'
 import { createScheduleService, type ScheduleBinding, type Schedules } from './schedule-service.ts'
 
@@ -23,9 +24,9 @@ export const assertScheduleTarget = (resources: ScheduleHostResources, binding: 
   if (resources.conversations.catalog().entries.some((row) => row.id === binding.sessionId && row.archived)) throw new Error('会话已归档。')
 }
 
-export const createSchedules = (resources: ScheduleHostResources, clock?: ScheduleClock): Schedules =>
+export const createSchedules = (resources: ScheduleHostResources, options: { clock?: ScheduleClock; allowFakeModel?: boolean | undefined } = {}): Schedules =>
   createScheduleService(resources.scheduleStore, {
-    clock,
+    clock: options.clock,
     guard: (): void => {
       resources.revision()
     },
@@ -33,7 +34,8 @@ export const createSchedules = (resources: ScheduleHostResources, clock?: Schedu
     resolve: async (task) => {
       assertScheduleTarget(resources, task)
       const identity = resources.conversations.identities().find((row) => row.id === task.sessionId)!
-      await resources.openTask(identity.latestTaskId)
+      const latest = await resources.openTask(identity.latestTaskId)
+      if (latest.agent?.mode === 'fake' && options.allowFakeModel !== true) throw new LocalOperationError('演示会话仅用于开发与测试，不能继续执行。')
       if (!resources.taskControl?.confirmed()) throw new Error('Session activation provider unavailable')
       return {
         followup: (id, text) =>

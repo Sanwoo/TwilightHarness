@@ -6,49 +6,24 @@ import { ArrowUp, LoaderCircle, Monitor } from 'lucide-react'
 import { Button } from '@workspace/ui/components/button'
 
 import { type ChatInputProps } from './editor/chat-input.tsx'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
 
 interface ComposerProps extends Pick<ChatInputProps, 'document' | 'onDocumentChange' | 'scope' | 'onFiles' | 'onReference' | 'onAttach'> {
   submitLabel?: string | undefined
   onSubmit: () => void
   disabled?: boolean | undefined
   busy?: boolean | undefined
-  mode?: 'fake' | 'real' | undefined
-  onModeChange?: ((value: 'fake' | 'real') => void) | undefined
   toolbar?: ReactNode | undefined
   attachments?: ReactNode | undefined
   children?: ReactNode | undefined
 }
-const TaskComposerToolbar = (props: {
-  toolbar: ReactNode
-  mode: 'fake' | 'real'
-  onModeChange: ((value: 'fake' | 'real') => void) | undefined
-  busy: boolean
-  submitLabel: string
-  canSubmit: boolean
-}): ReactElement => (
+const TaskComposerToolbar = (props: { toolbar: ReactNode; busy: boolean; submitLabel: string; canSubmit: boolean }): ReactElement => (
   <>
     {props.toolbar}
     <div className="composer-submit">
-      {props.onModeChange ? (
-        <Select value={props.mode} onValueChange={(value: string): void => props.onModeChange?.(value === 'real' ? 'real' : 'fake')} disabled={props.busy}>
-          <SelectTrigger aria-label="执行模式" size="sm">
-            <Monitor />
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectGroup>
-              <SelectItem value="fake">模拟模式</SelectItem>
-              <SelectItem value="real">真实模型</SelectItem>
-            </SelectGroup>
-          </SelectContent>
-        </Select>
-      ) : (
-        <span className="composer-context">
-          <Monitor aria-hidden="true" />
-          本机任务
-        </span>
-      )}
+      <span className="composer-context">
+        <Monitor aria-hidden="true" />
+        本机任务
+      </span>
       <Button type="submit" size="icon" aria-label={props.submitLabel} title="Enter 发送 · Shift + Enter 换行" disabled={!props.canSubmit}>
         {props.busy ? <LoaderCircle className="motion-safe:animate-spin" /> : <ArrowUp />}
       </Button>
@@ -56,7 +31,7 @@ const TaskComposerToolbar = (props: {
   </>
 )
 
-/** Compose a task with accessible controls; the caller owns execution consent. */
+/** Compose a task with accessible controls; the caller owns execution consent and model readiness. */
 export const TaskComposer = ({
   document,
   onDocumentChange,
@@ -64,8 +39,6 @@ export const TaskComposer = ({
   submitLabel = '创建本机任务',
   disabled = false,
   busy = false,
-  mode = 'fake',
-  onModeChange,
   children,
   toolbar,
   attachments,
@@ -101,7 +74,7 @@ export const TaskComposer = ({
           maxLength={8000}
           required
           disabled={busy}
-          toolbar={<TaskComposerToolbar toolbar={toolbar} mode={mode} onModeChange={onModeChange} busy={busy} submitLabel={submitLabel} canSubmit={canSubmit} />}
+          toolbar={<TaskComposerToolbar toolbar={toolbar} busy={busy} submitLabel={submitLabel} canSubmit={canSubmit} />}
         />
         {children}
       </form>

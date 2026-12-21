@@ -26,7 +26,8 @@ const run = async (): Promise<void> => {
     await page.context().setOffline(true)
     await page.waitForFunction((): boolean => !!window.harness, undefined, { timeout: 15000 })
     const startupToHarnessMs = performance.now() - started
-    await expect(page.getByRole('button', { name: '使用模拟模式', exact: true })).toBeVisible({ timeout: 15000 })
+    await expect(page.locator('[data-app-ready="true"]')).toBeVisible({ timeout: 15000 })
+    await expect(page.getByRole('button', { name: /模拟模式/u })).toHaveCount(0)
     const startupToInteractiveMs = performance.now() - started
     const metrics = await app.evaluate(({ app: electronApp }) => electronApp.getAppMetrics())
     const memory = (type: string): number => metrics.filter((metric) => metric.type === type).reduce((sum, metric) => sum + metric.memory.workingSetSize, 0) / 1024

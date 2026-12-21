@@ -26,6 +26,7 @@ const config: KnipConfig = {
         'src/resources/preview/csv-preview-worker.ts',
         'scripts/*.ts',
         'test/*.ts',
+        'test/harness/*.ts',
       ],
     },
     'apps/renderer': {

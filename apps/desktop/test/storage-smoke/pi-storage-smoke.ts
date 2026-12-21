@@ -24,7 +24,7 @@ import { createRuntimeProbeStorage } from '../../src/storage/runtime-probe-check
 export const piStorageSmoke = async (profile: string, restart: boolean, stage: (phase: string) => void): Promise<void> => {
   const identity = { profileId: 'pi-profile', deviceId: 'pi-installation' }
   stage('resources-opening')
-  const { resources, storage: profileStorage } = await openProfileResources(createBuiltinPlugins(), profile, identity, safeStorage, process.platform, (): void => {})
+  const { resources, storage: profileStorage } = await openProfileResources(createBuiltinPlugins(), profile, identity, safeStorage, process.platform, (): void => {}, { allowFakeModel: true })
   stage('resources-ready')
   /** Build a local-only fixture with an explicitly fixed original owner. */
   const create = async (store: ProfileResources): Promise<TaskState> => {
@@ -106,6 +106,7 @@ export const piStorageSmoke = async (profile: string, restart: boolean, stage: (
       resources,
       deviceId: identity.deviceId,
       verify: async (): Promise<void> => {},
+      allowFakeModel: true,
       agentExecutor: async (next, signal): Promise<void> => {
         try {
           finish(await run(next, signal))
@@ -156,7 +157,9 @@ export const piStorageSmoke = async (profile: string, restart: boolean, stage: (
   if (!restart) {
     stage('image-backup')
     const imageIdentity = { ...identity, profileId: 'image-backup' }
-    const { resources: imageResources, storage: imageStorage } = await openProfileResources(createBuiltinPlugins(), profile, imageIdentity, safeStorage, process.platform, (): void => {})
+    const { resources: imageResources, storage: imageStorage } = await openProfileResources(createBuiltinPlugins(), profile, imageIdentity, safeStorage, process.platform, (): void => {}, {
+      allowFakeModel: true,
+    })
     const imageTask = await create(imageResources)
     const conversation = await imageResources.conversations.ensure(imageTask)
     const sharp = (await import('sharp')).default

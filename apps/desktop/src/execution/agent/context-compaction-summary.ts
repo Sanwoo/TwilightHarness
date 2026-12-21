@@ -49,7 +49,7 @@ const selectSummaryWindow = (
 
 const buildSummaryPlan = (ctx: CompactionExecutionContext, tx: CompactionTransaction, window: { start: number; end: number; selected: AgentMessage[] }, config: SummaryRouteConfig): SummaryPlan => {
   const models = ctx.resources.models
-  if (ctx.state().agent.mode !== 'real' || !models) throw new LocalOperationError('摘要需要可用的真实模型路由；模拟模式不能生成可靠摘要。')
+  if (ctx.state().agent.mode !== 'real' || !models) throw new LocalOperationError('摘要需要可用的真实模型路由。')
   const route = models.resolve(config.summaryTarget).model
   if (config.pinned && !matchesConfirmedRoute(route, config.pinned.summary)) throw new LocalOperationError('摘要模型配置已改变。')
   const summaryModel = { ...route, maxTokens: config.maxTokens }

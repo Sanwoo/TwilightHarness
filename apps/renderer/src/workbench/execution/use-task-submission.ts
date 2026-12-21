@@ -18,7 +18,7 @@ export interface TaskSubmission extends TaskSubmissionState {
 }
 
 /** Own revision-bound commands and draft acknowledgement independently of conversation rendering. */
-export const useTaskSubmission = (scope: LocalScopeInput, row: TaskViewRow, modelMode: 'fake' | 'real'): TaskSubmission => {
+export const useTaskSubmission = (scope: LocalScopeInput, row: TaskViewRow): TaskSubmission => {
   const task = row.task
   const chatScope = { ...scope, projectId: task.project_id, conversationId: task.conversation?.id ?? task.task_id }
   const draftReady = useStructuredDraftReady(chatScope)
@@ -44,7 +44,7 @@ export const useTaskSubmission = (scope: LocalScopeInput, row: TaskViewRow, mode
   useEffect((): void => {
     restorePending()
   }, [pending, draftReady])
-  const runtime: TaskSubmissionRuntime = { scope, task, modelMode, chatScope, draftReady, pending, sendLock, submit, acknowledged, setPanel }
+  const runtime: TaskSubmissionRuntime = { scope, task, chatScope, draftReady, pending, sendLock, submit, acknowledged, setPanel }
   const send = (action: TaskCommand['action']): Promise<boolean> => sendTaskAction(runtime, action)
   return { ...panel, draftReady, chatScope, send, restore }
 }

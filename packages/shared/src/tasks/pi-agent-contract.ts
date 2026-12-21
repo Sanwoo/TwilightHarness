@@ -10,10 +10,10 @@ import { TimedAskUserQuestionSchema, ReviewSchema } from './user-questions.js'
 
 const exact = { additionalProperties: false }
 export const PiModeSchema = Type.Union([Type.Literal('fake'), Type.Literal('real')])
-export const PiCreateSchema = Type.Object(
-  { mode: PiModeSchema, model: Type.Optional(ModelSelectionSchema), prompt: Type.String({ minLength: 1, maxLength: 8000 }), chatInputId: Type.Optional(LocalId) },
-  exact,
-)
+const piSubmissionProperties = { model: Type.Optional(ModelSelectionSchema), prompt: Type.String({ minLength: 1, maxLength: 8000 }), chatInputId: Type.Optional(LocalId) }
+/** Product task submission never chooses an execution adapter; main binds real-model execution. */
+export const PiSubmissionSchema = Type.Object(piSubmissionProperties, exact)
+export const PiCreateSchema = Type.Object({ mode: PiModeSchema, ...piSubmissionProperties }, exact)
 export const piToolSchemas = {
   ...scheduleToolSchemas,
   ...teamToolSchemas,
@@ -46,5 +46,6 @@ export const PiViewSchema = Type.Array(
   ),
   {},
 )
+export type PiSubmission = Static<typeof PiSubmissionSchema>
 export type PiCreate = Static<typeof PiCreateSchema>
 export type PiView = Static<typeof PiViewSchema>

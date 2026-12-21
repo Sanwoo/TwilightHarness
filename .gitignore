@@ -38,6 +38,7 @@ reports/
 release/
 .desktop-stage/
 .runtime/
+.harness/
 *.node
 *.sqlite*
 *.db

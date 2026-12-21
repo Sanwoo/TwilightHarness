@@ -17,6 +17,7 @@ import { setupSubmissionConversation, type SubmissionPlan } from './task-control
 export interface TaskCreateContext {
   resources: TaskControllerResources
   deviceId: string
+  allowFakeModel?: boolean | undefined
   wake: () => void
 }
 
@@ -24,6 +25,7 @@ interface InitialTaskInput {
   projectId: string
   deviceId: string
   agent: PiCreate
+  allowFakeModel?: boolean | undefined
   branchId?: string | undefined
   session?: ConversationState | undefined
   headVersion: number
@@ -96,8 +98,8 @@ const prepareSubmissionPlan = (resources: TaskControllerResources, agent: PiCrea
 }
 
 const createInitialTaskState = async (resources: TaskControllerResources, input: InitialTaskInput): Promise<TaskState> => {
-  const { projectId, deviceId, agent, branchId, session, headVersion, chat, chatContext } = input
-  if (branchId) return createForkTask(resources, projectId, branchId, agent, headVersion, chatContext)
+  const { projectId, deviceId, agent, allowFakeModel, branchId, session, headVersion, chat, chatContext } = input
+  if (branchId) return createForkTask(resources, projectId, branchId, agent, headVersion, chatContext, { allowFakeModel })
   if (session)
     return resources.createTurnTask({
       taskId: session.rootTaskId,
@@ -149,6 +151,12 @@ const applyCreateAgentState = async (
   return state
 }
 
+const assertSubmissionPolicy = (context: TaskCreateContext, agent: PiCreate, branchId: string | undefined, entry: { source?: { mode?: 'fake' | 'real' } } | undefined): void => {
+  if (context.allowFakeModel === true) return
+  if (agent.mode === 'fake') throw new LocalOperationError('演示会话仅用于开发与测试，不能继续执行。')
+  if (branchId && entry?.source?.mode === 'fake') throw new LocalOperationError('演示会话不能作为正式任务的分支来源。')
+}
+
 /** Run one serialized task creation after main has verified the caller scope. */
 export const createTaskSubmission = async (
   context: TaskCreateContext,
@@ -165,6 +173,7 @@ export const createTaskSubmission = async (
   const id = sessionId ?? forkId
   const { entry, session } = resolveSubmissionSession(resources, projectId, id, deviceId)
   const branchId = resolveBranchId(forkId, entry)
+  assertSubmissionPolicy(context, agent, branchId, entry)
   const headVersion = resources.revision()
   await prepareCreateModel(context, projectId, agent, prepared)
   const chat = resolveSubmissionChat(resources, projectId, id, agent, prepared)
@@ -176,7 +185,7 @@ export const createTaskSubmission = async (
     return { taskId: returnable.taskId, projectId }
   }
   const plan = prepareSubmissionPlan(resources, agent, chat)
-  let state = await createInitialTaskState(resources, { projectId, deviceId, agent, branchId, session, headVersion, chat, chatContext: plan.chatContext })
+  let state = await createInitialTaskState(resources, { projectId, deviceId, agent, allowFakeModel: context.allowFakeModel, branchId, session, headVersion, chat, chatContext: plan.chatContext })
   state = await applyCreateAgentState(context, state, agent, branchId, plan.chatContext, plan.modeOnly)
   const setup = await setupSubmissionConversation(resources, state, agent, { session, branchId, plan, chat, worktree, headVersion })
   state = setup.state

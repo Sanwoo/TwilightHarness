@@ -2,6 +2,7 @@ import type { ModelInput, ModelProvider, ModelProviderView, ModelRoute, ModelSet
 import { canonicalJson } from '@workspace/shared/common'
 import type { TaskInput, TaskReceipt } from '@workspace/shared/tasks'
 import { inspectRealModelCommand } from '../../execution/control/real-model-command-guard.ts'
+import { isReadOnlyFakeSession } from '../../execution/control/legacy-fake.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
 import {
   modelProviderConfirmation,
@@ -197,13 +198,25 @@ export const confirmRealModelTask = async (trusted: TrustedConfirmation, input: 
   await requireConfirmation(trusted, realModelTaskConfirmation(input))
 }
 
-export const sendTaskCommandGuarded = async (controller: Pick<ProfileController, 'use'>, trusted: TrustedConfirmation, input: TaskInput<'sendTaskCommand'>): Promise<TaskReceipt> =>
+export const sendTaskCommandGuarded = async (
+  controller: Pick<ProfileController, 'use'>,
+  trusted: TrustedConfirmation,
+  input: TaskInput<'sendTaskCommand'>,
+  options: { allowFakeModel?: boolean } = {},
+): Promise<TaskReceipt> =>
   guardedProfileOperation({
     controller,
     trusted,
     inspect: (resources) => {
       resources.assertScope(input)
       if (!resources.taskControl) throw new Error('Local task scope expired')
+      const conversation = resources.conversations.find(input.command.task_id)
+      if (
+        options.allowFakeModel !== true &&
+        (resources.findTask(input.command.task_id)?.agent?.mode === 'fake' ||
+          (conversation && isReadOnlyFakeSession(resources, { rootTaskId: conversation.rootTaskId, latestTaskId: conversation.latestTaskId }, options.allowFakeModel)))
+      )
+        throw new LocalOperationError('演示会话仅用于开发与测试，不能继续执行。')
       const planned = inspectRealModelCommand(resources, input)
       return {
         ...(planned ? { request: planned.request } : {}),

@@ -14,6 +14,7 @@ import { ProjectDialog } from './project-dialog.tsx'
 import { useSessionObserver } from '../workbench/sessions/session-observer.ts'
 import { useTheme } from './theme.ts'
 import { useQuitPreparation } from './quit-preparation.ts'
+import { usePreferencesReady } from '../settings/preferences.ts'
 
 /** Share navigation and profile observation while routes own their independent content surfaces. */
 export const AppLayout = (): ReactElement => {
@@ -21,8 +22,10 @@ export const AppLayout = (): ReactElement => {
   useTheme()
   const profileError = useProfileView((state) => state.error)
   const preparing = useQuitPreparation()
+  const localReady = useLocalView((state) => state.snapshot !== null)
+  const preferencesReady = usePreferencesReady()
   return (
-    <SidebarProvider className="app-shell" inert={preparing} aria-busy={preparing}>
+    <SidebarProvider className="app-shell" inert={preparing} aria-busy={preparing} data-app-ready={localReady && preferencesReady ? 'true' : 'false'}>
       <a
         className="skip-link"
         href="#/"

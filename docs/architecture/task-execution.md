@@ -36,6 +36,7 @@ stateDiagram-v2
 - 认领失败或中断的普通命令保留原任务身份，重试不丢用户后续编辑。
 - 模型请求重试与 provider failure 由 `execution/models/pi-request-retry.ts`、`pi-provider-failure.ts` 处理；超时/取消使用显式 AbortSignal。
 - 真实模型发送必须经过 `real-model-command-guard.ts` 与原生确认；子代理/答案/唤醒分别记录确认种类。
+- 正式装配只执行真实模型；旧 fake 任务在正式入口只读，继续/重试/分支/日程/团队命令被拒绝。fake 执行仅在独立测试 Harness 或显式 `allowFakeModel` 测试夹中可用，见 [ADR-0014](../adr/0014-formal-model-only-and-test-harness.md)。
 
 ## 浏览器、Native 与自动化
 
@@ -43,4 +44,4 @@ stateDiagram-v2
 - Schedule 依赖 Host 运行，投递回执表示输入已持久受理；实际执行需另读。
 - Workflow 前台成员随当前执行取消，后台成员独立；Job 有独立存储与最近输出保留上限。
 
-ADR：[ADR-0006](../adr/0006-task-turn-execution-state-machine.md)。测试入口：`apps/desktop/test/execution-guards.test.ts`、`task-transition.test.ts`（如有）、`pi-agent-runtime.test.ts`、`delegation.test.ts`。
+ADR：[ADR-0006](../adr/0006-task-turn-execution-state-machine.md)、[ADR-0014](../adr/0014-formal-model-only-and-test-harness.md)。测试入口：`apps/desktop/test/execution-guards.test.ts`、`task-transition.test.ts`（如有）、`pi-agent-runtime.test.ts`、`delegation.test.ts`。

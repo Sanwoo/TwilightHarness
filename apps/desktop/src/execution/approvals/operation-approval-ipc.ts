@@ -4,28 +4,39 @@ import { operationApprovalConfirmation, type TrustedConfirmation } from '../../k
 import { isTrustedDocument } from '../../platform/electron/window-policy.ts'
 import type { ProfileController } from '../../kernel/contracts/controller.ts'
 import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
+import { cancelProfileApprovals } from '../../app/profile-resources-storage.ts'
 import { setApprovalPolicyGuarded } from '../../app/privileged-actions/index.ts'
 import { operationApprovals } from './operation-approvals.ts'
 
 /** Main-owned confirmation answers approval requests; the renderer can only request safe policy changes. */
-export const registerOperationApprovalIpc = (controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation): (() => Promise<void>) => {
+export const registerOperationApprovalIpc = (
+  controller: ProfileController,
+  window: BrowserWindow,
+  url: string,
+  trusted: TrustedConfirmation,
+  options: { allowFakeModel?: boolean } = {},
+): (() => Promise<void>) => {
   const registration = createIpcRegistration(ipcMain, window, url)
+  const allowFakeModel = options.allowFakeModel === true
   let ready = isTrustedDocument(window.webContents.getURL(), url)
   const available = (): boolean => ready && !window.isDestroyed() && !window.webContents.isDestroyed() && isTrustedDocument(window.webContents.getURL(), url)
   const attached = controller.use((resources) =>
-    operationApprovals(resources).attach({
-      available,
-      confirm: async (approval, signal) => {
-        if (!available()) return 'unavailable'
-        const approved = await trusted.confirm(operationApprovalConfirmation(approval), { signal })
-        return approved ? 'allowed-once' : available() ? 'rejected' : 'unavailable'
+    operationApprovals(resources).attach(
+      {
+        available,
+        confirm: async (approval, signal) => {
+          if (!available()) return 'unavailable'
+          const approved = await trusted.confirm(operationApprovalConfirmation(approval), { signal })
+          return approved ? 'allowed-once' : available() ? 'rejected' : 'unavailable'
+        },
       },
-    }),
+      () => cancelProfileApprovals(resources, allowFakeModel, 'unavailable'),
+    ),
   )
-  registration.method(operationApprovalMethods.setApprovalPolicy, (input) => setApprovalPolicyGuarded(controller, trusted, input))
+  registration.method(operationApprovalMethods.setApprovalPolicy, (input) => setApprovalPolicyGuarded(controller, trusted, input, { allowFakeModel }))
   const unavailable = (): void => {
     ready = false
-    void controller.use((resources) => operationApprovals(resources).cancel(undefined, 'unavailable')).catch((): void => {})
+    void controller.use((resources) => cancelProfileApprovals(resources, allowFakeModel, 'unavailable')).catch((): void => {})
   }
   const loaded = (): void => {
     ready = isTrustedDocument(window.webContents.getURL(), url)

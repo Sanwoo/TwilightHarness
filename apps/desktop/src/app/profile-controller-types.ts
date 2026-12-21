@@ -38,6 +38,8 @@ export interface ProfileControllerOptions extends PluginRuntime {
   publish: (notice: LocalNotice) => void
   haltRuntime?: () => Promise<void>
   lifecycle?: LifecycleRegistry
+  /** Enabled only by the test harness composition to permit fake-model execution and fixtures. */
+  allowFakeModel?: boolean
 }
 
 /** Shared mutable state and lifecycle services for one controller instance. */

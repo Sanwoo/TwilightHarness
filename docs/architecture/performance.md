@@ -26,10 +26,10 @@
 
 ## Electron 启动与内存冒烟（Nightly）
 
-`pnpm test:perf:desktop` 运行 `apps/desktop/scripts/performance.ts`：离线启动生产构建（真实 main/preload/renderer 与模拟模式入口），测量：
+`pnpm test:perf:desktop` 运行 `apps/desktop/scripts/performance.ts`：离线启动正式生产入口（真实 main/preload/renderer；不装配测试 Harness，也不存在模拟模式选择器），测量：
 
 - 进程启动到 `window.harness` 可用（`startupToHarnessMs`）；
-- 到模拟模式按钮可见/可交互（`startupToInteractiveMs`）；
+- 到应用壳稳定可交互标记 `[data-app-ready="true"]` 可见（`startupToInteractiveMs`），并断言页面不存在“模拟模式”按钮；
 - Electron `app.getAppMetrics()` 的主进程/单个 Renderer/总工作集内存。
 
 初始绝对上限写在脚本内（启动 15s/20s，主进程 512MB，Renderer 1024MB，总 1536MB），用于拦截极端退化；报告写入 `apps/desktop/coverage/performance-report.json` 并随 Nightly 产物归档。稳定 1–2 个迭代后再按中位数与相对基线收紧。

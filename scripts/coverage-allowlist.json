@@ -5,9 +5,39 @@
     "cleanup": "当 Electron 菜单/对话框集成测试框架可以稳定驱动原生菜单时移除该豁免。"
   },
   {
+    "file": "apps/desktop/src/app/ipc/local-ipc.ts",
+    "reason": "Electron 窗口 IPC 注册与选项透传接线由真实 Electron 入口冒烟覆盖；Node 测试经 esbuild 注入 electron 执行，无法将行覆盖映射回该源码文件。",
+    "cleanup": "当 IPC 接线可通过可注入的 Node 测试直接导入源码并采集覆盖率时移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/app/ipc/workbench-ipc.ts",
+    "reason": "Electron 窗口 IPC 领域注册与 allowFakeModel 透传接线由真实 Electron 入口冒烟覆盖；Node 测试经 esbuild 注入 electron 执行，无法将行覆盖映射回该源码文件。",
+    "cleanup": "当 IPC 接线可通过可注入的 Node 测试直接导入源码并采集覆盖率时移除该豁免。"
+  },
+  {
     "file": "apps/desktop/src/app/lifecycle/desktop-state.ts",
     "reason": "组合根共享状态类型与生命周期接线；状态机与退出顺序由单元测试覆盖，实际生命周期由真实 Electron 存储/工作台冒烟覆盖。",
     "cleanup": "为 DesktopRuntimeState 建立独立单元测试夹具后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/app/main-window.ts",
+    "reason": "BrowserWindow 创建、窗口 IPC 生命周期与测试 Harness IPC 钩子由真实 Electron 入口冒烟覆盖；Node 测试无法创建真实窗口。",
+    "cleanup": "为窗口装配提供可注入的 BrowserWindow 测试宿主后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/app/profile-controller-actions.ts",
+    "reason": "Profile 生命周期控制器动作与打开/恢复装配接线由真实 Electron 冒烟覆盖；Node 单测不组装完整 ProfileController。",
+    "cleanup": "当 ProfileController 动作工厂具备无需 Electron 的完整测试宿主后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/app/profile-controller-services.ts",
+    "reason": "Profile 服务组合表负责向任务控制器与日程宿主透传 allowFakeModel，真实装配路径由 Electron 冒烟覆盖，纯状态机与策略均有独立单测。",
+    "cleanup": "为 Profile 服务组合建立无需 Electron 的测试装配后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/execution/approvals/operation-approval-ipc.ts",
+    "reason": "Electron 审批通道 IPC 注册与窗口卸载清理接线由真实 Electron 入口冒烟覆盖；Node 测试经 esbuild 注入 electron 执行，无法将行覆盖映射回该源码文件。",
+    "cleanup": "当 IPC 接线可通过可注入的 Node 测试直接导入源码并采集覆盖率时移除该豁免。"
   },
   {
     "file": "apps/desktop/src/app/quit-flow.ts",
@@ -18,5 +48,40 @@
     "file": "apps/desktop/src/app/recovery.ts",
     "reason": "托盘/应用菜单组合接线；维护菜单策略与原生浏览器菜单在真实 Electron 冒烟中加载。",
     "cleanup": "当菜单组合可在无 Electron 运行时测试后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/automation/schedules/schedule-ipc.ts",
+    "reason": "Electron 日程 IPC 注册与 allowFakeModel 透传接线由真实 Electron 冒烟覆盖；Node 测试经 esbuild 注入 electron 执行，无法将行覆盖映射回该源码文件。",
+    "cleanup": "当 IPC 接线可通过可注入的 Node 测试直接导入源码并采集覆盖率时移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/execution/control/task-ipc.ts",
+    "reason": "Electron 任务 IPC 注册、审查通道绑定与测试 Harness 选项接线由真实 Electron 入口冒烟覆盖；Node 测试经 esbuild 注入 electron 执行，无法将行覆盖映射回该源码文件。",
+    "cleanup": "当 IPC 接线可通过可注入的 Node 测试直接导入源码并采集覆盖率时移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/platform/ipc/preload-invoke.ts",
+    "reason": "Preload 侧 ipcRenderer 固定通道校验适配器；真实 preload 行为由 ipc-contracts 与 Electron 入口冒烟覆盖，Node 环境无法运行 Electron ipcRenderer。",
+    "cleanup": "当 preload 适配器可通过注入 ipcRenderer 的 Node 测试直接导入源码并采集覆盖率时移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/sessions/agent-team-ipc.ts",
+    "reason": "Electron 团队 IPC 注册与旧 fake 会话拒绝接线由真实 Electron 冒烟覆盖；Node 测试经 esbuild 注入 electron 执行，无法将行覆盖映射回该源码文件。",
+    "cleanup": "当 IPC 接线可通过可注入的 Node 测试直接导入源码并采集覆盖率时移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/sessions/chat-ipc.ts",
+    "reason": "Electron 对话 IPC 适配器与旧 mode 剥离接线由真实 Electron 冒烟覆盖；剥离/解析语义由 chat-service 与 chat-submission 单测覆盖，但 IPC 外壳覆盖率无法在 Node 采集。",
+    "cleanup": "当 IPC 接线可通过可注入的 Node 测试直接导入源码并采集覆盖率时移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/sessions/session-ipc.ts",
+    "reason": "Electron 会话 IPC 注册与 fork allowFakeModel 透传接线由真实 Electron 入口冒烟覆盖；Node 测试经 esbuild 注入 electron 执行，无法将行覆盖映射回该源码文件。",
+    "cleanup": "当 IPC 接线可通过可注入的 Node 测试直接导入源码并采集覆盖率时移除该豁免。"
+  },
+  {
+    "file": "packages/shared/src/shell/test-harness.ts",
+    "reason": "共享 Harness 契约仅含标记、固定通道表与单行谓词，Node --experimental-test-coverage 未为该 barrel 子模块生成 LCOV 记录；契约、标记谓词与复用 DTO 由 packages/shared/test/test-harness.test.ts 逐字段断言。",
+    "cleanup": "当覆盖率工具记录该 barrel 子模块，或把通道/谓词移入独立可执行模块并采集覆盖率后移除该豁免。"
   }
 ]

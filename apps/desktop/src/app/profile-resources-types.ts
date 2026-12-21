@@ -34,6 +34,7 @@ export interface ProfileResourceHost {
   platform: string
   publish: (notice: LocalNotice) => void
   publishCatalog: (change: ModelCatalogChange) => void
+  allowFakeModel?: boolean | undefined
 }
 
 /** Mutable lifetime flags shared by opened stores, operations and storage teardown. */

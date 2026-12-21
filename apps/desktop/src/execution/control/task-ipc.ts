@@ -8,38 +8,45 @@ import { createLocalTaskGuarded, sendTaskCommandGuarded } from '../../app/privil
 import type { TaskController } from './task-controller.ts'
 import { userQuestions } from './user-questions.ts'
 
-/** Admit fixed commands and local opt-ins only from the authenticated main frame. */
-export const registerTaskIpc = (controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation): (() => void) => {
-  const registration = createIpcRegistration(ipcMain, window, url, {
-    fallback: '任务控制未确认，请刷新状态并检查本机许可或磁盘。',
-    preserveCause: true,
-  })
-  let detachReview: (() => void) | undefined
+const attachTaskReview = (controller: ProfileController, window: BrowserWindow, url: string) => {
+  let detach: (() => void) | undefined
   let disposed = false
   const unavailable = (): void => {
-    detachReview?.()
-    detachReview = undefined
+    detach?.()
+    detach = undefined
   }
-  const attachReview = (): void => {
+  const dispose = (): void => {
+    disposed = true
+    unavailable()
+  }
+  const attach = (): void => {
     if (disposed || window.isDestroyed() || !isTrustedDocument(window.webContents.getURL(), url)) return
     void controller
       .use((resources): void => {
         if (disposed || window.isDestroyed() || !isTrustedDocument(window.webContents.getURL(), url)) return
         unavailable()
-        detachReview = userQuestions(resources).attachReviewChannel(
-          () => !disposed && !window.isDestroyed() && !window.webContents.isDestroyed() && isTrustedDocument(window.webContents.getURL(), url),
-        )
+        detach = userQuestions(resources).attachReviewChannel(() => !disposed && !window.isDestroyed() && !window.webContents.isDestroyed() && isTrustedDocument(window.webContents.getURL(), url))
       })
       .catch((): void => {})
   }
+  return { attach, unavailable, dispose }
+}
+
+/** Admit fixed commands and local opt-ins only from the authenticated main frame. */
+export const registerTaskIpc = (controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation, options: { allowFakeModel: boolean }): (() => void) => {
+  const registration = createIpcRegistration(ipcMain, window, url, {
+    fallback: '任务控制未确认，请刷新状态并检查本机许可或磁盘。',
+    preserveCause: true,
+  })
+  const review = attachTaskReview(controller, window, url)
   const navigating = (_event: Electron.Event, _url: string, inPlace: boolean, mainFrame: boolean): void => {
-    if (mainFrame && !inPlace) unavailable()
+    if (mainFrame && !inPlace) review.unavailable()
   }
   window.webContents.on('did-start-navigation', navigating)
-  window.webContents.on('did-finish-load', attachReview)
-  window.webContents.on('render-process-gone', unavailable)
-  window.webContents.on('destroyed', unavailable)
-  attachReview()
+  window.webContents.on('did-finish-load', review.attach)
+  window.webContents.on('render-process-gone', review.unavailable)
+  window.webContents.on('destroyed', review.dispose)
+  review.attach()
   /** Bind one typed action while preserving device permission and scope admission. */
   const bind = <M extends keyof typeof taskMethods>(method: M, action: (control: TaskController, input: TaskInput<M>) => Promise<TaskOutput<M>>): void => {
     registration.method(taskMethods[method], (input): Promise<TaskOutput<M>> =>
@@ -52,18 +59,17 @@ export const registerTaskIpc = (controller: ProfileController, window: BrowserWi
   }
   /** Real-model sends bind the confirmed selection/route in main before and after the trusted prompt. */
   registration.method(taskMethods.createLocalTask, (input) => createLocalTaskGuarded(controller, trusted, input))
-  registration.method(taskMethods.sendTaskCommand, (input) => sendTaskCommandGuarded(controller, trusted, input))
+  registration.method(taskMethods.sendTaskCommand, (input) => sendTaskCommandGuarded(controller, trusted, input, options))
   bind('confirmTaskSubmission', (control, input) => control.confirmSubmission(input.commandId, input.rejected))
   bind('getTaskView', (control, input) => control.view(input.taskId))
   return (): void => {
-    disposed = true
-    unavailable()
+    review.dispose()
     registration.dispose()
     if (!window.isDestroyed()) {
       window.webContents.removeListener('did-start-navigation', navigating)
-      window.webContents.removeListener('did-finish-load', attachReview)
-      window.webContents.removeListener('render-process-gone', unavailable)
-      window.webContents.removeListener('destroyed', unavailable)
+      window.webContents.removeListener('did-finish-load', review.attach)
+      window.webContents.removeListener('render-process-gone', review.unavailable)
+      window.webContents.removeListener('destroyed', review.dispose)
     }
   }
 }

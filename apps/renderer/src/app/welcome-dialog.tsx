@@ -12,12 +12,12 @@ export const WelcomeDialog = (): ReactElement => {
     <Dialog open={open} onOpenChange={(welcomeOpen): void => useWorkspaceShell.setState({ welcomeOpen })}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>设置 Twilight Harness</DialogTitle>
-          <DialogDescription>可以立即用模拟模式开始任务，或连接真实模型。</DialogDescription>
+          <DialogTitle>连接模型</DialogTitle>
+          <DialogDescription>连接真实模型后即可开始任务；也可以先浏览本地文件和历史记录。</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="ghost" onClick={(): void => useWorkspaceShell.setState({ welcomeOpen: false })}>
-            使用模拟模式
+            稍后设置
           </Button>
           <Button
             onClick={(): void => {

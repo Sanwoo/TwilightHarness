@@ -24,6 +24,7 @@ export type SessionsClient = Pick<
   | keyof TeamBridge
   | keyof WorkbenchBridge
   | keyof WorktreeBridge
+  | 'testHarness'
 >
 
 /** Typed proxy over the mounted preload bridge for this domain. */

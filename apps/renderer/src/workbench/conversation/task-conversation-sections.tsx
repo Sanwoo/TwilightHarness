@@ -56,22 +56,15 @@ const ConversationTurnNavigation = ({ controller }: { controller: TaskConversati
 
 /** Session branching, goal controls, schedules and outline navigation above history. */
 export const ConversationActionBar = ({ controller }: { controller: TaskConversationController }): ReactElement => {
-  const { scope, task, groups, conversation, busy, session, connected, historyInput, message, error, send, outline } = controller
+  const { scope, task, groups, conversation, busy, session, connected, historyInput, message, error, send, outline, legacyFakeReadOnly } = controller
+  const locked = busy || !!session?.archived || !connected || legacyFakeReadOnly
   return (
     <div className="conversation-actions">
-      {groups.length && task.conversation && !conversation?.unavailable ? (
+      {!legacyFakeReadOnly && groups.length && task.conversation && !conversation?.unavailable ? (
         <ForkSessionButton scope={scope} projectId={task.project_id} conversationId={task.conversation.id} turn={groups.at(-1)!.turn} label="从最近完成轮次分支" />
       ) : null}
-      <GoalControls
-        scope={scope}
-        sessionId={historyInput.conversationId}
-        goal={task.conversation?.goal}
-        disabled={busy || !!session?.archived || !connected}
-        message={message}
-        error={error}
-        send={send}
-      />
-      <SchedulesButton scope={scope} sessionId={historyInput.conversationId} />
+      <GoalControls scope={scope} sessionId={historyInput.conversationId} goal={task.conversation?.goal} disabled={locked} message={message} error={error} send={send} />
+      {legacyFakeReadOnly ? null : <SchedulesButton scope={scope} sessionId={historyInput.conversationId} />}
       {outline && outline.length > 1 ? <ConversationTurnNavigation controller={controller} /> : null}
     </div>
   )
@@ -79,14 +72,18 @@ export const ConversationActionBar = ({ controller }: { controller: TaskConversa
 
 /** Workflow, job, model, compaction, archive and branch-source notices above the timeline. */
 export const ConversationHeaderNotices = ({ controller }: { controller: TaskConversationController }): ReactElement => {
-  const { scope, task, session, branchSource, modelMode, historyInput } = controller
+  const { scope, task, session, branchSource, modelMode, historyInput, legacyFakeReadOnly } = controller
   return (
     <>
       <WorkflowsPanel
         key={`workflow/${scope.scopeId}/${task.project_id}/${historyInput.conversationId}`}
         input={{ ...scope, projectId: task.project_id, conversationId: historyInput.conversationId }}
       />
-      <JobsPanel key={`${scope.scopeId}/${task.project_id}/${historyInput.conversationId}`} input={{ ...scope, projectId: task.project_id, conversationId: historyInput.conversationId }} />
+      <JobsPanel
+        key={`${scope.scopeId}/${task.project_id}/${historyInput.conversationId}`}
+        input={{ ...scope, projectId: task.project_id, conversationId: historyInput.conversationId }}
+        readOnly={legacyFakeReadOnly}
+      />
       {modelMode === 'real' ? (
         <div className="conversation-model">
           <ModelPicker task={task} />
@@ -94,6 +91,11 @@ export const ConversationHeaderNotices = ({ controller }: { controller: TaskConv
         </div>
       ) : null}
       <CompactionStatus event={task.compaction} />
+      {legacyFakeReadOnly ? (
+        <p className="conversation-note" role="status">
+          此会话仅保留历史记录，不能继续执行、重试或创建分支。
+        </p>
+      ) : null}
       {session?.archived ? (
         <p className="conversation-note" role="status">
           此会话已归档，历史仍保留。请在会话菜单取消归档后继续交流。

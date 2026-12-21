@@ -12,8 +12,8 @@
 - 保留 Node test（Desktop/Renderer 单元）、Vitest Browser（Renderer 交互）、真实 Electron 存储与工作台冒烟、打包审计的分层结构。
 - 根脚本暴露统一门禁：`lint`、`typecheck`、`test`、`build`、`check:unused`、`check:architecture`、`check:comments`、`check:docs`、`check:licenses`、`check:maintainability`、`check:duplication`、`check:patch-coverage`、`check:bundle-budget`、`test:scripts`、`test:coverage`、`test:perf`、`test:mutation`；CI 按成本分层（PR 快速门禁，Nightly 跑性能与变异，发布流水线跑打包、SBOM 与平台矩阵）。
 - 覆盖率由 `test:coverage` 聚合三个工作区：Desktop/Shared/Renderer 单元使用 Node 内置覆盖率，Renderer 浏览器使用 Vitest v8 覆盖率；阈值按实测基线锁定并只升不降。Shared 构建输出 source map 并使用 `--enable-source-maps`，确保 LCOV 映射回 `.ts` 源文件。
-- 引入 `check:patch-coverage`：对 PR/分支新增或修改的生产源码可执行行要求 ≥90% 命中；仅 bootstrap 入口（`main.ts`、`preload.ts`、renderer `main.tsx`）与登记在 `scripts/coverage-allowlist.json` 的豁免不计入。豁免必须包含非空 `reason` 与 `cleanup`，文件缺失视为过期失败，未命中的条目在输出中提示清理。`packages/ui` 目前没有独立测试/覆盖率工作区，暂不纳入补丁覆盖率；待 UI 覆盖率落地后再加入并同步文档。
-- `apps/desktop/test/workbench-electron.ts` 提供命名场景注册表：`B01` 主流程/隔离/重启、`B02` 权限确认取消不改状态、`B03` 窗口沙箱与弹窗/导航拦截、`B04` 陈旧命令回执拒绝；`pnpm test:workbench` 默认运行全部场景，可用 `--scenario <name>` 单独调试。
+- 引入 `check:patch-coverage`：对 PR/分支新增或修改的生产源码可执行行要求 ≥90% 命中；仅 bootstrap 入口（`apps/desktop/src/main.ts`、`apps/desktop/src/bootstrap.ts`、`preload.ts`、`app/ipc/desktop-preload.ts`、renderer `main.tsx`）与登记在 `scripts/coverage-allowlist.json` 的豁免不计入。豁免必须包含非空 `reason` 与 `cleanup`，文件缺失视为过期失败，未命中的条目在输出中提示清理。`packages/ui` 目前没有独立测试/覆盖率工作区，暂不纳入补丁覆盖率；待 UI 覆盖率落地后再加入并同步文档。
+- `apps/desktop/test/workbench-electron.ts` 提供命名场景注册表：`B01` 主流程/隔离/重启、`B02` 权限确认取消不改状态、`B03` 窗口沙箱与弹窗/导航拦截、`B04` 陈旧命令回执拒绝、`B05` 正式入口无模型引导与无模拟界面/拒绝创建；依赖 fake 模型流的场景由测试脚本先构建并启动独立 `.harness` 入口，正式场景启动产品入口。`pnpm test:workbench` 默认运行全部场景，可用 `--scenario <name>` 单独调试。详见 [ADR-0014](0014-formal-model-only-and-test-harness.md)。
 - 变异测试采用 StrykerJS（devDependency），配置在 `stryker.config.json`，首批覆盖任务状态转移、应用生命周期与应用策略共享模块；Nightly 运行并输出 JSON 报告，发布前要求关键模块变异分数达到约定阈值。
 - 属性测试继续使用 `fast-check`；Renderer 浏览器测试使用 `axe-core` 与真实 Chromium；测试新增优先表驱动、真实实现与不变量，禁止复制实现逻辑或依赖 flaky 重跑。
 
@@ -25,4 +25,4 @@
 
 ## 验证
 
-`pnpm test:coverage`、`pnpm check:patch-coverage`、`pnpm test:scripts`、`pnpm test:workbench`、`pnpm test:mutation`、`.github/workflows/delivery.yml`、`.github/workflows/nightly.yml`、`docs/architecture/testing.md`。
+`pnpm test:coverage`、`pnpm check:patch-coverage`、`pnpm test:scripts`、`pnpm test:workbench`、`pnpm test:mutation`、`.github/workflows/delivery.yml`、`.github/workflows/nightly.yml`、`docs/architecture/testing.md`、`docs/adr/0014-formal-model-only-and-test-harness.md`。

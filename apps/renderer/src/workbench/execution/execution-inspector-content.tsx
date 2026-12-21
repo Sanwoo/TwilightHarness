@@ -34,7 +34,7 @@ const ExecutionOverview = ({ task, row, pi }: { task: TaskViewRow['task']; row: 
           累计执行 {elapsedLabel(pi.metrics.elapsedMs)} · 错误 {pi.metrics.errors} · 用量未知请求 {pi.metrics.unknownRequests}
         </p>
         <p>
-          {pi.metrics.usageKind === 'fake-placeholder' ? 'Fake 占位用量（不代表模型消耗）' : '供应商报告用量'}：输入 {pi.metrics.usage.input} / 输出 {pi.metrics.usage.output} / 缓存读{' '}
+          {pi.metrics.usageKind === 'fake-placeholder' ? '本地记录用量（不代表模型消耗）' : '供应商报告用量'}：输入 {pi.metrics.usage.input} / 输出 {pi.metrics.usage.output} / 缓存读{' '}
           {pi.metrics.usage.cacheRead} / 缓存写 {pi.metrics.usage.cacheWrite}
         </p>
         {pi.metrics.runs.map((run): ReactElement => (

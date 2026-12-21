@@ -2,18 +2,18 @@
 
 ## 分层
 
-| 层                | 工具/入口                                                                        | 重点                                                                                             |
-| ----------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Desktop 单元/集成 | `pnpm --filter @workspace/desktop test`                                          | 状态机、权限策略、存储、日志、会话、任务运行时、诊断                                             |
-| Renderer 单元     | `pnpm --filter @workspace/renderer test:unit`                                    | 状态模型、纯函数、controller                                                                     |
-| Renderer 浏览器   | `pnpm --filter @workspace/renderer test:browser`（Vitest + Playwright Chromium） | 交互、可访问性、键盘/焦点、异步竞态                                                              |
-| Shared            | `pnpm --filter @workspace/shared test`                                           | DTO schema、周期日程、任务控制与属性测试                                                         |
-| 真实存储冒烟      | `pnpm test:storage`                                                              | Electron 持久化、崩溃恢复、退出重启（Linux CI 用 xvfb）                                          |
-| 工作台冒烟        | `pnpm test:workbench`                                                            | 真实 Electron 场景：B01 主流程/隔离/重启、B02 权限取消、B03 窗口沙箱与导航拦截、B04 陈旧命令回绝 |
-| 打包审计          | `pnpm package:installer` / `audit-package`                                       | 资源清单、哈希、原生依赖、冗余入口                                                               |
-| 架构/门禁         | `pnpm check:*`、`pnpm test:scripts`                                              | 依赖方向与全仓边界、循环、重复度、注释、文档、未使用导出、许可证、补丁覆盖率、bundle 预算        |
+| 层                | 工具/入口                                                                        | 重点                                                                                                                                |
+| ----------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Desktop 单元/集成 | `pnpm --filter @workspace/desktop test`                                          | 状态机、权限策略、存储、日志、会话、任务运行时、诊断                                                                                |
+| Renderer 单元     | `pnpm --filter @workspace/renderer test:unit`                                    | 状态模型、纯函数、controller                                                                                                        |
+| Renderer 浏览器   | `pnpm --filter @workspace/renderer test:browser`（Vitest + Playwright Chromium） | 交互、可访问性、键盘/焦点、异步竞态                                                                                                 |
+| Shared            | `pnpm --filter @workspace/shared test`                                           | DTO schema、周期日程、任务控制与属性测试                                                                                            |
+| 真实存储冒烟      | `pnpm test:storage`                                                              | Electron 持久化、崩溃恢复、退出重启（Linux CI 用 xvfb）                                                                             |
+| 工作台冒烟        | `pnpm test:workbench`                                                            | 真实 Electron 场景：B01 主流程/隔离/重启、B02 权限取消、B03 窗口沙箱与导航拦截、B04 陈旧命令回绝、B05 正式入口无模型引导/无模拟界面 |
+| 打包审计          | `pnpm package:installer` / `audit-package`                                       | 资源清单、哈希、原生依赖、冗余入口                                                                                                  |
+| 架构/门禁         | `pnpm check:*`、`pnpm test:scripts`                                              | 依赖方向与全仓边界、循环、重复度、注释、文档、未使用导出、许可证、补丁覆盖率、bundle 预算                                           |
 
-工作台场景可用 `node apps/desktop/scripts/workbench.ts --scenario B02` 单独调试；默认无参数运行全部场景。PR 跑全部快速门禁与场景；性能与变异任务放 Nightly（见 `docs/architecture/performance.md` 与 `.github/workflows/nightly.yml`），安全扫描定时任务见 `.github/workflows/security.yml`。
+`apps/desktop/test/legacy-fake-readonly.test.ts` 覆盖正式打开/重连/唤醒/退出不修改旧 fake 任务、问题、审批与对话状态，以及 Job 取消（含 orphan 来源）守卫。工作台场景可用 `node apps/desktop/scripts/workbench.ts --scenario B02` 单独调试；默认无参数运行全部场景。脚本会先构建独立的 `apps/desktop/.harness` 测试入口；B01/B02/B04 等依赖 fake 流的场景启动 Harness 装配，B03/B05 与性能冒烟启动正式产品入口。Harness 与 `.harness/` 不进入 `dist`、安装包或 ASAR，详细边界见 [ADR-0014](../adr/0014-formal-model-only-and-test-harness.md)。确定性单元测试继续通过内部控制器与测试夹具使用 fake 模型流（需显式 `allowFakeModel`）。PR 跑全部快速门禁与场景；性能与变异任务放 Nightly（见 `docs/architecture/performance.md` 与 `.github/workflows/nightly.yml`），安全扫描定时任务见 `.github/workflows/security.yml`。
 
 ## 覆盖率
 
@@ -26,7 +26,7 @@
 
 **当前基线（最新门禁实测）**：Desktop 约 73.9% 行 / 72.2% 分支 / 66.0% 函数；Shared 约 93.0% / 87.2% / 79.5%；Renderer 浏览器约 73.1% / 51.5% / 60.0%；Renderer 单元约 69.6% / 76.3% / 46.0%。领域/关键不变量模块（权限策略、存储格式、任务状态机、日程 occurrence/cron、团队任务规则、诊断脱敏）目标为 ≥95% 行 / ≥90% 分支；每次迭代只升不降，安全判定与存储格式关键分支要求 100% 覆盖。
 
-**补丁覆盖率**：`pnpm check:patch-coverage` 读取各工作区 LCOV 与 `git diff` 新增/修改行，要求生产源码可执行行 ≥90% 命中（`--threshold=` 可调）。仅 Electron/Renderer bootstrap 入口（`apps/desktop/src/main.ts`、`preload.ts`、`apps/renderer/src/main.tsx`）默认跳过；其他豁免写入 `scripts/coverage-allowlist.json`（必须包含非空 `reason` 与 `cleanup`），文件缺失视为 stale 失败，当前补丁未命中的豁免条目会输出清理提示。对于未出现在 LCOV 中的文件，使用 TypeScript AST 排除纯类型声明行（`interface` / `type` / 纯 `import type` / `export type` / `declare`），避免类型声明变更误报；包含运行时语句的文件仍按未覆盖计失败。`packages/ui` 尚无独立测试/覆盖率工作区，暂不纳入补丁覆盖率，待 UI 覆盖率落地后再启用。CI 通过 `BASE_REF` 与 `fetch-depth: 0` 比较 PR base 或上次推送。
+**补丁覆盖率**：`pnpm check:patch-coverage` 读取各工作区 LCOV 与 `git diff` 新增/修改行，要求生产源码可执行行 ≥90% 命中（`--threshold=` 可调）。仅 Electron/Renderer bootstrap 入口（`apps/desktop/src/main.ts`、`apps/desktop/src/bootstrap.ts`、`preload.ts`、`app/ipc/desktop-preload.ts`、`apps/renderer/src/main.tsx`）默认跳过；其他豁免写入 `scripts/coverage-allowlist.json`（必须包含非空 `reason` 与 `cleanup`），文件缺失视为 stale 失败，当前补丁未命中的豁免条目会输出清理提示。Electron IPC/preload 适配器只允许豁免无法在 Node 覆盖率中映射的接线行，业务逻辑应留在可单测的服务层；每个豁免必须登记清理条件。对于未出现在 LCOV 中的文件，使用 TypeScript AST 排除纯类型声明行（`interface` / `type` / 纯 `import type` / `export type` / `declare`），避免类型声明变更误报；包含运行时语句的文件仍按未覆盖计失败。`packages/ui` 尚无独立测试/覆盖率工作区，暂不纳入补丁覆盖率，待 UI 覆盖率落地后再启用。CI 通过 `BASE_REF` 与 `fetch-depth: 0` 比较 PR base 或上次推送。
 
 ## 属性测试与可访问性
 

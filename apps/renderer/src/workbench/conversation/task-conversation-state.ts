@@ -5,6 +5,7 @@ import { useState, useRef } from 'react'
 import { chatText } from '@workspace/shared/sessions'
 import type { LocalScopeInput } from '@workspace/shared/shell'
 import type { TaskViewRow } from '@workspace/shared/tasks'
+import { isTestHarness } from '../../app/clients/desktop-bridge.ts'
 import { useWorkbench } from '../workbench-state.ts'
 import { conversationEntries, conversationTurns } from '../execution/task-presentation.ts'
 import { currentStructuredDraft } from './editor/structured-drafts.ts'
@@ -26,13 +27,14 @@ const useTaskConversationReading = ({ scope, row, visible }: { scope: LocalScope
   const navigationTargetRef = useRef<string | null>(null)
   const branchSource = session?.source
   const pi = details?.pi.find((item): boolean => item.taskId === task.task_id)
-  const modelMode = pi?.mode ?? task.mode ?? 'fake'
-  return { task, connected, access, session, details, historyInput, viewportRef, reading, conversation, outline, navigationTargetRef, branchSource, pi, modelMode }
+  const modelMode = pi?.mode ?? task.mode ?? session?.source?.mode ?? 'real'
+  const legacyFakeReadOnly = modelMode === 'fake' && !isTestHarness()
+  return { task, connected, access, session, details, historyInput, viewportRef, reading, conversation, outline, navigationTargetRef, branchSource, pi, modelMode, legacyFakeReadOnly }
 }
 
 /** Own the task submission binding and deferred draft restoration confirmation. */
-const useTaskConversationSubmission = ({ scope, row, modelMode }: { scope: LocalScopeInput; row: TaskViewRow; modelMode: Parameters<typeof useTaskSubmission>[2] }) => {
-  const submission = useTaskSubmission(scope, row, modelMode)
+const useTaskConversationSubmission = ({ scope, row }: { scope: LocalScopeInput; row: TaskViewRow }) => {
+  const submission = useTaskSubmission(scope, row)
   const { busy, message, error, commandId, acknowledgeInput, send } = submission
   const [replacement, setReplacement] = useState<(() => void) | null>(null)
   const restore = (text: string, id?: string): void => {
@@ -59,7 +61,7 @@ const useTaskConversationReceipts = (task: TaskViewRow['task']) => {
 /** Compose reading, submission, receipt and derived conversation presentation state. */
 export const useTaskConversationController = ({ scope, row, visible }: { scope: LocalScopeInput; row: TaskViewRow; visible: boolean }) => {
   const reading = useTaskConversationReading({ scope, row, visible })
-  const submission = useTaskConversationSubmission({ scope, row, modelMode: reading.modelMode })
+  const submission = useTaskConversationSubmission({ scope, row })
   const receipts = useTaskConversationReceipts(row.task)
   const task = row.task
   const firstReceipt = receipts[0]
@@ -73,7 +75,7 @@ export const useTaskConversationController = ({ scope, row, visible }: { scope: 
   )
   const entries = conversationEntries(reading.conversation, receipts, task.conversation)
   const status = taskDisplayState(row, reading.connected)
-  const disabled = submission.busy || !!reading.session?.archived || !reading.connected
+  const disabled = submission.busy || !!reading.session?.archived || !reading.connected || reading.legacyFakeReadOnly
   const groups = conversationTurns(reading.conversation, entries, {
     id: task.conversation?.turns.find((turn): boolean => turn.taskId === task.task_id)?.id ?? task.conversation?.firstTurnId ?? task.task_id,
     taskId: task.task_id,

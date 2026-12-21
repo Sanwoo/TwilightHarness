@@ -1,4 +1,4 @@
-import { _electron, expect, type ElectronApplication } from '@playwright/test'
+import { _electron, expect, type ElectronApplication, type Page } from '@playwright/test'
 import type { DesktopBridge } from '@workspace/shared/shell'
 import type { TaskView } from '@workspace/shared/tasks'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -13,17 +13,41 @@ declare global {
   }
 }
 
-/** Exercise local profiles and one conversation through the production main, preload, Renderer and Pi Runtime. */
+const entryPaths = (root: string): { product: string; harness: string } => ({ product: join(root, 'apps/desktop'), harness: join(root, 'apps/desktop/.harness') })
+
+const launchDesktop = (root: string, profile: string, options: { entry?: 'product' | 'harness'; profileId?: string } = {}): Promise<ElectronApplication> => {
+  const entry = options.entry === 'harness' ? entryPaths(root).harness : entryPaths(root).product
+  return _electron.launch({
+    executablePath: desktopExecutable(),
+    args: [entry, '--desktop-smoke', `--profile=${options.profileId ?? 'A'}`, `--test-user-data=${profile}`],
+    env: desktopEnvironment(),
+  })
+}
+
+const launchHarness = (root: string, profile: string, profileId = 'A'): Promise<ElectronApplication> => launchDesktop(root, profile, { entry: 'harness', profileId })
+
+/** Wait for the mounted bridge, optional test harness marker and the stable product interactive marker. */
+const waitForInteractive = async (page: Page, expected: { testHarness: boolean }): Promise<void> => {
+  await page.waitForFunction((): boolean => !!window.harness)
+  if (expected.testHarness) await page.waitForFunction((): boolean => window.harness.testHarness?.marker === 'twilight-desktop-test-harness')
+  else await page.waitForFunction((): boolean => window.harness.testHarness === undefined)
+  await expect(page.locator('[data-app-ready="true"]')).toBeVisible({ timeout: 20000 })
+}
+
+const dismissWelcome = async (page: Page): Promise<void> => {
+  const later = page.getByRole('button', { name: '稍后设置', exact: true })
+  await expect(later).toBeVisible({ timeout: 20000 })
+  await later.click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+}
+
+/** Exercise local profiles and one conversation through the separately assembled test harness, Renderer and Pi Runtime. */
 const runB01 = async (): Promise<void> => {
   const profile = await mkdtemp(join(tmpdir(), 'TwilightHarness-workbench-'))
   const root = fileURLToPath(new URL('../../../', import.meta.url))
   let app: ElectronApplication | undefined
   try {
-    app = await _electron.launch({
-      executablePath: desktopExecutable(),
-      args: [join(root, 'apps/desktop'), '--desktop-smoke', '--profile=A', `--test-user-data=${profile}`],
-      env: desktopEnvironment(),
-    })
+    app = await launchHarness(root, profile)
     const page = await app.firstWindow()
     // Main-owned native confirmations are real OS dialogs; this smoke test answers the test's own permission expansion.
     await app.evaluate(({ dialog }) => {
@@ -32,13 +56,13 @@ const runB01 = async (): Promise<void> => {
     await page.context().setOffline(true)
     page.setDefaultTimeout(20000)
     await page.setViewportSize({ width: 1440, height: 900 })
-    await page.waitForFunction((): boolean => !!window.harness)
+    await waitForInteractive(page, { testHarness: true })
     const view = (): Promise<TaskView> =>
       page.evaluate(async (): Promise<TaskView> => {
         const { scopeId, generation } = await window.harness.getLocalSnapshot()
         return window.harness.getTaskView({ scopeId, generation })
       })
-    await page.getByRole('button', { name: '使用模拟模式', exact: true }).click()
+    await dismissWelcome(page)
     expect((await page.evaluate(() => window.harness.getProfile())).id).toBe('A')
     await page.getByRole('button', { name: '创建项目', exact: true }).first().click()
     await page.getByRole('dialog').getByLabel('项目名称').fill('核心工作台验收')
@@ -49,6 +73,8 @@ const runB01 = async (): Promise<void> => {
     const taskId = await page.evaluate(async (): Promise<string> => {
       const local = await window.harness.getLocalSnapshot()
       const project = local.projects[0]!
+      const testHarness = window.harness.testHarness
+      if (!testHarness) throw new Error('Test harness unavailable')
       await window.harness.setLocalPermissions({
         scopeId: local.scopeId,
         generation: local.generation,
@@ -56,12 +82,12 @@ const runB01 = async (): Promise<void> => {
         projectId: project.id,
         permissions: { ...project.permissions, fileAccess: true },
       })
-      const task = await window.harness.createLocalTask({
+      const task = await testHarness.createFakeTask({
         scopeId: local.scopeId,
         generation: local.generation,
         projectId: project.id,
         confirmLocalInputs: true,
-        agent: { mode: 'fake', prompt: '请读取文本并回复' },
+        agent: { prompt: '请读取文本并回复' },
       })
       const row = (await window.harness.getTaskView({ scopeId: local.scopeId, generation: local.generation })).tasks.find((row) => row.task.task_id === task.taskId)!
       await window.harness.sendTaskCommand({
@@ -105,14 +131,11 @@ const runB01 = async (): Promise<void> => {
     })
     await closeDesktop(app)
     app = undefined
-    app = await _electron.launch({
-      executablePath: desktopExecutable(),
-      args: [join(root, 'apps/desktop'), '--desktop-smoke', '--profile=B', `--test-user-data=${profile}`],
-      env: desktopEnvironment(),
-    })
+    app = await launchHarness(root, profile, 'B')
     const other = await app.firstWindow()
     await other.context().setOffline(true)
-    await other.getByRole('button', { name: '使用模拟模式', exact: true }).click()
+    await waitForInteractive(other, { testHarness: true })
+    await dismissWelcome(other)
     expect((await other.evaluate(() => window.harness.getProfile())).id).toBe('B')
     const isolated = await other.evaluate(async () => {
       const snapshot = await window.harness.getLocalSnapshot()
@@ -134,18 +157,16 @@ const runB01 = async (): Promise<void> => {
     })
     await closeDesktop(app)
     app = undefined
-    app = await _electron.launch({
-      executablePath: desktopExecutable(),
-      args: [join(root, 'apps/desktop'), '--desktop-smoke', '--profile=A', `--test-user-data=${profile}`],
-      env: desktopEnvironment(),
-    })
+    app = await launchHarness(root, profile, 'A')
     const restored = await app.firstWindow()
+    await restored.waitForFunction((): boolean => !!window.harness)
     expect(await restored.evaluate(() => ({ theme: window.harness.initialTheme, applied: document.documentElement.dataset.theme, dark: document.documentElement.classList.contains('dark') }))).toEqual(
       { theme: 'dark', applied: 'dark', dark: true },
     )
     expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getBackgroundColor())).toBe('#1C1C1E')
     await restored.context().setOffline(true)
-    await restored.getByRole('button', { name: '使用模拟模式', exact: true }).click()
+    await waitForInteractive(restored, { testHarness: true })
+    await dismissWelcome(restored)
     await expect(restored.getByRole('button', { name: '核心工作台验收', exact: true })).toBeVisible()
     await expect(restored.getByRole('button', { name: 'B 独立项目', exact: true })).toHaveCount(0)
     const recovered = await restored.evaluate(async (originalSequence) => {
@@ -159,7 +180,37 @@ const runB01 = async (): Promise<void> => {
     expect(recovered.tasks.tasks.find((row) => row.task.task_id === taskId)?.task.conversation?.turns.some((turn) => turn.text === followup && turn.status === 'completed')).toBe(true)
     expect(recovered.snapshot.sequence).toBe(original.sequence)
     expect(recovered.sequence).toMatchObject({ version: 1, sequence: original.sequence, resyncRequired: false })
-    console.log('WORKBENCH_ELECTRON_OK B01 project, Pi input, continuation, A/B/A persistence, isolation and startup theme')
+    const fakeFork = await restored.evaluate(async (targetTaskId) => {
+      const local = await window.harness.getLocalSnapshot()
+      const view = await window.harness.getTaskView({ scopeId: local.scopeId, generation: local.generation })
+      const row = view.tasks.find((entry) => entry.task.task_id === targetTaskId)!
+      const latest = view.tasks.find((entry) => entry.task.task_id === row.task.conversation!.latestTaskId) ?? row
+      const entry = await window.harness.forkSession({
+        scopeId: local.scopeId,
+        generation: local.generation,
+        projectId: latest.task.project_id,
+        conversationId: row.task.conversation!.id,
+        taskId: latest.task.task_id,
+        taskVersion: latest.task.task_version,
+        attempt: latest.task.attempt,
+        requestId: crypto.randomUUID(),
+      })
+      if (entry.source?.mode !== 'fake') return ''
+      const testHarness = window.harness.testHarness
+      if (!testHarness) throw new Error('Test harness unavailable')
+      const task = await testHarness.createFakeTask({
+        scopeId: local.scopeId,
+        generation: local.generation,
+        projectId: latest.task.project_id,
+        confirmLocalInputs: true,
+        agent: { prompt: 'Harness fake fork' },
+        sessionId: entry.id,
+      })
+      const after = await window.harness.getTaskView({ scopeId: local.scopeId, generation: local.generation })
+      return after.tasks.some((item) => item.task.task_id === task.taskId && item.task.mode === 'fake') ? entry.id : ''
+    }, taskId)
+    expect(fakeFork).not.toBe('')
+    console.log('WORKBENCH_ELECTRON_OK B01 project, Pi input, continuation, harness fake fork task, A/B/A persistence, isolation and startup theme')
   } finally {
     try {
       if (app) await closeDesktop(app)
@@ -169,27 +220,20 @@ const runB01 = async (): Promise<void> => {
   }
 }
 
-const launchDesktop = (root: string, profile: string): Promise<ElectronApplication> =>
-  _electron.launch({
-    executablePath: desktopExecutable(),
-    args: [join(root, 'apps/desktop'), '--desktop-smoke', '--profile=A', `--test-user-data=${profile}`],
-    env: desktopEnvironment(),
-  })
-
 /** Cancel a main-owned permission expansion; rejected confirmation must leave persisted permissions unchanged. */
 const runB02 = async (): Promise<void> => {
   const profile = await mkdtemp(join(tmpdir(), 'TwilightHarness-workbench-'))
   const root = fileURLToPath(new URL('../../../', import.meta.url))
   let app: ElectronApplication | undefined
   try {
-    app = await launchDesktop(root, profile)
+    app = await launchDesktop(root, profile, { entry: 'harness' })
     const page = await app.firstWindow()
     await app.evaluate(({ dialog }) => {
       dialog.showMessageBox = (async () => ({ response: 1, checkboxChecked: false })) as typeof dialog.showMessageBox
     })
     await page.context().setOffline(true)
-    await page.waitForFunction((): boolean => !!window.harness)
-    await page.getByRole('button', { name: '使用模拟模式', exact: true }).click()
+    await waitForInteractive(page, { testHarness: true })
+    await dismissWelcome(page)
     const result = await page.evaluate(async () => {
       const snapshot = await window.harness.getLocalSnapshot()
       await window.harness.createLocalProject({ scopeId: snapshot.scopeId, generation: snapshot.generation, expectedRevision: snapshot.revision, name: '权限取消验收' })
@@ -231,14 +275,15 @@ const runB03 = async (): Promise<void> => {
     app = await launchDesktop(root, profile)
     const page = await app.firstWindow()
     await page.context().setOffline(true)
-    await page.waitForFunction((): boolean => !!window.harness)
+    await waitForInteractive(page, { testHarness: false })
     const original = page.url()
     const bridge = await page.evaluate(() => ({
       requireType: typeof (window as unknown as { require?: unknown }).require,
       processType: typeof (window as unknown as { process?: unknown }).process,
       popup: window.open('https://example.com/', '_blank') === null,
+      testHarness: window.harness.testHarness,
     }))
-    expect(bridge).toEqual({ requireType: 'undefined', processType: 'undefined', popup: true })
+    expect(bridge).toEqual({ requireType: 'undefined', processType: 'undefined', popup: true, testHarness: undefined })
     await page.evaluate(() => {
       const anchor = document.createElement('a')
       anchor.href = 'https://example.com/'
@@ -265,16 +310,18 @@ const runB04 = async (): Promise<void> => {
   const root = fileURLToPath(new URL('../../../', import.meta.url))
   let app: ElectronApplication | undefined
   try {
-    app = await launchDesktop(root, profile)
+    app = await launchHarness(root, profile)
     const page = await app.firstWindow()
     await app.evaluate(({ dialog }) => {
       dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as typeof dialog.showMessageBox
     })
     await page.context().setOffline(true)
-    await page.waitForFunction((): boolean => !!window.harness)
-    await page.getByRole('button', { name: '使用模拟模式', exact: true }).click()
+    await waitForInteractive(page, { testHarness: true })
+    await dismissWelcome(page)
     const result = await page.evaluate(async () => {
       const snapshot = await window.harness.getLocalSnapshot()
+      const testHarness = window.harness.testHarness
+      if (!testHarness) throw new Error('Test harness unavailable')
       await window.harness.createLocalProject({ scopeId: snapshot.scopeId, generation: snapshot.generation, expectedRevision: snapshot.revision, name: '命令边界验收' })
       const created = await window.harness.getLocalSnapshot()
       const project = created.projects[0]!
@@ -285,12 +332,12 @@ const runB04 = async (): Promise<void> => {
         projectId: project.id,
         permissions: { ...project.permissions, fileAccess: true },
       })
-      const task = await window.harness.createLocalTask({
+      const task = await testHarness.createFakeTask({
         scopeId: created.scopeId,
         generation: created.generation,
         projectId: project.id,
         confirmLocalInputs: true,
-        agent: { mode: 'fake', prompt: '边界验收' },
+        agent: { prompt: '边界验收' },
       })
       const view = await window.harness.getTaskView({ scopeId: created.scopeId, generation: created.generation })
       const row = view.tasks.find((entry) => entry.task.task_id === task.taskId)!
@@ -324,7 +371,74 @@ const runB04 = async (): Promise<void> => {
   }
 }
 
-/** Run one named workbench scenario through the real production desktop entrypoints. */
+/** Formal entry: missing model configuration opens guidance, hides simulation controls and refuses task creation. */
+const runB05 = async (): Promise<void> => {
+  const profile = await mkdtemp(join(tmpdir(), 'TwilightHarness-workbench-'))
+  const root = fileURLToPath(new URL('../../../', import.meta.url))
+  let app: ElectronApplication | undefined
+  try {
+    app = await launchDesktop(root, profile)
+    const page = await app.firstWindow()
+    await app.evaluate(({ dialog }) => {
+      dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as typeof dialog.showMessageBox
+    })
+    await page.context().setOffline(true)
+    page.setDefaultTimeout(20000)
+    await waitForInteractive(page, { testHarness: false })
+    await expect(page.getByRole('heading', { name: '连接模型', exact: true })).toBeVisible()
+    await expect(page.getByText('连接真实模型后即可开始任务；也可以先浏览本地文件和历史记录。', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: /模拟模式/u })).toHaveCount(0)
+    await expect(page.locator('body')).not.toContainText('模拟')
+    await dismissWelcome(page)
+    await page.getByRole('button', { name: '创建项目', exact: true }).first().click()
+    await page.getByRole('dialog').getByLabel('项目名称').fill('无模型验收')
+    await page.getByRole('dialog').getByRole('button', { name: '创建项目', exact: true }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '无模型验收', exact: true })).toBeVisible()
+    await expect(page.getByText('尚未配置可用模型。')).toBeVisible()
+    await expect(page.getByRole('link', { name: '配置模型', exact: true })).toBeVisible()
+    await page.getByRole('textbox', { name: '任务要求' }).click()
+    await page.keyboard.type('无模型任务')
+    await expect(page.getByRole('button', { name: '创建本机任务', exact: true })).toBeDisabled()
+    await expect(page.getByRole('combobox', { name: /模拟|模式/u })).toHaveCount(0)
+    const attempted = await page.evaluate(async () => {
+      const snapshot = await window.harness.getLocalSnapshot()
+      const project = snapshot.projects[0]!
+      await window.harness.setLocalPermissions({
+        scopeId: snapshot.scopeId,
+        generation: snapshot.generation,
+        expectedRevision: snapshot.revision,
+        projectId: project.id,
+        permissions: { ...project.permissions, modelSend: true },
+      })
+      let rejection = ''
+      try {
+        await window.harness.createLocalTask({
+          scopeId: snapshot.scopeId,
+          generation: snapshot.generation,
+          projectId: project.id,
+          confirmLocalInputs: true,
+          agent: { prompt: '无模型尝试' },
+        })
+      } catch (error: unknown) {
+        rejection = error instanceof Error ? error.message : String(error)
+      }
+      const after = await window.harness.getLocalSnapshot()
+      return { rejection, tasks: (await window.harness.getTaskView({ scopeId: after.scopeId, generation: after.generation })).tasks }
+    })
+    expect(attempted.rejection).not.toBe('')
+    expect(attempted.tasks).toEqual([])
+    console.log('WORKBENCH_ELECTRON_OK B05 missing model guidance, no simulation UI and no task creation')
+  } finally {
+    try {
+      if (app) await closeDesktop(app)
+    } finally {
+      await rm(profile, { recursive: true, force: true })
+    }
+  }
+}
+
+/** Run one named workbench scenario through the real production or separately assembled harness entrypoints. */
 export const runWorkbenchScenario = async (scenario: string): Promise<void> => {
   switch (scenario) {
     case 'B01':
@@ -335,8 +449,10 @@ export const runWorkbenchScenario = async (scenario: string): Promise<void> => {
       return runB03()
     case 'B04':
       return runB04()
+    case 'B05':
+      return runB05()
     default:
-      throw new Error(`Supported scenarios: B01, B02, B03, B04 (received ${scenario})`)
+      throw new Error(`Supported scenarios: B01, B02, B03, B04, B05 (received ${scenario})`)
   }
 }
 

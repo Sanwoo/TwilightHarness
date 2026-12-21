@@ -5,6 +5,7 @@ import { admitChatInput, readChatSubmission } from '../../sessions/chat-service.
 import { LocalOperationError } from '../../storage/local-error.ts'
 import { actorActivations } from '../agent/actor-activations.ts'
 import { subagentHost } from '../agent/subagent-host.ts'
+import { isReadOnlyFakeSession } from './legacy-fake.ts'
 import { userQuestions } from './user-questions.ts'
 import { createTaskSubmission, type TaskCreateContext } from './task-controller-create.ts'
 import { maintenanceTaskControl, pauseTaskControl, reconnectTaskControl, sendInboxInput, taskCommandReasonFor, taskMaintenanceReasonFor, wakeTaskControl } from './task-controller-lifecycle.ts'
@@ -26,12 +27,24 @@ const receiveContextFor = (context: TaskControllerContext): TaskReceiveContext =
 const createContextFor = (context: TaskControllerContext): TaskCreateContext => ({
   resources: context.resources,
   deviceId: context.deviceId,
+  allowFakeModel: context.options.allowFakeModel,
   wake: (): void => wakeTaskControl(context),
 })
+
+const assertTaskWritable = (context: TaskControllerContext, taskId: string): void => {
+  if (context.options.allowFakeModel === true) return
+  const conversation = context.resources.conversations.find(taskId)
+  if (
+    context.resources.findTask(taskId)?.agent?.mode === 'fake' ||
+    (conversation && isReadOnlyFakeSession(context.resources, { rootTaskId: conversation.rootTaskId, latestTaskId: conversation.latestTaskId }, context.options.allowFakeModel))
+  )
+    throw new LocalOperationError('演示会话仅用于开发与测试，不能继续执行。')
+}
 
 const maintainTask = <T>(context: TaskControllerContext, taskId: string, action: (task: TaskState, signal: AbortSignal, admit: () => Promise<void>) => Promise<T>, purpose?: 'workspace'): Promise<T> =>
   serialTaskControl(context, async () => {
     await context.options.verify()
+    assertTaskWritable(context, taskId)
     return { work: maintenanceTaskControl(context, context.resources.readTask(taskId), action, purpose) }
   }).then(({ work }) => work)
 
@@ -58,6 +71,7 @@ const createSubmissionFor = (
 const submitTaskCommand = (context: TaskControllerContext, command: TaskCommand, retain: boolean): Promise<TaskReceipt> =>
   serialTaskControl(context, async (): Promise<TaskReceipt> => {
     await context.options.verify()
+    assertTaskWritable(context, command.task_id)
     if (command.action.kind === 'submit_turn' && context.flights.get(command.task_id)?.maintenance) throw new LocalOperationError('模型维护中，请稍后重试；输入已保留。')
     const text = 'text' in command.action ? command.action.text : ''
     if (!safeCommandText(text)) throw new Error('Sensitive command input')
@@ -93,6 +107,20 @@ const confirmSubmissionFor = (context: TaskControllerContext, commandId: string,
     return null
   })
 
+const cancelQuestions = async (context: TaskControllerContext): Promise<void> => {
+  const questions = userQuestions(context.resources)
+  const identities = context.resources.conversations.identities()
+  const hasReadOnlyFake = context.options.allowFakeModel !== true && identities.some((identity) => isReadOnlyFakeSession(context.resources, identity, context.options.allowFakeModel))
+  if (!hasReadOnlyFake) {
+    await questions.cancel()
+    return
+  }
+  for (const identity of identities) {
+    if (isReadOnlyFakeSession(context.resources, identity, context.options.allowFakeModel)) continue
+    await questions.cancel(identity.id)
+  }
+}
+
 const disconnectTaskControl = (context: TaskControllerContext, mode: 'pause' | 'recover'): Promise<void> => {
   context.state.connected = false
   context.goals.disarm()
@@ -100,7 +128,7 @@ const disconnectTaskControl = (context: TaskControllerContext, mode: 'pause' | '
   return serialTaskControl(context, async (): Promise<void> => {
     // Recovery reconciles frozen files after Runtime stops; it cannot persist a pause first.
     if (mode === 'recover') return
-    await userQuestions(context.resources).cancel()
+    await cancelQuestions(context)
     await pauseTaskControl(context)
   })
 }
@@ -114,7 +142,7 @@ const closeTaskControl = (context: TaskControllerContext): Promise<void> => {
   context.state.closing = (async (): Promise<void> => {
     await context.driver?.close()
     context.goals.notify = (): void => {}
-    await userQuestions(context.resources).cancel()
+    await cancelQuestions(context)
     await serialTaskControl(context, () => pauseTaskControl(context))
     await Promise.allSettled([...context.flights.values()].map((flight) => flight.done))
     await actorActivations(context.resources.scope).dispose()

@@ -16,6 +16,7 @@ import type { CapabilityResources, ConversationResources, ModelChatResources, Pl
 import { hasUnknownPiEffects } from '../execution/agent/pi-recovery.ts'
 import { verifyPiInputs } from '../execution/agent/pi-verifier.ts'
 import { verifyConversationHistory } from '../execution/control/conversation-execution.ts'
+import { LocalOperationError } from '../storage/local-error.ts'
 import { ForkSeedSchema } from './history-pin.ts'
 import { sessionEntryExecution } from './session-entry-state.ts'
 import { buildForkSeed } from './session-fork.ts'
@@ -161,7 +162,7 @@ export const manageSession = async (resources: SessionManagerResources, input: M
   return sessionDirectory(resources)
 }
 /** Freeze one durable source prefix; creating a branch never starts an actor or changes its parent. */
-export const forkSession = async (resources: SessionManagerResources, input: ForkSessionRequest): Promise<SessionEntry> => {
+export const forkSession = async (resources: SessionManagerResources, input: ForkSessionRequest, options: { allowFakeModel?: boolean } = {}): Promise<SessionEntry> => {
   assertSessionScope(resources, input, input.projectId)
   const selection = {
     taskId: input.taskId,
@@ -177,11 +178,12 @@ export const forkSession = async (resources: SessionManagerResources, input: For
       throw new Error('Fork request identity changed')
     if (!old.source.seed) throw new Error('Fork seed unavailable')
     const seed = parseDto(ForkSeedSchema, JSON.parse(resources.readArtifact(input.projectId, old.source.seed)) as unknown)
+    if (seed.task.agent?.mode === 'fake' && options.allowFakeModel !== true) throw new LocalOperationError('演示会话仅用于开发与测试，不能作为分支来源。')
     verifyPiInputs(resources.registry, seed.task, seed.task.agent!, resources.projectSnapshot(input.projectId))
     verifyConversationHistory(resources, seed.task)
     return { ...old, ...sessionEntryExecution(resources, old) }
   }
-  const { source, boundary, seed, log, workspace } = buildForkSeed(resources, input)
+  const { source, boundary, seed, log, workspace } = buildForkSeed(resources, input, options)
   const entry = await resources.conversations.create(
     {
       id: randomUUID(),

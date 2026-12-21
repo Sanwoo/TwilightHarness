@@ -8,6 +8,7 @@ import type { ProfileBridge } from './profile.js'
 import type { LocalBridge } from './local.js'
 import type { QuitBridge } from './quit.js'
 import type { RuntimeStatus } from './shell-state.js'
+import type { DesktopTestHarnessBridge } from './test-harness.js'
 
 export const channels = {
   status: 'harness:status',
@@ -47,4 +48,6 @@ export interface DesktopBridge
   getStatus: () => Promise<RuntimeStatus>
   startProbe: () => Promise<void>
   onStatus: (listener: (status: RuntimeStatus) => void) => () => void
+  /** Present only when the separately built test harness preload is mounted. */
+  readonly testHarness?: DesktopTestHarnessBridge
 }

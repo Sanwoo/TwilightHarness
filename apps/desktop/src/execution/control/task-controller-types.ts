@@ -10,7 +10,7 @@ import type { SubagentHost } from '../agent/subagent-host.ts'
 /** Resources required by the main task control service. */
 export type TaskControllerResources = ChatServiceResources &
   Pick<ProfileScopeResources, 'scope' | 'projectSnapshot' | 'revision' | 'assertScope'> &
-  Pick<TaskApi, 'createTask' | 'createTurnTask' | 'readTask' | 'updateTask' | 'openTask' | 'taskSummaries'> &
+  Pick<TaskApi, 'createTask' | 'createTurnTask' | 'readTask' | 'updateTask' | 'openTask' | 'findTask' | 'taskSummaries'> &
   Pick<ModelChatResources, 'buildChatContext' | 'runtimeKey' | 'verifyChatInput'> &
   Pick<PluginRuntime, 'trustedSkills'> &
   Pick<ExecutionResources, 'executionSettings'> &
@@ -47,6 +47,8 @@ export interface TaskControllerOptions {
   resources: TaskControllerResources
   deviceId: string
   verify: () => Promise<void>
+  /** Enabled only by the separately assembled test harness composition. */
+  allowFakeModel?: boolean | undefined
   agentExecutor?: (task: TaskState, signal: AbortSignal, admit: () => Promise<void>, turn: TurnControl) => Promise<void>
 }
 

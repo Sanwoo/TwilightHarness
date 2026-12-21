@@ -22,7 +22,6 @@ export interface TaskSubmissionState {
 export interface TaskSubmissionRuntime {
   scope: LocalScopeInput
   task: TaskViewRow['task']
-  modelMode: 'fake' | 'real'
   chatScope: ChatScope
   draftReady: boolean
   pending: TaskCommand[] | undefined
@@ -43,16 +42,11 @@ const prepareSubmission = async (runtime: TaskSubmissionRuntime, action: TaskCom
   const document = currentStructuredDraft(runtime.chatScope)
   if (!runtime.draftReady || !document) throw new Error('草稿尚未恢复。')
   const retry = runtime.pending?.find(
-    (command) =>
-      action.kind === 'submit_turn' &&
-      command.action.kind === 'submit_turn' &&
-      command.action.chatInputId === document.submissionId &&
-      command.action.text === chatText(document) &&
-      command.action.mode === action.mode,
+    (command) => action.kind === 'submit_turn' && command.action.kind === 'submit_turn' && command.action.chatInputId === document.submissionId && command.action.text === chatText(document),
   )
   if (retry) return { action: retry.action, retry, sentDocument: document }
-  if (attachmentSubmitState(document, runtime.modelMode).pending) throw new Error('附件尚未准备完成。')
-  const prepared = await prepareStructuredDraft(runtime.chatScope, runtime.modelMode)
+  if (attachmentSubmitState(document).pending) throw new Error('附件尚未准备完成。')
+  const prepared = await prepareStructuredDraft(runtime.chatScope)
   const current = await desktopClient.getLocalSnapshot()
   if (current.scopeId !== runtime.scope.scopeId || current.generation !== runtime.scope.generation) throw new Error('Submission scope changed')
   return { action: { ...action, text: prepared.text, chatInputId: prepared.id, project_version: current.revision }, sentDocument: prepared.document }

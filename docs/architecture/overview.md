@@ -13,7 +13,7 @@ flowchart TB
   end
 
   subgraph Desktop[apps/desktop]
-    Bootstrap[main.ts / preload.ts: bootstrap only]
+    Bootstrap[bootstrap.ts / main.ts / preload.ts: bootstrap only]
     App[app/: composition root, window, IPC, lifecycle, authorization]
     Kernel[kernel/: contracts, errors, policy]
     Domains[domains: sessions / execution / capabilities / automation / resources / extensions]
@@ -36,7 +36,7 @@ flowchart TB
 
 ## 结构原则
 
-- **单一组合根**：`apps/desktop/src/main.ts` 只做启动编排；服务创建、依赖装配、IPC 注册和退出顺序位于 `app/`。
+- **单一组合根**：`apps/desktop/src/main.ts` 只调用 `bootstrapDesktop()`；`bootstrap.ts` 做启动编排，服务创建、依赖装配、IPC 注册和退出顺序位于 `app/`。测试 Harness 通过 `bootstrapDesktop(options)` 独立装配，不进入产品入口或安装包（见 [ADR-0014](../adr/0014-formal-model-only-and-test-harness.md)）。
 - **端口与适配器**：领域模块不引用 `app/`；`app/profile-resources.ts` 是唯一组装完整 `ProfileResources` 的位置，其他模块只使用 `kernel/contracts/profile.ts` 中的窄 facet（如 `ConversationResources`、`ModelChatResources`）。
 - **单向依赖**：`app → domains/storage/platform/profile`；`profile/storage/platform → kernel`；领域之间允许按业务调用，但禁止运行时循环。`kernel/contracts` 对领域只能 `import type`。
 - **IPC 边界是适配器**：`*-ipc.ts`、`*-preload.ts` 负责通道注册与 DTO 校验，可以调用 `app/privileged-actions/`；非适配器领域文件禁止反向引用 `app/`。
@@ -47,8 +47,9 @@ flowchart TB
 
 ```text
 apps/desktop/src/
-  main.ts                 # 启动、单实例、进程入口
-  preload.ts              # 暴露固定 DesktopBridge
+  main.ts                 # 进程入口：bootstrapDesktop()
+  bootstrap.ts            # 启动、单实例、窗口与 Runtime 编排
+  preload.ts              # 暴露固定 DesktopBridge（无测试桥）
   app/                    # 组合根、窗口、IPC、授权动作、退出与生命周期
   kernel/                 # contracts（端口类型）、errors、policy（纯确认策略）
   profile/                # Profile 目录与生命周期状态机

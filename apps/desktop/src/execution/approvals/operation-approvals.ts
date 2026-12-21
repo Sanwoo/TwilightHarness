@@ -11,8 +11,9 @@ export interface OperationApprovals {
   policyForConversation: (conversationId: string, sessionId: string) => ApprovalPolicyFact | undefined
   request: (input: ApprovalRequest) => Promise<ApprovalOutcome>
   setPolicy: (input: SetApprovalPolicy) => Promise<ApprovalPolicyFact>
-  attach: (confirmation: ApprovalConfirmation) => () => Promise<void>
+  attach: (confirmation: ApprovalConfirmation, cancelOnRelease?: () => Promise<void>) => () => Promise<void>
   cancel: (sessionId?: string, outcome?: 'cancelled' | 'unavailable' | 'rejected', projectId?: string) => Promise<void>
+  cancelConversation: (conversationId: string, outcome?: 'cancelled' | 'unavailable' | 'rejected') => Promise<void>
 }
 
 /** One Profile owns the audit history; only live, exact-call waits can consume a decision from main-owned confirmation. */
@@ -22,7 +23,8 @@ const createOperationApprovals = (resources: ApprovalResources): OperationApprov
   const policy = (taskId: string, sessionId: string): ApprovalPolicyFact | undefined => resources.conversations.find(taskId)?.approvalPolicies?.findLast((row) => row.sessionId === sessionId)
   const policyForConversation = (conversationId: string, sessionId: string): ApprovalPolicyFact | undefined =>
     resources.conversations.findById(conversationId)?.approvalPolicies?.findLast((row) => row.sessionId === sessionId)
-  const cancel: OperationApprovals['cancel'] = (sessionId, outcome = 'cancelled', projectId) => cancelApprovals(resources, waits, sessionId, outcome, projectId)
+  const cancel: OperationApprovals['cancel'] = (sessionId, outcome = 'cancelled', projectId) => cancelApprovals(resources, waits, { sessionId, projectId }, outcome)
+  const cancelConversation: OperationApprovals['cancelConversation'] = (conversationId, outcome = 'cancelled') => cancelApprovals(resources, waits, { conversationId }, outcome)
   const request = createApprovalRequester({ resources, waits, policy, confirmation: () => confirmation })
   return {
     initialize: (task, sessionId, delegated): Promise<void> => initializeApprovalPolicy(resources, policy, task, sessionId, delegated),
@@ -45,16 +47,17 @@ const createOperationApprovals = (resources: ApprovalResources): OperationApprov
       await Promise.all([resources.ptc?.invalidate({ sessionId: input.sessionId }), input.policy === 'never' ? cancel(input.sessionId, 'rejected') : undefined])
       return fact!
     },
-    attach: (next) => {
+    attach: (next, cancelOnRelease = () => cancel(undefined, 'unavailable')) => {
       if (confirmation) throw new Error('An approval confirmation channel is already attached')
       confirmation = next
       return async (): Promise<void> => {
         if (confirmation !== next) return
         confirmation = undefined
-        await cancel(undefined, 'unavailable')
+        await cancelOnRelease()
       }
     },
     cancel,
+    cancelConversation,
   }
 }
 
@@ -91,13 +94,13 @@ const initializeApprovalPolicy = async (resources: ApprovalResources, policy: Op
 const cancelApprovals = async (
   resources: ApprovalResources,
   waits: Map<string, ApprovalWait>,
-  sessionId: string | undefined,
+  filter: { sessionId?: string | undefined; conversationId?: string | undefined; projectId?: string | undefined },
   outcome: ApprovalOutcome,
-  projectId: string | undefined,
 ): Promise<void> => {
-  const matches = (row: OperationApproval): boolean => (!sessionId || row.sessionId === sessionId) && (!projectId || row.projectId === projectId)
+  const matches = (row: OperationApproval): boolean =>
+    (!filter.sessionId || row.sessionId === filter.sessionId) && (!filter.conversationId || row.conversationId === filter.conversationId) && (!filter.projectId || row.projectId === filter.projectId)
   await Promise.all([...waits.values()].filter((wait) => matches(wait.request)).map((wait) => wait.settle(outcome)))
-  for (const identity of resources.conversations.identities().filter((row) => !projectId || row.projectId === projectId)) {
+  for (const identity of resources.conversations.identities().filter((row) => !filter.projectId || row.projectId === filter.projectId)) {
     if (!resources.conversations.findById(identity.id)?.operationApprovals?.some((row) => !row.decision && matches(row))) continue
     await resources.conversations.update(identity.id, (state) => ({
       ...state,

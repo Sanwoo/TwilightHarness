@@ -494,28 +494,24 @@ test('real-model follow-up, child, answer and wake commands bind route through t
   task.agent.mode = 'fake'
   child.work.agent.mode = 'fake'
   const beforeFake = requests.length
-  await sendTaskCommandGuarded(controller, trusted, command({ kind: 'submit_turn', text: 'fake prompt', mode: 'queue', project_version: 1, confirm: 'inherit_authority' }, 'cmd-3'))
-  assert.equal(requests.length, beforeFake, 'fake-mode conversations must not require real-model confirmation')
-  assert.equal(submits.length, 10)
-  question.status = 'open'
-  await sendTaskCommandGuarded(
-    controller,
-    trusted,
+  const fakeActions = [
+    command({ kind: 'submit_turn', text: 'fake prompt', mode: 'queue', project_version: 1, confirm: 'inherit_authority' }, 'cmd-3'),
     command(
       { kind: 'submit_form', task: 'task-1', version: 1, form: 'question-1', sessionId: 'conversation-1', values: { answers: [{ id: 'item-1', selected: [], custom: 'fake form' }] } },
       'cmd-form-fake',
     ),
-  )
-  await sendTaskCommandGuarded(
-    controller,
-    trusted,
     command(
       { kind: 'continue_child', childId: 'child-1', childAttempt: 1, parentAttempt: 1, project_version: 1, requestId: 'child-request-2', delivery: 'queue', text: 'fake child' },
       'cmd-child-fake',
     ),
-  )
-  await sendTaskCommandGuarded(controller, trusted, command({ kind: 'continue', project_version: 1 }, 'cmd-continue-fake'))
-  assert.equal(requests.length, beforeFake, 'fake-mode child, form and continue actions must not require real-model confirmation')
+    command({ kind: 'continue', project_version: 1 }, 'cmd-continue-fake'),
+  ]
+  for (const action of fakeActions) await assert.rejects(sendTaskCommandGuarded(controller, trusted, action), /演示会话仅用于开发与测试/)
+  assert.equal(requests.length, beforeFake, 'legacy fake conversations must be rejected before any real-model confirmation')
+  assert.equal(submits.length, 9)
+  question.status = 'open'
+  for (const action of fakeActions) await sendTaskCommandGuarded(controller, trusted, action, { allowFakeModel: true })
+  assert.equal(requests.length, beforeFake, 'the test harness permits fake execution without real-model confirmation')
   assert.equal(submits.length, 13)
 })
 
@@ -697,9 +693,21 @@ test('real-model goal and schedule automation require trusted confirmation and r
 
   task.agent.mode = 'fake'
   const beforeFake = requests.length
-  await sendTaskCommandGuarded(controller, trusted, command({ kind: 'manage_goal', change: { operation: 'create', objective: 'Offline goal' } }, 'goal-5'))
-  await createScheduleGuarded(controller, trusted, { ...scope, projectId: project.id, sessionId: conversation.id, request: scheduleRequest } as never)
-  assert.equal(requests.length, beforeFake, 'fake-mode targets must not require real-model confirmation')
+  const fakeGoal = command({ kind: 'manage_goal', change: { operation: 'create', objective: 'Offline goal' } }, 'goal-5')
+  const fakeSchedule = { ...scope, projectId: project.id, sessionId: conversation.id, request: scheduleRequest } as never
+  await assert.rejects(sendTaskCommandGuarded(controller, trusted, fakeGoal), /演示会话仅用于开发与测试/)
+  await assert.rejects(createScheduleGuarded(controller, trusted, fakeSchedule), /演示会话仅用于开发与测试/)
+  await assert.rejects(
+    updateScheduleGuarded(controller, trusted, { ...scope, projectId: project.id, sessionId: conversation.id, request: { id: current.id, expected: current, title: 'Fake rename' } } as never),
+    /演示会话仅用于开发与测试/,
+  )
+  assert.equal(requests.length, beforeFake)
+  assert.equal(submits.length, 2)
+  assert.equal(createdSchedules.length, 1)
+  assert.equal(updatedSchedules.length, 2)
+  await sendTaskCommandGuarded(controller, trusted, fakeGoal, { allowFakeModel: true })
+  await createScheduleGuarded(controller, trusted, fakeSchedule, { allowFakeModel: true })
+  assert.equal(requests.length, beforeFake, 'the test harness permits fake automation without real-model confirmation')
   assert.equal(submits.length, 3)
   assert.equal(createdSchedules.length, 2)
   task.agent.mode = 'real'

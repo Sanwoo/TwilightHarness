@@ -18,6 +18,7 @@ import { createFakeModel } from '../src/execution/models/pi-model.ts'
 import { createPiBroker } from '../src/execution/agent/pi-broker.ts'
 import { createPiRuntimeHost, releasePiAgent } from '../src/execution/runtime/pi-agent-runtime.ts'
 import { createSession, forkSession } from '../src/sessions/session-manager.ts'
+import { createForkTask } from '../src/sessions/session-fork.ts'
 import { createPiFixture } from './fixtures/pi.ts'
 import { loadMainIpcBundle, createFakeIpcMain, createFakeWindow, createTrustedRecorder } from './fixtures/authorization.ts'
 
@@ -158,8 +159,10 @@ test('bridge surface removes self-approval and native consent decisions; main re
     },
   }
   const controller = { use: <T>(operation: (value: typeof scopedResources) => T | Promise<T>): Promise<T> => Promise.resolve(operation(scopedResources)) } as never
-  const { registerOperationApprovalIpc } = ipcMapped.exports as { registerOperationApprovalIpc: (controller: never, window: never, url: string, trusted: TrustedConfirmation) => () => Promise<void> }
-  const dispose = registerOperationApprovalIpc(controller, window as never, url, trusted)
+  const { registerOperationApprovalIpc } = ipcMapped.exports as {
+    registerOperationApprovalIpc: (controller: never, window: never, url: string, trusted: TrustedConfirmation, options?: { allowFakeModel: boolean }) => () => Promise<void>
+  }
+  const dispose = registerOperationApprovalIpc(controller, window as never, url, trusted, { allowFakeModel: true })
   try {
     assert.equal(handlers.has('operation-approval:decide'), false, 'obsolete self-approval channel must not be registered')
     const policyHandler = handlers.get(operationApprovalMethods.setApprovalPolicy.channel)
@@ -399,9 +402,14 @@ test('real fork tasks confirm source identity and inherited history and enforce 
       taskVersion: done.version,
       attempt: done.attempt,
     }
-    const fakeFork = await forkSession(opened.resources, { ...forkBase, requestId: crypto.randomUUID() })
-    const realFork = await forkSession(opened.resources, { ...forkBase, requestId: crypto.randomUUID() })
-    const deniedFork = await forkSession(opened.resources, { ...forkBase, requestId: crypto.randomUUID() })
+    const fakeForkRequest = { ...forkBase, requestId: crypto.randomUUID() }
+    await assert.rejects(forkSession(opened.resources, fakeForkRequest), /演示会话仅用于开发与测试，不能作为分支来源/)
+    const fakeFork = await forkSession(opened.resources, fakeForkRequest, { allowFakeModel: true })
+    await assert.rejects(forkSession(opened.resources, fakeForkRequest), /演示会话仅用于开发与测试，不能作为分支来源/)
+    await assert.rejects(
+      createForkTask(opened.resources, project.id, fakeFork.id, { mode: 'real', prompt: 'Direct fake fork', model: { provider: 'local', model: 'm' } }, opened.resources.revision(), undefined),
+      /演示会话仅用于开发与测试，不能作为分支来源/,
+    )
     const snapshot = opened.resources.snapshot()
     await opened.resources.permissions({
       ...opened.resources.scope,
@@ -427,31 +435,37 @@ test('real fork tasks confirm source identity and inherited history and enforce 
       },
     }
     const controller = { use: async <T>(operation: (value: typeof opened.resources) => T | Promise<T>): Promise<T> => operation(opened.resources) }
-    const fakeCreated = await createLocalTaskGuarded(controller as never, trusted, {
-      ...opened.resources.scope,
-      projectId: project.id,
-      confirmLocalInputs: true,
-      forkId: fakeFork.id,
-      agent: { mode: 'fake', prompt: 'Fake fork' },
-    })
-    assert.equal(requests.length, 0)
-    const fakeTask = opened.resources.findTask(fakeCreated.taskId)
-    assert.equal(fakeTask?.agent?.mode, 'fake')
-    assert.equal(fakeTask?.authorization?.modelSend, false, 'fake forks must not inherit real-model send authority')
+    await assert.rejects(
+      createLocalTaskGuarded(controller as never, trusted, {
+        ...opened.resources.scope,
+        projectId: project.id,
+        confirmLocalInputs: true,
+        forkId: fakeFork.id,
+        agent: { prompt: 'Fake fork' },
+      }),
+      /演示会话不能作为正式任务的分支来源/,
+    )
+    assert.equal(requests.length, 0, 'legacy test-harness forks must not reach a real-model confirmation')
+    // Rebind the completed source to a real model before exercising formal fork confirmation.
+    await opened.resources.updateTask(taskId, (saved) => ({ ...saved, agent: { ...saved.agent!, mode: 'real', model: { provider: 'local', model: 'm' } } }))
+    const realDone = opened.resources.readTask(taskId)
+    const realBase = { ...forkBase, taskVersion: realDone.version, attempt: realDone.attempt }
+    const realFork = await forkSession(opened.resources, { ...realBase, requestId: crypto.randomUUID() })
+    const deniedFork = await forkSession(opened.resources, { ...realBase, requestId: crypto.randomUUID() })
     const beforeReal = opened.resources.listTasks().length
     const realInput = {
       ...opened.resources.scope,
       projectId: project.id,
       confirmLocalInputs: true as const,
       forkId: realFork.id,
-      agent: { mode: 'real' as const, prompt: 'Real fork prompt', model: { provider: 'local', model: 'm' } },
+      agent: { prompt: 'Real fork prompt', model: { provider: 'local', model: 'm' } },
     }
     await assert.rejects(createLocalTaskGuarded(controller as never, trusted, realInput), /操作已取消/)
     assert.equal(opened.resources.listTasks().length, beforeReal)
     assert.equal(requests.length, 1)
     assert.equal(requests.at(-1)?.kind, 'real-model-task')
     assert.match(requests.at(-1)?.detail ?? '', new RegExp(`分支来源会话：Initial input（${done.conversation!.id}）`))
-    assert.match(requests.at(-1)?.detail ?? '', new RegExp(`分支来源轮次：${taskId} · 版本 1 · 尝试 1 · 截点 \\d+ · 模式 fake`))
+    assert.match(requests.at(-1)?.detail ?? '', new RegExp(`分支来源轮次：${taskId} · 版本 1 · 尝试 1 · 截点 \\d+\\n`))
     assert.match(requests.at(-1)?.detail ?? '', /继承分支历史上下文：\d+ 条消息，\d+ 字节/)
     allow = true
     const realCreated = await createLocalTaskGuarded(controller as never, trusted, realInput)
@@ -480,7 +494,8 @@ test('real fork tasks confirm source identity and inherited history and enforce 
       messages: [],
       agent: { ...saved.agent!, context: [imageContext], checkpointMessages: 0 },
     }))
-    const imageFork = await forkSession(opened.resources, { ...forkBase, requestId: crypto.randomUUID() })
+    const imageDone = opened.resources.readTask(taskId)
+    const imageFork = await forkSession(opened.resources, { ...forkBase, taskVersion: imageDone.version, attempt: imageDone.attempt, requestId: crypto.randomUUID() })
     const imageSnapshot = opened.resources.snapshot()
     await opened.resources.permissions({
       ...opened.resources.scope,

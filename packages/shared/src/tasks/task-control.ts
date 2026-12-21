@@ -7,7 +7,7 @@ import { CreateWorktreeSchema } from '../sessions/worktree.js'
 import { CompactionEventSchema } from './compaction.js'
 import { ChildProjectionSchema } from './delegation.js'
 import { FormSubmissionSchema } from './forms.js'
-import { PiCreateSchema, PiModeSchema } from './pi-agent-contract.js'
+import { PiModeSchema, PiSubmissionSchema } from './pi-agent-contract.js'
 
 import { CapabilityUsageSchema, SkillSummarySchema } from '../capabilities/capability-state.js'
 import { canonicalJson } from '../common/json.js'
@@ -141,7 +141,7 @@ export const taskMethods = {
         ...ScopeInput.properties,
         projectId: LocalId,
         confirmLocalInputs: Type.Literal(true),
-        agent: PiCreateSchema,
+        agent: PiSubmissionSchema,
         forkId: Type.Optional(LocalId),
         sessionId: Type.Optional(LocalId),
         worktree: Type.Optional(CreateWorktreeSchema),

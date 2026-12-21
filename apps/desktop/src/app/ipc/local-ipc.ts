@@ -48,6 +48,7 @@ export const registerLocalIpc = (
   readStream: RuntimeHost['taskStream'],
   watchStream: RuntimeHost['onTaskStream'],
   trusted: TrustedConfirmation,
+  options: { allowFakeModel?: boolean } = {},
 ): (() => Promise<void>) => {
   const registration = createIpcRegistration(ipcMain, window, url)
   const visible = (): boolean => window.isVisible() && !window.isMinimized()
@@ -69,7 +70,7 @@ export const registerLocalIpc = (
     web: registerWebIpc(controller, window, url, trusted),
     models: registerModelIpc(controller, window, url, trusted),
     plugins: registerPluginIpc(controller, window, url, trusted),
-    workbench: registerWorkbenchIpc(controller, window, url, readStream, watchStream, trusted),
+    workbench: registerWorkbenchIpc(controller, window, url, readStream, watchStream, trusted, options),
   }
   const disposers: (() => void | Promise<void>)[] = [registration.dispose, domains.models, domains.skills, domains.web, domains.forge, domains.worktree, domains.plugins, domains.workbench]
   /** Parse once, retain each operation's result type; registration sanitizes errors at the public boundary. */

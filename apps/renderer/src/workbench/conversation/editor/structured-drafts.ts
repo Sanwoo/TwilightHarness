@@ -44,6 +44,8 @@ export const loadStructuredDraft = async (scope: ChatScope, retry = false): Prom
     const result = await desktopClient.loadChatDraft(scope)
     if (current !== epoch) return
     const document = { ...result.document, submissionId: result.document.submissionId ?? crypto.randomUUID() }
+    // Legacy drafts may remember a removed execution-mode choice; product drafts always run the selected real model.
+    delete document.mode
     patch(key, {
       ...result,
       document,
@@ -131,7 +133,7 @@ export const useStructuredDraft = (
   saving: boolean
   change: (document: ChatDocument) => void
   retry: () => void
-  prepare: (mode?: 'fake' | 'real') => Promise<{ id: string; text: string; document: ChatDocument }>
+  prepare: () => Promise<{ id: string; text: string; document: ChatDocument }>
   acknowledge: (document: ChatDocument) => Promise<void>
 } => {
   const key = keyFor(scope)
@@ -153,7 +155,7 @@ export const useStructuredDraft = (
       if (entry?.ready) void flushStructuredDraft(scope).catch((): void => {})
       else void loadStructuredDraft(scope, true)
     },
-    prepare: (mode) => prepareStructuredDraft(scope, mode),
+    prepare: () => prepareStructuredDraft(scope),
     acknowledge: (document) => acknowledgeStructuredDraft(scope, document),
   }
 }
@@ -173,7 +175,7 @@ export const useStructuredDraftReady = (scope: ChatScope): boolean => {
   return ready
 }
 
-export const prepareStructuredDraft = async (scope: ChatScope, mode: 'fake' | 'real' = 'fake'): Promise<{ id: string; text: string; document: ChatDocument }> => {
+export const prepareStructuredDraft = async (scope: ChatScope): Promise<{ id: string; text: string; document: ChatDocument }> => {
   await flushStructuredDraft(scope)
   const key = keyFor(scope)
   const document = useDraftStore.getState()[key]!.document
@@ -182,7 +184,7 @@ export const prepareStructuredDraft = async (scope: ChatScope, mode: 'fake' | 'r
     if (useDraftStore.getState()[key]?.document.submissionId === document.submissionId) patch(key, { document: validation.document, issues: validation.issues })
     throw new Error(validation.issues[0])
   }
-  const result = await desktopClient.prepareChatInput({ ...scope, id: document.submissionId!, document, mode })
+  const result = await desktopClient.prepareChatInput({ ...scope, id: document.submissionId!, document })
   return { ...result, document }
 }
 

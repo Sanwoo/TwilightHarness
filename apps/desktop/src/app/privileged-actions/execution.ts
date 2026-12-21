@@ -2,6 +2,7 @@ import type { LocalInput, LocalProject, LocalSnapshot } from '@workspace/shared/
 import { canonicalJson } from '@workspace/shared/common'
 import type { ApprovalPolicyFact, ExecutionSettingsState, SetApprovalPolicy } from '@workspace/shared/tasks'
 import { operationApprovals } from '../../execution/approvals/operation-approvals.ts'
+import { isReadOnlyFakeSession } from '../../execution/control/legacy-fake.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
 import { resolveDirectoryGrant } from '../../storage/local-files.ts'
 import {
@@ -109,15 +110,22 @@ export const chooseDirectoryGuarded = async (
   })
 }
 
-export const setApprovalPolicyGuarded = async (controller: Pick<ProfileController, 'use'>, trusted: TrustedConfirmation, input: SetApprovalPolicy): Promise<ApprovalPolicyFact> =>
+export const setApprovalPolicyGuarded = async (
+  controller: Pick<ProfileController, 'use'>,
+  trusted: TrustedConfirmation,
+  input: SetApprovalPolicy,
+  options: { allowFakeModel?: boolean | undefined } = {},
+): Promise<ApprovalPolicyFact> =>
   guardedProfileOperation({
     controller,
     trusted,
     inspect: (resources) => {
       resources.assertScope(input)
-      if (!resources.conversations.identities().some((row): boolean => row.id === input.conversationId && row.projectId === input.projectId)) throw new Error('Approval Session mismatch')
+      const identity = resources.conversations.identities().find((row): boolean => row.id === input.conversationId && row.projectId === input.projectId)
+      if (!identity) throw new Error('Approval Session mismatch')
       const project = resources.projectSnapshot(input.projectId)
       if (!project) throw new Error('Approval Session mismatch')
+      if (isReadOnlyFakeSession(resources, identity, options.allowFakeModel)) throw new LocalOperationError('演示会话仅用于开发与测试，不能继续执行。')
       const fact = operationApprovals(resources).policyForConversation(input.conversationId, input.sessionId)
       if (!fact) throw new Error('Approval policy unavailable')
       if (fact.id !== input.expectedPolicyId) throw new Error('Approval policy changed; refresh before switching')

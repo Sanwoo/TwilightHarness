@@ -62,9 +62,12 @@ export const repairPiTail = async (resources: Resources, task: TaskState, actor:
 }
 
 /** Repair under the existing writer leases before reopening execution admission. Inbox rows retain their claims. */
-export const repairInterruptedTasks = async (resources: Resources & Pick<TaskApi, 'listTasks'> & Pick<ConversationResources, 'conversations'>): Promise<void> => {
+export const repairInterruptedTasks = async (
+  resources: Resources & Pick<TaskApi, 'listTasks'> & Pick<ConversationResources, 'conversations'>,
+  options: { allowFakeModel?: boolean | undefined } = {},
+): Promise<void> => {
   for (const task of resources.listTasks()) {
-    if (!task.agent) continue
+    if (!task.agent || (task.agent.mode === 'fake' && options.allowFakeModel !== true)) continue
     const actors: PiActor[] = [
       { kind: 'main' },
       ...task.children.filter((child) => !!child.work).map((child): PiActor => ({ kind: 'child', id: child.id, attempt: child.attempt, role: child.work!.role })),

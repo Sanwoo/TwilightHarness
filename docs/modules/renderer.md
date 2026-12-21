@@ -17,7 +17,8 @@
 
 - main 已提交状态只进 TanStack Query（key = domain + scopeId + generation），由 notice/显式失效刷新，禁止 focus/network/reconnect 启发式。
 - 纯 UI 状态用 Zustand/组件 state；复杂流程用 controller/reducer（如 conversation history）。
-- 组件不直接访问 `window.harness`，统一经 `app/clients/` 按领域拆分的 typed desktop client（`desktop-bridge.ts` 为唯一桥访问核心；`desktop-client.ts` 仅保留全桥兼容 facade）。`pnpm check:architecture` 以 AST 检查强制仅 `desktop-bridge.ts` 可访问 `window.harness`，且禁止 Renderer 运行时导入 `electron`/`node:*` 或跨 workspace 深层相对导入。
+- 组件不直接访问 `window.harness`，统一经 `app/clients/` 按领域拆分的 typed desktop client（`desktop-bridge.ts` 为唯一桥访问核心；`desktop-client.ts` 仅保留全桥兼容 facade）。`pnpm check:architecture` 以 AST 检查强制仅 `desktop-bridge.ts` 可访问 `window.harness`，且禁止 Renderer 运行时导入 `electron`/`node:*` 或跨 workspace 深层相对导入；`isTestHarness()` 仅读取 Harness preload 的 `testHarness.marker`。
+- 新会话没有模拟模式选择器：缺少可用模型时展示配置引导并禁用创建；旧 fake 任务在正式入口只读（禁用编辑/提交/Goal/日程/Fork/Job 取消），Harness 标记下保持测试可交互，且 Harness 中新会话/分支任务创建统一经窄 `testHarness.createFakeTask` 通道完成；旧草稿加载清理 mode。应用壳在本地快照与偏好就绪后输出 `data-app-ready="true"` 作为稳定可交互标记。见 [ADR-0014](../adr/0014-formal-model-only-and-test-harness.md)。
 
 ## 测试入口
 

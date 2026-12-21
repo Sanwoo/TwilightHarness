@@ -15,9 +15,9 @@ import { createSchedules } from '../automation/schedules/schedule-host.ts'
 import { createWorkflowHost } from '../automation/workflows/workflow-host.ts'
 import { createWorktrees } from '../capabilities/worktrees/worktree-service.ts'
 import { createForge } from '../capabilities/forge/forge-service.ts'
-import { operationApprovals } from '../execution/approvals/operation-approvals.ts'
 import type { ProfileControllerContext, ProfileControllerOptions, ProfileServiceDefinition, ProfileServiceMode, ProfileServiceTable } from './profile-controller-types.ts'
 import type { ProfileResources } from './profile-resources.ts'
+import { cancelProfileApprovals } from './profile-resources-storage.ts'
 import type { ProfileStateMachine } from '../profile/profile-state-machine.ts'
 
 /** Controller dependencies needed to construct and stop profile services. */
@@ -53,6 +53,7 @@ const createTaskControlService = (context: ProfileServiceContext): ProfileServic
       resources,
       deviceId: context.options.identity.deviceId,
       verify: context.verify,
+      allowFakeModel: context.options.allowFakeModel,
       /** Start only from a persisted host-owned command wake; Zustand subscriptions never execute tools. */
       agentExecutor: createTaskExecutor(context, resources),
     })
@@ -118,7 +119,7 @@ const createForgeService = (context: ProfileServiceContext): ProfileServiceDefin
 
 const createSchedulesService = (context: ProfileServiceContext): ProfileServiceDefinition => ({
   create: (resources): void => {
-    resources.schedules = createSchedules(resources)
+    resources.schedules = createSchedules(resources, { allowFakeModel: context.options.allowFakeModel })
     context.stopped.delete('schedules')
   },
   stop: (resources): Promise<void> | undefined => resources.schedules?.dispose(),
@@ -151,7 +152,7 @@ export const quiesceProfile = async (context: ProfileControllerContext, services
   const stages: [string, () => Promise<void> | undefined][] = [
     ['forge', () => stopService(services, 'forge', resources, mode)],
     ['schedules', () => stopService(services, 'schedules', resources, mode)],
-    ['approvals', () => (storage.writable() ? operationApprovals(resources).cancel() : undefined)],
+    ['approvals', () => (storage.writable() ? cancelProfileApprovals(resources, context.options.allowFakeModel === true, 'cancelled') : undefined)],
     ['jobs', () => stopService(services, 'jobs', resources, mode)],
     [mode === 'recover' ? 'task-disconnect' : 'task-close', () => stopService(services, 'taskControl', resources, mode)],
     ['ptc', () => stopService(services, 'ptc', resources, mode)],

@@ -16,7 +16,7 @@ pnpm --filter @workspace/renderer build
 pnpm build
 ```
 
-Desktop 构建会编译 worker、原生辅助程序与 preload；preload 以 esbuild 打包为 CJS 并启用 `minify` 与 `keepNames`（保留函数/类名）；Renderer 生成带 manifest 的静态产物；打包脚本消费 Renderer dist，不引用其源码。
+Desktop 构建会编译 worker、原生辅助程序与 preload；preload 以 esbuild 打包为 CJS 并启用 `minify` 与 `keepNames`（保留函数/类名）；Renderer 生成带 manifest 的静态产物；打包脚本消费 Renderer dist，不引用其源码。独立测试 Harness（`apps/desktop/test/harness/` → `.harness/`）由 `pnpm test:workbench` 等测试脚本按需构建，`auditPackage` 会断言其不进入安装包或 `dist`；见 [ADR-0014](../adr/0014-formal-model-only-and-test-harness.md)。
 
 ## 打包与审计
 

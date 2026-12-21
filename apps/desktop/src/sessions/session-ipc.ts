@@ -9,7 +9,13 @@ import { readConversationTask } from './history-pin.ts'
 import { createSession, forkSession, listSessions, manageSession } from './session-manager.ts'
 import { createSessionSearch } from './session-search.ts'
 
-export const registerSessionIpc = (controller: ProfileController, window: BrowserWindow, url: string, history: ReturnType<typeof createConversationHistory>): (() => void) => {
+export const registerSessionIpc = (
+  controller: ProfileController,
+  window: BrowserWindow,
+  url: string,
+  history: ReturnType<typeof createConversationHistory>,
+  options: { allowFakeModel?: boolean } = {},
+): (() => void) => {
   const registration = createIpcRegistration(ipcMain, window, url, {
     fallback: '新会话未创建，请刷新工作区并检查本机存储后重试。原选择和草稿已保留。',
     preserveCause: true,
@@ -20,7 +26,7 @@ export const registerSessionIpc = (controller: ProfileController, window: Browse
   registration.method(sessionMethods.listSessions, (input) => controller.use((resources) => listSessions(resources, input)))
   registration.method(sessionMethods.createSession, (input) => controller.use((resources) => createSession(resources, input)))
   registration.method(sessionMethods.manageSession, (input) => controller.use((resources) => manageSession(resources, input)))
-  registration.method(sessionMethods.forkSession, (input) => controller.use((resources) => forkSession(resources, input)))
+  registration.method(sessionMethods.forkSession, (input) => controller.use((resources) => forkSession(resources, input, options)))
   registration.method(sessionMethods.searchSessions, (input) => controller.use((resources) => search.search(resources, input)))
   registration.method(workbenchMethods.getReadingAnchor, async (input): Promise<ReadingAnchor | null> =>
     controller.use((resources): ReadingAnchor | null => {

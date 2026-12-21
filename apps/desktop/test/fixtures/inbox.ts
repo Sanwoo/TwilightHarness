@@ -28,8 +28,9 @@ export const openInboxProfile = async (directory: string): Promise<InboxProfile>
     },
     process.platform,
     (): void => {},
+    { allowFakeModel: true },
   )
-  const controller = createTaskController({ resources, deviceId: identity.deviceId, verify: async (): Promise<void> => resources.assertScope(resources.scope) })
+  const controller = createTaskController({ resources, deviceId: identity.deviceId, verify: async (): Promise<void> => resources.assertScope(resources.scope), allowFakeModel: true })
   resources.taskControl = controller
   return {
     resources,

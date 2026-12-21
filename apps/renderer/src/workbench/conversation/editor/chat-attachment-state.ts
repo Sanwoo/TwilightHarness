@@ -88,20 +88,16 @@ export const useChatAttachments = (scope: ChatScope, disabled: boolean): { intak
 }
 
 /** Match main's configured model limits without claiming that a prepared image has already been read by the model. */
-const chatImageNotice = (document: ChatDocument, mode: 'fake' | 'real'): string => {
+const chatImageNotice = (document: ChatDocument): string => {
   const images = chatImageFiles(document)
   const count = images.length
   if (images.some((image) => !image.imageSource)) return '图片缺少可信源信息，请重新添加图片。'
   if (images.reduce((total, image): number => total + image.imageSource!.bytes, 0) > imageAdmissionLimits.messageBytes) return '图片源文件合计最多 200 MiB，请减少图片引用或附件。'
-  return count > imageAdmissionLimits.count
-    ? '每条消息最多发送 20 张图片，请减少图片引用或附件。'
-    : count && mode === 'fake'
-      ? '模拟模式不支持图片；图片仅存本机，尚未发送。请移除图片或选择真实模型并确认授权。'
-      : ''
+  return count > imageAdmissionLimits.count ? '每条消息最多发送 20 张图片，请减少图片引用或附件。' : ''
 }
 
 /** Derive submit availability and its image notice together for each composer render. */
-export const attachmentSubmitState = (document: ChatDocument, mode: 'fake' | 'real'): { pending: boolean; notice: string } => {
-  const notice = chatImageNotice(document, mode)
+export const attachmentSubmitState = (document: ChatDocument): { pending: boolean; notice: string } => {
+  const notice = chatImageNotice(document)
   return { pending: document.attachments.some((item) => item.state !== 'ready' || !item.file) || !!notice, notice }
 }

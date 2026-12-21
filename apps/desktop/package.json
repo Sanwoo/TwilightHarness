@@ -21,6 +21,7 @@
     "installer": "node scripts/package.ts --installer",
     "storage-smoke": "node scripts/storage-smoke.ts",
     "test:workbench": "node scripts/workbench.ts",
+    "build:harness": "node scripts/build-harness.ts",
     "native:build": "node scripts/build-native.ts"
   },
   "dependencies": {

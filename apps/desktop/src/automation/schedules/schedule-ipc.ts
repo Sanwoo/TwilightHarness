@@ -16,7 +16,7 @@ const authorize = (resources: ScheduleIpcResources, input: LocalScopeInput & { p
   if (input.sessionId && !resources.conversations.identities().some((row) => row.id === input.sessionId && (!input.projectId || row.projectId === input.projectId))) throw new Error('会话不可用。')
 }
 
-export const registerScheduleIpc = (controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation): (() => void) => {
+export const registerScheduleIpc = (controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation, options: { allowFakeModel?: boolean } = {}): (() => void) => {
   const registration = createIpcRegistration(ipcMain, window, url)
   registration.method(scheduleMethods.getSchedules, (input) =>
     controller.use((resources) => {
@@ -24,8 +24,8 @@ export const registerScheduleIpc = (controller: ProfileController, window: Brows
       return resources.schedules!.list(input)
     }),
   )
-  registration.method(scheduleMethods.createSchedule, (input) => createScheduleGuarded(controller, trusted, input))
-  registration.method(scheduleMethods.updateSchedule, (input) => updateScheduleGuarded(controller, trusted, input))
+  registration.method(scheduleMethods.createSchedule, (input) => createScheduleGuarded(controller, trusted, input, options))
+  registration.method(scheduleMethods.updateSchedule, (input) => updateScheduleGuarded(controller, trusted, input, options))
   registration.method(scheduleMethods.deleteSchedule, (input) =>
     controller.use((resources) => {
       authorize(resources, input)

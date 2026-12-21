@@ -18,6 +18,14 @@ import { mainWindowWebPreferences } from '../platform/electron/window-preference
 import { createQuitPreparation } from './quit-preparation.ts'
 import type { createTrustedConfirmation } from './trusted-confirmation.ts'
 
+/** Test-harness-only window IPC hook; the returned disposer participates in normal window replacement and quit teardown. */
+export type MainWindowHarnessIpc = (context: {
+  controller: NonNullable<DesktopRuntimeState['local']>
+  window: BrowserWindow
+  documentUrl: string
+  trustedConfirmation: ReturnType<typeof createTrustedConfirmation>
+}) => () => void | Promise<void>
+
 export interface MainWindowOptions {
   appIcon: string
   documentUrl: string
@@ -26,6 +34,8 @@ export interface MainWindowOptions {
   preloadPath: string
   profileId: string
   trustedConfirmation: ReturnType<typeof createTrustedConfirmation>
+  allowFakeModel: boolean
+  registerHarnessIpc?: MainWindowHarnessIpc | undefined
 }
 
 /** Send a value only to this application's live main window. */
@@ -112,8 +122,10 @@ const registerWindowDomains = (
     (taskId, version, attempt) => state.runtime?.taskStream(taskId, version, attempt) ?? null,
     (listener): (() => void) => state.runtime?.onTaskStream(listener) ?? ((): void => {}),
     options.trustedConfirmation,
+    { allowFakeModel: options.allowFakeModel },
   ),
-  registerTaskIpc(local, window, options.documentUrl, options.trustedConfirmation),
+  registerTaskIpc(local, window, options.documentUrl, options.trustedConfirmation, { allowFakeModel: options.allowFakeModel }),
+  ...(options.registerHarnessIpc ? [options.registerHarnessIpc({ controller: local, window, documentUrl: options.documentUrl, trustedConfirmation: options.trustedConfirmation })] : []),
 ]
 
 /** Register window-owned status, process-output and profile queries. */

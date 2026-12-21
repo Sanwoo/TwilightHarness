@@ -25,7 +25,7 @@
 - [ ] `pnpm check:patch-coverage`
 - [ ] `pnpm check:bundle-budget`（先 `pnpm build`）
 - [ ] `pnpm test:storage`
-- [ ] `pnpm test:workbench`（默认运行 B01–B04；可用 `--scenario` 单独调试）
+- [ ] `pnpm test:workbench`（默认运行 B01–B05；可用 `--scenario` 单独调试）
 - [ ] `pnpm test:perf`（Nightly/发布前，先 `pnpm build`）
 - [ ] `pnpm test:mutation`（Nightly/发布前，先构建 shared）
 
@@ -41,7 +41,7 @@
 - [ ] 交付清单与安装包为当前 commit 产物；未签名说明已记录。
 - [ ] 无新增 `eslint-disable`、`@ts-ignore`、`any`、未登记 TODO/FIXME。
 - [ ] 无 React `act(...)` 告警、构建 warning 或 flaky 重跑。
-- [ ] 按 `docs/runbooks/development.md` 走通离线探针 → 模拟会话 → 权限确认 → 历史分页 → 崩溃恢复 → 退出重启。
+- [ ] 按 `docs/runbooks/development.md` 走通离线探针 → 模型引导 → 权限确认 → 历史分页 → 崩溃恢复 → 退出重启；确认正式界面无模拟文案/选择器且 `.harness` 未进入安装包。
 
 ## 失败处理
 

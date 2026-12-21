@@ -37,6 +37,7 @@
 - 旧 `conversation-v1` 归档为同级 `*.conversation-v1-backup-<timestamp>` 后重新初始化。
 - 未知格式或缺少 marker 的已有目录：保留原文件并报错提示路径，不自动删除。
 - 损坏/部分写：DurableStore 冻结；显式恢复流程核对引用与 Blob；备份恢复写入隔离目录并保留待审查标记。
+- 旧任务/草稿中的 `mode: 'fake' | 'real'` 字段保留兼容读取，不删除、不迁移；正式产品新建与保存不再写入该字段，加载旧草稿时清理 mode，旧 fake 任务只读保留（见 [ADR-0014](../adr/0014-formal-model-only-and-test-harness.md)）。
 
 ## 备份范围
 

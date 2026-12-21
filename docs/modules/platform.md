@@ -6,7 +6,7 @@
 ## 关键文件
 
 - `ipc/ipc-registration.ts`：sender/URL/参数校验、错误脱敏与 handler dispose。
-- `ipc/preload-invoke.ts`：preload 侧 DTO 校验与固定方法映射。
+- `ipc/preload-invoke.ts`：preload 侧 DTO 校验与固定方法映射；正式 preload 与独立测试 Harness preload 共用该基础设施，Harness 仅通过固定窄通道追加 `testHarness`（见 [ADR-0014](../adr/0014-formal-model-only-and-test-harness.md)）。
 - `electron/window-policy.ts`：可信文档匹配、权限/请求/导航/预览窗口策略。
 - `resources/packaged-resources.ts`：worker/static/module 资源清单。
 - `primary-runtime/`：目标平台/架构定义、运行时解析器、payload 哈希验证。

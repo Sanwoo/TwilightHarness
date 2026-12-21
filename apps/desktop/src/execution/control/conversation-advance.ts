@@ -152,11 +152,13 @@ const startTurnTask = async (resources: ConversationExecutionResources, conversa
 export const advanceConversation = async (
   resources: ConversationExecutionResources,
   root: TaskState,
-  { isTurnIdle, verify, wake }: { isTurnIdle: (taskId: string) => boolean; verify: () => Promise<void>; wake: () => void },
+  { isTurnIdle, verify, wake, allowFakeModel }: { isTurnIdle: (taskId: string) => boolean; verify: () => Promise<void>; wake: () => void; allowFakeModel?: boolean | undefined },
 ): Promise<void> => {
+  if (root.agent?.mode === 'fake' && allowFakeModel !== true) return
   const goals = goalHost(resources.conversations)
   let conversation = resources.conversations.find(root.taskId)
   if (!conversation || conversation.rootTaskId !== root.taskId) return
+  if (resources.readTask(conversation.latestTaskId).agent?.mode === 'fake' && allowFakeModel !== true) return
   conversation = await reconcileStaleTurns(resources, conversation)
   conversation = await finishProcessingTurn(resources, conversation, isTurnIdle)
   if (!readyConversationTask(resources, conversation, root, isTurnIdle)) return

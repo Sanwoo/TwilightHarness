@@ -87,7 +87,7 @@ export const ConversationDock = ({ controller }: { controller: TaskConversationC
     row,
     disabled,
     session,
-    modelMode,
+    legacyFakeReadOnly,
     status,
     send,
   } = controller
@@ -116,7 +116,7 @@ export const ConversationDock = ({ controller }: { controller: TaskConversationC
             restore(value, id)
           }}
         />
-        <ConversationComposer row={row} archived={!!session?.archived} disabled={disabled} modelMode={modelMode} status={status} submission={submission} />
+        <ConversationComposer row={row} archived={!!session?.archived} disabled={disabled} readOnly={legacyFakeReadOnly} status={status} submission={submission} />
       </div>
     </div>
   )

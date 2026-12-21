@@ -18,7 +18,8 @@
 
 - 写入失败冻结存储，必须显式 `recover()` 核对；释放失败保留游标、不重复 close。
 - 备份校验大小/哈希/归属/引用闭合；恢复不自动激活目录授权或执行所有权。
-- 不迁移未知格式；旧 `conversation-v1` 归档后重新初始化。
+- 不迁移未知格式；旧 `conversation-v1` 归档后重新初始化。旧任务的 `mode` 与 `ChatDocument.mode` 仅兼容读取，不删除字段、不新增迁移；产品写路径剥离 mode（见 [ADR-0014](../adr/0014-formal-model-only-and-test-harness.md)）。
+- 打开/恢复时修复中断任务与清理问题/审批在正式装配中跳过旧 fake 任务与会话，避免修改只读历史（见 [ADR-0014](../adr/0014-formal-model-only-and-test-harness.md)）。
 - 路径 containment 检查覆盖符号链接/逃逸。
 
 ## 测试入口

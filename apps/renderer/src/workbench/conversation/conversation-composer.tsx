@@ -17,7 +17,7 @@ interface ConversationComposerProps {
   row: TaskViewRow
   archived: boolean
   disabled: boolean
-  modelMode: 'fake' | 'real'
+  readOnly: boolean
   status: string
   submission: Pick<TaskSubmission, 'chatScope' | 'busy' | 'send'>
 }
@@ -32,7 +32,6 @@ interface ComposerToolbarProps {
   stoppable: boolean
   terminal: boolean
   running: boolean
-  modelMode: 'fake' | 'real'
   busy: boolean
   onAttach: () => void
   onChangePlan: (active: boolean) => void
@@ -51,7 +50,6 @@ const ComposerToolbar = ({
   stoppable,
   terminal,
   running,
-  modelMode,
   busy,
   onAttach,
   onChangePlan,
@@ -63,7 +61,7 @@ const ComposerToolbar = ({
     <ChatAttachmentButton count={attachmentCount} disabled={!canAttach} onAttach={onAttach} />
     <span className="composer-context">
       <Monitor aria-hidden="true" />
-      此电脑 · {modelMode === 'real' ? '真实模型' : '模拟模式'}
+      此电脑
     </span>
     <div className="flex items-center gap-2">
       <Button
@@ -112,7 +110,6 @@ interface ComposerFormProps {
   terminal: boolean
   disabled: boolean
   busy: boolean
-  modelMode: 'fake' | 'real'
   plan: PlanProjection | undefined
   running: boolean
   submitTurn: (mode: 'queue' | 'steer') => void
@@ -161,7 +158,6 @@ const ComposerForm = (props: ComposerFormProps): ReactElement => (
           stoppable={props.stoppable}
           terminal={props.terminal}
           running={props.running}
-          modelMode={props.modelMode}
           busy={props.busy}
           onAttach={(): void => props.attachment.intake()}
           onChangePlan={(active): void => {
@@ -201,18 +197,18 @@ const ComposerCaptions = ({ status }: { status: string }): ReactElement => (
 )
 
 /** Present one retained draft, its local attachments and the current task's explicit send/stop controls. */
-export const ConversationComposer = ({ row, archived, disabled, modelMode, status, submission }: ConversationComposerProps): ReactElement => {
+export const ConversationComposer = ({ row, archived, disabled, readOnly, status, submission }: ConversationComposerProps): ReactElement => {
   const { chatScope, busy, send } = submission
   const draft = useStructuredDraft(chatScope)
   const task = row.task
   const plan = task.conversation?.plan
   const text = chatText(draft.document)
   const terminal = taskTerminal(task.phase)
-  const canEdit = draft.ready && !busy && !archived
+  const canEdit = draft.ready && !busy && !archived && !readOnly
   const canAttach = canEdit
   const stoppable = task.compaction?.status === 'running' || ['ready', 'running', 'waiting', 'paused'].includes(task.phase)
   const canStop = stoppable && status !== 'stopping' && !disabled
-  const { pending: attachmentsPending, notice: imageNotice } = attachmentSubmitState(draft.document, modelMode)
+  const { pending: attachmentsPending, notice: imageNotice } = attachmentSubmitState(draft.document)
   const canSubmit = canEdit && !disabled && !attachmentsPending && !!text.trim()
   const attachment = useChatAttachments(chatScope, !canAttach)
   const [preview, setPreview] = useState<ChatReference | null>(null)
@@ -239,7 +235,6 @@ export const ConversationComposer = ({ row, archived, disabled, modelMode, statu
         terminal={terminal}
         disabled={disabled}
         busy={busy}
-        modelMode={modelMode}
         plan={plan}
         running={task.phase === 'running'}
         submitTurn={submitTurn}

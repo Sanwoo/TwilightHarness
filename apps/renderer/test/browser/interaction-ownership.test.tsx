@@ -824,11 +824,11 @@ test('a draft failure leaves stop available and cleanup retries never submit ano
     onSpeechChanged: () => () => {},
   })
   const View = (): ReactElement => {
-    const submission = useTaskSubmission(scope, row, 'fake')
+    const submission = useTaskSubmission(scope, row)
     return (
       <>
         <p>{submission.message}</p>
-        <ConversationComposer row={row} archived={false} disabled={submission.busy} modelMode="fake" status="running" submission={submission} />
+        <ConversationComposer row={row} archived={false} disabled={submission.busy} readOnly={false} status="running" submission={submission} />
       </>
     )
   }

@@ -2,7 +2,7 @@ import { act, type ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { defaultPreferences, type LocalSnapshot } from '@workspace/shared/shell'
+import { defaultPreferences, type DesktopBridge, type LocalSnapshot } from '@workspace/shared/shell'
 import { defaultPtcSettings } from '@workspace/shared/capabilities'
 import type { TaskCommand, TaskViewRow, UserQuestionState } from '@workspace/shared/tasks'
 import { chatDocument } from '@workspace/shared/sessions'
@@ -137,6 +137,89 @@ test('recovering a failed submission lets the user keep or replace the current d
     await expect.element(editor).toHaveTextContent('待恢复文本')
   } finally {
     await fixture.dispose()
+  }
+})
+
+test('legacy fake tasks stay read-only in product entry and remain usable under the test harness marker', async () => {
+  const scope = { scopeId: local.scopeId, generation: local.generation, projectId: 'project', conversationId: 'task', taskId: 'task' }
+  const row: TaskViewRow = {
+    task: {
+      task_id: scope.taskId,
+      project_id: scope.projectId,
+      task_version: 1,
+      revision: 1,
+      attempt: 1,
+      phase: 'completed',
+      mode: 'fake',
+      owner_device_id: 'owner',
+      question_id: null,
+      project_version: 1,
+    },
+    current_project_version: 1,
+  }
+  const bridge: Partial<DesktopBridge> = {
+    getReadingAnchor: async () => null,
+    saveReadingAnchor: async () => {},
+    getConversationHistory: async () => ({ messages: [], truncated: false, unavailable: false }),
+    getActivitySummary: async () => ({ jobs: { count: 0, active: 0 }, workflows: { count: 0, active: 0 } }),
+    getTaskStream: async () => null,
+    onTaskStream: () => () => {},
+    listPresentedTurns: async () => [],
+    loadChatDraft: async () => ({ revision: 1, document: chatDocument(), issues: [] }),
+    saveChatDraft: async ({ expectedRevision, document }) => ({ revision: expectedRevision + 1, document, issues: [] }),
+    getSpeechStatus: async () => ({
+      revision: 1,
+      config: { source: 'huggingface', offlineDirectory: '', language: 'auto' },
+      phase: 'unprepared',
+      worker: 'idle',
+      directory: '',
+      cacheDirectory: '',
+      platform: 'darwin-arm64',
+      stage: '',
+      completedBytes: 0,
+      totalBytes: 0,
+      error: null,
+      assets: [],
+    }),
+    onSpeechChanged: () => () => {},
+  }
+  const render = async (testHarness: boolean): Promise<Awaited<ReturnType<typeof mountBrowserTest>>> => {
+    const fixture = mountBrowserTest(
+      testHarness
+        ? {
+            ...bridge,
+            testHarness: { marker: 'twilight-desktop-test-harness', createFakeTask: async () => ({ taskId: 'harness-task', projectId: scope.projectId }) },
+          }
+        : bridge,
+    )
+    await settleBrowserTest(() => {
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), control: { tasks: [row], commands: [] } } })
+      fixture.root.render(
+        <MemoryRouter>
+          <TaskConversation scope={scope} row={row} visible detailsOpen={false} onDetailsOpenChange={() => {}} />
+        </MemoryRouter>,
+      )
+    })
+    return fixture
+  }
+  const product = await render(false)
+  try {
+    await expect.element(page.getByText('此会话仅保留历史记录，不能继续执行、重试或创建分支。', { exact: true })).toBeVisible()
+    expect([...product.container.querySelectorAll('button')].some((button) => button.textContent?.includes('会话日程'))).toBe(false)
+    await expect.element(page.getByRole('button', { name: '发送后续要求', exact: true })).toBeDisabled()
+    expect(product.container.querySelector('[contenteditable="true"]')).toBeNull()
+    const composer = product.container.querySelector('[aria-label="后续要求"]')
+    expect(composer?.getAttribute('aria-disabled')).toBe('true')
+  } finally {
+    await product.dispose()
+  }
+  const harness = await render(true)
+  try {
+    expect(harness.container.textContent).not.toContain('此会话仅保留历史记录，不能继续执行、重试或创建分支。')
+    expect(harness.container.querySelector('[contenteditable="true"]')).not.toBeNull()
+    expect(harness.container.querySelector('[aria-label="后续要求"]')?.getAttribute('aria-disabled')).toBe('false')
+  } finally {
+    await harness.dispose()
   }
 })
 

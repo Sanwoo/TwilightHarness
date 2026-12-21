@@ -13,7 +13,7 @@
 - `package.ts` 在打包后必须运行 `auditPackage(root)`；发布 CI 以安装包/审计产物为必需项。
 - 主运行时按 manifest 固定版本与 SHA-256，ASAR 内保存外部 payload 哈希清单。
 - 受信任技能按字节计算摘要，`.gitattributes` 固定 LF 检出；打包审计验证 public 图标与 renderer 图标一致。
-- 移除的旧入口（retired service）不得出现在产物；冗余 worker 入口禁止打包。
+- 移除的旧入口（retired service）不得出现在产物；冗余 worker 入口禁止打包；独立测试 Harness（`.harness/` 或 `dist/` 下的 `test-harness` 入口）不得进入安装包或 ASAR（见 [ADR-0014](0014-formal-model-only-and-test-harness.md)）。
 - 发布工作流覆盖 macOS / Windows / Linux 矩阵，并在发布产物中附带 CycloneDX SBOM（根目录 `sbom-*.cdx.json`）；打包前安装所需 Playwright 浏览器并验证平台冒烟。
 - 不引入签名证书自动发现；发布为未签名交付物，签名策略另行立项。
 - preload 由 `build-preload.ts` 以 esbuild 打包为单文件 CJS，并开启 `minify` 与 `keepNames`：压缩桥接样板体积，同时保留函数/类名以避免依赖名称反射的行为变化；产物仍受 `audit-package` 的 `preload.cjs` 存在性校验约束。

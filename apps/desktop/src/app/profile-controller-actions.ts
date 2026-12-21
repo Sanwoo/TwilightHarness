@@ -177,8 +177,11 @@ const openAndActivateProfile = async (context: ProfileControllerContext, service
   context.profileState.send({ type: 'open' })
   try {
     const options = context.options
-    context.current = await openProfileResources(options, options.userData, options.identity, options.crypto, options.platform, options.publish, (change): void => {
-      emitCatalogChange(context, change)
+    context.current = await openProfileResources(options, options.userData, options.identity, options.crypto, options.platform, options.publish, {
+      publishCatalog: (change): void => {
+        emitCatalogChange(context, change)
+      },
+      allowFakeModel: options.allowFakeModel === true,
     })
     context.current.resources.native = options.native
     context.current.resources.plugins = options.plugins

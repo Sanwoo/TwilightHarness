@@ -69,7 +69,7 @@ const ScopedLocalResourcesSettings = (): ReactElement => {
         </p>
       ) : null}
       <p role="status" className="text-muted-foreground text-xs">
-        {busy ? '正在核对与保存…' : '原始输入、目录授权与模型 Key 保存在当前电脑。默认 FakeModel；真实模式须在创建任务时单独授权。'}
+        {busy ? '正在核对与保存…' : '原始输入、目录授权与模型 Key 保存在当前电脑；真实模型发送须经确认授权。'}
       </p>
     </section>
   )

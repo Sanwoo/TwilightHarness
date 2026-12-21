@@ -96,8 +96,8 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
     },
   }
   const taskWindow = createFakeWindow(url)
-  const registerTaskIpc = taskModule.registerTaskIpc as (controller: never, window: never, url: string, trusted: TrustedConfirmation) => () => void
-  const disposeTask = registerTaskIpc({ use: makeUse(taskResources) } as never, taskWindow.window as never, url, taskTrusted)
+  const registerTaskIpc = taskModule.registerTaskIpc as (controller: never, window: never, url: string, trusted: TrustedConfirmation, options: { allowFakeModel: boolean }) => () => void
+  const disposeTask = registerTaskIpc({ use: makeUse(taskResources) } as never, taskWindow.window as never, url, taskTrusted, { allowFakeModel: false })
   try {
     const handler = taskElectron.handlers.get(taskMethods.createLocalTask.channel)
     assert.ok(handler)
@@ -105,7 +105,7 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
       ...scope,
       projectId: 'project-1',
       confirmLocalInputs: true,
-      agent: { mode: 'real', prompt: 'HANDLER-PROMPT' },
+      agent: { prompt: 'HANDLER-PROMPT' },
     })
     const request = await taskRequest.promise
     assert.equal(request.kind, 'real-model-task')

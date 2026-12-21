@@ -68,10 +68,10 @@ const ConversationActiveTurnContent = ({ controller, group }: { controller: Task
 
 /** Fork-boundary button and active-turn controls attached below one turn. */
 const ConversationTurnExtras = ({ controller, group, active }: { controller: TaskConversationController; group: TaskConversationController['groups'][number]; active: boolean }): ReactElement => {
-  const { scope, task, conversation } = controller
+  const { scope, task, conversation, legacyFakeReadOnly } = controller
   return (
     <>
-      {group.turn.forkBoundary !== undefined && task.conversation && !conversation?.unavailable ? (
+      {!legacyFakeReadOnly && group.turn.forkBoundary !== undefined && task.conversation && !conversation?.unavailable ? (
         <ForkSessionButton scope={scope} projectId={task.project_id} conversationId={task.conversation.id} turn={group.turn} atSeq={group.turn.forkBoundary} />
       ) : null}
       {active ? <ConversationActiveTurnContent controller={controller} group={group} /> : null}
@@ -81,7 +81,7 @@ const ConversationTurnExtras = ({ controller, group, active }: { controller: Tas
 
 /** One display turn wired to the shared history viewport and controller actions. */
 const ConversationTurnItem = ({ controller, group }: { controller: TaskConversationController; group: TaskConversationController['groups'][number] }): ReactElement => {
-  const { scope, task, access, connected, conversation, visible } = controller
+  const { scope, task, access, connected, conversation, visible, legacyFakeReadOnly } = controller
   const active = group.turn.taskId === task.task_id
   return (
     <ConversationTurn
@@ -91,7 +91,7 @@ const ConversationTurnItem = ({ controller, group }: { controller: TaskConversat
       access={access}
       active={active}
       streaming={visible && connected && !conversation?.page?.hasLater}
-      forkable={!!conversation && !conversation.unavailable}
+      forkable={!!conversation && !conversation.unavailable && !legacyFakeReadOnly}
       process={<ConversationTurnProcess controller={controller} group={group} />}
     >
       <ConversationTurnExtras controller={controller} group={group} active={active} />

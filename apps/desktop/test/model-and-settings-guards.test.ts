@@ -829,7 +829,6 @@ test('retrying a partially initialized real task rebinds the confirmed model sel
       ...scope,
       conversationId: 'new',
       id,
-      mode: 'real',
       document: { version: 1, submissionId: id, parts: [{ kind: 'text', text: 'Retry model' }], attachments: [] },
     })
     const trusted: TrustedConfirmation = { confirm: async (): Promise<boolean> => true }
@@ -843,7 +842,7 @@ test('retrying a partially initialized real task rebinds the confirmed model sel
     await assert.rejects(
       createLocalTaskGuarded(controller as never, trusted, {
         ...base,
-        agent: { mode: 'real', prompt: chat.text, chatInputId: chat.id, model: selectionA },
+        agent: { prompt: chat.text, chatInputId: chat.id, model: selectionA },
       }),
     )
     const first = opened.resources.listTasks()[0]
@@ -853,7 +852,7 @@ test('retrying a partially initialized real task rebinds the confirmed model sel
     await assert.rejects(
       createLocalTaskGuarded(controller as never, trusted, {
         ...base,
-        agent: { mode: 'real', prompt: chat.text, chatInputId: chat.id, model: selectionB },
+        agent: { prompt: chat.text, chatInputId: chat.id, model: selectionB },
       }),
     )
     const retried = opened.resources.findTask(first.taskId)
@@ -893,24 +892,26 @@ test('approval policy changes to never require main-owned confirmation', async (
     expectedPolicyId: initial.id,
     policy: 'never' as const,
   }
-  await assert.rejects(setApprovalPolicyGuarded(controller, trusted, input))
+  await assert.rejects(setApprovalPolicyGuarded(controller, trusted, input), /演示会话仅用于开发与测试/)
+  assert.equal(requests.length, 0, 'legacy fake conversations must be rejected before confirmation')
+  await assert.rejects(setApprovalPolicyGuarded(controller, trusted, input, { allowFakeModel: true }))
   assert.equal(requests.at(-1)?.kind, 'approval-policy')
   assert.match(requests.at(-1)?.detail ?? '', new RegExp(task.projectId))
   assert.match(requests.at(-1)?.detail ?? '', new RegExp(conversationId))
   assert.match(requests.at(-1)?.detail ?? '', /Project/)
   assert.equal(approvals.policy(task.taskId, conversationId)?.policy, 'ask')
   const requestsBeforeMismatch = requests.length
-  await assert.rejects(setApprovalPolicyGuarded(controller, trusted, { ...input, projectId: 'other-project' }), /Approval Session mismatch/)
+  await assert.rejects(setApprovalPolicyGuarded(controller, trusted, { ...input, projectId: 'other-project' }, { allowFakeModel: true }), /Approval Session mismatch/)
   assert.equal(requests.length, requestsBeforeMismatch, 'mismatched project must fail before trusted confirmation')
 
   allow = true
-  const next = await setApprovalPolicyGuarded(controller, trusted, input)
+  const next = await setApprovalPolicyGuarded(controller, trusted, input, { allowFakeModel: true })
   assert.equal(next.policy, 'never')
   assert.equal(approvals.policy(task.taskId, conversationId)?.policy, 'never')
 
   requests.length = 0
   allow = false
-  const restored = await setApprovalPolicyGuarded(controller, trusted, { ...input, expectedPolicyId: next.id, policy: 'ask' })
+  const restored = await setApprovalPolicyGuarded(controller, trusted, { ...input, expectedPolicyId: next.id, policy: 'ask' }, { allowFakeModel: true })
   assert.equal(restored.policy, 'ask')
   assert.equal(requests.length, 0, 'returning to ask is not an escalation')
 })

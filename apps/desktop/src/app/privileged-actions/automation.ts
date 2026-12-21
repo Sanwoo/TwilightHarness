@@ -16,7 +16,7 @@ type ScheduleActionResources = Pick<ProfileScopeResources, 'assertScope' | 'proj
   Pick<ExecutionResources, 'taskControl'> &
   Pick<ModelChatResources, 'models'>
 
-const scheduleTarget = (resources: ScheduleActionResources, input: { scopeId: string; generation: string; projectId: string; sessionId: string }) => {
+const scheduleTarget = (resources: ScheduleActionResources, input: { scopeId: string; generation: string; projectId: string; sessionId: string }, options: { allowFakeModel?: boolean } = {}) => {
   resources.assertScope(input)
   const project = resources.projectSnapshot(input.projectId)
   if (!project) throw new Error('项目不可用。')
@@ -25,13 +25,15 @@ const scheduleTarget = (resources: ScheduleActionResources, input: { scopeId: st
   assertScheduleTarget(resources, { projectId: input.projectId, sessionId: input.sessionId })
   const root = resources.findTask(identity.rootTaskId)
   const latest = resources.findTask(identity.latestTaskId)
+  const mode = root?.agent?.mode ?? latest?.agent?.mode
+  if (mode === 'fake' && options.allowFakeModel !== true) throw new LocalOperationError('演示会话仅用于开发与测试，不能继续执行。')
   const sessionId = latest?.agent?.sessionId ?? root?.agent?.sessionId
   return {
     project,
     identity,
     root,
     latest,
-    real: (root?.agent?.mode ?? latest?.agent?.mode) === 'real',
+    real: mode === 'real',
     ...(sessionId ? { sessionId } : {}),
   }
 }
@@ -41,12 +43,17 @@ const scheduleRouteState = (resources: ScheduleActionResources, target: { root: 
   return modelRouteState(resources.models.view().providers, planned.route)
 }
 
-export const createScheduleGuarded = async (controller: Pick<ProfileController, 'use'>, trusted: TrustedConfirmation, input: Static<typeof ScheduleCreateInput>): Promise<ScheduleRecord> =>
+export const createScheduleGuarded = async (
+  controller: Pick<ProfileController, 'use'>,
+  trusted: TrustedConfirmation,
+  input: Static<typeof ScheduleCreateInput>,
+  options: { allowFakeModel?: boolean } = {},
+): Promise<ScheduleRecord> =>
   guardedProfileOperation({
     controller,
     trusted,
     inspect: (resources) => {
-      const target = scheduleTarget(resources, input)
+      const target = scheduleTarget(resources, input, options)
       if (!resources.schedules) throw new Error('Schedule Host unavailable')
       const base = {
         kind: 'schedule-automation',
@@ -80,12 +87,17 @@ export const createScheduleGuarded = async (controller: Pick<ProfileController, 
     driftMessage: '会话或模型端点已变化，请刷新后重新确认。',
   })
 
-export const updateScheduleGuarded = async (controller: Pick<ProfileController, 'use'>, trusted: TrustedConfirmation, input: Static<typeof ScheduleUpdateInput>): Promise<ScheduleRecord> =>
+export const updateScheduleGuarded = async (
+  controller: Pick<ProfileController, 'use'>,
+  trusted: TrustedConfirmation,
+  input: Static<typeof ScheduleUpdateInput>,
+  options: { allowFakeModel?: boolean } = {},
+): Promise<ScheduleRecord> =>
   guardedProfileOperation({
     controller,
     trusted,
     inspect: (resources) => {
-      const target = scheduleTarget(resources, input)
+      const target = scheduleTarget(resources, input, options)
       const schedules = resources.schedules
       if (!schedules) throw new Error('Schedule Host unavailable')
       const base = {

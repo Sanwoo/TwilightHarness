@@ -41,6 +41,22 @@ export type {
 } from '../kernel/contracts/profile.ts'
 export type { OpenedProfile, ProfileResources } from './profile-resources-types.ts'
 
+const createProfileResourceHost = (
+  input: {
+    plugins: PluginRuntime
+    userData: string
+    identity: LocalIdentity
+    crypto: SecretCrypto
+    platform: string
+    publish: (notice: import('@workspace/shared/shell').LocalNotice) => void
+  },
+  options: { publishCatalog?: ((change: ModelCatalogChange) => void) | undefined; allowFakeModel?: boolean | undefined },
+): ProfileResourceHost => ({
+  ...input,
+  publishCatalog: options.publishCatalog ?? ((): void => {}),
+  allowFakeModel: options.allowFakeModel === true,
+})
+
 /** Hydrate profile-local stores without reading or importing the old shell probe snapshot. */
 export const openProfileResources = async (
   plugins: PluginRuntime,
@@ -49,9 +65,9 @@ export const openProfileResources = async (
   crypto: SecretCrypto,
   platform: string,
   publish: (notice: import('@workspace/shared/shell').LocalNotice) => void,
-  publishCatalog: (change: ModelCatalogChange) => void = (): void => {},
+  options: { publishCatalog?: ((change: ModelCatalogChange) => void) | undefined; allowFakeModel?: boolean | undefined } = {},
 ): Promise<OpenedProfile> => {
-  const host: ProfileResourceHost = { plugins, userData, identity, crypto, platform, publish, publishCatalog }
+  const host = createProfileResourceHost({ plugins, userData, identity, crypto, platform, publish }, options)
   const directory = localDirectory(userData, identity)
   const artifacts = join(directory, 'artifacts')
   const scope: ProfileResourceScope = { scopeId: randomUUID(), generation: randomUUID() }
@@ -93,9 +109,20 @@ export const openProfileResources = async (
       imageAccess,
       modelTransactions: createSerialQueue(),
     })
-    const storage = createProfileStorage({ state, handles, checkpoints: history.checkpoints, workspace: resources.workspace, scope, guard, projects, artifacts, resources })
+    const storage = createProfileStorage({
+      state,
+      handles,
+      checkpoints: history.checkpoints,
+      workspace: resources.workspace,
+      scope,
+      guard,
+      projects,
+      artifacts,
+      resources,
+      allowFakeModel: host.allowFakeModel,
+    })
     resources.workspaceChanges = createWorkspaceChanges(resources)
-    await repairProfileExecution(resources)
+    await repairProfileExecution(resources, { allowFakeModel: host.allowFakeModel })
     return { resources, storage }
   } catch (error: unknown) {
     await closeProfileHandles(handles)

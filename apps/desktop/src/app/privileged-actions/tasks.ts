@@ -25,8 +25,6 @@ const planRealLocalTask = (controller: Pick<ProfileController, 'use'>, input: Ta
     if (!project) throw new Error('Local project required')
     if (!project.permissions.modelSend) throw new Error('Model send is not authorized')
     const chatContext = input.agent.chatInputId ? realModelChatContext(resources, input.projectId, input.agent.chatInputId, input.sessionId ?? input.forkId ?? 'new', input.agent.prompt) : null
-    const selection = resources.models.planSelection(input.agent.model)
-    const providers = resources.models.view().providers
     const contextSummary = chatContext?.contextSummary
     const branchId = input.forkId ?? input.sessionId
     const forkEntry = branchId ? resources.conversations.catalog().entries.find((entry): boolean => entry.id === branchId && entry.projectId === input.projectId && !!entry.source) : undefined
@@ -38,6 +36,7 @@ const planRealLocalTask = (controller: Pick<ProfileController, 'use'>, input: Ta
           const source = seed.task
           if (!source.agent || source.taskId !== forkSource.taskId || source.version !== forkSource.version || source.attempt !== forkSource.attempt || seed.boundary !== forkSource.boundary)
             throw new LocalOperationError('分支来源身份无法核验。')
+          if (source.agent.mode === 'fake') throw new LocalOperationError('演示会话不能作为正式任务的分支来源。')
           const messages = committedPiTranscript(restorePiTranscript(source.agent, source.messages, (ref) => resources.readArtifact(input.projectId, ref))).filter(
             (message) => message.role !== 'system',
           )
@@ -51,12 +50,13 @@ const planRealLocalTask = (controller: Pick<ProfileController, 'use'>, input: Ta
             sourceVersion: forkSource.version,
             sourceAttempt: forkSource.attempt,
             ...(forkSource.boundary !== undefined ? { boundary: forkSource.boundary } : {}),
-            ...(forkSource.mode ? { mode: forkSource.mode } : {}),
             messages: messages.length,
             bytes: Buffer.byteLength(JSON.stringify(messages)),
           }
         })()
       : undefined
+    const selection = resources.models.planSelection(input.agent.model)
+    const providers = resources.models.view().providers
     return {
       resources,
       selection: selection.selection,
@@ -75,7 +75,6 @@ const planRealLocalTask = (controller: Pick<ProfileController, 'use'>, input: Ta
   })
 
 export const createLocalTaskGuarded = async (controller: Pick<ProfileController, 'use'>, trusted: TrustedConfirmation, input: TaskInput<'createLocalTask'>): Promise<CreatedTask> => {
-  if (input.agent.mode !== 'real') return controller.use((resources) => localTaskControl(resources, input).create(input.projectId, input.agent, input.forkId, input.worktree, input.sessionId))
   const planned = await planRealLocalTask(controller, input)
   await confirmRealModelTask(trusted, planned.confirmation)
   const resources = planned.resources
@@ -93,7 +92,7 @@ export const createLocalTaskGuarded = async (controller: Pick<ProfileController,
     const currentChatContext = input.agent.chatInputId ? realModelChatContext(current, input.projectId, input.agent.chatInputId, input.sessionId ?? input.forkId ?? 'new', input.agent.prompt) : null
     if (canonicalJson(currentChatContext) !== canonicalJson(planned.chatContext)) throw new LocalOperationError('结构化输入上下文已变化，请刷新后重新确认。')
     const create = (): Promise<CreatedTask> =>
-      control.create(input.projectId, { ...input.agent, model: planned.selection }, input.forkId, input.worktree, input.sessionId, {
+      control.create(input.projectId, { ...input.agent, mode: 'real', model: planned.selection }, input.forkId, input.worktree, input.sessionId, {
         selection: planned.selection,
         route: model,
         binding: planned.routeState,

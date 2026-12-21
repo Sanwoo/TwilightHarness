@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // packages/ui has no dedicated test/coverage workspace yet; keep it out of patch coverage until UI coverage lands.
 const productionRoots = ['apps/desktop/src/', 'apps/renderer/src/', 'packages/shared/src/']
-const bootstrapEntrypoints = new Set(['apps/desktop/src/main.ts', 'apps/desktop/src/preload.ts', 'apps/renderer/src/main.tsx'])
+const bootstrapEntrypoints = new Set(['apps/desktop/src/main.ts', 'apps/desktop/src/bootstrap.ts', 'apps/desktop/src/preload.ts', 'apps/desktop/src/app/ipc/desktop-preload.ts', 'apps/renderer/src/main.tsx'])
 const lcovSources = [
   'apps/desktop/coverage/lcov.info',
   'apps/renderer/coverage/unit/lcov.info',
