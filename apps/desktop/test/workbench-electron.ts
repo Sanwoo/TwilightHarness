@@ -98,7 +98,6 @@ const runB01 = async (): Promise<void> => {
       return task.taskId
     })
     await expect.poll(async (): Promise<string | undefined> => (await view()).tasks.find((row) => row.task.task_id === taskId)?.task.phase, { timeout: 45000 }).toBe('waiting')
-    await page.getByRole('link', { name: 'Twilight Harness 首页', exact: true }).click()
     await page.getByRole('button', { name: '刷新工作台', exact: true }).click()
     const conversationId = (await view()).tasks.find((row) => row.task.task_id === taskId)!.task.conversation!.id
     await page.locator(`[data-session-id="${conversationId}"]`).locator('.session-nav-button').click()
