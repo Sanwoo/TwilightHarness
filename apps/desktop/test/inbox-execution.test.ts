@@ -10,6 +10,7 @@ import { createPiBroker } from '../src/execution/agent/pi-broker.ts'
 import { createFakeModel } from '../src/execution/models/pi-model.ts'
 import { createPiRuntimeHost, releasePiAgent } from '../src/execution/runtime/pi-agent-runtime.ts'
 import { openInboxProfile, type InboxProfile } from './fixtures/inbox.ts'
+import { createTestProject } from './fixtures/projects.ts'
 
 interface Fixture extends InboxProfile {
   taskId: string
@@ -24,7 +25,7 @@ const fixture = async (context: TestContext): Promise<Fixture> => {
     await profile.close()
     await rm(directory, { recursive: true, force: true })
   })
-  const project = (await profile.resources.createProject({ ...profile.resources.scope, expectedRevision: 0, name: 'Inbox' })).projects[0]!
+  const { project } = await createTestProject(profile.resources, directory, 'Inbox')
   const { taskId } = await profile.controller.create(project.id, { mode: 'fake', prompt: 'Initial input' })
   return {
     ...profile,

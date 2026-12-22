@@ -48,10 +48,19 @@ export const LocalFileSchema = Type.Object(
   },
   exact,
 )
+export const ProjectFolderSchema = Type.Object(
+  {
+    grantId: LocalId,
+    name: LocalName,
+    path: Type.String({ minLength: 1, maxLength: 32768 }),
+  },
+  exact,
+)
 export const LocalProjectSchema = Type.Object(
   {
     id: LocalId,
     name: LocalName,
+    folder: Type.Union([ProjectFolderSchema, Type.Null()]),
     permissions: PermissionsSchema,
     files: Type.Array(LocalFileSchema, { maxItems: 100 }),
     grants: Type.Array(Type.Object({ id: LocalId, name: LocalName, active: Type.Boolean() }, exact), { maxItems: 100 }),
@@ -73,6 +82,15 @@ export const LocalSnapshotSchema = Type.Object(
   exact,
 )
 export const LocalSequenceSchema = Type.Object({ ...ScopeInput.properties, version: Type.Literal(1), sequence: Revision, resyncRequired: Type.Boolean() }, exact)
+export const OpenLocalProjectResultSchema = Type.Object(
+  {
+    outcome: Type.Union([Type.Literal('created'), Type.Literal('existing'), Type.Literal('cancelled')]),
+    snapshot: LocalSnapshotSchema,
+    projectId: Type.Optional(LocalId),
+    notice: Type.Optional(Type.String({ maxLength: 300 })),
+  },
+  exact,
+)
 export const LocalNoticeSchema = Type.Union([
   Type.Object({ ...ScopeInput.properties, version: Type.Literal(1), domain: Type.Enum(['jobs', 'workflows']), projectId: LocalId, conversationId: LocalId }, exact),
   Type.Object({ ...ScopeInput.properties, version: Type.Literal(1), taskId: LocalId, sequence: Revision, revision: Revision }, exact),
@@ -82,6 +100,7 @@ export const LocalNoticeSchema = Type.Union([
 
 export type LocalSnapshot = Static<typeof LocalSnapshotSchema>
 export type LocalSequence = Static<typeof LocalSequenceSchema>
+export type OpenLocalProjectResult = Static<typeof OpenLocalProjectResultSchema>
 export type LocalNotice = Static<typeof LocalNoticeSchema>
 export type LocalProject = Static<typeof LocalProjectSchema>
 export type LocalFile = Static<typeof LocalFileSchema>
@@ -94,7 +113,7 @@ export const windowVisibilityChannels = { read: 'harness:window:visibility', cha
 export const localMethods = {
   getLocalSnapshot: { channel: 'local:snapshot', input: Type.Object({}, exact), output: LocalSnapshotSchema, noInput: true },
   checkLocalSequence: { channel: 'local:sequence', input: Type.Object({ ...ScopeInput.properties, after: Revision }, exact), output: LocalSequenceSchema },
-  createLocalProject: { channel: 'local:create-project', input: Type.Object({ ...CommitInput.properties, name: LocalName }, exact), output: LocalSnapshotSchema },
+  openProjectFolder: { channel: 'local:open-project-folder', input: CommitInput, output: OpenLocalProjectResultSchema },
   chooseDirectory: { channel: 'local:choose-directory', input: ProjectCommitInput, output: LocalSnapshotSchema },
   importDirectory: { channel: 'local:import-directory', input: Type.Object({ ...ProjectCommitInput.properties, grantId: LocalId }, exact), output: LocalSnapshotSchema },
   revokeDirectory: { channel: 'local:revoke-directory', input: Type.Object({ ...ProjectCommitInput.properties, grantId: LocalId }, exact), output: LocalSnapshotSchema },

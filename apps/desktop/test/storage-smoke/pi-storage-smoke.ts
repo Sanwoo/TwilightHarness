@@ -19,6 +19,7 @@ import { openSessionJournal } from '../../src/sessions/session-journal.ts'
 import { restoreBackup, verifyBackup, writeBackup } from '../../src/storage/local-backup.ts'
 import { readBlob } from '../../src/storage/local-files.ts'
 import { createRuntimeProbeStorage } from '../../src/storage/runtime-probe-checkpoints.ts'
+import { createTestProject } from '../fixtures/projects.ts'
 
 /** Exercise real utilityProcess, real Pi and real immutable files/persist across two Electron processes. */
 export const piStorageSmoke = async (profile: string, restart: boolean, stage: (phase: string) => void): Promise<void> => {
@@ -28,12 +29,11 @@ export const piStorageSmoke = async (profile: string, restart: boolean, stage: (
   stage('resources-ready')
   /** Build a local-only fixture with an explicitly fixed original owner. */
   const create = async (store: ProfileResources): Promise<TaskState> => {
-    const project = (await store.createProject({ ...store.scope, expectedRevision: store.snapshot().revision, name: 'Pi files' })).projects[0]!
     const directory = join(profile, `pi-input-${randomUUID()}`)
-    mkdirSync(directory)
+    mkdirSync(directory, { recursive: true })
     writeFileSync(join(directory, 'input.txt'), '项目 Pi 本机授权文本。\n')
-    const granted = await store.chooseDirectory({ ...store.scope, expectedRevision: store.snapshot().revision, projectId: project.id }, async (): Promise<string> => directory)
-    await store.importDirectory({ ...store.scope, expectedRevision: store.snapshot().revision, projectId: project.id, grantId: granted.projects[0]!.grants[0]!.id })
+    const { project } = await createTestProject(store, profile, 'Pi files', { folder: directory })
+    await store.importDirectory({ ...store.scope, expectedRevision: store.snapshot().revision, projectId: project.id, grantId: project.grants[0]!.id })
     const task = await store.createTask({
       ...store.scope,
       expectedRevision: store.snapshot().revision,

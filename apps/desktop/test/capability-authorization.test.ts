@@ -37,6 +37,7 @@ import {
   setLocalPermissionsGuarded,
 } from '../src/app/privileged-actions/index.ts'
 import { baseSettings, createTrustedRecorder } from './fixtures/authorization.ts'
+import { createTestProject } from './fixtures/projects.ts'
 
 test('authority expansion rules are monotonic and fail closed', (): void => {
   const executionCases: { label: string; previous: ExecutionSettings; next: ExecutionSettings; expected: boolean }[] = [
@@ -186,8 +187,14 @@ test('compromised renderer cannot self-escalate execution settings or local perm
   try {
     const { resources } = opened
     const controller = { use: <T>(operation: (value: typeof resources) => T | Promise<T>): Promise<T> => Promise.resolve(operation(resources)) } as never
-    const created = await resources.createProject({ ...resources.scope, expectedRevision: resources.revision(), name: 'Deputy target' })
-    const projectId = created.projects[0]!.id
+    const { project: createdProject } = await createTestProject(resources, directory, 'Deputy target')
+    const projectId = createdProject.id
+    await resources.permissions({
+      ...resources.scope,
+      projectId,
+      expectedRevision: resources.revision(),
+      permissions: { ...createdProject.permissions, fileAccess: false },
+    })
     const currentSettings = resources.executionSettings()
     const escalated = { ...currentSettings.settings, permissionPreset: 'danger-full-access' as const, approvalPolicy: 'never' as const }
     const escalationInput = { ...resources.scope, expectedRevision: currentSettings.revision, settings: escalated }
@@ -347,11 +354,11 @@ test('compromised renderer cannot self-escalate execution settings or local perm
     assert.ok(directoryPrompt?.detail.includes(canonicalSelectedDirectory))
     assert.equal(directoryPrompt?.detail.includes(selectedInput), false, 'confirmation must show the canonical grant target')
     assert.match(directoryPrompt?.detail ?? '', /文件访问：false → true/)
-    assert.equal(resources.projectSnapshot(projectId)?.grants.length, 0)
+    const grantsBefore = resources.projectSnapshot(projectId)!.grants.length
     allow = true
     const granted = await chooseDirectoryGuarded(controller, trusted, { ...resources.scope, projectId, expectedRevision: resources.revision() }, async () => selectedInput)
     const grantedProject = granted.projects.find((row) => row.id === projectId)!
-    assert.equal(grantedProject.grants.length, 1)
+    assert.equal(grantedProject.grants.length, grantsBefore + 1)
     assert.equal(grantedProject.permissions.fileAccess, true)
   } finally {
     await opened.storage.seal()

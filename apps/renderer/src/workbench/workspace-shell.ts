@@ -1,23 +1,35 @@
 import { create } from 'zustand'
 import type { SessionEntry } from '@workspace/shared/sessions'
-import { useLocalView } from '../app/local-state.ts'
+import type { LocalSnapshot, OpenLocalProjectResult } from '@workspace/shared/shell'
+import { runLocal, useLocalView } from '../app/local-state.ts'
 import { selectWorkbench, useWorkbench, workbenchNavigation } from './workbench-state.ts'
 import { getDesktopBridge } from '../app/clients/sessions.ts'
 
 interface WorkspaceShell {
   creating: boolean
-  welcomeOpen: boolean
-  projectOpen: boolean
   draft: string
   sessionId?: string | undefined
   creatingSession: boolean
   sessionError: string
 }
 
-export const useWorkspaceShell = create<WorkspaceShell>()((): WorkspaceShell => ({ creating: true, welcomeOpen: false, projectOpen: false, draft: '', creatingSession: false, sessionError: '' }))
+export const useWorkspaceShell = create<WorkspaceShell>()((): WorkspaceShell => ({ creating: true, draft: '', creatingSession: false, sessionError: '' }))
 export const openWorkspaceSession = (entry: SessionEntry, draft = ''): void => {
   selectWorkbench(entry.projectId, entry.taskId)
   useWorkspaceShell.setState({ creating: entry.draft, sessionId: entry.draft ? entry.id : undefined, draft, sessionError: '' })
+}
+export const openProjectFolder = async ({ openConversation = true }: { openConversation?: boolean } = {}): Promise<OpenLocalProjectResult | undefined> => {
+  const local = useLocalView.getState().snapshot
+  const bridge = getDesktopBridge()
+  if (!local || !bridge) return undefined
+  let result: OpenLocalProjectResult | undefined
+  const applied = await runLocal(async (): Promise<LocalSnapshot> => {
+    result = await bridge.openProjectFolder({ scopeId: local.scopeId, generation: local.generation, expectedRevision: local.revision })
+    return result.snapshot
+  })
+  if (!applied || !result) return undefined
+  if (openConversation && result.outcome !== 'cancelled' && result.projectId) await newConversation(result.projectId)
+  return result
 }
 const flights = new Map<string, Promise<SessionEntry>>()
 let intent = 0
@@ -26,10 +38,7 @@ export const newConversation = async (projectId?: string): Promise<boolean> => {
   const local = useLocalView.getState().snapshot
   const view = useWorkbench.getState()
   const project = projectId ?? (view.projectId || local?.projects[0]?.id)
-  if (!project) {
-    useWorkspaceShell.setState({ projectOpen: true })
-    return false
-  }
+  if (!project) return false
   const bridge = getDesktopBridge()
   if (!local || !bridge) return false
   const token = ++intent

@@ -1,39 +1,55 @@
 /** Presentational toolbar, alerts, welcome/task panes and status footer for the workbench home page. */
 
-import type { ReactElement } from 'react'
-import { chatDocument, chatText } from '@workspace/shared/sessions'
-import { FileText, Monitor, RefreshCw, SlidersHorizontal } from 'lucide-react'
+import { type ReactElement, useState } from 'react'
+import { FileText, FolderOpen, Monitor, RefreshCw, SlidersHorizontal } from 'lucide-react'
 import { Button } from '@workspace/ui/components/button'
 import { SidebarTrigger } from '@workspace/ui/components/sidebar'
 import { Alert, AlertDescription } from '@workspace/ui/components/alert'
 import { Skeleton } from '@workspace/ui/components/skeleton'
 import { lazyContent } from '../app/lazy-content.tsx'
-import { refreshLocalView } from '../app/local-state.ts'
+import { refreshLocalView, useLocalView } from '../app/local-state.ts'
 import { getDesktopBridge } from '../app/clients/sessions.ts'
 import { refreshWorkbench, useWorkbench } from './workbench-state.ts'
-import { useWorkspaceShell, newConversation } from './workspace-shell.ts'
-import { TaskComposer } from './conversation/task-composer.tsx'
+import { newConversation, openProjectFolder, useWorkspaceShell } from './workspace-shell.ts'
 import { NewTask } from './conversation/new-task.tsx'
 import type { HomePageController } from './workbench-page-state.ts'
 
 const TaskConversation = lazyContent(async () => ({ default: (await import('./conversation/task-conversation.tsx')).TaskConversation }), '会话')
 
-/** Keep draft keystrokes local to the composer instead of rerendering the workspace. */
+/** Open a local folder as a project without asking for a separate project name. */
 const ProjectStart = (): ReactElement => {
-  const draft = useWorkspaceShell((state) => state.draft)
+  const busy = useLocalView((state) => state.busy)
+  const error = useLocalView((state) => state.error)
+  const [notice, setNotice] = useState('')
   return (
     <div className="welcome-start">
-      <TaskComposer
-        submitLabel="创建项目并继续"
-        document={chatDocument(draft)}
-        onDocumentChange={(document): void => useWorkspaceShell.setState({ draft: chatText(document) })}
-        onSubmit={(): void => useWorkspaceShell.setState({ projectOpen: true })}
-      />
-      <div className="welcome-action">
-        <Button variant="link" onClick={(): void => useWorkspaceShell.setState({ projectOpen: true })}>
-          创建项目
+      <div className="project-folder-card">
+        <div className="project-folder-icon" aria-hidden="true">
+          <FolderOpen />
+        </div>
+        <div className="project-folder-copy">
+          <h2>打开本地项目</h2>
+          <p>选择一个文件夹作为项目；项目名称取自文件夹名，文件与会话归属于该项目。</p>
+        </div>
+        <Button
+          disabled={busy}
+          aria-busy={busy}
+          onClick={(): void => {
+            setNotice('')
+            void openProjectFolder().then((result): void => {
+              if (result?.notice) setNotice(result.notice)
+            })
+          }}
+        >
+          <FolderOpen data-icon="inline-start" />
+          打开文件夹
         </Button>
       </div>
+      {notice || error ? (
+        <p role="alert" className="project-folder-notice">
+          {notice || error}
+        </p>
+      ) : null}
     </div>
   )
 }
@@ -132,7 +148,10 @@ export const HomePageAlerts = ({ controller }: { controller: HomePageController 
 
 const WelcomeHeading = ({ session }: { session: HomePageController['session'] }): ReactElement => (
   <div className="welcome-heading">
-    <h2>{session?.source ? '在分支中继续交流' : '开始一项任务'}</h2>
+    <div className="welcome-brand">
+      <img className="welcome-brand-mark" src="./icon.png" width={36} height={36} alt="" />
+      <h2>{session?.source ? '在分支中继续交流' : '开始一项任务'}</h2>
+    </div>
     {session?.source ? (
       <p>
         来源会话 {session.source.conversationId.slice(0, 8)} · 轮次任务 {session.source.taskId.slice(0, 8)} v{session.source.version} · 尚未执行
@@ -174,21 +193,25 @@ const WelcomeView = ({ controller }: { controller: HomePageController }): ReactE
   const project = local?.project
   return (
     <div className="welcome-view">
-      <WelcomeHeading session={session} />
-      {getDesktopBridge() && (!local || !ready) ? (
-        <WorkspaceLoadingNotice error={error} />
-      ) : scope && project && !sessionId ? (
-        <SessionOpeningNotice sessionError={sessionError} projectId={project.id} />
-      ) : scope && project && sessionId ? (
-        <NewTask
-          key={`${scope.scopeId}:${scope.generation}:${project.id}:${sessionId}`}
-          scope={scope}
-          sessionId={sessionId}
-          projectId={project.id}
-          onCreated={(): void => useWorkspaceShell.setState({ creating: false, draft: '', sessionId: undefined })}
-        />
-      ) : (
+      {local && !project ? (
         <ProjectStart />
+      ) : (
+        <>
+          <WelcomeHeading session={session} />
+          {getDesktopBridge() && (!local || !ready) ? (
+            <WorkspaceLoadingNotice error={error} />
+          ) : scope && project && !sessionId ? (
+            <SessionOpeningNotice sessionError={sessionError} projectId={project.id} />
+          ) : scope && project && sessionId ? (
+            <NewTask
+              key={`${scope.scopeId}:${scope.generation}:${project.id}:${sessionId}`}
+              scope={scope}
+              sessionId={sessionId}
+              projectId={project.id}
+              onCreated={(): void => useWorkspaceShell.setState({ creating: false, draft: '', sessionId: undefined })}
+            />
+          ) : null}
+        </>
       )}
     </div>
   )

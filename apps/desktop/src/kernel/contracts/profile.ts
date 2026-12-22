@@ -37,6 +37,7 @@ import type { WorkspaceChanges } from '../../resources/workspace/workspace-chang
 import type { WorkspaceFiles } from '../../resources/workspace/workspace-tools.ts'
 import type { buildChatContext } from '../../sessions/chat-service.ts'
 import type { ConversationStore } from '../../sessions/conversation-store.ts'
+import type { SessionJournal } from '../../sessions/session-journal.ts'
 import type { TaskApi } from '../../sessions/task-checkpoints.ts'
 import type { DurableStore } from '../../storage/durable-store.ts'
 import type { DirectoryGrantTarget } from '../../storage/local-files.ts'
@@ -72,11 +73,14 @@ export interface ProfileScopeResources {
   projectSnapshot: (id: string) => LocalProject | undefined
   loadPreferences: (input: LocalScopeInput) => UiPreferencesView
   savePreferences: (input: LocalInput<'saveUiPreferences'>, anchor?: ReadingAnchor, workspace?: SessionResourceLayout) => Promise<UiPreferencesView>
+  removeSessionPreferences: (input: LocalScopeInput, projectId: string, conversationId: string) => Promise<UiPreferencesView>
 }
 
 /** Project records, directory grants, permissions and draft persistence. */
 export interface ProjectResources {
-  createProject: (input: LocalInput<'createLocalProject'>) => Promise<LocalSnapshot>
+  openProjectFolder: (input: LocalInput<'openProjectFolder'>, choose: () => Promise<string | undefined>, expected?: DirectoryGrantTarget) => Promise<LocalOutput<'openProjectFolder'>>
+  /** Artifact ids currently referenced by durable project files or its saved draft. */
+  artifactIds: (projectId: string) => string[]
   chooseDirectory: (input: LocalInput<'chooseDirectory'>, choose: () => Promise<string | undefined>, expected?: DirectoryGrantTarget) => Promise<LocalSnapshot>
   importDirectory: (input: LocalInput<'importDirectory'>) => Promise<LocalSnapshot>
   revokeDirectory: (input: LocalInput<'revokeDirectory'>) => Promise<LocalSnapshot>
@@ -92,6 +96,7 @@ export interface WorkspaceResources {
   readText: (projectId: string, fileId: string) => string
   readArtifact: (projectId: string, ref: BlobRef) => string
   writeArtifact: (input: LocalScopeInput & { projectId: string }, bytes: Buffer) => BlobRef
+  removeArtifact: (projectId: string, id: string) => boolean
   readChatImage: (projectId: string, id: string) => { data: string; mediaType: ChatImageType; width: number; height: number }
   readImageAttachment: (projectId: string, ref: ImageAttachmentRef) => NormalizedImage
   readImageSourceBytes: (projectId: string, ref: ImageAttachmentRef, source: ChatImageSource) => number
@@ -107,6 +112,7 @@ export interface WorkspaceResources {
 /** Conversation records and journal event subscriptions. */
 export interface ConversationResources {
   conversations: ConversationStore
+  journal: SessionJournal
   sessionHeader: (id: string) => SessionHeader
   sessionEvents: (id: string) => SessionEvent[]
   subscribeSessionEvents: (listener: (session: string, event: SessionEvent) => void) => () => void
@@ -134,7 +140,7 @@ export interface ExecutionResources {
 export interface CapabilityResources {
   native?: NativeService | undefined
   plugins?: PluginManager | undefined
-  schedules?: Schedules
+  schedules?: Schedules | undefined
   scheduleStore: DurableStore<ScheduleState>
   jobs?: JobRegistry
   workflow?: WorkflowHost

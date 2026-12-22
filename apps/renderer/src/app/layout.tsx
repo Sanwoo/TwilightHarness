@@ -9,8 +9,6 @@ import { changeResourceLayout, resourceSessionKey } from '../workbench/resources
 import { Outlet, useNavigate } from 'react-router'
 import { SidebarProvider, SidebarInset } from '@workspace/ui/components/sidebar'
 import { WorkspaceSidebar } from '../workbench/workspace-sidebar.tsx'
-import { WelcomeDialog } from './welcome-dialog.tsx'
-import { ProjectDialog } from './project-dialog.tsx'
 import { useSessionObserver } from '../workbench/sessions/session-observer.ts'
 import { useTheme } from './theme.ts'
 import { useQuitPreparation } from './quit-preparation.ts'
@@ -49,8 +47,6 @@ export const AppLayout = (): ReactElement => {
         ) : null}
         <Outlet />
       </SidebarInset>
-      <WelcomeDialog />
-      <ProjectDialog />
     </SidebarProvider>
   )
 }

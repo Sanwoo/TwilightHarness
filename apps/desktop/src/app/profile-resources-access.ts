@@ -81,7 +81,7 @@ export const createReadProjectSnapshotAction = (scope: ProfileResourceScope, gua
   }
 }
 
-/** Build the safe profile snapshot reader exposing no native paths or secrets. */
+/** Build the read-only profile snapshot reader; secrets stay main-only and folder paths are display-only. */
 export const createProfileSnapshotAction = (deps: ProfileSnapshotDeps): (() => LocalSnapshot) => {
   return (): LocalSnapshot => {
     deps.guard(deps.scope)

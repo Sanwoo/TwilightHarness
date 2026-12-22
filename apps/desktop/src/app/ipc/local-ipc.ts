@@ -12,7 +12,7 @@ import { registerWorktreeIpc } from '../../capabilities/worktrees/worktree-ipc.t
 import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
 import { registerWorkbenchIpc } from './workbench-ipc.ts'
 import type { TrustedConfirmation } from '../../kernel/policy/index.ts'
-import { chooseDirectoryGuarded, saveExecutionSettingsGuarded, setLocalPermissionsGuarded } from '../privileged-actions/index.ts'
+import { chooseDirectoryGuarded, openProjectFolderGuarded, saveExecutionSettingsGuarded, setLocalPermissionsGuarded } from '../privileged-actions/index.ts'
 
 type LocalIpcResources = ProfileScopeResources & ProjectResources
 type LocalBinder = <M extends keyof typeof localMethods>(method: M, action: (input: LocalInput<M>) => LocalOutput<M> | Promise<LocalOutput<M>>) => void
@@ -23,7 +23,15 @@ const bindLocalOperations = (controller: ProfileController, window: BrowserWindo
   bind('recoverLocalStorage', controller.recover)
   use('getLocalSnapshot', (resources) => resources.snapshot())
   use('checkLocalSequence', (resources, input) => resources.checkSequence(input))
-  use('createLocalProject', (resources, input) => resources.createProject(input))
+  bind('openProjectFolder', (input) =>
+    openProjectFolderGuarded(controller, trusted, input, async () => {
+      const result = await dialog.showOpenDialog(window, {
+        title: '选择项目文件夹（仅本机）',
+        properties: ['openDirectory', 'createDirectory', 'promptToCreate', 'dontAddToRecent'],
+      })
+      return result.canceled ? undefined : result.filePaths[0]
+    }),
+  )
   bind('chooseDirectory', (input) =>
     chooseDirectoryGuarded(controller, trusted, input, async () => {
       const result = await dialog.showOpenDialog(window, { title: '授权项目目录（仅本机）', properties: ['openDirectory', 'dontAddToRecent'] })

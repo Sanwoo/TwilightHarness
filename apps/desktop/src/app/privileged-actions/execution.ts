@@ -1,15 +1,17 @@
-import type { LocalInput, LocalProject, LocalSnapshot } from '@workspace/shared/shell'
+import type { LocalInput, LocalOutput, LocalProject, LocalSnapshot } from '@workspace/shared/shell'
 import { canonicalJson } from '@workspace/shared/common'
 import type { ApprovalPolicyFact, ExecutionSettingsState, SetApprovalPolicy } from '@workspace/shared/tasks'
 import { operationApprovals } from '../../execution/approvals/operation-approvals.ts'
 import { isReadOnlyFakeSession } from '../../execution/control/legacy-fake.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
-import { resolveDirectoryGrant } from '../../storage/local-files.ts'
+import { projectFolderName, resolveDirectoryGrant } from '../../storage/local-files.ts'
+import { existingProjectFolderResult } from '../../storage/project-state.ts'
 import {
   approvalPolicyConfirmation,
   directoryGrantConfirmation,
   executionSettingsConfirmation,
   localPermissionsConfirmation,
+  projectFolderGrantConfirmation,
   requiresApprovalPolicyConfirmation,
   requiresExecutionSettingsConfirmation,
   requiresLocalPermissionsConfirmation,
@@ -107,6 +109,46 @@ export const chooseDirectoryGuarded = async (
     resources.assertScope(input)
     if (projectPermissionBaseline(resources, input.projectId) !== planned.baseline) throw new LocalOperationError('项目授权已变化，请刷新后重新确认。')
     return resources.chooseDirectory(input, async () => target.root, target)
+  })
+}
+
+export const openProjectFolderGuarded = async (
+  controller: Pick<ProfileController, 'use'>,
+  trusted: TrustedConfirmation,
+  input: LocalInput<'openProjectFolder'>,
+  choose: () => Promise<string | undefined>,
+): Promise<LocalOutput<'openProjectFolder'>> => {
+  const scopeCheck = async (): Promise<void> => {
+    await controller.use((resources) => {
+      resources.assertScope(input)
+      if (resources.revision() !== input.expectedRevision) throw new LocalOperationError('项目列表已变化，请重新选择文件夹。')
+    })
+  }
+  await scopeCheck()
+  const selected = await choose()
+  if (!selected)
+    return controller.use((resources) => {
+      resources.assertScope(input)
+      return { outcome: 'cancelled', snapshot: resources.snapshot() }
+    })
+  const target = resolveDirectoryGrant(selected)
+  const existing = await controller.use((resources) => {
+    resources.assertScope(input)
+    if (resources.revision() !== input.expectedRevision) throw new LocalOperationError('项目列表已变化，请重新选择文件夹。')
+    return existingProjectFolderResult(resources.snapshot(), target.root)
+  })
+  if (existing) return existing
+  const name = projectFolderName(target.root)
+  const confirmed = await trusted.confirm(projectFolderGrantConfirmation(name, target.root))
+  if (!confirmed)
+    return controller.use((resources) => {
+      resources.assertScope(input)
+      return { outcome: 'cancelled', snapshot: resources.snapshot() }
+    })
+  return controller.use((resources) => {
+    resources.assertScope(input)
+    if (resources.revision() !== input.expectedRevision) throw new LocalOperationError('项目列表已变化，请重新选择文件夹。')
+    return resources.openProjectFolder(input, async () => target.root, target)
   })
 }
 

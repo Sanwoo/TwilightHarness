@@ -20,6 +20,7 @@ import { createPiRuntimeHost, releasePiAgent } from '../src/execution/runtime/pi
 import { createSession, forkSession } from '../src/sessions/session-manager.ts'
 import { createForkTask } from '../src/sessions/session-fork.ts'
 import { createPiFixture } from './fixtures/pi.ts'
+import { createTestProject } from './fixtures/projects.ts'
 import { loadMainIpcBundle, createFakeIpcMain, createFakeWindow, createTrustedRecorder } from './fixtures/authorization.ts'
 
 const pluginInspection = {
@@ -377,7 +378,7 @@ test('real fork tasks confirm source identity and inherited history and enforce 
   const opened = await openInboxProfile(directory)
   let sourceSessionId: string | undefined
   try {
-    const project = (await opened.resources.createProject({ ...opened.resources.scope, expectedRevision: opened.resources.revision(), name: 'Fork' })).projects[0]!
+    const { project } = await createTestProject(opened.resources, directory, 'Fork')
     const sourceSession = await createSession(opened.resources, { ...opened.resources.scope, projectId: project.id })
     const { taskId } = await opened.controller.create(project.id, { mode: 'fake', prompt: 'Initial input' }, undefined, undefined, sourceSession.id)
     const task = opened.resources.readTask(taskId)

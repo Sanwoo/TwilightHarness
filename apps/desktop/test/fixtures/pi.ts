@@ -117,6 +117,7 @@ export const createPiFixture = async (): Promise<{
         {
           id: task.projectId,
           name: 'Project',
+          folder: { grantId: 'grant', name: 'Project', path: '/workspace/Project' },
           draftId: null,
           permissions: { fileAccess: true, modelSend: false, browserAccess: false },
           grants: [{ id: 'grant', name: 'grant', active: true }],

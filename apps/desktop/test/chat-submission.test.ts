@@ -13,6 +13,7 @@ import { createLocalTaskGuarded } from '../src/app/privileged-actions/index.ts'
 import { prepareInboxDelivery } from '../src/sessions/inbox-execution.ts'
 import { LocalOperationError } from '../src/storage/local-error.ts'
 import { openInboxProfile } from './fixtures/inbox.ts'
+import { createTestProject } from './fixtures/projects.ts'
 
 const fixture = async (context: TestContext) => {
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-chat-'))
@@ -21,7 +22,7 @@ const fixture = async (context: TestContext) => {
     await close()
     await rm(directory, { recursive: true, force: true })
   })
-  const project = (await resources.createProject({ ...resources.scope, expectedRevision: 0, name: 'Chat' })).projects[0]!
+  const { project } = await createTestProject(resources, directory, 'Chat')
   const scope = { ...resources.scope, projectId: project.id }
   const files = join(directory, 'notes')
   await mkdir(files)
@@ -40,7 +41,7 @@ const fixture = async (context: TestContext) => {
     expires_at: Date.now() + 60000,
     action: { kind: 'submit_turn', mode: 'queue', text, chatInputId: id, project_version: resources.revision(), confirm: 'inherit_authority' },
   })
-  return { resources, controller, scope, attachments, prepare, create, command, grantId: granted.projects[0]!.grants[0]!.id }
+  return { resources, controller, scope, attachments, prepare, create, command, grantId: granted.projects[0]!.grants.at(-1)!.id }
 }
 
 const atLimit = (error: unknown): boolean => error instanceof LocalOperationError && error.message.includes('128')

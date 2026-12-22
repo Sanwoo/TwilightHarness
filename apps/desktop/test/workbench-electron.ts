@@ -1,7 +1,7 @@
 import { _electron, expect, type ElectronApplication, type Page } from '@playwright/test'
 import type { DesktopBridge } from '@workspace/shared/shell'
 import type { TaskView } from '@workspace/shared/tasks'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -34,25 +34,21 @@ const waitForInteractive = async (page: Page, expected: { testHarness: boolean }
   await expect(page.locator('[data-app-ready="true"]')).toBeVisible({ timeout: 20000 })
 }
 
-const dismissWelcome = async (page: Page): Promise<void> => {
-  const later = page.getByRole('button', { name: '稍后设置', exact: true })
-  await expect(later).toBeVisible({ timeout: 20000 })
-  await later.click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-}
-
 /** Exercise local profiles and one conversation through the separately assembled test harness, Renderer and Pi Runtime. */
 const runB01 = async (): Promise<void> => {
   const profile = await mkdtemp(join(tmpdir(), 'TwilightHarness-workbench-'))
   const root = fileURLToPath(new URL('../../../', import.meta.url))
   let app: ElectronApplication | undefined
   try {
+    const projectFolder = join(profile, '核心工作台验收')
+    await mkdir(projectFolder, { recursive: true })
     app = await launchHarness(root, profile)
     const page = await app.firstWindow()
-    // Main-owned native confirmations are real OS dialogs; this smoke test answers the test's own permission expansion.
-    await app.evaluate(({ dialog }) => {
+    // Main-owned native dialogs are real OS windows; this smoke test answers them with its own temporary folder.
+    await app.evaluate(({ dialog }, folder) => {
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [folder] })) as unknown as typeof dialog.showOpenDialog
       dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as typeof dialog.showMessageBox
-    })
+    }, projectFolder)
     await page.context().setOffline(true)
     page.setDefaultTimeout(20000)
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -62,12 +58,8 @@ const runB01 = async (): Promise<void> => {
         const { scopeId, generation } = await window.harness.getLocalSnapshot()
         return window.harness.getTaskView({ scopeId, generation })
       })
-    await dismissWelcome(page)
     expect((await page.evaluate(() => window.harness.getProfile())).id).toBe('A')
-    await page.getByRole('button', { name: '创建项目', exact: true }).first().click()
-    await page.getByRole('dialog').getByLabel('项目名称').fill('核心工作台验收')
-    await page.getByRole('dialog').getByRole('button', { name: '创建项目', exact: true }).click()
-    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.getByRole('button', { name: '打开文件夹', exact: true }).click()
     await expect(page.getByRole('button', { name: '核心工作台验收', exact: true })).toBeVisible()
 
     const taskId = await page.evaluate(async (): Promise<string> => {
@@ -135,7 +127,6 @@ const runB01 = async (): Promise<void> => {
     const other = await app.firstWindow()
     await other.context().setOffline(true)
     await waitForInteractive(other, { testHarness: true })
-    await dismissWelcome(other)
     expect((await other.evaluate(() => window.harness.getProfile())).id).toBe('B')
     const isolated = await other.evaluate(async () => {
       const snapshot = await window.harness.getLocalSnapshot()
@@ -151,9 +142,15 @@ const runB01 = async (): Promise<void> => {
     expect(isolated.preferences.preferences.resources ?? []).toEqual([])
     expect(isolated.preferences.preferences.theme).toBe('system')
     await expect(other.evaluate((scope) => window.harness.checkLocalSequence({ ...scope, after: 0 }), { scopeId: original.scopeId, generation: original.generation })).rejects.toThrow()
+    const isolatedFolder = join(profile, 'B 独立项目')
+    await mkdir(isolatedFolder, { recursive: true })
+    await app.evaluate(({ dialog }, folder) => {
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [folder] })) as unknown as typeof dialog.showOpenDialog
+      dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as typeof dialog.showMessageBox
+    }, isolatedFolder)
     await other.evaluate(async () => {
       const { scopeId, generation, revision } = await window.harness.getLocalSnapshot()
-      await window.harness.createLocalProject({ scopeId, generation, expectedRevision: revision, name: 'B 独立项目' })
+      await window.harness.openProjectFolder({ scopeId, generation, expectedRevision: revision })
     })
     await closeDesktop(app)
     app = undefined
@@ -166,7 +163,6 @@ const runB01 = async (): Promise<void> => {
     expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getBackgroundColor())).toBe('#1C1C1E')
     await restored.context().setOffline(true)
     await waitForInteractive(restored, { testHarness: true })
-    await dismissWelcome(restored)
     await expect(restored.getByRole('button', { name: '核心工作台验收', exact: true })).toBeVisible()
     await expect(restored.getByRole('button', { name: 'B 独立项目', exact: true })).toHaveCount(0)
     const recovered = await restored.evaluate(async (originalSequence) => {
@@ -226,17 +222,35 @@ const runB02 = async (): Promise<void> => {
   const root = fileURLToPath(new URL('../../../', import.meta.url))
   let app: ElectronApplication | undefined
   try {
+    const projectFolder = join(profile, '权限取消验收')
+    await mkdir(projectFolder, { recursive: true })
     app = await launchDesktop(root, profile, { entry: 'harness' })
     const page = await app.firstWindow()
+    await app.evaluate(({ dialog }, folder) => {
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [folder] })) as unknown as typeof dialog.showOpenDialog
+      dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as typeof dialog.showMessageBox
+    }, projectFolder)
+    await page.context().setOffline(true)
+    await waitForInteractive(page, { testHarness: true })
+    const created = await page.evaluate(async () => {
+      const snapshot = await window.harness.getLocalSnapshot()
+      await window.harness.openProjectFolder({ scopeId: snapshot.scopeId, generation: snapshot.generation, expectedRevision: snapshot.revision })
+      const next = await window.harness.getLocalSnapshot()
+      const project = next.projects[0]!
+      return window.harness.setLocalPermissions({
+        scopeId: next.scopeId,
+        generation: next.generation,
+        expectedRevision: next.revision,
+        projectId: project.id,
+        permissions: { ...project.permissions, fileAccess: false },
+      })
+    })
+    expect(created.projects).toHaveLength(1)
+    expect(created.projects[0]!.permissions.fileAccess).toBe(false)
     await app.evaluate(({ dialog }) => {
       dialog.showMessageBox = (async () => ({ response: 1, checkboxChecked: false })) as typeof dialog.showMessageBox
     })
-    await page.context().setOffline(true)
-    await waitForInteractive(page, { testHarness: true })
-    await dismissWelcome(page)
     const result = await page.evaluate(async () => {
-      const snapshot = await window.harness.getLocalSnapshot()
-      await window.harness.createLocalProject({ scopeId: snapshot.scopeId, generation: snapshot.generation, expectedRevision: snapshot.revision, name: '权限取消验收' })
       const next = await window.harness.getLocalSnapshot()
       const project = next.projects[0]!
       let rejection = ''
@@ -310,19 +324,21 @@ const runB04 = async (): Promise<void> => {
   const root = fileURLToPath(new URL('../../../', import.meta.url))
   let app: ElectronApplication | undefined
   try {
+    const projectFolder = join(profile, '命令边界验收')
+    await mkdir(projectFolder, { recursive: true })
     app = await launchHarness(root, profile)
     const page = await app.firstWindow()
-    await app.evaluate(({ dialog }) => {
+    await app.evaluate(({ dialog }, folder) => {
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [folder] })) as unknown as typeof dialog.showOpenDialog
       dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as typeof dialog.showMessageBox
-    })
+    }, projectFolder)
     await page.context().setOffline(true)
     await waitForInteractive(page, { testHarness: true })
-    await dismissWelcome(page)
     const result = await page.evaluate(async () => {
       const snapshot = await window.harness.getLocalSnapshot()
       const testHarness = window.harness.testHarness
       if (!testHarness) throw new Error('Test harness unavailable')
-      await window.harness.createLocalProject({ scopeId: snapshot.scopeId, generation: snapshot.generation, expectedRevision: snapshot.revision, name: '命令边界验收' })
+      await window.harness.openProjectFolder({ scopeId: snapshot.scopeId, generation: snapshot.generation, expectedRevision: snapshot.revision })
       const created = await window.harness.getLocalSnapshot()
       const project = created.projects[0]!
       await window.harness.setLocalPermissions({
@@ -377,29 +393,25 @@ const runB05 = async (): Promise<void> => {
   const root = fileURLToPath(new URL('../../../', import.meta.url))
   let app: ElectronApplication | undefined
   try {
+    const projectFolder = join(profile, '无模型验收')
+    await mkdir(projectFolder, { recursive: true })
     app = await launchDesktop(root, profile)
     const page = await app.firstWindow()
-    await app.evaluate(({ dialog }) => {
+    await app.evaluate(({ dialog }, folder) => {
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [folder] })) as unknown as typeof dialog.showOpenDialog
       dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as typeof dialog.showMessageBox
-    })
+    }, projectFolder)
     await page.context().setOffline(true)
     page.setDefaultTimeout(20000)
     await waitForInteractive(page, { testHarness: false })
-    await expect(page.getByRole('heading', { name: '连接模型', exact: true })).toBeVisible()
-    await expect(page.getByText('连接真实模型后即可开始任务；也可以先浏览本地文件和历史记录。', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: /模拟模式/u })).toHaveCount(0)
     await expect(page.locator('body')).not.toContainText('模拟')
-    await dismissWelcome(page)
-    await page.getByRole('button', { name: '创建项目', exact: true }).first().click()
-    await page.getByRole('dialog').getByLabel('项目名称').fill('无模型验收')
-    await page.getByRole('dialog').getByRole('button', { name: '创建项目', exact: true }).click()
-    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.getByRole('button', { name: '打开文件夹', exact: true }).click()
     await expect(page.getByRole('button', { name: '无模型验收', exact: true })).toBeVisible()
-    await expect(page.getByText('尚未配置可用模型。')).toBeVisible()
+    await expect(page.getByRole('heading', { name: '配置模型后开始任务', exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: '配置模型', exact: true })).toBeVisible()
-    await page.getByRole('textbox', { name: '任务要求' }).click()
-    await page.keyboard.type('无模型任务')
-    await expect(page.getByRole('button', { name: '创建本机任务', exact: true })).toBeDisabled()
+    await expect(page.getByRole('textbox', { name: '任务要求' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '创建本机任务', exact: true })).toHaveCount(0)
     await expect(page.getByRole('combobox', { name: /模拟|模式/u })).toHaveCount(0)
     const attempted = await page.evaluate(async () => {
       const snapshot = await window.harness.getLocalSnapshot()

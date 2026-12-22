@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { acceptLocalNotice, acceptModelCatalogChange, clearLocalView, refreshLocalView, useLocalView } from '../../app/local-state.ts'
-import { clearProfile, refreshProfile, useProfileView } from '../../app/profile-state.ts'
+import { clearProfile, refreshProfile } from '../../app/profile-state.ts'
 import { refreshWorkbench } from '../workbench-state.ts'
 import { useWorkspaceShell } from '../workspace-shell.ts'
 import { acceptBackgroundNotice, refreshBackgroundActivity } from '../../automation/background-activity.ts'
@@ -48,9 +48,6 @@ export const useSessionObserver = (): void => {
   const scopeId = useLocalView((state): string | undefined => state.snapshot?.scopeId)
   const generation = useLocalView((state): string | undefined => state.snapshot?.generation)
   useEffect((): (() => void) => {
-    const offProfile = useProfileView.subscribe(({ profile }, previous) => {
-      if (profile && profile.id !== previous.profile?.id) useWorkspaceShell.setState({ welcomeOpen: !profile.hasApiKey })
-    })
     const unsubscribeCatalog = getDesktopBridge()?.onModelCatalogChange(acceptModelCatalogChange)
     const unsubscribe = getDesktopBridge()?.onLocalChange((notice): void => {
       acceptLocalNotice(notice)
@@ -67,7 +64,6 @@ export const useSessionObserver = (): void => {
       void refreshLocalView()
     }
     return (): void => {
-      offProfile()
       clearProfile()
       unsubscribe?.()
       unsubscribeCatalog?.()

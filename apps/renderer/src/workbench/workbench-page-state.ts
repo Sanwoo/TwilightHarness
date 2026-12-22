@@ -24,7 +24,6 @@ const useHomeWorkbenchState = () => {
     }),
   )
   const error = useLocalView((state) => state.error)
-  const projectOpen = useWorkspaceShell((state) => state.projectOpen)
   const ready = usePreferencesReady()
   const density = usePreferenceView((state) => state.preferences.density)
   const { creating, sessionId, sessionError } = useWorkspaceShell(useShallow((state) => ({ creating: state.creating, sessionId: state.sessionId, sessionError: state.sessionError })))
@@ -47,7 +46,7 @@ const useHomeWorkbenchState = () => {
     }),
   )
   const { row, session, conversationId } = view
-  return { local, error, projectOpen, ready, density, creating, sessionId, sessionError, view, row, session, conversationId }
+  return { local, error, ready, density, creating, sessionId, sessionError, view, row, session, conversationId }
 }
 
 const useHomeSessionCreation = ({
@@ -57,15 +56,14 @@ const useHomeSessionCreation = ({
   ready,
   creating,
   sessionId,
-  projectOpen,
-}: Pick<ReturnType<typeof useHomeWorkbenchState>, 'ready' | 'creating' | 'sessionId' | 'projectOpen'> & {
+}: Pick<ReturnType<typeof useHomeWorkbenchState>, 'ready' | 'creating' | 'sessionId'> & {
   scopeId: string | undefined
   generation: string | undefined
   projectId: string | undefined
 }): void => {
   useEffect((): void => {
-    if (scopeId && generation && projectId && ready && creating && !sessionId && !projectOpen) void newConversation(projectId)
-  }, [scopeId, generation, projectId, ready, creating, sessionId, projectOpen])
+    if (scopeId && generation && projectId && ready && creating && !sessionId) void newConversation(projectId)
+  }, [scopeId, generation, projectId, ready, creating, sessionId])
 }
 
 interface HomeResourceOptions {
@@ -116,7 +114,6 @@ export const useHomePageController = () => {
     ready: state.ready,
     creating: state.creating,
     sessionId: state.sessionId,
-    projectOpen: state.projectOpen,
   })
   const resource = useHomeResourceState({ scopeId: state.local?.scopeId, generation: state.local?.generation, row: state.row, conversationId: state.conversationId, newTask })
   return { ...state, scope, newTask, ...resource, detailsSession, setDetailsSession, changeResourceLayout, loadResourceSession }

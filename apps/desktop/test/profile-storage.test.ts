@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { createCredentials } from '../src/storage/credential-storage.ts'
 import { openDurableStore } from '../src/storage/durable-store.ts'
+import { createTestProject } from './fixtures/projects.ts'
 
 test('project drafts round-trip through owned blobs, including empty text and retired scope rejection', async (context): Promise<void> => {
   const { initializeProfile } = await import('../src/profile/directory.ts')
@@ -27,7 +28,7 @@ test('project drafts round-trip through owned blobs, including empty text and re
   const opened = await openProfileResources(createBuiltinPlugins(), directory, identity, crypto, 'linux', () => {})
   try {
     const { resources } = opened
-    const created = await resources.createProject({ ...resources.scope, expectedRevision: resources.revision(), name: '项目' })
+    const { snapshot: created } = await createTestProject(resources, directory, '项目')
     const input = { ...resources.scope, projectId: created.projects[0]!.id }
     assert.deepEqual(resources.loadDraft(input), { revision: created.revision, draftId: null, text: '' })
     const saved = await resources.saveDraft({ ...input, expectedRevision: created.revision, text: '项目草稿\n中文输入' })
@@ -72,7 +73,7 @@ test('local sequence checks require resync after a durable sequence advance', as
     const scope = opened.resources.scope
     const initial = opened.resources.checkSequence({ ...scope, after: opened.resources.snapshot().sequence })
     assert.equal(initial.resyncRequired, false)
-    const created = await opened.resources.createProject({ ...scope, expectedRevision: opened.resources.revision(), name: 'Sequence' })
+    const { snapshot: created } = await createTestProject(opened.resources, directory, 'Sequence')
     assert.ok(created.sequence > initial.sequence)
     const stale = opened.resources.checkSequence({ ...scope, after: initial.sequence })
     assert.equal(stale.resyncRequired, true)

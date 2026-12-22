@@ -14,6 +14,7 @@ import { createTaskController, type TaskController } from '../src/execution/cont
 import { initializeProfile, type LocalIdentity } from '../src/profile/directory.ts'
 import { appendInbox, prepareInboxSend } from '../src/sessions/inbox-execution.ts'
 import { createFakeIpcMain, createFakeWindow, loadMainIpcBundle } from './fixtures/authorization.ts'
+import { createTestProject } from './fixtures/projects.ts'
 
 const identity: LocalIdentity = { profileId: 'legacy-fake', deviceId: 'legacy-device' }
 const crypto = {
@@ -50,7 +51,7 @@ test('product startup and reconnect leave legacy fake tasks, turns and conversat
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-legacy-fake-'))
   try {
     const setup = await openProfile(directory, true)
-    const project = (await setup.resources.createProject({ ...setup.resources.scope, expectedRevision: 0, name: 'Legacy fake' })).projects[0]!
+    const { project } = await createTestProject(setup.resources, directory, 'Legacy fake')
     const { taskId } = await setup.controller.create(project.id, { mode: 'fake', prompt: 'Legacy queued turn' })
     await new Promise<void>((resolve) => setTimeout(resolve, 20))
     const completed = await setup.resources.updateTask(taskId, (saved) => ({
@@ -158,7 +159,7 @@ test('mixed legacy fake and active conversations cancel real approvals by conver
   try {
     const setup = await openProfile(directory, true)
     try {
-      const project = (await setup.resources.createProject({ ...setup.resources.scope, expectedRevision: 0, name: 'Mixed approvals' })).projects[0]!
+      const { project } = await createTestProject(setup.resources, directory, 'Mixed approvals')
       const { taskId } = await setup.controller.create(project.id, { mode: 'fake', prompt: 'Legacy fake source' })
       const fakeConversation = setup.resources.conversations.find(taskId)!
       const approval = (conversationId: string, sessionId: string) => ({

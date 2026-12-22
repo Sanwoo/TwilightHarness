@@ -5,6 +5,21 @@
  */
 import { escapedText, existingFileAccessLines, type FileAccessReenableContext, type ProjectPermissions, type TrustedConfirmationRequest } from './shared.ts'
 
+/** Confirmation for creating a project anchored to the selected folder. */
+export const projectFolderGrantConfirmation = (name: string, path: string): TrustedConfirmationRequest => ({
+  kind: 'directory-grant',
+  title: '创建项目并授权文件夹',
+  message: `允许创建项目「${escapedText(name)}」并授权访问所选文件夹吗？`,
+  detail: [
+    `项目：${escapedText(name)}`,
+    `文件夹：${escapedText(path)}`,
+    '确认后将创建项目并启用文件访问；代理工具可读取该目录，并按任务授权编辑或创建文件。',
+    '目录授权属于本机文件访问权限；Renderer 不能代替真人确认。',
+  ].join('\n'),
+  confirmLabel: '创建并授权',
+  cancelLabel: '取消',
+})
+
 /** Confirmation for granting or expanding access to a project directory. */
 export const directoryGrantConfirmation = (project: { id: string; name: string }, previous: ProjectPermissions, path: string, existing?: FileAccessReenableContext): TrustedConfirmationRequest => ({
   kind: 'directory-grant',

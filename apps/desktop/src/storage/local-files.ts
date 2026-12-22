@@ -1,10 +1,11 @@
 import { type BlobRef } from '@workspace/shared/common'
 import { containsPath } from './path-containment.ts'
-import { constants, lstatSync, mkdirSync, openSync, closeSync, fstatSync, readSync, writeSync, fsyncSync, linkSync, opendirSync, realpathSync, unlinkSync, type Stats } from 'node:fs'
+import { constants, existsSync, lstatSync, mkdirSync, openSync, closeSync, fstatSync, readSync, writeSync, fsyncSync, linkSync, opendirSync, realpathSync, unlinkSync, type Stats } from 'node:fs'
 import { basename, dirname, isAbsolute, join, parse, relative, sep } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import type { DirectoryGrant, ImportedFile } from './profile-storage-schema.ts'
+import { LocalOperationError } from './local-error.ts'
 
 export const importLimits = { file: 10_000_000, count: 100, total: 50_000_000 } as const
 const sensitive = /(^|[._ -])(secrets?|credentials?|passwords?|tokens?|api[-_]?keys?|private[-_]?keys?|id_rsa|id_ed25519|env)([._ -]|$)/i
@@ -33,6 +34,20 @@ export const resolveDirectoryGrant = (selected: string): DirectoryGrantTarget =>
     throw new Error('Select a project folder, not a disk or home directory')
   const stat = lstatSync(root, { bigint: true })
   return { root, device: String(stat.dev), inode: String(stat.ino) }
+}
+/** Derive a displayable local project name from the canonical project folder. */
+export const projectFolderName = (root: string): string => {
+  const name = basename(root)
+  if (
+    !name ||
+    name.length > 160 ||
+    [...name].some((char): boolean => {
+      const code = char.codePointAt(0)!
+      return code < 0x20 || code === 0x7f || code === 0x2f || code === 0x5c
+    })
+  )
+    throw new LocalOperationError('所选文件夹名称不受支持，请重命名文件夹后重试。')
+  return name
 }
 /** Mint a main-only grant from a native dialog result; no renderer path is accepted. */
 export const grantDirectory = (selected: string, expected?: DirectoryGrantTarget): DirectoryGrant => {
@@ -120,6 +135,18 @@ export const writeBlob = (directory: string, bytes: Buffer): BlobRef => {
     unlinkSync(temporary)
   }
   return { id, bytes: bytes.length, hash }
+}
+/** Remove one immutable artifact only after validating its identity and bounded path. */
+export const deleteBlob = (directory: string, id: string): boolean => {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw new Error('Invalid artifact id')
+  if (!existsSync(directory)) return false
+  if (lstatSync(directory).isSymbolicLink() || realpathSync(directory) !== directory) throw new Error('Invalid private artifact directory')
+  const path = join(directory, id)
+  if (dirname(path) !== directory || !existsSync(path)) return false
+  const info = lstatSync(path)
+  if (info.isSymbolicLink() || !info.isFile()) throw new Error('Artifact is not a regular file')
+  unlinkSync(path)
+  return true
 }
 /** Read only a completed main-issued artifact and verify its byte length and content hash. */
 export const readBlob = (directory: string, reference: BlobRef): Buffer => {

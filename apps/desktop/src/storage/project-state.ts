@@ -5,8 +5,8 @@ import { join } from 'node:path'
 import type { CapabilityResources, ConversationResources, ExecutionResources, ProfileScopeResources, ProjectResources, TaskApi, WorkspaceResources } from '../kernel/contracts/profile.ts'
 import { operationApprovals } from '../execution/approvals/operation-approvals.ts'
 import { type ReadonlyState } from './durable-store.ts'
-import { grantDirectory, importGrant, readBlob, writeBlob, type DirectoryGrantTarget } from './local-files.ts'
-import type { ProjectState, ProjectsState } from './profile-storage-schema.ts'
+import { grantDirectory, importGrant, projectFolderName, readBlob, resolveDirectoryGrant, writeBlob, type DirectoryGrantTarget } from './local-files.ts'
+import type { DirectoryGrant, ProjectState, ProjectsState } from './profile-storage-schema.ts'
 type ProjectStateOwner = Pick<ProfileScopeResources, 'scope' | 'projectSnapshot' | 'revision'> &
   Pick<ConversationResources, 'conversations'> &
   Pick<TaskApi, 'readTask'> &
@@ -31,12 +31,12 @@ export const changeProjectState = (state: ProjectsState, update: (state: Project
   return state
 }
 
-/** Create owned project metadata with no external permissions or imported authority. */
-export const newLocalProject = (name: string, id: string = randomUUID()): ProjectState => ({
+/** Create project metadata; folder-backed projects start with their root directory grant. */
+export const newLocalProject = (name: string, id: string = randomUUID(), grant?: DirectoryGrant): ProjectState => ({
   id,
   name,
-  permissions: { fileAccess: false, modelSend: false, browserAccess: false },
-  grants: [],
+  permissions: { fileAccess: !!grant, modelSend: false, browserAccess: false },
+  grants: grant ? [grant] : [],
   files: [],
   draft: null,
 })
@@ -47,11 +47,40 @@ const loadProjectDraft = (ctx: ProjectOperationsContext, input: LocalInput<'load
   return { revision: ctx.owner().revision(), draftId: row.draft?.id ?? null, text: row.draft ? readBlob(join(ctx.artifacts, row.id), row.draft).toString('utf8') : '' }
 }
 
-/** Create a locally owned project with a main-generated ID and all external permissions off. */
-const createLocalProject = (ctx: ProjectOperationsContext, input: LocalInput<'createLocalProject'>): Promise<LocalSnapshot> =>
-  ctx.change(input, (state: ProjectsState): void => {
-    state.projects.push(newLocalProject(input.name))
+/** Reuse a project already anchored to the same canonical folder. */
+export const existingProjectFolderResult = (snapshot: LocalSnapshot, root: string): LocalOutput<'openProjectFolder'> | undefined => {
+  const project = snapshot.projects.find((row): boolean => row.folder?.path === root)
+  if (!project) return undefined
+  return {
+    outcome: 'existing',
+    snapshot,
+    projectId: project.id,
+    ...(project.permissions.fileAccess ? {} : { notice: '该文件夹已关联现有项目，但该项目的文件访问已关闭；请在本机设置中重新启用。' }),
+  }
+}
+
+/** Open a folder as a project, reusing an existing project or atomically creating one with its root grant. */
+const openProjectFolder = async (
+  ctx: ProjectOperationsContext,
+  input: LocalInput<'openProjectFolder'>,
+  choose: () => Promise<string | undefined>,
+  expected?: DirectoryGrantTarget,
+): Promise<LocalOutput<'openProjectFolder'>> => {
+  ctx.guard(input)
+  const selected = await choose()
+  if (!selected) return { outcome: 'cancelled', snapshot: ctx.snapshot() }
+  const target = resolveDirectoryGrant(selected)
+  if (expected && (target.root !== expected.root || target.device !== expected.device || target.inode !== expected.inode)) throw new Error('Directory identity changed before authorization completed')
+  const existing = existingProjectFolderResult(ctx.snapshot(), target.root)
+  if (existing) return existing
+  const name = projectFolderName(target.root)
+  const grant = grantDirectory(target.root, target)
+  const id = randomUUID()
+  const snapshot = await ctx.change(input, (state: ProjectsState): void => {
+    state.projects.push(newLocalProject(name, id, grant))
   })
+  return { outcome: 'created', snapshot, projectId: id }
+}
 
 /** Grant only a native dialog selection and recheck scope/revision after the dialog returns. */
 const chooseProjectDirectory = async (
@@ -141,11 +170,15 @@ export const createProjectOperations = ({
   change: (input: LocalCommitInput, update: (state: ProjectsState) => void) => Promise<LocalSnapshot>
   snapshot: () => LocalSnapshot
   owner: () => ProjectStateOwner
-}): Pick<ProjectResources, 'createProject' | 'chooseDirectory' | 'importDirectory' | 'revokeDirectory' | 'permissions' | 'loadDraft' | 'saveDraft'> => {
+}): Pick<ProjectResources, 'artifactIds' | 'openProjectFolder' | 'chooseDirectory' | 'importDirectory' | 'revokeDirectory' | 'permissions' | 'loadDraft' | 'saveDraft'> => {
   const ctx: ProjectOperationsContext = { artifacts, guard, readProject, project, change, snapshot, owner }
   return {
     loadDraft: (input) => loadProjectDraft(ctx, input),
-    createProject: (input) => createLocalProject(ctx, input),
+    artifactIds: (projectId) => {
+      const row = ctx.readProject(projectId)
+      return [...(row.draft ? [row.draft.id] : []), ...row.files.map((file): string => file.blob.id)]
+    },
+    openProjectFolder: (input, choose, expected) => openProjectFolder(ctx, input, choose, expected),
     chooseDirectory: (input, choose, expected) => chooseProjectDirectory(ctx, input, choose, expected),
     importDirectory: (input) => importProjectDirectory(ctx, input),
     revokeDirectory: (input) => revokeProjectDirectory(ctx, input),
@@ -154,12 +187,14 @@ export const createProjectOperations = ({
   }
 }
 
-/** Project one validated local project without exposing native paths or blob references. */
+/** Project one validated local project; the folder path is display-only and never accepted as authority. */
 export const projectSnapshot = (row: ReadonlyState<ProjectState>): LocalProject => {
   const activeGrants = new Set(row.grants.filter((grant) => grant.active).map((grant) => grant.id))
+  const folder = row.grants.find((grant): boolean => grant.active && grant.kind === undefined)
   return {
     id: row.id,
     name: row.name,
+    folder: folder ? { grantId: folder.id, name: folder.name, path: folder.root } : null,
     permissions: row.permissions,
     draftId: row.draft?.id ?? null,
     grants: row.grants.map((grant): LocalProject['grants'][number] => ({ id: grant.id, name: grant.name, active: grant.active })),
