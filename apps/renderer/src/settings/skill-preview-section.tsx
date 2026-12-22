@@ -19,14 +19,15 @@ export const SkillPreviewSection = ({
   onRead: (name: string, file?: string) => void
 }): ReactElement | null =>
   loaded ? (
-    <div className="flex flex-col gap-3" aria-label="Skill 正文预览">
+    <div className="settings-fields" aria-label="Skill 正文预览">
       <SkillCard value={loaded} />
       {loaded.references.map((reference) => (
         <Button
           key={reference}
-          variant="outline"
+          type="button"
+          variant="ghost"
           size="sm"
-          className="h-auto max-w-full justify-start self-start py-2 text-left wrap-anywhere whitespace-normal"
+          className="settings-text-action h-auto max-w-full justify-start self-start py-2 text-left wrap-anywhere whitespace-normal"
           disabled={busy}
           onClick={(): void => {
             onRead(loaded.summary.name, reference)
@@ -43,7 +44,9 @@ export const SkillPreviewSection = ({
         }}
       >
         <Input aria-label="Skill 相对引用" value={file} onChange={(event): void => onFileChange(event.target.value)} placeholder="references/example.md" />
-        <Button disabled={busy || !file.trim()}>读取引用</Button>
+        <Button type="submit" disabled={busy || !file.trim()}>
+          读取引用
+        </Button>
       </form>
     </div>
   ) : null

@@ -12,7 +12,11 @@ export const ResourcePreview = ({ pluginId, id }: { pluginId: string; id: string
   return (
     <div>
       <Button
-        variant="outline"
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="settings-text-action"
+        disabled={!scope}
         onClick={() => {
           setError('')
           if (scope)
@@ -32,7 +36,11 @@ export const ResourcePreview = ({ pluginId, id }: { pluginId: string; id: string
           <PluginResource pluginId={pluginId} id={id} value={value} />
         </div>
       ) : null}
-      {error ? <p role="alert">{error}</p> : null}
+      {error ? (
+        <p role="alert" className="settings-status-line is-error">
+          {error}
+        </p>
+      ) : null}
     </div>
   )
 }

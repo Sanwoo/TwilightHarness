@@ -6,9 +6,10 @@
 import type { ReactElement } from 'react'
 import { PtcSettingsSchema, ptcMode, type PtcSettings } from '@workspace/shared/capabilities'
 import { Checkbox } from '@workspace/ui/components/checkbox'
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
+import { ChevronDown } from 'lucide-react'
 import { SettingsFormActions } from './settings-form-actions.tsx'
 import { ptcLimitFields, type PtcSettingsController } from './ptc-settings-state.ts'
 
@@ -24,7 +25,7 @@ export const PtcModeField = ({
   disabled: boolean
   setConfig: (update: PtcSettings | ((config: PtcSettings) => PtcSettings)) => void
 }): ReactElement => (
-  <Field>
+  <Field className="settings-field">
     <FieldLabel htmlFor="ptc-mode">程序语法</FieldLabel>
     <Select
       value={config.executionMode}
@@ -50,19 +51,18 @@ export const PtcModeField = ({
       {config.executionMode === 'per-call' ? '支持顶层 await 和 return；结果需显式 return。' : '支持顶层 await，最后表达式作为结果；不支持顶层 return。'} 使用 await import() 导入模块。
     </FieldDescription>
     {config.executionMode === 'vm-script' ? (
-      <Field orientation="horizontal">
+      <div className="settings-checkline">
         <Checkbox
           id="ptc-persistence"
+          aria-label="保留 Script 变量"
           checked={config.scriptPersistence}
           disabled={disabled}
           onCheckedChange={(checked): void => setConfig((current) => ({ ...current, scriptPersistence: checked === true }))}
         />
-        <FieldLabel htmlFor="ptc-persistence">保留 Script 变量</FieldLabel>
-      </Field>
+        <label htmlFor="ptc-persistence">保留 Script 变量</label>
+      </div>
     ) : null}
-    <p className="text-muted-foreground text-sm">
-      {ptcMode(config).retainsState ? '变量仅属于当前代理；取消、重启、恢复或权限变化后清空。' : '每次调用使用全新环境。'} 程序、工具调用和结果保留在会话中。
-    </p>
+    <p className="settings-status-line">{ptcMode(config).retainsState ? '变量仅属于当前代理；取消、重启、恢复或权限变化后清空。' : '每次调用使用全新环境。'} 程序、工具调用和结果保留在会话中。</p>
   </Field>
 )
 
@@ -83,29 +83,34 @@ export const PtcLimitsFields = ({
   setConfig: (update: PtcSettings | ((config: PtcSettings) => PtcSettings)) => void
 }): ReactElement => (
   <>
-    <details onToggle={(event): void => setLimitsOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer text-sm">执行限额</summary>
-      <FieldGroup className="mt-4 grid gap-x-4 gap-y-6 @min-[480px]/ptc-settings:grid-cols-2">
-        {ptcLimitFields.map(({ key, label }) => (
-          <Field key={key} data-invalid={errors.has(key)}>
-            <FieldLabel htmlFor={`ptc-${key}`}>{label}</FieldLabel>
-            <Input
-              id={`ptc-${key}`}
-              type="number"
-              min={PtcSettingsSchema.properties[key].minimum}
-              max={PtcSettingsSchema.properties[key].maximum}
-              step={1}
-              value={Number.isFinite(config[key]) ? config[key] : ''}
-              disabled={disabled}
-              aria-invalid={errors.has(key)}
-              aria-describedby={errors.has(key) ? `ptc-${key}-error` : undefined}
-              onChange={(event): void => setConfig((current) => ({ ...current, [key]: event.target.value === '' ? NaN : Number(event.target.value) }))}
-            />
-            {errors.has(key) ? <FieldError id={`ptc-${key}-error`}>{errors.get(key)}</FieldError> : null}
-          </Field>
-        ))}
-      </FieldGroup>
-      <p className="text-muted-foreground mt-2 text-xs">时限包含内层工具和审批等待。输出及消息受当前宿主管道上限约束；堆限额不包含原生分配和后代进程。进程清理由公共执行宿主管理。</p>
+    <details className="settings-details" onToggle={(event): void => setLimitsOpen(event.currentTarget.open)}>
+      <summary>
+        <span>高级选项</span>
+        <ChevronDown aria-hidden="true" className="settings-details-chevron" />
+      </summary>
+      <div className="settings-details-body">
+        <div className="settings-field-grid">
+          {ptcLimitFields.map(({ key, label }) => (
+            <Field key={key} className="settings-field" data-invalid={errors.has(key)}>
+              <FieldLabel htmlFor={`ptc-${key}`}>{label}</FieldLabel>
+              <Input
+                id={`ptc-${key}`}
+                type="number"
+                min={PtcSettingsSchema.properties[key].minimum}
+                max={PtcSettingsSchema.properties[key].maximum}
+                step={1}
+                value={Number.isFinite(config[key]) ? config[key] : ''}
+                disabled={disabled}
+                aria-invalid={errors.has(key)}
+                aria-describedby={errors.has(key) ? `ptc-${key}-error` : undefined}
+                onChange={(event): void => setConfig((current) => ({ ...current, [key]: event.target.value === '' ? NaN : Number(event.target.value) }))}
+              />
+              {errors.has(key) ? <FieldError id={`ptc-${key}-error`}>{errors.get(key)}</FieldError> : null}
+            </Field>
+          ))}
+        </div>
+        <p className="settings-status-line">时限包含内层工具和审批等待。输出及消息受当前宿主管道上限约束；堆限额不包含原生分配和后代进程。进程清理由公共执行宿主管理。</p>
+      </div>
     </details>
     {!limitsOpen && ptcLimitFields.some(({ key }) => errors.has(key)) ? <FieldError>执行限额存在错误，请展开后修正。</FieldError> : null}
   </>

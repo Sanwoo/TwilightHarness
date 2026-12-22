@@ -1,4 +1,5 @@
 import type { DesktopBridge } from '@workspace/shared/shell'
+import type { SpeechStatus } from '@workspace/shared/capabilities'
 import type { ResourceScope, WorkbenchSnapshot } from '@workspace/shared/resources'
 import { act } from 'react'
 import { page } from 'vitest/browser'
@@ -21,6 +22,21 @@ export const mountBrowserTest = (
     onWindowVisibility: () => (): void => {},
     onQuitPreparation: () => (): void => {},
     completeQuitPreparation: async () => {},
+    getSpeechStatus: async (): Promise<SpeechStatus> => ({
+      revision: 0,
+      config: { source: 'huggingface', offlineDirectory: '', language: 'auto' },
+      phase: 'unprepared',
+      worker: 'idle',
+      directory: '',
+      cacheDirectory: '',
+      platform: 'darwin',
+      stage: '',
+      completedBytes: 0,
+      totalBytes: 0,
+      error: null,
+      assets: [],
+    }),
+    onSpeechChanged: () => (): void => {},
     ...bridge,
   } satisfies Partial<DesktopBridge>
   if (bridge) Object.defineProperty(window, 'harness', { value: harness, configurable: true })

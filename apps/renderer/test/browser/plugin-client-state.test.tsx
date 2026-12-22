@@ -1,11 +1,12 @@
+import { act } from 'react'
 import { expect, test } from 'vitest'
+import { page } from 'vitest/browser'
 import type { LocalSnapshot } from '@workspace/shared/shell'
 import type { PluginCatalog, PluginRecord } from '@workspace/shared/capabilities'
 import { useLocalView } from '../../src/app/local-state.ts'
-import { PluginProvider, PluginSettings } from '../../src/plugins/plugin-runtime.tsx'
+import { PluginProvider } from '../../src/plugins/plugin-runtime.tsx'
 import { loadPluginClient } from '../../src/plugins/plugin-client-module.ts'
 import { PluginManagerPanel } from '../../src/plugins/plugin-manager.tsx'
-import { LocalResourcesSettings } from '../../src/settings/local-resources.tsx'
 import { clickButton, mountBrowserTest, settleBrowserTest } from './fixture.tsx'
 import '../../src/styles/globals.css'
 
@@ -72,13 +73,22 @@ test('plugin catalog and activation failures are visible, retryable, and leave u
     expect(catalogReads).toBe(2)
     expect(managerReads).toBe(2)
     expect(fixture.container.textContent).not.toContain('插件目录读取失败')
-    expect(fixture.container.querySelector('[aria-label="插件 retry"] [role="alert"]')?.textContent).toContain('客户端加载失败')
+    await act(async () => {
+      await page.getByRole('button', { name: /^stable/u }).click()
+    })
+    await settleBrowserTest()
     const editor = fixture.container.querySelector('textarea')
     expect(editor).not.toBeNull()
+    expect(settingReads).toEqual(['stable'])
+    await clickButton('插件')
+    await act(async () => {
+      await page.getByRole('button', { name: /^retry/u }).click()
+    })
+    await settleBrowserTest()
+    expect(fixture.container.querySelector('[aria-label="插件 retry"] [role="alert"]')?.textContent).toContain('客户端加载失败')
     failActivation = false
     await clickButton('重试插件 retry')
     expect(fixture.container.textContent).not.toContain('客户端加载失败')
-    expect(fixture.container.querySelector('textarea')).toBe(editor)
     expect(settingReads).toEqual(['stable'])
     await clickButton('查看资源 resource')
     expect(fixture.container.textContent).toContain('资源读取失败')
@@ -90,19 +100,20 @@ test('plugin catalog and activation failures are visible, retryable, and leave u
   }
 })
 
-test('local settings display one catalog error and scope changes cannot publish the previous catalog', async () => {
+test('plugin catalog errors appear once and scope changes cannot publish the previous catalog', async () => {
   const pending = Promise.withResolvers<PluginCatalog>()
   const fixture = mountBrowserTest({
     getPlugins: ({ generation }) => (generation === 'one' ? pending.promise : Promise.reject(new Error('Current catalog unavailable'))),
     onPluginsChanged: () => () => {},
+    getPluginManager: async () => ({ revision: 1, plugins: [], operations: [], active: [], protectedIds: [], restartRequired: [] }),
+    onPluginManagerChanged: () => () => {},
   })
   try {
     await settleBrowserTest(() => {
       useLocalView.setState({ snapshot: local })
       fixture.root.render(
         <PluginProvider>
-          <LocalResourcesSettings />
-          <PluginSettings pluginId="old" />
+          <PluginManagerPanel />
         </PluginProvider>,
       )
     })
@@ -110,7 +121,7 @@ test('local settings display one catalog error and scope changes cannot publish 
     await settleBrowserTest(() => pending.resolve([{ id: 'old', version: '1', settings: ['old'], resources: [], settingSchemas: [{ id: 'old', schema: {} }] }]))
     expect(fixture.container.querySelectorAll('[role="alert"]')).toHaveLength(1)
     expect(fixture.container.textContent).toContain('插件目录读取失败')
-    expect(fixture.container.querySelector('textarea')).toBeNull()
+    expect(fixture.container.textContent).not.toContain('old')
   } finally {
     await fixture.dispose()
   }

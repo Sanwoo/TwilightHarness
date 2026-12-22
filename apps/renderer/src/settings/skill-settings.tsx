@@ -14,11 +14,17 @@ export const SkillSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }):
   const { local, settings, loaded, readError, catalog, busy, error, draft, editing, file, path, scope, projectId, conflict } = controller
   const { refresh, submitRoot, toggleRoot, editRoot, cancelEdit, removeRoot, read, setProjectId, setPath, setScope, setFile, setLoadedFile } = controller
   return (
-    <section aria-label="Skills 设置" className="flex min-w-0 flex-col gap-4">
+    <section aria-label="Skills 设置" className="settings-section">
       <SkillSettingsHeader local={local} busy={busy} refresh={refresh} />
-      <SkillWorkspaceSelect local={local} projectId={projectId} busy={busy} onProjectChange={setProjectId} onLoadedFileClear={() => setLoadedFile(null)} />
-      <p className="text-muted-foreground text-xs">根目录仅授权 Skill 文本读取。工作区根优先于内置 Skills，用户根随后；同级按根顺序和文件名选择同名项。内容不授予执行或安装权限。</p>
-      {conflict ? <DraftConflict disabled={busy} reload={() => draft.reset()} rebase={() => draft.change({ revision: settings!.revision })} /> : null}
+      <div className="settings-fields">
+        <SkillWorkspaceSelect local={local} projectId={projectId} busy={busy} onProjectChange={setProjectId} onLoadedFileClear={() => setLoadedFile(null)} />
+        <p className="settings-status-line">根目录仅授权 Skill 文本读取。工作区根优先于内置 Skills，用户根随后；同级按根顺序和文件名选择同名项。内容不授予执行或安装权限。</p>
+      </div>
+      {conflict ? (
+        <div className="settings-notice">
+          <DraftConflict disabled={busy} reload={() => draft.reset()} rebase={() => draft.change({ revision: settings!.revision })} />
+        </div>
+      ) : null}
       <SkillRootForm
         settings={settings}
         busy={busy}
@@ -50,7 +56,7 @@ export const SkillSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }):
         }}
       />
       {error || readError ? (
-        <p role="alert" className="text-destructive text-sm">
+        <p role="alert" className="settings-status-line is-error">
           {error || readError}
         </p>
       ) : null}

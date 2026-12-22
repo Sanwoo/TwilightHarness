@@ -2,25 +2,21 @@
 
 import type { Preferences, RuntimeStatus, LocalSnapshot } from '@workspace/shared/shell'
 import type { ReactElement } from 'react'
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import { Button } from '@workspace/ui/components/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@workspace/ui/components/tabs'
 import { getDesktopBridge } from '../app/clients/settings.ts'
 import { refreshLocalView } from '../app/local-state.ts'
 import { ContentBoundary } from '../app/content-boundary.tsx'
-import { lazyContent } from '../app/lazy-content.tsx'
 import { PluginManagerPanel } from '../plugins/plugin-manager.tsx'
-import { RuntimeResourcesPanel } from '../workbench/resources/runtime-resources.tsx'
+import { ExecutionRuntimeSettings } from './execution-runtime-settings.tsx'
 import { LocalResourcesSettings } from './local-resources.tsx'
 import { McpSettingsPanel } from './mcp-settings.tsx'
 import { ModelSettings } from './model-settings.tsx'
 import { NativeSettings } from './native-settings.tsx'
-import { SandboxPanel } from './sandbox-settings.tsx'
 import { GeneralSettingsSections } from './settings-page-general.tsx'
 import { useSettingsNavigationScroll } from './settings-page-state.ts'
 import { WebSettingsPanel } from './web-settings.tsx'
-
-const SpeechSettings = lazyContent(async () => ({ default: (await import('./speech-settings.tsx')).SpeechSettings }), '语音设置')
 
 interface SettingsTabProps {
   categories: readonly { id: string; title: string }[]
@@ -64,13 +60,31 @@ const NativeSettingsTab = (): ReactElement => (
   </TabsContent>
 )
 
-/** Local resources, speech and advanced runtime settings tab. */
+/** Local projects, project details and speech input resources. */
 const ResourcesSettingsTab = (): ReactElement => (
-  <TabsContent value="resources" className="flex flex-col gap-6">
+  <TabsContent value="resources">
     <ContentBoundary>
       <LocalResourcesSettings />
-      <SpeechSettings />
-      <AdvancedRuntimeSettings />
+    </ContentBoundary>
+  </TabsContent>
+)
+
+/** Execution policy, PTC, runtime resources and sandbox health. */
+const ExecutionRuntimeSettingsTab = ({
+  local,
+  localError,
+  status,
+  error,
+  readError,
+  startProbe,
+}: Pick<SettingsTabProps, 'local' | 'localError' | 'status' | 'error' | 'readError' | 'startProbe'>): ReactElement => (
+  <TabsContent value="execution">
+    <ContentBoundary>
+      {local ? (
+        <ExecutionRuntimeSettings snapshot={local} busy={false} status={status} error={error} readError={readError} startProbe={startProbe} />
+      ) : (
+        <SettingsLoadingNotice localError={localError} />
+      )}
     </ContentBoundary>
   </TabsContent>
 )
@@ -102,45 +116,16 @@ const PluginsSettingsTab = (): ReactElement => (
   </TabsContent>
 )
 
-/** General preference and runtime tab. */
+/** General preference tab. */
 const GeneralSettingsTab = ({ props }: { props: SettingsTabProps }): ReactElement => (
-  <TabsContent value="general" className="flex flex-col gap-6">
+  <TabsContent value="general">
     <ContentBoundary>
-      <GeneralSettingsSections
-        preferences={props.preferences}
-        hydrated={props.hydrated}
-        saving={props.saving}
-        status={props.status}
-        preferenceError={props.preferenceError}
-        error={props.error}
-        readError={props.readError}
-        updatePreferences={props.updatePreferences}
-        startProbe={props.startProbe}
-      />
+      <div className="settings-column">
+        <GeneralSettingsSections preferences={props.preferences} hydrated={props.hydrated} saving={props.saving} preferenceError={props.preferenceError} updatePreferences={props.updatePreferences} />
+      </div>
     </ContentBoundary>
   </TabsContent>
 )
-
-/** Retain initialized panels while collapsed; leaving the tab discards this visit's state. */
-const AdvancedRuntimeSettings = (): ReactElement => {
-  const [opened, setOpened] = useState(false)
-  return (
-    <details
-      className="settings-section"
-      onToggle={(event): void => {
-        if (event.currentTarget.open) setOpened(true)
-      }}
-    >
-      <summary className="cursor-pointer font-medium">高级：运行环境与沙箱</summary>
-      {opened ? (
-        <div className="mt-4 grid gap-6">
-          <RuntimeResourcesPanel />
-          <SandboxPanel />
-        </div>
-      ) : null}
-    </details>
-  )
-}
 
 /** Tabs shell with category navigation and one content panel per category. */
 export const SettingsPageTabs = (props: SettingsTabProps): ReactElement => {
@@ -163,6 +148,7 @@ export const SettingsPageTabs = (props: SettingsTabProps): ReactElement => {
       </TabsList>
       <NativeSettingsTab />
       <ResourcesSettingsTab />
+      <ExecutionRuntimeSettingsTab local={props.local} localError={props.localError} status={props.status} error={props.error} readError={props.readError} startProbe={props.startProbe} />
       <ModelsSettingsTab local={props.local} localError={props.localError} />
       <WebSettingsTab local={props.local} localError={props.localError} />
       <McpSettingsTab local={props.local} localError={props.localError} />

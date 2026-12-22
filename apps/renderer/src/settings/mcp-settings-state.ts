@@ -225,16 +225,19 @@ const useMcpSettingsEditorActions = ({
       update({ busy: false })
     }
   }
-  const submit = async (): Promise<void> => {
-    if (!saved || conflict) return
+  const submit = async (): Promise<boolean> => {
+    if (!saved || conflict) return false
     try {
       const next = buildSubmittedServer({ config, args, bindings, saved, editing, secret, secretRef })
       if (await save([...saved.servers.filter((server) => server.serverName !== editing), next], secret ? { [secretRef]: secret } : {}, draft.value.revision)) {
         draft.reset(draft.value)
         selection.reset(selection.value)
+        return true
       }
+      return false
     } catch (error: unknown) {
       update({ error: ipcErrorMessage(error, '请检查 MCP 配置。') })
+      return false
     }
   }
   return { edit, save, submit }

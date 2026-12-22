@@ -1,40 +1,34 @@
 /**
  * Module: renderer/settings/local-resources-project
- * Responsibility: collapsible local project entry and composition of its authorized resource sections.
- * Boundary: mounts project resources lazily through the project draft controller.
+ * Responsibility: single-column project detail view composed from authorized project sections.
+ * Boundary: project draft state loads through the project controller; workspace mutations stay in the sections.
  */
-import { useState, type ReactElement } from 'react'
+import type { ReactElement } from 'react'
 import type { LocalProject, LocalSnapshot } from '@workspace/shared/shell'
+import { ChevronLeft } from 'lucide-react'
 import { useProjectDraftController } from './local-resources-project-state.ts'
-import { ProjectDraftControls, ProjectDraftField, ProjectFileList, ProjectGrantList, ProjectPermissionSection } from './local-resources-project-parts.tsx'
+import { ProjectDraftControls, ProjectDraftField, ProjectFileSection, ProjectGrantSection, ProjectPermissionSection } from './local-resources-project-parts.tsx'
 
-interface ProjectResourceProps {
-  project: LocalProject
-  snapshot: LocalSnapshot
-  busy: boolean
-}
-
-/** Collapsible project entry that mounts its editable resources only while open. */
-export const ProjectDisclosure = (props: ProjectResourceProps): ReactElement => {
-  const [open, setOpen] = useState(false)
-  return (
-    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>{props.project.name}</summary>
-      {open ? <ProjectResources {...props} /> : null}
-    </details>
-  )
-}
-
-/** Edit an owned project using opaque IDs and the last acknowledged revision. */
-const ProjectResources = ({ project, snapshot, busy }: ProjectResourceProps): ReactElement => {
+/** Detail view for one local project with permissions, grants, files and the editable draft. */
+export const ProjectDetail = ({ project, snapshot, busy, onBack }: { project: LocalProject; snapshot: LocalSnapshot; busy: boolean; onBack: () => void }): ReactElement => {
   const { reading, draft, conflict, context, saveDraft } = useProjectDraftController(project, snapshot)
   return (
-    <article className="flex min-w-0 flex-col gap-4 rounded-xl border p-4">
+    <section aria-label={`项目 ${project.name}`} className="settings-view">
+      <button type="button" className="settings-back" onClick={onBack}>
+        <ChevronLeft aria-hidden="true" />
+        <span>本地资源</span>
+      </button>
+      <header className="settings-view-head">
+        <h2 className="settings-page-title">{project.name}</h2>
+        <p className="settings-page-subtitle">{project.folder ? `${project.folder.path} · 已授权` : '尚未关联项目文件夹'}</p>
+      </header>
       <ProjectPermissionSection project={project} busy={busy} context={context} />
-      <ProjectGrantList project={project} busy={busy} context={context} />
-      <ProjectFileList files={project.files} />
-      <ProjectDraftField project={project} draft={draft} reading={reading} busy={busy} />
-      <ProjectDraftControls project={project} draft={draft} reading={reading} busy={busy} conflict={conflict} onSave={saveDraft} />
-    </article>
+      <ProjectGrantSection project={project} busy={busy} context={context} />
+      <ProjectFileSection files={project.files} />
+      <section aria-label="项目草稿" className="settings-section">
+        <ProjectDraftField project={project} draft={draft} reading={reading} busy={busy} />
+        <ProjectDraftControls project={project} draft={draft} reading={reading} busy={busy} conflict={conflict} onSave={saveDraft} />
+      </section>
+    </section>
   )
 }

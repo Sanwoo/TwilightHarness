@@ -285,13 +285,30 @@ test('question drafts survive session switches, support radio keys and clear onl
 test('provider form identifies required and integer fields and keeps a failed key until confirmed save', async () => {
   let accepted = false
   let saves = 0
+  let storedModels = local.models
   const fixture = mountBrowserTest({
-    saveModelProvider: async () => {
+    saveModelProvider: async (input) => {
       saves++
       if (!accepted) throw new Error('写入失败')
-      return local.models
+      const previous = storedModels.providers.find((provider) => provider.id === input.provider.id)
+      storedModels = {
+        selection: storedModels.selection,
+        providers: [
+          ...storedModels.providers.filter((provider) => provider.id !== input.provider.id),
+          {
+            ...input.provider,
+            hasKey: !!input.key || !!previous?.hasKey,
+            persistence: input.persistence,
+            catalog: { revision: 1, status: 'disabled', updatedAt: null, error: null, models: [] },
+          },
+        ],
+      }
+      return storedModels
     },
-    getLocalSnapshot: async () => local,
+    getModelCatalog: async (): Promise<never> => {
+      throw new Error('not used')
+    },
+    getLocalSnapshot: async () => ({ ...local, models: storedModels }),
     checkLocalSequence: async () => ({ scopeId: local.scopeId, generation: local.generation, version: 1, sequence: 0, resyncRequired: false }),
     loadUiPreferences: async () => ({ ...local, preferences: defaultPreferences() }),
   })
@@ -304,12 +321,24 @@ test('provider form identifies required and integer fields and keeps a failed ke
         </MemoryRouter>,
       )
     })
+    await expect.element(page.getByRole('heading', { name: '连接模型服务', exact: true })).toBeVisible()
     await act(async () => {
-      await page.getByRole('button', { name: '保存接口', exact: true }).click()
+      await page.getByRole('button', { name: /^自定义/u }).click()
     })
-    expect(fixture.container.querySelector('#provider-id')!.getAttribute('aria-invalid')).toBe('true')
-    expect(document.activeElement?.id).toBe('provider-id')
+    await settleBrowserTest()
+    await expect.element(page.getByRole('heading', { name: '自定义兼容接口', exact: true })).toBeVisible()
+
+    await act(async () => {
+      await page.getByRole('button', { name: '连接模型服务', exact: true }).click()
+    })
+    expect(fixture.container.querySelector('#provider-url')!.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement?.id).toBe('provider-url')
+    expect(fixture.container.querySelector('[role="alert"]')?.textContent).toContain('Base URL')
     expect(saves).toBe(0)
+
+    await act(async () => {
+      await page.getByText('高级选项', { exact: true }).click()
+    })
     for (const [label, value] of [
       ['Provider ID', 'example'],
       ['接口名称', '示例接口'],
@@ -321,21 +350,21 @@ test('provider form identifies required and integer fields and keeps a failed ke
       })
     }
     await act(async () => {
-      await page.getByRole('button', { name: /添加.*模型/ }).click()
+      await page.getByRole('button', { name: '添加模型', exact: true }).click()
     })
     await act(async () => {
-      await page.getByRole('textbox', { name: '模型 ID 1', exact: true }).fill('model')
+      await page.getByRole('textbox', { name: '模型 ID', exact: true }).fill('model')
     })
     const context = fixture.container.querySelector<HTMLInputElement>('#model-context-0')!
     await act(async () => {
-      await page.getByRole('spinbutton', { name: '上下文容量 1', exact: true }).fill('1.5')
+      await page.getByRole('spinbutton', { name: '上下文容量', exact: true }).fill('1.5')
     })
     await settleBrowserTest(() => fixture.container.querySelector('form')!.requestSubmit())
     expect(context.validity.stepMismatch).toBe(true)
     expect(context.getAttribute('aria-invalid')).toBe('true')
     expect(saves).toBe(0)
     await act(async () => {
-      await page.getByRole('spinbutton', { name: '上下文容量 1', exact: true }).fill('4096')
+      await page.getByRole('spinbutton', { name: '上下文容量', exact: true }).fill('4096')
     })
     await settleBrowserTest(() => fixture.container.querySelector('form')!.requestSubmit())
     expect([...fixture.container.querySelectorAll('input')].filter((input) => !input.validity.valid).map((input) => [input.id, input.validationMessage])).toEqual([])
@@ -344,6 +373,21 @@ test('provider form identifies required and integer fields and keeps a failed ke
     accepted = true
     await settleBrowserTest(() => fixture.container.querySelector('form')!.requestSubmit())
     expect(saves).toBe(2)
+    const saved = { ...local, models: storedModels }
+    await settleBrowserTest(() =>
+      fixture.root.render(
+        <MemoryRouter>
+          <ModelSettings snapshot={saved} busy={false} />
+        </MemoryRouter>,
+      ),
+    )
+    await expect.element(page.getByRole('heading', { name: '模型服务', exact: true })).toBeVisible()
+    expect(fixture.container.querySelector('#provider-key')).toBeNull()
+    await act(async () => {
+      await page.getByRole('button', { name: /^示例接口 /u }).click()
+    })
+    await settleBrowserTest()
+    await expect.element(page.getByRole('heading', { name: '示例接口', exact: true })).toBeVisible()
     expect(fixture.container.querySelector<HTMLInputElement>('#provider-key')!.value).toBe('')
   } finally {
     await fixture.dispose()
@@ -353,7 +397,17 @@ test('provider form identifies required and integer fields and keeps a failed ke
 test('project drafts load before editing and allow explicit empty saves without losing failed input', async () => {
   let saved = {
     ...local,
-    projects: [{ id: 'project', name: '项目', version: 1, permissions: { fileAccess: false, modelSend: false, browserAccess: false }, grants: [], files: [], draftId: 'original' }],
+    projects: [
+      {
+        id: 'project',
+        name: '项目',
+        folder: null,
+        permissions: { fileAccess: false, modelSend: false, browserAccess: false },
+        grants: [],
+        files: [],
+        draftId: 'original',
+      },
+    ],
   }
   const loaded = Promise.withResolvers<{ revision: number; draftId: string | null; text: string }>()
   let text = '磁盘草稿'
@@ -374,7 +428,10 @@ test('project drafts load before editing and allow explicit empty saves without 
       fixture.root.render(<LocalResourcesSettings />)
     })
     expect(fixture.container.querySelector('textarea')).toBeNull()
-    await settleBrowserTest(() => fixture.container.querySelector<HTMLDetailsElement>('details:has(> summary)')!.querySelector('summary')!.click())
+    await act(async () => {
+      await page.getByRole('button', { name: /^项目/u }).click()
+    })
+    await settleBrowserTest()
     await expect.poll(() => fixture.container.querySelector('textarea')?.disabled).toBe(true)
     await settleBrowserTest(() => loaded.resolve({ revision: 1, draftId: 'original', text }))
     expect(fixture.container.querySelector('textarea')!.value).toBe('磁盘草稿')

@@ -57,20 +57,18 @@ const PluginSlot = ({ renderer, value, fallback }: { renderer: SlotComponent; va
   return <PluginBoundary key={`${scopeId}/${generation}`} renderer={renderer} value={value} fallback={fallback} />
 }
 
-/** Render activation errors and declared settings slots for one or all plugins. */
-export const PluginSettings = ({ pluginId }: { pluginId?: string }): ReactElement => {
+/** Render activation errors and declared settings slots for one plugin, or one named setting slot. */
+export const PluginSettings = ({ pluginId, settingId }: { pluginId?: string; settingId?: string }): ReactElement => {
   const slots = useSyncExternalStore(subscribe, snapshot)
   const { activationErrors } = usePluginClientState()
+  const matches = ([key]: readonly [string, unknown]): boolean =>
+    settingId ? Boolean(pluginId) && key === `settings:${pluginId}:${settingId}` : key.startsWith(pluginId ? `settings:${pluginId}:` : 'settings:')
   return (
     <>
-      {(pluginId ? [pluginId] : Object.keys(activationErrors)).map((id) => (
-        <PluginActivationError key={id} pluginId={id} />
+      {settingId ? null : (pluginId ? [pluginId] : Object.keys(activationErrors)).map((id) => <PluginActivationError key={id} pluginId={id} />)}
+      {[...slots].filter(matches).map(([key, Render]) => (
+        <PluginSlot key={key} renderer={Render} value={null} />
       ))}
-      {[...slots]
-        .filter(([key]) => key.startsWith(pluginId ? `settings:${pluginId}:` : 'settings:'))
-        .map(([key, Render]) => (
-          <PluginSlot key={key} renderer={Render} value={null} />
-        ))}
     </>
   )
 }

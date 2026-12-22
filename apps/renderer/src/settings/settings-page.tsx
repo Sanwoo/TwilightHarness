@@ -12,7 +12,8 @@ import { useSettingsPageState } from './settings-page-state.ts'
 const categories = [
   { id: 'native', title: '应用权限' },
   { id: 'resources', title: '本地资源' },
-  { id: 'models', title: '模型接口' },
+  { id: 'execution', title: '执行与运行' },
+  { id: 'models', title: '模型' },
   { id: 'web', title: '网页检索' },
   { id: 'mcp', title: 'MCP 服务' },
   { id: 'plugins', title: '插件' },

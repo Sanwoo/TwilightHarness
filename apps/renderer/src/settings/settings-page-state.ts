@@ -16,11 +16,11 @@ interface SettingsPanelState {
 
 type PanelUpdate = (update: Partial<SettingsPanelState> | ((state: SettingsPanelState) => Partial<SettingsPanelState>)) => void
 
-/** Subscribe to runtime status while the general tab is active. */
+/** Subscribe to runtime status while the execution runtime tab is active. */
 const useRuntimeStatus = (tab: string, setPanel: PanelUpdate): void => {
   useEffect((): (() => void) | undefined => {
     const bridge = getDesktopBridge()
-    if (!bridge || tab !== 'general') return
+    if (!bridge || tab !== 'execution') return
     let active = true
     let pushed = false
     const unsubscribe = bridge.onStatus((value: SettingsPanelState['status']): void => {

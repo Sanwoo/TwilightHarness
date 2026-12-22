@@ -2,7 +2,7 @@
 
 import { createSessionDraft } from '../app/session-draft.ts'
 import { useEffect, useState } from 'react'
-import type { PluginAction, PluginInspection, PluginManagerView } from '@workspace/shared/capabilities'
+import type { PluginAction, PluginInspection, PluginManagerView, PluginRecord, PluginReceipt } from '@workspace/shared/capabilities'
 import type { LocalSnapshot } from '@workspace/shared/shell'
 import { usePluginClientState } from './plugin-client-state.ts'
 import { useLocalView } from '../app/local-state.ts'
@@ -110,6 +110,20 @@ export const usePluginManagerActions = (snapshot: LocalSnapshot | null, scopeId:
   }
   return { source, setSource, inspection, setInspection, busy, error, activeOperation, disabled, run, update, cancel, retry }
 }
+
+/** Whether a saved plugin differs from the running client or requires an application restart. */
+export const pluginRestartRequired = (view: PluginManagerView, record: PluginRecord, active: PluginManagerView['active'][number] | undefined): boolean =>
+  view.restartRequired.includes(record.manifest.id) || (!!active && (!record.enabled || active.version !== record.manifest.version))
+
+/** One-line saved/runtime status for plugin inventory rows and the detail heading. */
+export const pluginStatusLabel = (record: PluginRecord, active: PluginManagerView['active'][number] | undefined, restartRequired: boolean): string => {
+  if (!record.enabled) return '已停用'
+  if (restartRequired) return '需重启应用'
+  return active ? '运行中' : '已保存启用 · 未运行'
+}
+
+/** Whether a recorded plugin operation targets one installed plugin record. */
+export const pluginReceiptBelongsTo = (receipt: PluginReceipt, pluginId: string): boolean => receipt.request.pluginId === pluginId || receipt.inspection?.manifest.id === pluginId
 
 /** Compose snapshot, catalog and action state for the plugin manager panel. */
 export const usePluginManagerController = () => {

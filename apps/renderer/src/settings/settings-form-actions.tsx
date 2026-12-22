@@ -7,6 +7,21 @@ export interface SettingsFeedback {
   error: boolean
 }
 
+const SettingsFormMessages = ({ error, feedback }: { error: string; feedback: SettingsFeedback | null }): ReactElement => (
+  <>
+    {error ? (
+      <p role="alert" className="settings-status-line is-error">
+        {error}
+      </p>
+    ) : null}
+    {feedback ? (
+      <p role={feedback.error ? 'alert' : 'status'} className={feedback.error ? 'settings-status-line is-error' : 'settings-status-line'}>
+        {feedback.message}
+      </p>
+    ) : null}
+  </>
+)
+
 /** Shared save, draft-conflict and reload controls for built-in plugin settings forms. */
 export const SettingsFormActions = ({
   label,
@@ -34,26 +49,34 @@ export const SettingsFormActions = ({
   error: string
 }): ReactElement => (
   <>
-    <Button
-      disabled={!canSave || saving || loading || conflict}
-      onClick={(): void => {
-        save()
-      }}
-    >
-      {label}
-    </Button>
-    {conflict ? <DraftConflict disabled={saving || loading} reload={reload} rebase={rebase} /> : null}
-    <Button
-      variant="outline"
-      disabled={saving || loading}
-      onClick={(): void => {
-        setFeedback(null)
-        reload()
-      }}
-    >
-      {loading ? '正在读取…' : '重新读取设置'}
-    </Button>
-    {error ? <p role="alert">{error}</p> : null}
-    {feedback ? <p role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p> : null}
+    {conflict ? (
+      <div className="settings-notice">
+        <DraftConflict disabled={saving || loading} reload={reload} rebase={rebase} />
+      </div>
+    ) : null}
+    <div className="settings-form-actions">
+      <Button
+        type="button"
+        disabled={!canSave || saving || loading || conflict}
+        onClick={(): void => {
+          save()
+        }}
+      >
+        {label}
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        className="settings-quiet-action"
+        disabled={saving || loading}
+        onClick={(): void => {
+          setFeedback(null)
+          reload()
+        }}
+      >
+        {loading ? '正在读取…' : '重新读取设置'}
+      </Button>
+    </div>
+    <SettingsFormMessages error={error} feedback={feedback} />
   </>
 )

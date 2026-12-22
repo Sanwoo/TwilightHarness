@@ -4,83 +4,134 @@
  * Boundary: presentational sections driven by native settings state and mutation callbacks.
  */
 import type { ReactElement } from 'react'
-import type { NativeApps, NativeSelection, NativeStatus } from '@workspace/shared/capabilities'
-import { Badge } from '@workspace/ui/components/badge'
+import type { NativeSelection, NativeStatus } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
-import { Field, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
-import { Input } from '@workspace/ui/components/input'
+import { ChevronDown } from 'lucide-react'
 import { desktopClient, getDesktopBridge } from '../app/clients/settings.ts'
+import type { RunNativeOperation } from './native-discovery-section.tsx'
 
-type RunNativeOperation = (operation: () => Promise<void>) => void
 type SetNativeStatus = (status: NativeStatus) => void
 type SetNativeSelection = (selection: NativeSelection | null) => void
 
-const permissionRows = ['accessibility', 'screenRecording'] as const
+const permissionRows = [
+  { permission: 'accessibility', label: '辅助功能', purpose: '观察与控制本机应用' },
+  { permission: 'screenRecording', label: '屏幕录制', purpose: '截图与查看窗口' },
+] as const
 
-/** Native permissions heading, status line and manual refresh control. */
-export const NativeSettingsHeader = ({ busy, status, onRefresh }: { busy: boolean; status: NativeStatus | null; onRefresh: () => void }): ReactElement => (
-  <>
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-lg font-medium">原生应用权限</h2>
-      <Button variant="outline" disabled={busy || !getDesktopBridge()} onClick={onRefresh}>
-        刷新权限
-      </Button>
-    </div>
-    <p role="status" className="text-muted-foreground text-sm">
-      {status?.message ?? '正在读取原生资源…'}
-    </p>
-  </>
-)
-
-/** macOS accessibility and screen recording permission rows with request and settings actions. */
-export const NativePermissions = ({
+const NativePermissionRow = ({
+  permission,
+  label,
+  purpose,
   status,
   ready,
   busy,
   run,
   setStatus,
 }: {
+  permission: 'accessibility' | 'screenRecording'
+  label: string
+  purpose: string
   status: NativeStatus | null
   ready: boolean
   busy: boolean
   run: RunNativeOperation
   setStatus: SetNativeStatus
+}): ReactElement => {
+  const granted = status?.os[permission] === true
+  return (
+    <div className="settings-item-row">
+      <span className="settings-item-copy">
+        <span className="settings-row-name">{label}</span>
+        <span className="settings-item-desc">{!status ? '读取中' : `${granted ? '已授权' : '未授权'} · 用于${purpose}`}</span>
+      </span>
+      <NativePermissionActions permission={permission} granted={granted} hasStatus={!!status} ready={ready} busy={busy} run={run} setStatus={setStatus} />
+    </div>
+  )
+}
+
+const NativePermissionActions = ({
+  permission,
+  granted,
+  hasStatus,
+  ready,
+  busy,
+  run,
+  setStatus,
+}: {
+  permission: 'accessibility' | 'screenRecording'
+  granted: boolean
+  hasStatus: boolean
+  ready: boolean
+  busy: boolean
+  run: RunNativeOperation
+  setStatus: SetNativeStatus
 }): ReactElement => (
-  <div className="settings-permissions">
-    {permissionRows.map((permission) => (
-      <div key={permission} className="flex flex-col items-start gap-2">
-        <p className="text-sm">
-          {permission === 'accessibility' ? 'macOS 辅助功能' : 'macOS 屏幕录制'} <Badge variant="secondary">{!status ? '读取中' : status.os[permission] ? '已授予' : '未授予'}</Badge>
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!ready || busy || status?.os[permission]}
-            onClick={() =>
-              void run(async () => {
-                setStatus(await desktopClient.requestNativeOsPermission({ permission, action: 'request' }))
-              })
-            }
-          >
-            请求系统权限
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={!ready || busy}
-            onClick={() =>
-              void run(async () => {
-                setStatus(await desktopClient.requestNativeOsPermission({ permission, action: 'settings' }))
-              })
-            }
-          >
-            系统设置
-          </Button>
-        </div>
-      </div>
+  <span className="settings-row-actions">
+    {hasStatus && !granted ? (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="settings-text-action"
+        disabled={!ready || busy}
+        onClick={() =>
+          void run(async () => {
+            setStatus(await desktopClient.requestNativeOsPermission({ permission, action: 'request' }))
+          })
+        }
+      >
+        请求权限
+      </Button>
+    ) : null}
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="settings-text-action"
+      disabled={!ready || busy}
+      onClick={() =>
+        void run(async () => {
+          setStatus(await desktopClient.requestNativeOsPermission({ permission, action: 'settings' }))
+        })
+      }
+    >
+      系统设置
+    </Button>
+  </span>
+)
+
+/** macOS accessibility and screen recording permission rows with request and settings actions. */
+export const NativePermissionsSection = ({
+  status,
+  ready,
+  busy,
+  run,
+  setStatus,
+  onRefresh,
+}: {
+  status: NativeStatus | null
+  ready: boolean
+  busy: boolean
+  run: RunNativeOperation
+  setStatus: SetNativeStatus
+  onRefresh: () => void
+}): ReactElement => (
+  <section aria-label="系统权限" className="settings-section">
+    <div className="settings-section-head">
+      <h3 className="settings-section-title">系统权限</h3>
+      <Button type="button" variant="ghost" size="sm" className="settings-text-action" disabled={busy || !getDesktopBridge()} onClick={onRefresh}>
+        刷新
+      </Button>
+    </div>
+    {permissionRows.map(({ permission, label, purpose }) => (
+      <NativePermissionRow key={permission} permission={permission} label={label} purpose={purpose} status={status} ready={ready} busy={busy} run={run} setStatus={setStatus} />
     ))}
-  </div>
+    {status?.message ? (
+      <p role="status" className="settings-status-line">
+        {status.message}
+      </p>
+    ) : null}
+  </section>
 )
 
 /** Collapsible troubleshooting notes including the launch application reported by the OS. */
@@ -88,168 +139,22 @@ export const NativeTroubleshooting = ({ details }: { details: NativeStatus['os']
   const launch = details && typeof details === 'object' && !Array.isArray(details) ? details.launchApplication : undefined
   const launchApp = launch && typeof launch === 'object' && !Array.isArray(launch) ? launch : undefined
   return (
-    <details className="text-muted-foreground text-sm">
-      <summary className="cursor-pointer">权限排查</summary>
-      <p className="mt-2">系统可能将权限归于启动应用（例如 Terminal）。更改系统权限后刷新，再重新观察。</p>
-      {launchApp ? (
-        <p className="text-muted-foreground text-xs">
-          系统报告的启动应用：{typeof launchApp.name === 'string' ? launchApp.name : ''} · {typeof launchApp.path === 'string' ? launchApp.path : ''}
-        </p>
-      ) : null}
+    <details className="settings-details">
+      <summary>
+        <span>权限排查</span>
+        <ChevronDown aria-hidden="true" className="settings-details-chevron" />
+      </summary>
+      <div className="settings-details-body">
+        <p className="settings-status-line">系统可能将权限归于启动应用（例如 Terminal）。更改系统权限后刷新，再重新观察。</p>
+        {launchApp ? (
+          <p className="settings-status-line">
+            系统报告的启动应用：{typeof launchApp.name === 'string' ? launchApp.name : ''} · {typeof launchApp.path === 'string' ? launchApp.path : ''}
+          </p>
+        ) : null}
+      </div>
     </details>
   )
 }
-
-/** Application selector input for native discovery and identity inspection. */
-export const NativeSelectorField = ({ selectorId, selector, busy, setSelector }: { selectorId: string; selector: string; busy: boolean; setSelector: (selector: string) => void }): ReactElement => (
-  <FieldGroup>
-    <Field>
-      <FieldLabel htmlFor={selectorId}>应用名称、Bundle ID 或绝对路径</FieldLabel>
-      <Input id={selectorId} value={selector} disabled={busy} onChange={(event) => setSelector(event.target.value)} placeholder="例如 com.example.NativeSample" />
-    </Field>
-  </FieldGroup>
-)
-
-/** Actions to list running apps, search installed apps and inspect a selected application identity. */
-export const NativeDiscoveryButtons = ({
-  selector,
-  ready,
-  busy,
-  run,
-  setApps,
-  setSelection,
-}: {
-  selector: string
-  ready: boolean
-  busy: boolean
-  run: RunNativeOperation
-  setApps: (apps: NativeApps) => void
-  setSelection: SetNativeSelection
-}): ReactElement => (
-  <div className="flex flex-wrap gap-2">
-    <Button
-      variant="outline"
-      disabled={!ready || busy}
-      onClick={() =>
-        void run(async () => {
-          setApps(await desktopClient.discoverNativeApps({}))
-        })
-      }
-    >
-      运行中的应用
-    </Button>
-    <Button
-      variant="outline"
-      disabled={!ready || busy || !selector.trim()}
-      onClick={() =>
-        void run(async () => {
-          setApps(await desktopClient.discoverNativeApps({ query: selector.trim() }))
-        })
-      }
-    >
-      搜索已安装应用
-    </Button>
-    <Button
-      disabled={!ready || busy || !selector.trim()}
-      onClick={() =>
-        void run(async () => {
-          setSelection(await desktopClient.inspectNativeApp({ selector: selector.trim() }))
-        })
-      }
-    >
-      核对应用身份
-    </Button>
-  </div>
-)
-
-/** Discovered native applications that can populate the selector. */
-export const NativeDiscoveredApps = ({ apps, busy, setSelector }: { apps: NativeApps; busy: boolean; setSelector: (selector: string) => void }): ReactElement | null =>
-  apps.length ? (
-    <ul className="flex max-h-52 flex-col gap-1 overflow-auto">
-      {apps.map((app) => (
-        <li key={`${app.id}/${app.pid ?? app.path}`}>
-          <Button variant="ghost" disabled={busy} onClick={() => setSelector(app.path ?? String(app.pid ?? app.id))}>
-            {app.displayName} · {app.isRunning ? '运行中' : '已安装'}
-          </Button>
-        </li>
-      ))}
-    </ul>
-  ) : null
-
-/** Selector, discovery controls and discovered application list for native app inspection. */
-export const NativeApplicationDiscovery = ({
-  selectorId,
-  selector,
-  apps,
-  ready,
-  busy,
-  run,
-  setSelector,
-  setApps,
-  setSelection,
-}: {
-  selectorId: string
-  selector: string
-  apps: NativeApps
-  ready: boolean
-  busy: boolean
-  run: RunNativeOperation
-  setSelector: (selector: string) => void
-  setApps: (apps: NativeApps) => void
-  setSelection: SetNativeSelection
-}): ReactElement => (
-  <>
-    <NativeSelectorField selectorId={selectorId} selector={selector} busy={busy} setSelector={setSelector} />
-    <NativeDiscoveryButtons selector={selector} ready={ready} busy={busy} run={run} setApps={setApps} setSelection={setSelection} />
-    <NativeDiscoveredApps apps={apps} busy={busy} setSelector={setSelector} />
-  </>
-)
-
-/** Inspected application identity consent card with always-allow and deny actions. */
-export const NativeSelectionConsent = ({
-  selection,
-  busy,
-  run,
-  setStatus,
-  setSelection,
-}: {
-  selection: NativeSelection
-  busy: boolean
-  run: RunNativeOperation
-  setStatus: SetNativeStatus
-  setSelection: SetNativeSelection
-}): ReactElement => (
-  <div className="flex flex-col gap-3 rounded-md border p-4">
-    <p className="font-medium">{selection.identity.name}</p>
-    <p className="text-muted-foreground text-sm break-all">{selection.bundleId ?? selection.identity.executablePath ?? selection.identity.id}</p>
-    <p className="text-sm">允许在本机此 Profile 中启动、观察、截图和控制应用。相同 Bundle ID 的全部副本共享许可；无 Bundle ID 时按可执行路径。此身份不认证发布者。</p>
-    <div className="flex flex-wrap gap-2">
-      <Button
-        disabled={busy}
-        onClick={() =>
-          void run(async () => {
-            setStatus(await desktopClient.requestNativeConsent({ selectionId: selection.selectionId, decision: 'always' }))
-            setSelection(null)
-          })
-        }
-      >
-        始终允许此应用
-      </Button>
-      <Button
-        variant="outline"
-        disabled={busy}
-        onClick={() =>
-          void run(async () => {
-            setStatus(await desktopClient.requestNativeConsent({ selectionId: selection.selectionId, decision: 'deny' }))
-            setSelection(null)
-          })
-        }
-      >
-        拒绝此应用
-      </Button>
-    </div>
-  </div>
-)
 
 /** Persisted per-application consents with a revocation action for all copies. */
 export const NativeApplicationList = ({
@@ -263,28 +168,97 @@ export const NativeApplicationList = ({
   run: RunNativeOperation
   setStatus: SetNativeStatus
 }): ReactElement => (
-  <ul className="flex flex-col gap-3">
-    {applications.map((app) => (
-      <li key={app.identity.id} className="flex flex-wrap items-start justify-between gap-3 rounded-xl border p-4">
-        <div className="min-w-0">
-          <p className="text-sm font-medium">
-            {app.identity.name} <Badge variant="secondary">{app.always ? '持久允许' : Object.values(app.sessions).includes('allow') ? 'Session 许可' : '已拒绝 / 撤销'}</Badge>
-          </p>
-          <p className="text-muted-foreground mt-1 text-xs break-all">{app.identity.executablePath ?? app.identity.id}</p>
+  <section aria-label="已授权应用" className="settings-section">
+    <h3 className="settings-section-title">已授权应用</h3>
+    {applications.length ? (
+      applications.map((app) => (
+        <div key={app.identity.id} className="settings-item-row">
+          <span className="settings-item-copy">
+            <span className="settings-row-name">{app.identity.name}</span>
+            <span className="settings-row-meta break-all">
+              {app.identity.executablePath ?? app.identity.id} · {app.always ? '始终允许' : Object.values(app.sessions).includes('allow') ? '会话许可' : '已拒绝 / 撤销'}
+            </span>
+          </span>
+          <span className="settings-row-actions">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="settings-text-action is-danger"
+              title="撤销全部副本"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  setStatus(await desktopClient.revokeNativeConsent({ id: app.identity.id }))
+                })
+              }
+            >
+              撤销
+            </Button>
+          </span>
         </div>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={busy}
-          onClick={() =>
-            void run(async () => {
-              setStatus(await desktopClient.revokeNativeConsent({ id: app.identity.id }))
-            })
-          }
-        >
-          撤销全部副本
-        </Button>
-      </li>
-    ))}
-  </ul>
+      ))
+    ) : (
+      <p className="settings-status-line">尚无已授权应用。</p>
+    )}
+  </section>
+)
+
+/** Detail identity and consent actions for one inspected native application. */
+export const NativeSelectionDetail = ({
+  selection,
+  busy,
+  run,
+  setStatus,
+  setSelection,
+}: {
+  selection: NativeSelection
+  busy: boolean
+  run: RunNativeOperation
+  setStatus: SetNativeStatus
+  setSelection: SetNativeSelection
+}): ReactElement => (
+  <section aria-label="应用授权" className="settings-section">
+    <div className="settings-kv-list">
+      <div className="settings-kv-row">
+        <span className="settings-kv-key">Bundle ID</span>
+        <span className="settings-kv-value">{selection.bundleId ?? '无'}</span>
+      </div>
+      <div className="settings-kv-row">
+        <span className="settings-kv-key">可执行路径</span>
+        <span className="settings-kv-value is-muted break-all">{selection.identity.executablePath ?? selection.identity.id}</span>
+      </div>
+    </div>
+    <p className="settings-status-line" style={{ marginTop: 14 }}>
+      允许在本机此 Profile 中启动、观察、截图和控制应用。相同 Bundle ID 的全部副本共享许可；无 Bundle ID 时按可执行路径。此身份不认证发布者。
+    </p>
+    <div className="settings-form-actions">
+      <Button
+        type="button"
+        disabled={busy}
+        onClick={() =>
+          void run(async () => {
+            setStatus(await desktopClient.requestNativeConsent({ selectionId: selection.selectionId, decision: 'always' }))
+            setSelection(null)
+          })
+        }
+      >
+        始终允许此应用
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        className="settings-quiet-action"
+        disabled={busy}
+        onClick={() =>
+          void run(async () => {
+            setStatus(await desktopClient.requestNativeConsent({ selectionId: selection.selectionId, decision: 'deny' }))
+            setSelection(null)
+          })
+        }
+      >
+        拒绝
+      </Button>
+    </div>
+  </section>
 )

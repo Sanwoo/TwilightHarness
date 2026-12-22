@@ -32,6 +32,25 @@ export interface SpeechSettingsController {
 
 const speechDrafts = createSessionDraft<{ revision: number; config: SpeechConfig }>()
 
+const phaseLabels: Record<SpeechStatus['phase'], string> = {
+  unprepared: '尚未准备',
+  checking: '正在校验模型',
+  downloading: '正在下载模型',
+  standby: '已就绪',
+  failed: '准备失败',
+  cancelled: '准备已取消',
+  unsupported: '当前系统不可用',
+}
+
+/** Short status line shared by the local resources entry and the speech detail header. */
+export const speechStatusSummary = (status: SpeechStatus | null): string => {
+  if (!status) return '正在读取语音资源…'
+  const phase = phaseLabels[status.phase]
+  if (status.phase === 'unprepared') return `${phase} · 首次下载约 230 MiB`
+  const worker = status.worker === 'loading' ? '模型加载中' : status.worker === 'ready' ? '模型已唤醒' : null
+  return worker ? `${phase} · ${worker}` : phase
+}
+
 /** Synchronize speech resource drafts with the shared status store and configure/prepare operations. */
 export const useSpeechSettingsController = (): SpeechSettingsController => {
   useSpeechStatus()

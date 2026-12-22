@@ -1,65 +1,57 @@
 /** Local settings panel for editing MCP server configuration, connections and resources. */
 
+import type { McpServer } from '@workspace/shared/capabilities'
 import type { LocalScopeInput } from '@workspace/shared/shell'
-import { Alert, AlertDescription } from '@workspace/ui/components/alert'
-import { Button } from '@workspace/ui/components/button'
-import type { ReactElement } from 'react'
-import { DraftConflict } from '../app/draft-conflict.tsx'
-import { McpResourcePanel } from './mcp-resource-panel.tsx'
-import { McpServerList } from './mcp-server-list.tsx'
-import { McpSettingsForm } from './mcp-settings-form.tsx'
+import { useState, type ReactElement } from 'react'
+import { McpChooseView } from './mcp-settings-choose.tsx'
+import { McpDetailView } from './mcp-settings-detail.tsx'
+import { McpHomeView } from './mcp-settings-home.tsx'
 import { useMcpSettingsController } from './mcp-settings-state.ts'
+
+type McpView = 'home' | 'choose' | 'detail'
 
 /** Configuration is edited locally; only confirmed main-process state drives connection diagnostics. */
 export const McpSettingsPanel = ({ scopeId, generation }: LocalScopeInput): ReactElement => {
   const controller = useMcpSettingsController({ scopeId, generation })
-  const { busy, error, notice, readError, saved, draft, editing, conflict, config, args, bindings, secretRef, secret, memory, uri } = controller
-  const { setConfig, setArgs, setBindings, setSecretRef, setSecret, setMemory, setUri, submit, edit, toggle, reconnect, remove, revoke } = controller
-  const { resource, resourceError, reading, read, cancelActive, readKey } = controller
+  const { error, notice, readError, saved, config, setConfig, setBindings, edit } = controller
+  const [view, setView] = useState<McpView>('home')
+  const goHome = (): void => {
+    edit()
+    setView('home')
+  }
+  const discardDraft = (): void => {
+    controller.draft.reset()
+    goHome()
+  }
+  if (view === 'choose') {
+    const chooseTransport = (transport: McpServer['transport']): void => {
+      setConfig(
+        transport === 'stdio'
+          ? { serverName: config.serverName, enabled: config.enabled, transport: 'stdio', command: '', args: [], env: {} }
+          : { serverName: config.serverName, enabled: config.enabled, transport: 'streamable-http', url: '', headers: {} },
+      )
+      setBindings('{}')
+      setView('detail')
+    }
+    return <McpChooseView onBack={goHome} onChoose={chooseTransport} />
+  }
+  if (view === 'detail') return <McpDetailView controller={controller} onBack={goHome} onCancel={discardDraft} onRemoved={goHome} onSubmitted={(): void => setView('home')} />
   return (
-    <section aria-label="MCP 服务设置" className="settings-section">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-medium">MCP 服务</h2>
-        <Button variant="outline" onClick={() => edit()}>
-          新增服务
-        </Button>
-      </div>
-      <p className="text-muted-foreground text-sm">仅连接你信任的服务。stdio 进程以本机应用权限运行；外部调用沿用会话的操作审批。</p>
-      <McpServerList servers={saved?.servers ?? []} connections={saved?.connections ?? []} busy={busy} onEdit={(server) => edit(server)} onToggle={toggle} onReconnect={reconnect} onRemove={remove} />
-      {conflict ? <DraftConflict disabled={busy} reload={() => draft.reset()} rebase={() => draft.change({ revision: saved!.revision })} /> : null}
-      <McpSettingsForm
-        state={{ editing, busy, conflict, saved, config, args, bindings, secretRef, secret, memory }}
-        actions={{ setConfig, setArgs, setBindings, setSecretRef, setSecret, setMemory, onSubmit: () => void submit(), onRevoke: revoke }}
-      />
-      {editing ? (
-        <McpResourcePanel
-          editing={editing}
-          reading={reading}
-          uri={uri}
-          {...(resource.key === readKey && resource.value ? { result: resource.value } : {})}
-          {...(resourceError.key === readKey && resourceError.message ? { error: resourceError.message } : {})}
-          onUriChange={setUri}
-          onRead={(method) => {
-            void read(method)
-          }}
-          onCancel={cancelActive}
-        />
-      ) : null}
-      {notice ? (
-        <p role="status" className="text-sm">
-          {notice}
-        </p>
-      ) : null}
-      {readError ? (
-        <Alert variant="destructive">
-          <AlertDescription>{readError}</AlertDescription>
-        </Alert>
-      ) : null}
-      {error ? (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      ) : null}
-    </section>
+    <McpHomeView
+      servers={saved?.servers ?? []}
+      connections={saved?.connections ?? []}
+      readError={readError}
+      notice={notice}
+      error={error}
+      onAdd={(): void => {
+        controller.draft.reset()
+        edit()
+        setView('choose')
+      }}
+      onOpen={(server): void => {
+        edit(server)
+        setView('detail')
+      }}
+    />
   )
 }

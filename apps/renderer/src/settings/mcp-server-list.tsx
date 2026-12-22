@@ -1,91 +1,79 @@
 import type { McpServer, McpSettings } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import type { ReactElement } from 'react'
+import { mcpServerStatus } from './mcp-connection-status.ts'
 
-const mcpConnectionPhases = { disabled: '已停用', connecting: '连接中', connected: '已连接', reconnecting: '等待重连', failed: '连接失败', closing: '关闭中' }
+type McpConnection = McpSettings['connections'][number]
 
-interface McpServerEntryProps {
-  server: McpServer
-  state: McpSettings['connections'][number] | undefined
-  busy: boolean
-  onEdit: (server?: McpServer) => void
-  onToggle: (server: McpServer) => void
-  onReconnect: (server: McpServer) => void
-  onRemove: (server: McpServer) => void
+/** Presentational server inventory; a row opens the single-column server detail view. */
+export const McpServerList = ({ servers, connections, onOpen }: { servers: McpServer[]; connections: McpSettings['connections']; onOpen: (server: McpServer) => void }): ReactElement => {
+  if (!servers.length) return <p className="settings-status-line">尚未配置服务，默认不建立连接。</p>
+  return (
+    <div className="settings-list">
+      {servers.map((server) => {
+        const state = connections.find((connection) => connection.serverName === server.serverName)
+        const metaClass = state?.phase === 'failed' ? 'settings-row-meta is-error' : state?.phase === 'reconnecting' ? 'settings-row-meta is-warning' : 'settings-row-meta'
+        return (
+          <button key={server.serverName} type="button" className="settings-list-row" onClick={() => onOpen(server)}>
+            <span className="settings-row-copy">
+              <span className="settings-row-name">{server.serverName}</span>
+              <span className={metaClass}>{mcpServerStatus(server, state)}</span>
+            </span>
+            <ChevronRight aria-hidden="true" className="settings-row-chevron" />
+          </button>
+        )
+      })}
+    </div>
+  )
 }
 
-const McpServerEntry = ({ server, state, busy, onEdit, onToggle, onReconnect, onRemove }: McpServerEntryProps): ReactElement => (
-  <div className="rounded-md border p-3">
-    <div className="flex flex-wrap items-center gap-3">
-      <Button variant="ghost" onClick={() => onEdit(server)}>
-        {server.serverName}
-      </Button>
-      <span role="status" className="text-sm">
-        {state ? mcpConnectionPhases[state.phase] : '已停用'} · {state?.tools.length ?? 0} 个工具{state?.attempt ? ` · 重连 ${state.attempt}/10` : ''}
-      </span>
-      <Button variant="outline" disabled={busy} onClick={() => onToggle(server)}>
-        {server.enabled ? '停用' : '启用'}
-      </Button>
-      <Button variant="outline" disabled={busy || !server.enabled} onClick={() => onReconnect(server)}>
+/** Confirmed connection diagnostics, discovery disclosure and reconnect action for one saved server. */
+export const McpConnectionSection = ({
+  server,
+  state,
+  busy,
+  onReconnect,
+}: {
+  server: McpServer
+  state: McpConnection | undefined
+  busy: boolean
+  onReconnect: (server: McpServer) => void
+}): ReactElement => (
+  <section aria-label="状态与工具" className="settings-section">
+    <div className="settings-section-head">
+      <h3 className="settings-section-title">状态与工具</h3>
+      <Button type="button" variant="ghost" size="sm" className="settings-text-action" disabled={busy || !server.enabled} onClick={() => onReconnect(server)}>
         重连
       </Button>
-      <Button variant="ghost" disabled={busy} onClick={() => onRemove(server)}>
-        移除
-      </Button>
+    </div>
+    <div className="settings-kv-list">
+      <div className="settings-kv-row">
+        <span className="settings-kv-key">连接状态</span>
+        <span className="settings-kv-value">{mcpServerStatus(server, state)}</span>
+      </div>
     </div>
     {state?.diagnostic ? (
-      <p role="status" className="text-destructive mt-2 text-sm">
+      <p role="status" className="settings-status-line is-error">
         {state.diagnostic}
       </p>
     ) : null}
     {state?.tools.length ? (
-      <details className="mt-2 text-sm">
-        <summary>已发现工具</summary>
-        <ul className="mt-2 flex flex-col gap-1">
-          {state.tools.map((tool) => (
-            <li key={tool.name}>
-              <code>{tool.name}</code> · {tool.wireName}
-            </li>
-          ))}
-        </ul>
+      <details className="settings-details">
+        <summary>
+          <span>已发现工具</span>
+          <ChevronDown aria-hidden="true" className="settings-details-chevron" />
+        </summary>
+        <div className="settings-details-body">
+          <ul className="settings-status-line flex flex-col gap-1" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+            {state.tools.map((tool) => (
+              <li key={tool.name}>
+                <code>{tool.name}</code> · {tool.wireName}
+              </li>
+            ))}
+          </ul>
+        </div>
       </details>
     ) : null}
-  </div>
+  </section>
 )
-
-/** Presentational server inventory; mutations stay in the settings container and re-read confirmed state. */
-export const McpServerList = ({
-  servers,
-  connections,
-  busy,
-  onEdit,
-  onToggle,
-  onReconnect,
-  onRemove,
-}: {
-  servers: McpServer[]
-  connections: McpSettings['connections']
-  busy: boolean
-  onEdit: (server?: McpServer) => void
-  onToggle: (server: McpServer) => void
-  onReconnect: (server: McpServer) => void
-  onRemove: (server: McpServer) => void
-}): ReactElement =>
-  servers.length ? (
-    <>
-      {servers.map((server) => (
-        <McpServerEntry
-          key={server.serverName}
-          server={server}
-          state={connections.find((connection) => connection.serverName === server.serverName)}
-          busy={busy}
-          onEdit={onEdit}
-          onToggle={onToggle}
-          onReconnect={onReconnect}
-          onRemove={onRemove}
-        />
-      ))}
-    </>
-  ) : (
-    <p className="text-muted-foreground text-sm">尚未配置服务，默认不建立连接。</p>
-  )

@@ -5,7 +5,7 @@ import type { LocalSnapshot } from '@workspace/shared/shell'
 import type { SkillRoot, SkillSettings } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
 import { Checkbox } from '@workspace/ui/components/checkbox'
-import { Field, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
+import { Field, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
 
@@ -25,10 +25,13 @@ interface SkillRootFormProps {
 
 /** Header plus explicit refresh action for the Skills panel. */
 export const SkillSettingsHeader = ({ local, busy, refresh }: { local: LocalSnapshot | null; busy: boolean; refresh: () => Promise<void> }): ReactElement => (
-  <div className="flex flex-wrap items-center justify-between gap-3">
-    <h3 className="font-medium">Skills</h3>
+  <div className="settings-section-head">
+    <h3 className="settings-section-title">Skills</h3>
     <Button
-      variant="outline"
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="settings-text-action"
       disabled={!local || busy}
       onClick={(): void => {
         void refresh()
@@ -53,7 +56,7 @@ export const SkillWorkspaceSelect = ({
   onProjectChange: (projectId: string) => void
   onLoadedFileClear: () => void
 }): ReactElement => (
-  <Field>
+  <Field className="settings-field">
     <FieldLabel htmlFor="skills-workspace">查看工作区</FieldLabel>
     <Select
       value={projectId || 'user'}
@@ -88,36 +91,38 @@ export const SkillRootForm = ({ settings, busy, conflict, editing, path, scope, 
       onSubmit()
     }}
   >
-    <FieldGroup className="settings-inline-form">
-      <Field>
-        <FieldLabel htmlFor="skill-root-path">Skill 根绝对路径</FieldLabel>
-        <Input id="skill-root-path" value={path} required maxLength={4096} disabled={busy || !settings} onChange={(event): void => onPathChange(event.target.value)} placeholder="/path/to/skills" />
-      </Field>
-      <Field className="w-auto">
-        <FieldLabel htmlFor="skill-root-scope" className="sr-only">
-          Skill 根级别
-        </FieldLabel>
-        <Select value={scope} disabled={busy} onValueChange={(value): void => onScopeChange(value as 'user' | 'workspace')}>
-          <SelectTrigger id="skill-root-scope" aria-label="Skill 根级别">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectGroup>
-              <SelectItem value="user">用户级</SelectItem>
-              <SelectItem value="workspace">当前工作区</SelectItem>
-            </SelectGroup>
-          </SelectContent>
-        </Select>
-      </Field>
-      <Button disabled={!settings || busy || conflict || !path.trim() || (scope === 'workspace' && !projectId) || (!editing && !!settings && settings.roots.length >= 32)}>
-        {editing ? '保存根路径' : '添加 Skill 根'}
-      </Button>
-      {editing ? (
-        <Button type="button" variant="ghost" disabled={busy} onClick={onCancelEdit}>
-          取消编辑
+    <div className="settings-fields">
+      <div className="settings-field-grid">
+        <Field className="settings-field">
+          <FieldLabel htmlFor="skill-root-path">Skill 根绝对路径</FieldLabel>
+          <Input id="skill-root-path" value={path} required maxLength={4096} disabled={busy || !settings} onChange={(event): void => onPathChange(event.target.value)} placeholder="/path/to/skills" />
+        </Field>
+        <Field className="settings-field">
+          <FieldLabel htmlFor="skill-root-scope">Skill 根级别</FieldLabel>
+          <Select value={scope} disabled={busy} onValueChange={(value): void => onScopeChange(value as 'user' | 'workspace')}>
+            <SelectTrigger id="skill-root-scope" aria-label="Skill 根级别">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value="user">用户级</SelectItem>
+                <SelectItem value="workspace">当前工作区</SelectItem>
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </Field>
+      </div>
+      <div className="settings-form-actions" style={{ marginTop: 0 }}>
+        <Button disabled={!settings || busy || conflict || !path.trim() || (scope === 'workspace' && !projectId) || (!editing && !!settings && settings.roots.length >= 32)}>
+          {editing ? '保存根路径' : '添加 Skill 根'}
         </Button>
-      ) : null}
-    </FieldGroup>
+        {editing ? (
+          <Button type="button" variant="ghost" className="settings-quiet-action" disabled={busy} onClick={onCancelEdit}>
+            取消编辑
+          </Button>
+        ) : null}
+      </div>
+    </div>
   </form>
 )
 
@@ -137,20 +142,20 @@ const SkillRootItem = ({
   onEdit: (root: SkillRoot) => void
   onRemove: (rootId: string) => void
 }): ReactElement => (
-  <li className="flex flex-wrap items-center gap-2 rounded border p-3 text-sm">
-    <label className="flex min-w-0 flex-1 items-start gap-2">
-      <Checkbox aria-label={`启用 ${root.path}`} checked={root.enabled} disabled={busy} onCheckedChange={(checked): void => onToggle(root.id, checked === true)} />
-      <span className="break-all">
-        {root.path}
-        <span className="text-muted-foreground block text-xs">{root.scope === 'user' ? '用户级' : (local?.projects.find((project) => project.id === root.projectId)?.name ?? '工作区不可用')}</span>
-      </span>
-    </label>
-    <Button variant="ghost" size="sm" disabled={busy} onClick={(): void => onEdit(root)}>
-      编辑
-    </Button>
-    <Button variant="ghost" size="sm" disabled={busy} onClick={(): void => onRemove(root.id)}>
-      移除
-    </Button>
+  <li className="settings-item-row">
+    <span className="settings-item-copy">
+      <span className="settings-row-name break-all">{root.path}</span>
+      <span className="settings-item-desc">{root.scope === 'user' ? '用户级' : (local?.projects.find((project) => project.id === root.projectId)?.name ?? '工作区不可用')}</span>
+    </span>
+    <span className="settings-row-actions">
+      <Checkbox aria-label={`启用 ${root.path}`} className="settings-switch" checked={root.enabled} disabled={busy} onCheckedChange={(checked): void => onToggle(root.id, checked === true)} />
+      <Button type="button" variant="ghost" size="sm" className="settings-text-action" disabled={busy} onClick={(): void => onEdit(root)}>
+        编辑
+      </Button>
+      <Button type="button" variant="ghost" size="sm" className="settings-text-action is-danger" disabled={busy} onClick={(): void => onRemove(root.id)}>
+        移除
+      </Button>
+    </span>
   </li>
 )
 
@@ -169,10 +174,13 @@ export const SkillRootList = ({
   onToggle: (rootId: string, enabled: boolean) => void
   onEdit: (root: SkillRoot) => void
   onRemove: (rootId: string) => void
-}): ReactElement => (
-  <ul className="flex flex-col gap-2">
-    {settings?.roots.map((root) => (
-      <SkillRootItem key={root.id} root={root} local={local} busy={busy} onToggle={onToggle} onEdit={onEdit} onRemove={onRemove} />
-    ))}
-  </ul>
-)
+}): ReactElement =>
+  settings?.roots.length ? (
+    <ul className="settings-list" style={{ listStyle: 'none', padding: 0 }}>
+      {settings.roots.map((root) => (
+        <SkillRootItem key={root.id} root={root} local={local} busy={busy} onToggle={onToggle} onEdit={onEdit} onRemove={onRemove} />
+      ))}
+    </ul>
+  ) : (
+    <p className="settings-status-line">尚未添加 Skills 根目录。</p>
+  )

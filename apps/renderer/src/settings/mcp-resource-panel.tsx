@@ -1,5 +1,4 @@
 import type { McpResourceRequest } from '@workspace/shared/capabilities'
-import { Alert, AlertDescription } from '@workspace/ui/components/alert'
 import { Button } from '@workspace/ui/components/button'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
@@ -25,39 +24,41 @@ export const McpResourcePanel = ({
   onRead: (method: McpResourceRequest['method']) => void
   onCancel: () => void
 }): ReactElement => (
-  <div className="grid gap-3 border-t pt-4">
-    <h3 className="font-medium">共享资源 · {editing}</h3>
-    <div className="flex flex-wrap gap-2">
-      <Button variant="outline" disabled={reading} onClick={() => onRead('resources/list')}>
+  <section aria-label="共享资源" className="settings-section">
+    <div className="settings-section-head">
+      <h3 className="settings-section-title">共享资源 · {editing}</h3>
+      <Button type="button" variant="ghost" size="sm" className="settings-text-action" disabled={reading} onClick={() => onRead('resources/list')}>
         发现资源
       </Button>
-      <Button variant="outline" disabled={reading} onClick={() => onRead('resources/templates/list')}>
+    </div>
+    <div className="settings-fields">
+      <Field className="settings-field">
+        <FieldLabel htmlFor="mcp-uri">资源 URI</FieldLabel>
+        <Input id="mcp-uri" value={uri} placeholder="file:///…" onChange={(event) => onUriChange(event.target.value)} />
+      </Field>
+    </div>
+    <div className="settings-inline-actions">
+      <Button type="button" variant="ghost" size="sm" className="settings-text-action" disabled={reading} onClick={() => onRead('resources/templates/list')}>
         资源模板
       </Button>
-    </div>
-    <Field>
-      <FieldLabel htmlFor="mcp-uri">资源 URI</FieldLabel>
-      <Input id="mcp-uri" value={uri} onChange={(event) => onUriChange(event.target.value)} />
-    </Field>
-    <div className="flex gap-2">
-      <Button disabled={reading || !uri} onClick={() => onRead('resources/read')}>
+      <Button type="button" variant="ghost" size="sm" className="settings-text-action" disabled={reading || !uri} onClick={() => onRead('resources/read')}>
         读取资源
       </Button>
       {reading ? (
-        <Button variant="outline" onClick={onCancel}>
+        <Button type="button" variant="ghost" size="sm" className="settings-text-action" onClick={onCancel}>
           取消读取
         </Button>
       ) : null}
     </div>
     {result ? (
-      <pre aria-label="MCP 资源结果" className="bg-muted max-h-80 overflow-auto rounded-md p-3 text-xs break-all whitespace-pre-wrap">
+      <pre aria-label="MCP 资源结果" className="settings-code-block">
         {result}
       </pre>
     ) : null}
     {error ? (
-      <Alert variant="destructive">
-        <AlertDescription>{error}</AlertDescription>
-      </Alert>
+      <p role="alert" className="settings-status-line is-error">
+        {error}
+      </p>
     ) : null}
-  </div>
+  </section>
 )

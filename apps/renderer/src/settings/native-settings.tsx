@@ -4,10 +4,14 @@ import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { useMutation } from '@tanstack/react-query'
 import type { NativeApps, NativeSelection, NativeStatus } from '@workspace/shared/capabilities'
 import { Alert, AlertDescription } from '@workspace/ui/components/alert'
+import { ChevronLeft } from 'lucide-react'
 import { useEffect, useId, useState, type ReactElement } from 'react'
 import { localQueries } from '../app/query-client.ts'
 import { desktopClient, getDesktopBridge } from '../app/clients/settings.ts'
-import { NativeApplicationDiscovery, NativeApplicationList, NativePermissions, NativeSelectionConsent, NativeSettingsHeader, NativeTroubleshooting } from './native-settings-parts.tsx'
+import { NativeApplicationList, NativePermissionsSection, NativeSelectionDetail, NativeTroubleshooting } from './native-settings-parts.tsx'
+import { NativeDiscoverySection } from './native-discovery-section.tsx'
+
+const platformLabel = (platform: string | undefined): string => (platform === 'darwin' ? 'macOS' : platform === 'win32' ? 'Windows' : platform === 'linux' ? 'Linux' : platform || '本机')
 
 const nativeDrafts = createSessionDraft<{ selector: string }>()
 
@@ -89,18 +93,41 @@ export const NativeSettings = (): ReactElement => {
   const selectorId = useId()
   const ready = !!getDesktopBridge() && status?.phase === 'ready'
   return (
-    <section aria-label="原生应用权限" className="settings-section">
-      <NativeSettingsHeader busy={busy} status={status} onRefresh={refreshStatus} />
-      <NativePermissions status={status} ready={ready} busy={busy} run={run} setStatus={setStatus} />
-      <NativeTroubleshooting details={status?.os.details} />
-      <NativeApplicationDiscovery selectorId={selectorId} selector={selector} apps={apps} ready={ready} busy={busy} run={run} setSelector={setSelector} setApps={setApps} setSelection={setSelection} />
-      {selection ? <NativeSelectionConsent selection={selection} busy={busy} run={run} setStatus={setStatus} setSelection={setSelection} /> : null}
-      <NativeApplicationList applications={status?.applications ?? []} busy={busy} run={run} setStatus={setStatus} />
-      {error || readError ? (
-        <Alert variant="destructive">
-          <AlertDescription>{error || readError}</AlertDescription>
-        </Alert>
-      ) : null}
-    </section>
+    <div className="settings-column">
+      {selection ? (
+        <section aria-label="原生应用权限" className="settings-view">
+          <button type="button" className="settings-back" onClick={(): void => setSelection(null)}>
+            <ChevronLeft aria-hidden="true" />
+            <span>应用权限</span>
+          </button>
+          <header className="settings-view-head">
+            <h2 className="settings-page-title">{selection.identity.name}</h2>
+            <p className="settings-page-subtitle">原生应用 · {platformLabel(status?.platform)}</p>
+          </header>
+          <NativeSelectionDetail selection={selection} busy={busy} run={run} setStatus={setStatus} setSelection={setSelection} />
+          {error || readError ? (
+            <Alert variant="destructive" className="settings-notice">
+              <AlertDescription>{error || readError}</AlertDescription>
+            </Alert>
+          ) : null}
+        </section>
+      ) : (
+        <section aria-label="原生应用权限" className="settings-view">
+          <header className="settings-view-head is-top">
+            <h2 className="settings-page-title">应用权限</h2>
+            <p className="settings-page-subtitle">允许 Twilight 使用系统能力并控制其他应用</p>
+          </header>
+          <NativePermissionsSection status={status} ready={ready} busy={busy} run={run} setStatus={setStatus} onRefresh={refreshStatus} />
+          <NativeApplicationList applications={status?.applications ?? []} busy={busy} run={run} setStatus={setStatus} />
+          <NativeDiscoverySection selectorId={selectorId} selector={selector} apps={apps} ready={ready} busy={busy} run={run} setSelector={setSelector} setApps={setApps} setSelection={setSelection} />
+          <NativeTroubleshooting details={status?.os.details} />
+          {error || readError ? (
+            <Alert variant="destructive" className="settings-notice">
+              <AlertDescription>{error || readError}</AlertDescription>
+            </Alert>
+          ) : null}
+        </section>
+      )}
+    </div>
   )
 }

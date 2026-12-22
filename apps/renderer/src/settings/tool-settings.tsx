@@ -64,7 +64,7 @@ const useParallelSettingController = (bridge: BuiltinPluginBridge): ParallelSett
 }
 
 const ParallelLimitField = ({ value, fieldError, disabled, onChange }: { value: string; fieldError: string; disabled: boolean; onChange: (value: string) => void }): ReactElement => (
-  <Field data-invalid={!!fieldError}>
+  <Field className="settings-field" data-invalid={!!fieldError}>
     <FieldLabel htmlFor="tool-parallel">工具并发上限</FieldLabel>
     <Input
       id="tool-parallel"
@@ -108,9 +108,12 @@ export const ParallelSetting = ({ bridge }: { bridge: BuiltinPluginBridge }): Re
   const controller = useParallelSettingController(bridge)
   const { draft, setting, saving, fieldError } = controller
   return (
-    <FieldGroup role="region" aria-label="工具执行设置">
-      <ParallelLimitField value={draft.value.value} fieldError={fieldError} disabled={!setting || saving} onChange={(value): void => draft.change({ value })} />
-      <ParallelSettingActions controller={controller} />
-    </FieldGroup>
+    <section aria-label="工具执行设置" className="settings-section">
+      <h3 className="settings-section-title">并行工具调用</h3>
+      <FieldGroup className="settings-fields">
+        <ParallelLimitField value={draft.value.value} fieldError={fieldError} disabled={!setting || saving} onChange={(value): void => draft.change({ value })} />
+        <ParallelSettingActions controller={controller} />
+      </FieldGroup>
+    </section>
   )
 }

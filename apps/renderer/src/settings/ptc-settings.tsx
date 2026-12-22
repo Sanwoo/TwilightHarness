@@ -1,6 +1,5 @@
 import type { ReactElement } from 'react'
 import type { BuiltinPluginBridge } from '../plugins/builtin-plugin-types.ts'
-import { FieldGroup } from '@workspace/ui/components/field'
 import { usePtcSettingsController } from './ptc-settings-state.ts'
 import { PtcLimitsFields, PtcModeField, PtcSettingsActions } from './ptc-settings-parts.tsx'
 
@@ -10,13 +9,15 @@ export const PtcSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }): R
   const { state, config, setConfig, saving, limitsOpen, setLimitsOpen, errors } = controller
   const disabled = !state || saving
   return (
-    <section aria-label="Node 程序调用设置" className="@container/ptc-settings flex min-w-0 flex-col gap-4">
-      <h3 className="font-medium">Node 程序调用</h3>
-      <FieldGroup>
-        <PtcModeField config={config} errors={errors} disabled={disabled} setConfig={setConfig} />
-        <PtcLimitsFields config={config} errors={errors} disabled={disabled} limitsOpen={limitsOpen} setLimitsOpen={setLimitsOpen} setConfig={setConfig} />
-        <PtcSettingsActions controller={controller} />
-      </FieldGroup>
-    </section>
+    <>
+      <section aria-label="调用模式" className="settings-section">
+        <h3 className="settings-section-title">调用模式</h3>
+        <div className="settings-fields">
+          <PtcModeField config={config} errors={errors} disabled={disabled} setConfig={setConfig} />
+        </div>
+      </section>
+      <PtcLimitsFields config={config} errors={errors} disabled={disabled} limitsOpen={limitsOpen} setLimitsOpen={setLimitsOpen} setConfig={setConfig} />
+      <PtcSettingsActions controller={controller} />
+    </>
   )
 }

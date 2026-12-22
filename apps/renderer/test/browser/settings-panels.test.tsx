@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
 import { page } from 'vitest/browser'
 import type { LocalSnapshot } from '@workspace/shared/shell'
-import { defaultPtcSettings } from '@workspace/shared/capabilities'
+import { defaultPtcSettings, type McpSettings } from '@workspace/shared/capabilities'
 import { SidebarProvider } from '@workspace/ui/components/sidebar'
 import { useLocalView } from '../../src/app/local-state.ts'
 import type { BuiltinPluginBridge, BuiltinSettingResults } from '../../src/plugins/builtin-plugin-types.ts'
@@ -138,9 +138,16 @@ test('MCP polling clears recovered read errors while retaining independent opera
     await pause(1100)
     expect(reads).toBeGreaterThan(1)
     expect(fixture.container.textContent).not.toContain('MCP 设置读取失败')
-    await clickButton('新增服务')
+    await clickButton('添加服务')
+    await act(async () => {
+      await page.getByRole('button', { name: /^stdio 本地进程/ }).click()
+    })
+    await settleBrowserTest()
     await fill('服务名称', 'test')
     await fill('启动命令', 'test')
+    await act(async () => {
+      await page.getByText('高级选项', { exact: true }).click()
+    })
     await fill('Env（JSON）', 'invalid json')
     await clickButton('保存服务')
     const error = fixture.container.querySelector('[role="alert"]')?.textContent
@@ -182,6 +189,13 @@ test('settings category changes retain unsubmitted provider input', async () => 
       )
     })
     await act(async () => {
+      await page.getByRole('button', { name: /^自定义/u }).click()
+    })
+    await settleBrowserTest()
+    await act(async () => {
+      await page.getByText('高级选项', { exact: true }).click()
+    })
+    await act(async () => {
       await page.getByRole('textbox', { name: '接口名称', exact: true }).fill('Unsaved provider')
     })
     expect(fixture.container.querySelector<HTMLInputElement>('#provider-name')!.value).toBe('Unsaved provider')
@@ -189,7 +203,7 @@ test('settings category changes retain unsubmitted provider input', async () => 
       await page.getByRole('tab', { name: '通用偏好', exact: true }).click()
     })
     await act(async () => {
-      await page.getByRole('tab', { name: '模型接口', exact: true }).click()
+      await page.getByRole('tab', { name: '模型', exact: true }).click()
     })
     expect(fixture.container.querySelector<HTMLInputElement>('#provider-name')!.value).toBe('Unsaved provider')
   } finally {
@@ -214,6 +228,45 @@ test('initial PTC read failures can be retried in place', async () => {
     })
     expect(calls).toBe(2)
     expect(buttons.find((button) => button.textContent === '保存 Node 程序设置')?.disabled).toBe(true)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('MCP detail cancel discards drafts and reopening add starts clean', async () => {
+  const settings: McpSettings = {
+    revision: 1,
+    protectedStorage: false,
+    secretRefs: [],
+    connections: [],
+    servers: [{ serverName: 'First', transport: 'stdio', command: 'example', args: [], env: {}, enabled: false }],
+  }
+  const fixture = mountBrowserTest({ getMcpSettings: async () => settings })
+  const openRow = async (pattern: RegExp): Promise<void> => {
+    await act(async () => {
+      await page.getByRole('button', { name: pattern }).click()
+    })
+    await settleBrowserTest()
+  }
+  try {
+    await settleBrowserTest(() => fixture.root.render(<McpSettingsPanel {...scope} />))
+    await openRow(/^First/u)
+    await fill('服务名称', 'Renamed')
+    await clickButton('MCP 服务')
+    await openRow(/^First/u)
+    expect(fixture.container.querySelector<HTMLInputElement>('#mcp-name')!.value).toBe('Renamed')
+    await clickButton('取消')
+    await openRow(/^First/u)
+    expect(fixture.container.querySelector<HTMLInputElement>('#mcp-name')!.value).toBe('First')
+    await clickButton('取消')
+
+    await clickButton('添加服务')
+    await openRow(/^stdio 本地进程/u)
+    await fill('服务名称', 'Draft')
+    await clickButton('取消')
+    await clickButton('添加服务')
+    await openRow(/^stdio 本地进程/u)
+    expect(fixture.container.querySelector<HTMLInputElement>('#mcp-name')!.value).toBe('')
   } finally {
     await fixture.dispose()
   }

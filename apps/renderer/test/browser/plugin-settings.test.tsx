@@ -2,7 +2,7 @@ import { act } from 'react'
 import { expect, test } from 'vitest'
 import { page } from 'vitest/browser'
 import type { DesktopBridge, LocalSnapshot } from '@workspace/shared/shell'
-import { defaultPtcSettings } from '@workspace/shared/capabilities'
+import { defaultPtcSettings, type PluginManagerView, type PluginReceipt, type PluginRecord } from '@workspace/shared/capabilities'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { PluginProvider, PluginSettings } from '../../src/plugins/plugin-runtime.tsx'
 import { PluginManagerPanel } from '../../src/plugins/plugin-manager.tsx'
@@ -122,6 +122,70 @@ test('plugin manager and Skills retry after their first read fails', async () =>
     expect(pluginReads).toBe(2)
     expect(skillReads).toBe(2)
     expect(fixture.container.textContent).not.toContain('读取失败')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('plugin operation logs stay reachable for uninstalled failures and remain scoped in plugin detail', async () => {
+  const installed: PluginRecord = {
+    packageName: 'stable',
+    source: '/plugins/stable',
+    enabled: true,
+    compatible: true,
+    reason: null,
+    pendingBuilds: [],
+    manifest: { id: 'stable', version: '1', manifestVersion: 1, abiVersion: 1, platforms: ['darwin'], hostEntry: 'host.js', tools: [], skills: [], settings: [], resources: [] },
+  }
+  const baseReceipt = { startedAt: 1, finishedAt: 2, changed: false, error: null, packageResult: null, pendingBuilds: [], application: 'applied' as const, phase: 'settled' as const }
+  const operations: PluginReceipt[] = [
+    { ...baseReceipt, operationId: 'enable', request: { action: 'enable', pluginId: 'stable' }, stage: 'enable' },
+    { ...baseReceipt, operationId: 'install', request: { action: 'install', source: 'bad-package' }, stage: 'install', application: 'failed', error: { code: 'install-failed', message: '安装失败' } },
+    { ...baseReceipt, operationId: 'list', request: { action: 'list' }, stage: 'list', application: 'unchanged' },
+  ]
+  const view: PluginManagerView = {
+    revision: 1,
+    plugins: [installed],
+    operations,
+    active: [{ id: 'stable', version: '1', settings: [], resources: [] }],
+    protectedIds: [],
+    restartRequired: [],
+  }
+  const fixture = mountBrowserTest({
+    getPlugins: async () => [],
+    onPluginsChanged: () => () => {},
+    getPluginManager: async () => view,
+    onPluginManagerChanged: () => () => {},
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      fixture.root.render(
+        <PluginProvider>
+          <PluginManagerPanel />
+        </PluginProvider>,
+      )
+    })
+    await act(async () => {
+      fixture.container.querySelector<HTMLDetailsElement>('details.settings-details')!.querySelector('summary')!.click()
+    })
+    await settleBrowserTest()
+    expect(fixture.container.textContent).toContain('安装失败')
+    expect(fixture.container.textContent).toContain('list · settled')
+    expect(fixture.container.textContent).toContain('重试')
+
+    await act(async () => {
+      await page.getByRole('button', { name: /^stable/u }).click()
+    })
+    await settleBrowserTest()
+    await act(async () => {
+      fixture.container.querySelector<HTMLDetailsElement>('details.settings-details')!.querySelector('summary')!.click()
+    })
+    await settleBrowserTest()
+    expect(fixture.container.textContent).toContain('enable · settled')
+    expect(fixture.container.textContent).toContain('来源：/plugins/stable')
+    expect(fixture.container.textContent).not.toContain('安装失败')
+    expect(fixture.container.textContent).not.toContain('list · settled')
   } finally {
     await fixture.dispose()
   }

@@ -1,7 +1,5 @@
-import { Alert, AlertDescription } from '@workspace/ui/components/alert'
 import { Button } from '@workspace/ui/components/button'
 import { Checkbox } from '@workspace/ui/components/checkbox'
-import { Field, FieldDescription, FieldLabel } from '@workspace/ui/components/field'
 import { useId, useState, type ReactElement } from 'react'
 import type { BuiltinPluginBridge } from '../plugins/builtin-plugin-types.ts'
 import { useSetting } from './use-setting.ts'
@@ -26,28 +24,37 @@ export const BrowserSettings = ({ bridge }: { bridge: BuiltinPluginBridge }): Re
     }
   }
   return (
-    <section aria-label="浏览器设置" className="flex flex-col gap-3">
-      <Field orientation="horizontal">
+    <section aria-label="浏览器设置" className="settings-section">
+      <h3 className="settings-section-title">浏览器操作</h3>
+      <div className="settings-item-row">
+        <span className="settings-item-copy">
+          <label className="settings-row-name" htmlFor={id}>
+            开启浏览器操作
+          </label>
+          <span className="settings-item-desc">每个会话使用独立 Chromium。登录和验证码由本机用户接管处理。</span>
+        </span>
         <Checkbox
           id={id}
+          aria-label="开启浏览器操作"
+          className="settings-switch"
           checked={setting?.value ?? false}
           disabled={!setting || saving}
           onCheckedChange={(value): void => {
             void save(value === true)
           }}
         />
-        <FieldLabel htmlFor={id}>开启浏览器操作</FieldLabel>
-      </Field>
-      <FieldDescription>每个会话使用独立 Chromium。登录和验证码由本机用户接管处理。</FieldDescription>
+      </div>
       {message || reading.error ? (
-        <Alert>
-          <AlertDescription>{message || reading.error}</AlertDescription>
-        </Alert>
+        <p role={reading.error && !message ? 'alert' : 'status'} className={reading.error && !message ? 'settings-status-line is-error' : 'settings-status-line'}>
+          {message || reading.error}
+        </p>
       ) : null}
       {!setting ? (
-        <Button variant="outline" size="sm" onClick={reading.reload}>
-          重新读取
-        </Button>
+        <div className="settings-inline-actions">
+          <Button type="button" variant="ghost" size="sm" className="settings-text-action" onClick={reading.reload}>
+            重新读取
+          </Button>
+        </div>
       ) : null}
     </section>
   )
