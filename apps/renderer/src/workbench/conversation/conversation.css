@@ -288,6 +288,10 @@
   border-bottom: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
+.conversation-model .model-catalog-alerts {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+}
 .command-feedback {
   font-size: 12px;
   color: var(--muted-foreground);

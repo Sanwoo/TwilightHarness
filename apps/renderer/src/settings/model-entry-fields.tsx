@@ -1,34 +1,34 @@
 /**
  * Module: renderer/settings/model-entry-fields
- * Responsibility: one manually configured model entry inside the provider form.
- * Boundary: controlled form component.
+ * Responsibility: collapsible manual model entries inside the selected provider detail.
+ * Boundary: controlled form rows; model list mutations stay in ModelSettings.
  */
+import { useRef, type ReactElement } from 'react'
 import type { ModelProvider } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
 import { Checkbox } from '@workspace/ui/components/checkbox'
 import { Field, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
-import type { ReactElement } from 'react'
+import { ChevronDown, Trash2 } from 'lucide-react'
 import { CompactionSettings } from './compaction-settings.tsx'
-import type { ModelEntryPatch } from './model-settings-state.ts'
+import type { ModelEntryPatch } from './model-settings-draft.ts'
 
 interface ModelEntryFieldsProps {
   index: number
   model: ModelProvider['models'][number]
-  provider: ModelProvider
   onUpdate: (index: number, patch: ModelEntryPatch) => void
-  onProvider: (provider: ModelProvider) => void
+  onRemove: () => void
 }
 
 const ModelIdentityFields = ({ index, model, onUpdate }: Pick<ModelEntryFieldsProps, 'index' | 'model' | 'onUpdate'>): ReactElement => (
   <>
     <Field>
-      <FieldLabel htmlFor={`model-id-${index}`}>模型 ID {index + 1}</FieldLabel>
+      <FieldLabel htmlFor={`model-id-${index}`}>模型 ID</FieldLabel>
       <Input id={`model-id-${index}`} required value={model.id} onChange={(event) => onUpdate(index, { id: event.target.value, name: model.name === model.id ? event.target.value : model.name })} />
     </Field>
     <Field>
-      <FieldLabel htmlFor={`model-name-${index}`}>模型名称 {index + 1}</FieldLabel>
-      <Input id={`model-name-${index}`} value={model.name} onChange={(event) => onUpdate(index, { name: event.target.value })} />
+      <FieldLabel htmlFor={`model-name-${index}`}>模型名称</FieldLabel>
+      <Input id={`model-name-${index}`} value={model.name} placeholder="显示名称" onChange={(event) => onUpdate(index, { name: event.target.value })} />
     </Field>
   </>
 )
@@ -36,11 +36,11 @@ const ModelIdentityFields = ({ index, model, onUpdate }: Pick<ModelEntryFieldsPr
 const ModelLimitFields = ({ index, model, onUpdate }: Pick<ModelEntryFieldsProps, 'index' | 'model' | 'onUpdate'>): ReactElement => (
   <>
     <Field>
-      <FieldLabel htmlFor={`model-context-${index}`}>上下文容量 {index + 1}</FieldLabel>
+      <FieldLabel htmlFor={`model-context-${index}`}>上下文容量</FieldLabel>
       <Input id={`model-context-${index}`} type="number" required min={1} step={1} value={model.contextWindow} onChange={(event) => onUpdate(index, { contextWindow: Number(event.target.value) })} />
     </Field>
     <Field>
-      <FieldLabel htmlFor={`model-output-${index}`}>最大输出 {index + 1}</FieldLabel>
+      <FieldLabel htmlFor={`model-output-${index}`}>最大输出</FieldLabel>
       <Input id={`model-output-${index}`} type="number" required min={1} step={1} value={model.maxTokens} onChange={(event) => onUpdate(index, { maxTokens: Number(event.target.value) })} />
     </Field>
   </>
@@ -59,17 +59,39 @@ const ModelCapabilityFields = ({ index, model, onUpdate }: Pick<ModelEntryFields
   </>
 )
 
-/** One manually configured model entry inside the provider form. */
-export const ModelEntryFields = ({ index, model, provider, onUpdate, onProvider }: ModelEntryFieldsProps): ReactElement => (
-  <FieldGroup key={index} className="grid shrink-0 gap-x-4 gap-y-6 rounded-xl border p-4 @min-[560px]/model-settings:grid-cols-2">
-    <ModelIdentityFields index={index} model={model} onUpdate={onUpdate} />
-    <ModelLimitFields index={index} model={model} onUpdate={onUpdate} />
-    <ModelCapabilityFields index={index} model={model} onUpdate={onUpdate} />
-    <CompactionSettings id={`model-compaction-${index}`} policy={model.compaction} change={(compaction): void => onUpdate(index, { compaction })} />
-    {provider.models.length > 0 ? (
-      <Button type="button" variant="outline" onClick={(): void => onProvider({ ...provider, models: provider.models.filter((_model, position) => position !== index) })}>
-        移除模型
-      </Button>
-    ) : null}
-  </FieldGroup>
-)
+/** One manually configured model entry; native details keeps inputs mounted for validation while collapsed. */
+export const ModelEntryFields = ({ index, model, onUpdate, onRemove }: ModelEntryFieldsProps): ReactElement => {
+  const initialized = useRef(false)
+  const setInitialOpen = (node: HTMLDetailsElement | null): void => {
+    if (!node || initialized.current) return
+    initialized.current = true
+    node.open = model.id === ''
+  }
+  const displayName = model.name || model.id || `未命名模型 ${index + 1}`
+  const summary = [`${model.contextWindow} 上下文`, `${model.maxTokens} 输出`, model.input.includes('image') ? '图片' : null, model.reasoning ? '推理' : null]
+    .filter((label): label is string => label !== null)
+    .join(' · ')
+  return (
+    <div className="model-entry">
+      <details className="model-entry-details" ref={setInitialOpen}>
+        <summary className="model-entry-toggle">
+          <ChevronDown aria-hidden="true" className="model-entry-chevron" />
+          <span className="model-entry-name">{displayName}</span>
+          <span className="model-entry-summary">{summary}</span>
+        </summary>
+        <FieldGroup className="model-entry-body">
+          <ModelIdentityFields index={index} model={model} onUpdate={onUpdate} />
+          <ModelLimitFields index={index} model={model} onUpdate={onUpdate} />
+          <ModelCapabilityFields index={index} model={model} onUpdate={onUpdate} />
+          <CompactionSettings id={`model-compaction-${index}`} policy={model.compaction} change={(compaction): void => onUpdate(index, { compaction })} />
+          <div className="model-entry-footer">
+            <Button type="button" variant="ghost" size="sm" className="model-entry-remove" aria-label={`移除模型 ${displayName}`} onClick={onRemove}>
+              <Trash2 aria-hidden="true" />
+              移除模型
+            </Button>
+          </div>
+        </FieldGroup>
+      </details>
+    </div>
+  )
+}

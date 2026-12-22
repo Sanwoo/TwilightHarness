@@ -1,14 +1,14 @@
 /**
  * Module: renderer/settings/model-provider-fields
- * Responsibility: provider identity, endpoint, credential, retry and catalog settings fields.
- * Boundary: controlled form component; save and refresh are owned by ModelSettings.
+ * Responsibility: provider connection fields and collapsed advanced provider settings.
+ * Boundary: controlled form sections; save, preset and refresh actions are owned by ModelSettings.
  */
+import type { ReactElement } from 'react'
 import type { ModelProvider } from '@workspace/shared/capabilities'
 import { Checkbox } from '@workspace/ui/components/checkbox'
-import { Field, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
-import type { ReactElement } from 'react'
 
 interface ProviderFieldProps {
   provider: ModelProvider
@@ -20,55 +20,81 @@ interface ProviderFieldProps {
   onMemory: (memory: boolean) => void
 }
 
+const apiOptions = [
+  { value: 'openai-completions', label: 'OpenAI Chat Completions' },
+  { value: 'openai-responses', label: 'OpenAI Responses' },
+  { value: 'anthropic-messages', label: 'Anthropic Messages' },
+] as const
+
 const ProviderIdentityFields = ({ provider, editing, onProvider }: Pick<ProviderFieldProps, 'provider' | 'editing' | 'onProvider'>): ReactElement => (
   <>
     <Field>
       <FieldLabel htmlFor="provider-id">Provider ID</FieldLabel>
-      <Input id="provider-id" required value={provider.id} disabled={editing} onChange={(event) => onProvider({ ...provider, id: event.target.value })} />
+      <Input id="provider-id" required readOnly={editing} value={provider.id} onChange={(event) => onProvider({ ...provider, id: event.target.value })} />
     </Field>
     <Field>
       <FieldLabel htmlFor="provider-name">接口名称</FieldLabel>
       <Input id="provider-name" required value={provider.name} onChange={(event) => onProvider({ ...provider, name: event.target.value })} />
     </Field>
-    <Field className="col-span-full">
+  </>
+)
+
+const ProviderEndpointFields = ({ provider, onProvider, showHelp }: Pick<ProviderFieldProps, 'provider' | 'onProvider'> & { showHelp: boolean }): ReactElement => (
+  <>
+    <Field>
       <FieldLabel htmlFor="provider-url">Base URL</FieldLabel>
-      <Input id="provider-url" required type="url" placeholder="https://example.com/v1" value={provider.baseURL} onChange={(event) => onProvider({ ...provider, baseURL: event.target.value })} />
+      <Input id="provider-url" required type="url" placeholder="https://api.example.com/v1" value={provider.baseURL} onChange={(event) => onProvider({ ...provider, baseURL: event.target.value })} />
+      {showHelp ? <FieldDescription>兼容接口请填写对应的 OpenAI 或 Anthropic 路径。</FieldDescription> : null}
+    </Field>
+    <Field>
+      <FieldLabel htmlFor="provider-api">API 协议</FieldLabel>
+      <Select
+        value={provider.api}
+        onValueChange={(api): void => {
+          if (api === 'openai-completions' || api === 'openai-responses' || api === 'anthropic-messages') onProvider({ ...provider, api })
+        }}
+      >
+        <SelectTrigger id="provider-api" aria-label="API 协议">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectGroup>
+            {apiOptions.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
     </Field>
   </>
 )
 
-const ProviderProtocolField = ({ provider, onProvider }: Pick<ProviderFieldProps, 'provider' | 'onProvider'>): ReactElement => (
-  <Field>
-    <FieldLabel>API 协议</FieldLabel>
-    <Select
-      value={provider.api}
-      onValueChange={(api): void => {
-        if (api === 'openai-completions' || api === 'openai-responses' || api === 'anthropic-messages') onProvider({ ...provider, api })
-      }}
-    >
-      <SelectTrigger aria-label="API 协议">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectGroup>
-          <SelectItem value="openai-completions">OpenAI Chat Completions</SelectItem>
-          <SelectItem value="openai-responses">OpenAI Responses</SelectItem>
-          <SelectItem value="anthropic-messages">Anthropic Messages</SelectItem>
-        </SelectGroup>
-      </SelectContent>
-    </Select>
-  </Field>
+const ProviderKeyFields = ({ editing, apiKey, memory, onKey, onMemory }: Pick<ProviderFieldProps, 'editing' | 'apiKey' | 'memory' | 'onKey' | 'onMemory'>): ReactElement => (
+  <>
+    <Field>
+      <FieldLabel htmlFor="provider-key">API Key</FieldLabel>
+      <Input id="provider-key" type="password" autoComplete="off" value={apiKey} placeholder={editing ? '留空保留已保存的 Key' : '输入 API Key'} onChange={(event) => onKey(event.target.value)} />
+      <FieldDescription>API Key 只保存在本机。</FieldDescription>
+    </Field>
+    <Field orientation="horizontal">
+      <Checkbox id="provider-memory" checked={memory} onCheckedChange={(checked): void => onMemory(checked === true)} />
+      <FieldLabel htmlFor="provider-memory">仅本次会话使用</FieldLabel>
+    </Field>
+  </>
 )
 
-const ProviderCredentialField = ({ apiKey, editing, onKey }: Pick<ProviderFieldProps, 'apiKey' | 'editing' | 'onKey'>): ReactElement => (
-  <Field>
-    <FieldLabel htmlFor="provider-key">API Key</FieldLabel>
-    <Input id="provider-key" type="password" autoComplete="off" value={apiKey} placeholder={editing ? '留空保留已保存的 Key' : ''} onChange={(event) => onKey(event.target.value)} />
-  </Field>
+/** Primary connection path: credentials first, with endpoint fields only when the service is not a known preset. */
+export const ModelProviderConnectionFields = ({ showEndpoint, ...props }: ProviderFieldProps & { showEndpoint: boolean }): ReactElement => (
+  <FieldGroup className="model-connection-fields">
+    {showEndpoint ? <ProviderEndpointFields provider={props.provider} onProvider={props.onProvider} showHelp /> : null}
+    <ProviderKeyFields editing={props.editing} apiKey={props.apiKey} memory={props.memory} onKey={props.onKey} onMemory={props.onMemory} />
+  </FieldGroup>
 )
 
 const ProviderRetryField = ({ provider, onProvider }: Pick<ProviderFieldProps, 'provider' | 'onProvider'>): ReactElement => (
-  <Field className="col-span-full">
+  <Field className="model-field-wide">
     <FieldLabel htmlFor="provider-retry-policy">模型请求重试</FieldLabel>
     <Select
       value={provider.retryPolicy?.mode ?? 'normal'}
@@ -81,51 +107,49 @@ const ProviderRetryField = ({ provider, onProvider }: Pick<ProviderFieldProps, '
       </SelectTrigger>
       <SelectContent>
         <SelectGroup>
-          <SelectItem value="normal">Normal · 临时错误最多重试 5 次</SelectItem>
-          <SelectItem value="always">Always · 持续重试直到成功或停止</SelectItem>
+          <SelectItem value="normal">普通 · 临时错误最多重试 5 次</SelectItem>
+          <SelectItem value="always">持续重试直到成功或停止</SelectItem>
         </SelectGroup>
       </SelectContent>
     </Select>
-    {provider.retryPolicy?.mode === 'always' ? <p className="text-muted-foreground text-sm">每次重试都会重新请求模型并可能计费；鉴权或参数错误也会持续重试，可随时停止。</p> : null}
+    {provider.retryPolicy?.mode === 'always' ? <FieldDescription>每次重试都会重新请求模型并可能计费；鉴权或参数错误也会持续重试，可随时停止。</FieldDescription> : null}
   </Field>
 )
 
-const ProviderCatalogFields = ({ provider, memory, onProvider, onMemory }: Pick<ProviderFieldProps, 'provider' | 'memory' | 'onProvider' | 'onMemory'>): ReactElement => (
+const ProviderCatalogFields = ({ provider, onProvider }: Pick<ProviderFieldProps, 'provider' | 'onProvider'>): ReactElement => (
   <>
-    <Field orientation="horizontal">
-      <Checkbox id="provider-memory" checked={memory} onCheckedChange={(checked): void => onMemory(checked === true)} />
-      <FieldLabel htmlFor="provider-memory">Key 仅保留在本次会话</FieldLabel>
-    </Field>
-    <Field orientation="horizontal">
+    <Field orientation="horizontal" className="model-field-wide">
       <Checkbox id="provider-listing" checked={provider.listing !== false} onCheckedChange={(checked): void => onProvider({ ...provider, listing: checked === true })} />
       <FieldLabel htmlFor="provider-listing">使用远端模型目录</FieldLabel>
     </Field>
     {provider.listing !== false ? (
-      <Field>
+      <Field className="model-field-wide">
         <FieldLabel htmlFor="provider-refresh">目录刷新间隔（秒，0 为仅访问时刷新）</FieldLabel>
         <Input
           id="provider-refresh"
           type="number"
           min={0}
           max={2147483}
-          step={1}
+          step="any"
           value={(provider.modelsMaxAgeMs ?? 600000) / 1000}
-          onChange={(event): void => onProvider({ ...provider, modelsMaxAgeMs: Number(event.target.value) * 1000 })}
+          onChange={(event): void => onProvider({ ...provider, modelsMaxAgeMs: Math.round(Number(event.target.value) * 1000) })}
         />
       </Field>
     ) : null}
   </>
 )
 
-/** Provider identity, endpoint, credential, retry and catalog controls for the model settings form. */
-export const ModelProviderFields = ({ provider, editing, apiKey, memory, onProvider, onKey, onMemory }: ProviderFieldProps): ReactElement => (
-  <>
-    <FieldGroup className="grid shrink-0 gap-x-4 gap-y-6 @min-[560px]/model-settings:grid-cols-2">
-      <ProviderIdentityFields provider={provider} editing={editing} onProvider={onProvider} />
-      <ProviderProtocolField provider={provider} onProvider={onProvider} />
-      <ProviderCredentialField apiKey={apiKey} editing={editing} onKey={onKey} />
-      <ProviderRetryField provider={provider} onProvider={onProvider} />
-    </FieldGroup>
-    <ProviderCatalogFields provider={provider} memory={memory} onProvider={onProvider} onMemory={onMemory} />
-  </>
+/** Less frequent identity, endpoint, retry and catalog options kept collapsed by default in the provider detail view. */
+export const ModelProviderAdvancedFields = ({
+  provider,
+  editing,
+  onProvider,
+  showEndpoint,
+}: Pick<ProviderFieldProps, 'provider' | 'editing' | 'onProvider'> & { showEndpoint: boolean }): ReactElement => (
+  <FieldGroup className="model-advanced-grid">
+    {showEndpoint ? null : <ProviderEndpointFields provider={provider} onProvider={onProvider} showHelp={false} />}
+    <ProviderIdentityFields provider={provider} editing={editing} onProvider={onProvider} />
+    <ProviderRetryField provider={provider} onProvider={onProvider} />
+    <ProviderCatalogFields provider={provider} onProvider={onProvider} />
+  </FieldGroup>
 )

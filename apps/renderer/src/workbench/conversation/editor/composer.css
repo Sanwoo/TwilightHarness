@@ -148,6 +148,17 @@
   flex-direction: column;
   gap: 20px;
 }
+.composer-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.composer-tools .model-picker {
+  flex: 0 1 auto;
+  align-items: flex-start;
+}
 .task-composer,
 .followup-composer [data-slot='input-group'] {
   border-radius: 16px;

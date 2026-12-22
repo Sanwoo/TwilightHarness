@@ -1,10 +1,11 @@
 import { type ChatReference, type ChatScope, type CreateWorktree, chatDocument, chatText } from '@workspace/shared/sessions'
-import type { LocalScopeInput } from '@workspace/shared/shell'
+import type { LocalScopeInput, LocalSnapshot } from '@workspace/shared/shell'
 import { imageAdmissionLimits } from '@workspace/shared/resources'
-import { Button } from '@workspace/ui/components/button'
-import { Link } from 'react-router'
 import { WorktreeSelection } from '../sessions/session-worktree.tsx'
-import { ModelCatalogAlerts, ModelPicker } from '../../settings/model-picker.tsx'
+import { ModelPicker } from '../../settings/model-picker.tsx'
+import { ModelCatalogAlerts } from '../../settings/model-catalog-status.tsx'
+import { ModelOnboardingCard } from '../../settings/model-onboarding.tsx'
+import { hasUsableModel } from '../../settings/model-readiness.ts'
 import { DraftFeedback } from './draft-feedback.tsx'
 import { attachmentSubmitState, useChatAttachments } from './editor/chat-attachment-state.ts'
 import { desktopClient } from '../../app/clients/sessions.ts'
@@ -37,6 +38,7 @@ interface NewTaskPanelProps {
   busy: boolean
   disabled: boolean
   modelReady: boolean
+  models: LocalSnapshot['models'] | undefined
   message: string
   worktree: CreateWorktree | undefined
   onCreate: () => void
@@ -72,11 +74,6 @@ interface CreateTaskInput {
 }
 
 /** A saved selection is usable only while its provider, key and catalog model still exist. */
-const hasUsableModel = (models: NonNullable<ReturnType<typeof useLocalView.getState>['snapshot']>['models'] | undefined): boolean => {
-  const selection = models?.selection
-  return !!selection && !!models?.providers.some((provider) => provider.id === selection.provider && provider.hasKey && provider.catalog.models.some((model) => model.id === selection.model))
-}
-
 /** Create from the prepared draft and clear only the input acknowledged by this profile. */
 const createNewTask = async ({ scope, projectId, sessionId, draft, harnessTask, worktree, workspace, setPanel, onCreated }: CreateTaskInput): Promise<void> => {
   const navigation = workbenchNavigation()
@@ -111,48 +108,46 @@ const createNewTask = async ({ scope, projectId, sessionId, draft, harnessTask, 
 const NewTaskPanel = (props: NewTaskPanelProps): ReactElement => (
   <div className="welcome-start">
     {props.sourceMode ? <p className="conversation-note">此分支尚未执行。发送将使用已固定的截点历史，按当前项目许可开启独立新轮；父分支可能已在截点后执行工具。</p> : null}
-    <div className="mb-4 min-w-0">
-      <ModelPicker />
-      <ModelCatalogAlerts />
-      {!props.modelReady ? (
-        <p role="status" className="model-picker-notice">
-          尚未配置可用模型。
-          <Button asChild variant="link" size="sm">
-            <Link viewTransition to="/settings?tab=models">
-              配置模型
-            </Link>
-          </Button>
+    {props.modelReady ? (
+      <>
+        <ModelCatalogAlerts />
+        <WorktreeSelection value={props.worktree} onChange={props.onWorktreeChange} disabled={props.busy} />
+        <TaskComposer
+          document={props.draft.document}
+          onDocumentChange={props.draft.change}
+          scope={props.chatScope}
+          onFiles={props.attachments.intake}
+          onAttach={props.attachments.intake}
+          onReference={props.onPreview}
+          toolbar={
+            <div className="composer-tools">
+              <ModelPicker />
+              <ChatAttachmentButton count={props.draft.document.attachments.length} disabled={props.busy || !props.draft.ready} onAttach={(): void => props.attachments.intake()} />
+            </div>
+          }
+          attachments={
+            <div className="chat-input-notes">
+              <ChatAttachmentList items={props.draft.document.attachments} remove={props.attachments.remove} retry={props.attachments.retry} open={props.onPreview} />
+            </div>
+          }
+          disabled={(!!props.worktree && (!props.worktree.repository.trim() || !props.worktree.from.trim())) || !props.draft.ready || props.disabled}
+          onSubmit={props.onCreate}
+          busy={props.busy || !props.draft.ready}
+        />
+        <p className="composer-caption">
+          PNG、JPEG、WebP、GIF · 单张 ≤ {imageAdmissionLimits.fileBytes / 1024 ** 2} MiB · 每条最多 {imageAdmissionLimits.count} 张 / {imageAdmissionLimits.messageBytes / 1024 ** 2} MiB
         </p>
-      ) : null}
-    </div>
-    <WorktreeSelection value={props.worktree} onChange={props.onWorktreeChange} disabled={props.busy} />
-    <TaskComposer
-      document={props.draft.document}
-      onDocumentChange={props.draft.change}
-      scope={props.chatScope}
-      onFiles={props.attachments.intake}
-      onAttach={props.attachments.intake}
-      onReference={props.onPreview}
-      toolbar={<ChatAttachmentButton count={props.draft.document.attachments.length} disabled={props.busy || !props.draft.ready} onAttach={(): void => props.attachments.intake()} />}
-      attachments={
-        <div className="chat-input-notes">
-          <ChatAttachmentList items={props.draft.document.attachments} remove={props.attachments.remove} retry={props.attachments.retry} open={props.onPreview} />
-        </div>
-      }
-      disabled={(!!props.worktree && (!props.worktree.repository.trim() || !props.worktree.from.trim())) || !props.draft.ready || props.disabled || !props.modelReady}
-      onSubmit={props.onCreate}
-      busy={props.busy || !props.draft.ready}
-    />
-    <p className="composer-caption">
-      PNG、JPEG、WebP、GIF · 单张 ≤ {imageAdmissionLimits.fileBytes / 1024 ** 2} MiB · 每条最多 {imageAdmissionLimits.count} 张 / {imageAdmissionLimits.messageBytes / 1024 ** 2} MiB
-    </p>
-    <DraftFeedback imageNotice={props.imageNotice} draft={props.draft} />
-    <ChatFilePreview key={props.preview?.id ?? 'closed'} scope={props.chatScope} reference={props.preview} onClose={(): void => props.onPreview(null)} />
-    {props.message ? (
-      <p role="alert" className="text-destructive text-sm">
-        {props.message}
-      </p>
-    ) : null}
+        <DraftFeedback imageNotice={props.imageNotice} draft={props.draft} />
+        <ChatFilePreview key={props.preview?.id ?? 'closed'} scope={props.chatScope} reference={props.preview} onClose={(): void => props.onPreview(null)} />
+        {props.message ? (
+          <p role="alert" className="text-destructive text-sm">
+            {props.message}
+          </p>
+        ) : null}
+      </>
+    ) : (
+      <ModelOnboardingCard models={props.models} />
+    )}
   </div>
 )
 
@@ -206,6 +201,7 @@ export const NewTask = ({ scope, projectId, sessionId, onCreated }: { sessionId:
       busy={busy}
       disabled={attachmentsPending}
       modelReady={modelReady}
+      models={models}
       message={message}
       worktree={worktree}
       onCreate={(): void => {

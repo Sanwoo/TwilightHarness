@@ -25,6 +25,32 @@ const local: LocalSnapshot = {
 }
 const scope = { scopeId: local.scopeId, generation: local.generation, projectId: 'project', conversationId: 'session', taskId: 'task' }
 
+const readyModelSnapshot = {
+  ...local,
+  models: {
+    selection: { provider: 'local', model: 'm1' },
+    providers: [
+      {
+        id: 'local',
+        name: 'Local',
+        baseURL: 'https://local.invalid/v1',
+        api: 'openai-completions' as const,
+        listing: false,
+        hasKey: true,
+        persistence: 'memory' as const,
+        models: [],
+        catalog: {
+          revision: 1,
+          status: 'ready' as const,
+          updatedAt: 1,
+          error: null,
+          models: [{ id: 'm1', name: 'M1', contextWindow: 4096, maxTokens: 256, input: ['text' as const], reasoning: false }],
+        },
+      },
+    ],
+  },
+}
+
 const fill = async (name: string, value: string): Promise<void> => {
   await act(async () => {
     await page.getByLabelText(name, { exact: true }).fill(value)
@@ -62,7 +88,7 @@ test('worktree configuration survives leaving the new-task page and stays isolat
   const render = (): void => fixture.root.render(<View />)
   try {
     await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot: local })
+      useLocalView.setState({ snapshot: readyModelSnapshot })
       useWorkspaceShell.setState({ sessionId: scope.conversationId })
       render()
     })
@@ -86,32 +112,6 @@ test('worktree configuration survives leaving the new-task page and stays isolat
     await fixture.dispose()
   }
 })
-
-const readyModelSnapshot = {
-  ...local,
-  models: {
-    selection: { provider: 'local', model: 'm1' },
-    providers: [
-      {
-        id: 'local',
-        name: 'Local',
-        baseURL: 'https://local.invalid/v1',
-        api: 'openai-completions' as const,
-        listing: false,
-        hasKey: true,
-        persistence: 'memory' as const,
-        models: [],
-        catalog: {
-          revision: 1,
-          status: 'ready' as const,
-          updatedAt: 1,
-          error: null,
-          models: [{ id: 'm1', name: 'M1', contextWindow: 4096, maxTokens: 256, input: ['text' as const], reasoning: false }],
-        },
-      },
-    ],
-  },
-}
 
 test('missing usable model guides configuration and blocks creation while legacy draft modes are cleared', async () => {
   const created: Parameters<DesktopBridge['createLocalTask']>[0][] = []
@@ -157,11 +157,19 @@ test('missing usable model guides configuration and blocks creation while legacy
       useWorkspaceShell.setState({ sessionId: scope.conversationId })
       fixture.root.render(<View />)
     })
-    await expect.element(page.getByText('尚未配置可用模型。', { exact: false })).toBeVisible()
+    await expect.element(page.getByRole('heading', { name: '配置模型后开始任务', exact: true })).toBeVisible()
     await expect.element(page.getByRole('link', { name: '配置模型', exact: true })).toBeVisible()
+    expect(fixture.container.querySelector('[aria-label="任务要求"]')).toBeNull()
     expect(currentStructuredDraft({ ...scope, conversationId: scope.conversationId })?.mode).toBeUndefined()
-    await expect.element(page.getByRole('button', { name: '创建本机任务', exact: true })).toBeDisabled()
     expect(created).toHaveLength(0)
+    await settleBrowserTest(() => {
+      useLocalView.setState({
+        snapshot: { ...readyModelSnapshot, models: { selection: null, providers: readyModelSnapshot.models.providers.map((provider) => ({ ...provider, hasKey: false })) } },
+      })
+    })
+    await expect.element(page.getByRole('heading', { name: '模型尚不可用', exact: true })).toBeVisible()
+    expect(fixture.container.textContent).toContain('Local 缺少 API Key。')
+    await expect.element(page.getByRole('link', { name: '检查模型配置', exact: true })).toBeVisible()
     await settleBrowserTest(() => {
       useLocalView.setState({ snapshot: readyModelSnapshot })
     })
@@ -251,7 +259,7 @@ test('harness sessions, including legacy fake branches, create tasks through the
       useWorkspaceShell.setState({ sessionId: scope.conversationId })
       fixture.root.render(<View />)
     })
-    expect(fixture.container.textContent).not.toContain('尚未配置可用模型。')
+    expect(fixture.container.textContent).not.toContain('配置模型后开始任务')
     await act(async () => {
       await page.getByRole('button', { name: '创建本机任务', exact: true }).click()
     })
