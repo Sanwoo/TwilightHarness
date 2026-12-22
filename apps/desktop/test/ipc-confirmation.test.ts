@@ -385,15 +385,22 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
   let webSaves = 0
   let webAllow = false
   const { requests: webRequests, trusted: webTrusted } = createTrustedRecorder(() => webAllow)
-  const defaultWebConfig = { baseURL: 'https://api.deepseek.com/anthropic/v1', credentialRef: 'DEEPSEEK_API_KEY', model: 'deepseek-v4-flash', maxTokens: 4096, maxUses: 5 }
+  const defaultWebConfig = {
+    kind: 'anthropic-messages' as const,
+    baseURL: 'https://api.deepseek.com/anthropic/v1',
+    credentialRef: 'DEEPSEEK_API_KEY',
+    model: 'deepseek-v4-flash',
+    maxTokens: 4096,
+    maxUses: 5,
+  }
   const webResources = {
     scope,
     assertScope: (): void => {},
     webSettings: {
-      view: () => ({ revision: 1, config: defaultWebConfig, hasKey: false, ready: false, reason: null, persistence: 'unavailable', protectedStorage: false }),
+      view: () => ({ revision: 1, config: defaultWebConfig, hasKey: false, ready: true, activeMode: 'keyless' as const, reason: null, persistence: 'unavailable' as const, protectedStorage: false }),
       save: async (input: { config: typeof defaultWebConfig }) => {
         webSaves++
-        return { revision: webSaves + 1, config: input.config, hasKey: false, ready: true, reason: null, persistence: 'memory', protectedStorage: false }
+        return { revision: webSaves + 1, config: input.config, hasKey: false, ready: true, activeMode: 'keyless' as const, reason: null, persistence: 'memory' as const, protectedStorage: false }
       },
     },
   }

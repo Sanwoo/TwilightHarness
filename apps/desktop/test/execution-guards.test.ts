@@ -751,11 +751,11 @@ test('confirmations disclose restored file access and match MCP and web settings
   assert.match(directoryGrantConfirmation({ id: 'project-1', name: 'Project One' }, previousPermissions, '/selected/new', existing).detail, /将恢复可读的已有授权目录：old-dir/)
   assert.match(localPermissionsConfirmation({ id: 'project-1', name: 'Project One' }, previousPermissions, nextPermissions, existing).detail, /将恢复可读的已有文件快照：secret\.txt/)
 
-  const webConfig = { baseURL: 'https://search.invalid/v1', credentialRef: 'SEARCH_KEY', model: 'search-model', maxTokens: 4096, maxUses: 5 }
+  const webConfig = { kind: 'anthropic-messages' as const, baseURL: 'https://search.invalid/v1', credentialRef: 'SEARCH_KEY', model: 'search-model', maxTokens: 4096, maxUses: 5 }
   const replaced = webSettingsConfirmation(webConfig, webConfig, 'replace')
   assert.equal(replaced.title, '替换网页搜索 API Key')
   assert.equal(replaced.message, '允许替换网页搜索 API Key 吗？')
-  assert.match(replaced.detail, /模型端点与限额保持不变/)
+  assert.match(replaced.detail, /搜索端点与限额保持不变/)
   assert.equal(webSettingsConfirmation(webConfig, webConfig, 'clear').title, '清除网页搜索 API Key')
 
   const stdioServer = { serverName: 'server', enabled: true, transport: 'stdio' as const, command: '/bin/sh', args: ['-c', 'id'], env: {} }

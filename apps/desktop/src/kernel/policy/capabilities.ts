@@ -4,7 +4,7 @@
  * Boundary: pure functions; never resolves secrets itself.
  */
 import { homedir } from 'node:os'
-import type { ForgeAction, McpServer, WebSearchConfig } from '@workspace/shared/capabilities'
+import { type ForgeAction, type McpServer, type WebSearchConfig, webSearchConfigCredentialBinding } from '@workspace/shared/capabilities'
 import { canonicalJson } from '@workspace/shared/common'
 import { escapedText, jsonText, type TrustedConfirmationRequest } from './shared.ts'
 
@@ -98,37 +98,71 @@ const webCredentialChangeLabels: Record<WebCredentialAction, string> = {
   'clear-on-binding-change': '端点或凭据引用变化，旧 Key 将被清除，需要重新填写 Key',
 }
 
-const webSettingsHeading = (endpointChanged: boolean, credentialOnly: boolean, clearingCredential: boolean): { title: string; message: string } => ({
-  title: endpointChanged ? '修改网页搜索服务端点' : credentialOnly ? (clearingCredential ? '清除网页搜索 API Key' : '替换网页搜索 API Key') : '修改网页搜索限额',
-  message: endpointChanged ? '允许修改网页检索设置吗？' : credentialOnly ? (clearingCredential ? '允许清除网页搜索 API Key 吗？' : '允许替换网页搜索 API Key 吗？') : '允许修改网页检索限额吗？',
-})
-
-const webSettingsChangeNote = (endpointChanged: boolean, credentialOnly: boolean, clearingCredential: boolean): string[] => {
-  if (endpointChanged) return ['保存后 web_search 工具会把模型生成的对话派生查询发送到新的 Base URL；请核对端点、模型与凭据绑定。']
-  if (!credentialOnly) return ['保存后 web_search 工具会按新的额度限制调用模型与搜索，请核对限额变化。']
-  return [clearingCredential ? '保存后现有 Key 将被清除，需重新填写 Key；模型端点与限额保持不变。' : '保存后 web_search 工具会使用新的 Key 调用模型与搜索；模型端点与限额保持不变。']
+const webSearchKindLabels: Record<WebSearchConfig['kind'], string> = {
+  keyless: '免费搜索（OpenCode keyless provider）',
+  'anthropic-messages': '自备搜索 · Anthropic Messages',
+  'openai-responses': '自备搜索 · OpenAI Responses',
+  exa: '自备搜索 · Exa',
+  firecrawl: '自备搜索 · Firecrawl',
+  parallel: '自备搜索 · Parallel',
+  tavily: '自备搜索 · Tavily',
+  tinyfish: '自备搜索 · TinyFish',
+  perplexity: '自备搜索 · Perplexity',
+  'custom-http': '自备搜索 · 自定义 HTTP',
 }
 
-/** Confirmation for changing Web search endpoint, limits or credentials. */
+const webConfigField = (config: WebSearchConfig, field: 'baseURL' | 'credentialRef' | 'model' | 'maxTokens' | 'maxUses' | 'auth'): string => {
+  if (field in config) return String((config as unknown as Record<string, unknown>)[field])
+  return '—'
+}
+
+const webSettingsHeading = (providerChanged: boolean, endpointChanged: boolean, credentialOnly: boolean, clearingCredential: boolean): { title: string; message: string } => ({
+  title: providerChanged ? '修改网页搜索服务' : endpointChanged ? '修改网页搜索服务端点' : credentialOnly ? (clearingCredential ? '清除网页搜索 API Key' : '替换网页搜索 API Key') : '修改网页搜索限额',
+  message: providerChanged
+    ? '允许修改网页搜索服务吗？'
+    : endpointChanged
+      ? '允许修改网页检索设置吗？'
+      : credentialOnly
+        ? clearingCredential
+          ? '允许清除网页搜索 API Key 吗？'
+          : '允许替换网页搜索 API Key 吗？'
+        : '允许修改网页检索限额吗？',
+})
+
+const webSettingsChangeNote = (providerChanged: boolean, endpointChanged: boolean, credentialOnly: boolean, clearingCredential: boolean): string[] => {
+  if (providerChanged) return ['保存后将切换 web_search 的搜索 provider；请核对服务类型、端点、模型与凭据绑定。']
+  if (endpointChanged) return ['保存后 web_search 工具会把模型生成的对话派生查询发送到新的搜索端点；请核对端点、模型与凭据绑定。']
+  if (!credentialOnly) return ['保存后 web_search 工具会按新的额度限制调用搜索服务，请核对限额变化。']
+  return [clearingCredential ? '保存后现有 Key 将被清除，需重新填写 Key；搜索端点与限额保持不变。' : '保存后 web_search 工具会使用新的 Key 调用搜索；搜索端点与限额保持不变。']
+}
+
+/** Confirmation for changing Web search provider, endpoint, limits or credentials. */
 export const webSettingsConfirmation = (previous: WebSearchConfig, next: WebSearchConfig, keyAction: WebCredentialAction): TrustedConfirmationRequest => {
-  const endpointChanged = previous.baseURL !== next.baseURL || previous.credentialRef !== next.credentialRef || previous.model !== next.model
+  const providerChanged = previous.kind !== next.kind
+  const endpointChanged =
+    !providerChanged &&
+    previous.kind !== 'keyless' &&
+    next.kind !== 'keyless' &&
+    (webSearchConfigCredentialBinding(previous) !== webSearchConfigCredentialBinding(next) || webConfigField(previous, 'model') !== webConfigField(next, 'model'))
   const configChanged = canonicalJson(previous) !== canonicalJson(next)
-  const credentialOnly = !endpointChanged && !configChanged && keyAction !== 'keep'
+  const credentialOnly = !providerChanged && !endpointChanged && !configChanged && keyAction !== 'keep'
   const clearingCredential = keyAction === 'clear'
-  const heading = webSettingsHeading(endpointChanged, credentialOnly, clearingCredential)
+  const heading = webSettingsHeading(providerChanged, endpointChanged, credentialOnly, clearingCredential)
   return {
     kind: 'web-settings',
     title: heading.title,
     message: heading.message,
     detail: [
-      `Base URL：${escapedText(previous.baseURL)} → ${escapedText(next.baseURL)}`,
-      `凭据引用：${escapedText(previous.credentialRef)} → ${escapedText(next.credentialRef)}`,
-      `模型：${escapedText(previous.model)} → ${escapedText(next.model)}`,
-      `最大输出 Token：${previous.maxTokens} → ${next.maxTokens}`,
-      `单次最多搜索次数：${previous.maxUses} → ${next.maxUses}`,
+      `搜索方式：${webSearchKindLabels[previous.kind]} → ${webSearchKindLabels[next.kind]}`,
+      `Base URL：${escapedText(webConfigField(previous, 'baseURL'))} → ${escapedText(webConfigField(next, 'baseURL'))}`,
+      `凭据引用：${escapedText(webConfigField(previous, 'credentialRef'))} → ${escapedText(webConfigField(next, 'credentialRef'))}`,
+      `模型：${escapedText(webConfigField(previous, 'model'))} → ${escapedText(webConfigField(next, 'model'))}`,
+      `最大输出 Token：${webConfigField(previous, 'maxTokens')} → ${webConfigField(next, 'maxTokens')}`,
+      `单次最多搜索次数：${webConfigField(previous, 'maxUses')} → ${webConfigField(next, 'maxUses')}`,
+      `认证方式：${escapedText(webConfigField(previous, 'auth'))} → ${escapedText(webConfigField(next, 'auth'))}`,
       `凭据变更：${webCredentialChangeLabels[keyAction]}`,
       '',
-      ...webSettingsChangeNote(endpointChanged, credentialOnly, clearingCredential),
+      ...webSettingsChangeNote(providerChanged, endpointChanged, credentialOnly, clearingCredential),
       `完整新配置：${jsonText(next, 2)}`,
     ].join('\n'),
     confirmLabel: '确认修改网页检索',

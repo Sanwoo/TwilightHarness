@@ -17,7 +17,7 @@ import { openMcpCatalog } from '../capabilities/mcp/mcp-catalog.ts'
 import { openMcpSettings } from '../capabilities/mcp/mcp-settings.ts'
 import { openWebSettings } from '../capabilities/web/web-settings.ts'
 import { createHttpFetchProvider } from '../capabilities/web/web-http.ts'
-import { createDeepSeekSearchProvider } from '../capabilities/web/web-search.ts'
+import { createWebSearchProvider } from '../capabilities/web/web-search.ts'
 import { openSkillSettings } from '../extensions/skills/skill-settings.ts'
 import { hasProtectedStorage } from '../storage/credential-storage.ts'
 import { openScheduleStorage } from '../automation/schedules/schedule-storage.ts'
@@ -43,7 +43,7 @@ export interface ProfileCapabilityStores {
   mcpSettings: Awaited<ReturnType<typeof openMcpSettings>>
   webSettings: Awaited<ReturnType<typeof openWebSettings>>
   skills: Awaited<ReturnType<typeof openSkillSettings>>
-  web: { search: ReturnType<typeof createDeepSeekSearchProvider>; fetch: ReturnType<typeof createHttpFetchProvider> }
+  web: { search: ReturnType<typeof createWebSearchProvider>; fetch: ReturnType<typeof createHttpFetchProvider> }
   protectedStorage: boolean
 }
 
@@ -134,7 +134,7 @@ const openSettingsStores = async (host: ProfileResourceHost, directory: string, 
   handles.push(webSettings)
   const skills = await openSkillSettings(directory, freeze)
   handles.push(skills)
-  const web = { search: createDeepSeekSearchProvider(webSettings), fetch: createHttpFetchProvider() }
+  const web = { search: createWebSearchProvider(webSettings), fetch: createHttpFetchProvider() }
   const protectedStorage = await hasProtectedStorage(host.crypto, host.platform)
   return { mcpCatalog, mcpSettings, webSettings, skills, web, protectedStorage }
 }

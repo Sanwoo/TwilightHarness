@@ -6,8 +6,8 @@
 import { useMergeState } from '../hooks/use-merge-state.ts'
 import { usePageVisible } from '../hooks/use-page-visible.ts'
 import type { LocalScopeInput } from '@workspace/shared/shell'
-import type { WebSearchConfig, WebSettings } from '@workspace/shared/capabilities'
-import { defaultWebSearchConfig } from '@workspace/shared/capabilities'
+import type { WebSearchConfig, WebSearchConfigKind, WebSettings } from '@workspace/shared/capabilities'
+import { defaultOwnWebSearchConfig, defaultWebSearchConfig } from '@workspace/shared/capabilities'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { localQueries, localQueryKey, useLocalQuery } from '../app/query-client.ts'
 import { createSessionDraft, type Draft } from '../app/session-draft.ts'
@@ -27,6 +27,7 @@ export interface WebSettingsController {
   message: string
   error: string
   setConfig: (config: WebSearchConfig) => void
+  setKind: (kind: WebSearchConfigKind) => void
   setKey: (key: string) => void
   setMemory: (memory: boolean) => void
   save: (clearKey?: boolean) => Promise<void>
@@ -48,6 +49,10 @@ export const useWebSettingsController = ({ scopeId, generation }: LocalScopeInpu
   })
   const { config, key, memory } = draft.value
   const setConfig = (config: WebSearchConfig): void => draft.change({ config })
+  const setKind = (kind: WebSearchConfigKind): void => {
+    if (kind === config.kind) return
+    draft.change({ config: kind === 'keyless' ? defaultWebSearchConfig() : defaultOwnWebSearchConfig(kind), key: '' })
+  }
   const setKey = (key: string): void => draft.change({ key })
   const setMemory = (memory: boolean): void => draft.change({ memory })
   const conflict = draft.edited && !!saved && draft.value.revision !== saved.revision
@@ -73,5 +78,5 @@ export const useWebSettingsController = ({ scopeId, generation }: LocalScopeInpu
       update({ busy: false })
     }
   }
-  return { reading, saved, draft, config, key, memory, conflict, busy, message, error, setConfig, setKey, setMemory, save }
+  return { reading, saved, draft, config, key, memory, conflict, busy, message, error, setConfig, setKind, setKey, setMemory, save }
 }

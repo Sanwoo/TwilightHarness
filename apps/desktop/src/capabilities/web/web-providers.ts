@@ -3,7 +3,8 @@ import type { WebSearchResult, WebFetchResult } from '@workspace/shared/capabili
 export interface WebSearchProvider {
   readonly id: string
   ready: () => boolean
-  search: (queries: string[], signal: AbortSignal) => Promise<WebSearchResult>
+  search: (queries: string[], signal: AbortSignal, sessionId?: string) => Promise<WebSearchResult>
+  forgetSession?: (sessionId: string) => void
 }
 export interface WebFetchProvider {
   readonly id: string

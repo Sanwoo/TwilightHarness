@@ -20,6 +20,7 @@ import {
 import { operationApprovals } from '../src/execution/approvals/operation-approvals.ts'
 import { prepareChatInput } from '../src/sessions/chat-service.ts'
 import { createPiFixture } from './fixtures/pi.ts'
+import { createTestProject } from './fixtures/projects.ts'
 import { baseSettings, createTrustedRecorder, emptyModelCatalog } from './fixtures/authorization.ts'
 
 test('removing and re-adding a referenced provider id requires confirmation with reference warning', async (): Promise<void> => {
@@ -385,7 +386,14 @@ test('guarded settings writes reject baseline drift between planning and commit'
   )
   assert.equal(mcpSaves, 0, 'stale MCP settings must not re-enable a concurrently disabled server')
 
-  const requestedWebConfig = { baseURL: 'https://search.invalid/v1', credentialRef: 'SEARCH_KEY', model: 'search-model', maxTokens: 4096, maxUses: 5 }
+  const requestedWebConfig = {
+    kind: 'anthropic-messages' as const,
+    baseURL: 'https://search.invalid/v1',
+    credentialRef: 'SEARCH_KEY',
+    model: 'search-model',
+    maxTokens: 4096,
+    maxUses: 5,
+  }
   let webConfig = { ...requestedWebConfig }
   let webRevision = 1
   let webSaves = 0
@@ -398,15 +406,16 @@ test('guarded settings writes reject baseline drift between planning and commit'
         config: webConfig,
         hasKey: false,
         ready: true,
+        activeMode: 'keyless' as const,
         reason: null,
-        persistence: 'memory' as const,
+        persistence: 'unavailable' as const,
         protectedStorage: false,
       }),
       save: async (input: { config: typeof requestedWebConfig }) => {
         webSaves++
         webConfig = input.config
         webRevision++
-        return { revision: webRevision, config: webConfig, hasKey: false, ready: true, reason: null, persistence: 'memory' as const, protectedStorage: false }
+        return { revision: webRevision, config: webConfig, hasKey: false, ready: true, activeMode: 'keyless' as const, reason: null, persistence: 'memory' as const, protectedStorage: false }
       },
     },
   }
@@ -733,7 +742,7 @@ test('task controller rejects a stale prepared model route before creating a tas
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-prepared-route-'))
   const opened = await openInboxProfile(directory)
   try {
-    const project = (await opened.resources.createProject({ ...opened.resources.scope, expectedRevision: opened.resources.revision(), name: 'Prepared route' })).projects[0]!
+    const { project } = await createTestProject(opened.resources, directory, 'Prepared route')
     const summaryProvider = {
       id: 'summary',
       name: 'Summary',
@@ -804,7 +813,7 @@ test('retrying a partially initialized real task rebinds the confirmed model sel
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-task-model-retry-'))
   const opened = await openInboxProfile(directory)
   try {
-    const project = (await opened.resources.createProject({ ...opened.resources.scope, expectedRevision: opened.resources.revision(), name: 'Model retry' })).projects[0]!
+    const { project } = await createTestProject(opened.resources, directory, 'Model retry')
     const snapshot = opened.resources.snapshot()
     await opened.resources.permissions({
       ...opened.resources.scope,

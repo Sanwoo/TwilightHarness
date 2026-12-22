@@ -6,10 +6,12 @@ import { ToolErrorSchema } from './tools.js'
 
 const exact = { additionalProperties: false }
 const url = Type.String({ minLength: 1, maxLength: 2048 })
+const credentialRef = Type.String({ pattern: '^[A-Za-z][A-Za-z0-9_]{0,79}$' })
+const model = Type.String({ minLength: 1, maxLength: 160, pattern: '\\S' })
 export const webDefaults = {
-  baseURL: 'https://api.deepseek.com/anthropic/v1',
-  credentialRef: 'DEEPSEEK_API_KEY',
-  model: 'deepseek-v4-flash',
+  baseURL: 'https://api.anthropic.com/v1',
+  credentialRef: 'ANTHROPIC_API_KEY',
+  model: 'claude-haiku-4-5',
   apiVersion: '2023-06-01',
   maxTokens: 4096,
   maxUses: 5,
@@ -22,30 +24,86 @@ export const webDefaults = {
   maxRedirects: 5,
 } as const
 
-export const WebSearchConfigSchema = Type.Object(
+export const webSearchProviderKinds = ['keyless', 'anthropic-messages', 'openai-responses', 'exa', 'firecrawl', 'parallel', 'tavily', 'tinyfish', 'perplexity', 'custom-http'] as const
+export type WebSearchConfigKind = (typeof webSearchProviderKinds)[number]
+export type OwnWebSearchProviderKind = Exclude<WebSearchConfigKind, 'keyless'>
+export const webSearchVendorKinds = ['exa', 'firecrawl', 'parallel', 'tavily', 'tinyfish', 'perplexity'] as const
+export type WebSearchVendorKind = (typeof webSearchVendorKinds)[number]
+export const webSearchProtocolKinds = ['anthropic-messages', 'openai-responses', 'custom-http'] as const
+export type WebSearchProtocolKind = (typeof webSearchProtocolKinds)[number]
+
+const keylessConfigSchema = Type.Object({ kind: Type.Literal('keyless') }, exact)
+const anthropicMessagesConfigSchema = Type.Object(
   {
+    kind: Type.Literal('anthropic-messages'),
     baseURL: url,
-    credentialRef: Type.String({ pattern: '^[A-Za-z][A-Za-z0-9_]{0,79}$' }),
-    model: Type.String({ minLength: 1, maxLength: 160, pattern: '\\S' }),
+    credentialRef,
+    model,
     maxTokens: Type.Integer({ minimum: 1, maximum: 65536 }),
     maxUses: Type.Integer({ minimum: 1, maximum: 20 }),
   },
   exact,
 )
+const openAiResponsesConfigSchema = Type.Object(
+  {
+    kind: Type.Literal('openai-responses'),
+    baseURL: url,
+    credentialRef,
+    model,
+    maxTokens: Type.Integer({ minimum: 1, maximum: 65536 }),
+  },
+  exact,
+)
+const vendorConfigSchema = Type.Object(
+  {
+    kind: Type.Union([Type.Literal('exa'), Type.Literal('firecrawl'), Type.Literal('parallel'), Type.Literal('tavily'), Type.Literal('tinyfish'), Type.Literal('perplexity')]),
+    credentialRef,
+  },
+  exact,
+)
+const customHttpConfigSchema = Type.Object(
+  {
+    kind: Type.Literal('custom-http'),
+    baseURL: url,
+    credentialRef,
+    auth: Type.Union([Type.Literal('bearer'), Type.Literal('x-api-key'), Type.Literal('none')]),
+  },
+  exact,
+)
+export const WebSearchConfigSchema = Type.Union([keylessConfigSchema, anthropicMessagesConfigSchema, openAiResponsesConfigSchema, vendorConfigSchema, customHttpConfigSchema])
 export type WebSearchConfig = Static<typeof WebSearchConfigSchema>
-export const defaultWebSearchConfig = (): WebSearchConfig => ({
-  baseURL: webDefaults.baseURL,
-  credentialRef: webDefaults.credentialRef,
-  model: webDefaults.model,
-  maxTokens: webDefaults.maxTokens,
-  maxUses: webDefaults.maxUses,
-})
+export const defaultWebSearchConfig = (): WebSearchConfig => ({ kind: 'keyless' })
+export const defaultOwnWebSearchConfig = (kind: OwnWebSearchProviderKind): WebSearchConfig => {
+  if (kind === 'anthropic-messages')
+    return {
+      kind,
+      baseURL: webDefaults.baseURL,
+      credentialRef: webDefaults.credentialRef,
+      model: webDefaults.model,
+      maxTokens: webDefaults.maxTokens,
+      maxUses: webDefaults.maxUses,
+    }
+  if (kind === 'openai-responses') return { kind, baseURL: 'https://api.openai.com/v1', credentialRef: 'OPENAI_API_KEY', model: 'gpt-6-luna', maxTokens: webDefaults.maxTokens }
+  if (kind === 'custom-http') return { kind, baseURL: 'https://example.com/search', credentialRef: 'CUSTOM_SEARCH_API_KEY', auth: 'bearer' }
+  return { kind, credentialRef: `${kind.toUpperCase()}_API_KEY` }
+}
+
+/** Binding key shared by settings storage and renderer field state so credential reuse is only shown for the same provider endpoint. */
+export const webSearchConfigCredentialBinding = (config: WebSearchConfig): string => {
+  if (config.kind === 'keyless') return JSON.stringify(['keyless'])
+  if (config.kind === 'anthropic-messages') return JSON.stringify([config.baseURL, config.credentialRef])
+  if (config.kind === 'openai-responses') return JSON.stringify([config.kind, config.baseURL, config.credentialRef])
+  if (config.kind === 'custom-http') return JSON.stringify([config.kind, config.baseURL, config.credentialRef, config.auth])
+  return JSON.stringify([config.kind, config.credentialRef])
+}
+
 export const WebSettingsSchema = Type.Object(
   {
     revision: Revision,
     config: WebSearchConfigSchema,
     hasKey: Type.Boolean(),
     ready: Type.Boolean(),
+    activeMode: Type.Union([Type.Literal('own'), Type.Literal('keyless')]),
     reason: Type.Union([Type.String({ maxLength: 500 }), Type.Null()]),
     persistence: Type.Enum(['protected', 'memory', 'unavailable']),
     protectedStorage: Type.Boolean(),
