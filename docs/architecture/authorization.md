@@ -33,7 +33,7 @@ sequenceDiagram
 
 - 确认文案对不可信文本做转义（控制字符、换行、双向控制符）。
 - 确认请求由 main 从当前状态构造；Renderer 自报字段不参与授权。
-- 无队列操作使用 `requireConfirmation`；Profile 状态变更统一使用 `guardedProfileOperation`。
+- 无队列操作使用 `requireConfirmation`；Profile 状态变更统一使用 `guardedProfileOperation`。打开项目文件夹（`openProjectFolderGuarded`）同样由 main 选目录、原生 `directory-grant` 确认后复核 revision 并原子创建项目与根授权，见 [ADR-0015](../adr/0015-folder-anchored-project-entry.md)。
 - `guardedProfileOperation<Resources, Binding, Result>` 对资源类型泛型化，调用方通过 `controller` 提供 `use`，不再依赖 `ProfileResources` 组合对象。
 - 漂移判定同时比较 `binding` 的 canonical JSON 与 `request` 的存在性；确认期间出现或消失的提权都会拒绝。
 

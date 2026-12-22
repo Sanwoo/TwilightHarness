@@ -3,7 +3,7 @@
 | 术语                         | 定义与不变量                                                                                                                          |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | Profile                      | 本机数据与权限边界。由 host 启动参数 `--profile=<id>` 指定；目录为 `<userData>/profiles/<sha256(profileId)>`。Renderer 不能选择目录。 |
-| Project                      | Profile 内的项目记录，持有目录授权、文件快照与权限（fileAccess / modelSend / browserAccess）。                                        |
+| Project                      | Profile 内的项目记录，以本地文件夹为入口和首条普通目录授权，持有文件快照与权限（fileAccess / modelSend / browserAccess）。            |
 | Session / Conversation       | 会话日志与对话视图。Session 由日志事实构成，Conversation 为带轮次与布局的投影；身份与 fork 边界在读取时重验。                         |
 | Task                         | 一次可执行任务，持久 `TaskState` 含 phase、version、attempt、所有者、agent、children 与工具使用。                                     |
 | Turn                         | 任务内一次模型/工具执行循环；一次任务可有多个 turn。                                                                                  |

@@ -8,11 +8,11 @@
 - `durable-store.ts`：revision 冲突、临时文件原子替换、onWriteFailure 冻结与恢复。
 - `envelope.ts` / `storage-format.ts`：版本化编解码与格式登记。
 - `atomic-json.ts` / `fs-sync.ts` / `file-digest.ts`：同步持久化与哈希。
-- `local-files.ts`：Blob 导入限额、读取、目录授权目标。
+- `local-files.ts`：Blob 导入限额、读取、目录授权目标与项目文件夹名校验。
 - `local-backup.ts`：format 5 备份、校验与隔离恢复。
 - `credential-storage.ts`：受保护存储探测与加解密接口。
 - `runtime-probe-checkpoints.ts` / `runtime-probe-store.ts`：探针检查点。
-- `profile-storage-schema.ts`、`project-state.ts`、`ui-preferences.ts`：Profile 业务 schema/状态辅助。
+- `profile-storage-schema.ts`、`project-state.ts`、`ui-preferences.ts`：Profile 业务 schema/状态辅助；项目打开文件夹时原子创建项目、首条目录授权与只读文件夹摘要（`folder`），同一规范文件夹复用已有项目，见 [ADR-0015](../adr/0015-folder-anchored-project-entry.md)。`local-files.ts` 的 `deleteBlob` 仅删除经项目命名空间校验的不可变 artifact；会话删除的墓碑与独占 Blob 清理见 [ADR-0016](../adr/0016-permanent-session-delete.md)。`web-search` 设置存储兼容旧 DeepSeek Messages 配置并迁移到通用搜索 provider，见 [ADR-0017](../adr/0017-open-web-search-and-custom-search-provider.md)。
 
 ## 不变量
 

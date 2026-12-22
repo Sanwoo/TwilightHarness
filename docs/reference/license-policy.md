@@ -18,5 +18,6 @@
 - 评估是否替代依赖；确需保留时，先评审再在 `scripts/license-policy.json` 添加带 `packagePattern`、`reason`、`cleanup` 的最小范围例外，避免按整类许可证放行。策略脚本会校验字段非空与正则合法。
 - 未知/缺失许可证一律视为不合规，不得静默忽略。
 - 许可证变更记录在 PR 说明与必要的 ADR 更新中。
+- OpenCode v2.6.6 websearch provider 实现按 MIT 许可证复制到 `apps/desktop/src/capabilities/web/opencode/` 并保留 `LICENSE`；不引入 Effect 作为依赖。
 
 相关文档：[ADR-0010](../adr/0010-packaging-runtime-supply-chain.md)、[发布检查清单](../runbooks/release-checklist.md)。

@@ -10,6 +10,8 @@
 ## 关键文件
 
 - `session-journal.ts`：追加事实事件、尾帧恢复。
+- `session-manager.ts`：会话目录投影、排序、新建与受版本约束的管理动作。
+- `session-journal-delete.ts` / `session-delete.ts`：受控会话树日志删除、墓碑与跨 Journal/任务/偏好/artifact 的永久删除协调（见 [ADR-0016](../adr/0016-permanent-session-delete.md)）。
 - `conversation-store.ts` / `conversation-history*.ts`：对话记录、索引扫描、游标分页与搜索。
 - `task-checkpoints.ts`：任务持久检查点与 `TaskApi` 实现。
 - `chat-service.ts`：聊天请求构建/校验。
@@ -21,13 +23,15 @@
 ## 数据与不变量
 
 - 日志是事实来源；索引可重建；未完成尾帧不污染已提交历史。
+- 永久删除会话先写入隐藏墓碑，再清理 Journal/任务/偏好/独占 artifact 并移除目录条目；只允许静止会话，启动/恢复补完未完成删除；独立 Fork 会话保留，共享 artifact 不误删（见 [ADR-0016](../adr/0016-permanent-session-delete.md)）。
 - 读取历史时重验 scope/generation、会话成员与授权。
+- 会话排序按项目保存；旧目录缺少 `projectSorts` 时所有项目继承全局 `sort`，手动移动只切换所属项目为 `manual`（见 [ADR-0018](../adr/0018-per-project-session-sort.md)）。
 - Fork 复制截点历史，不还原工作区文件；正式入口拒绝 fake 来源分支与旧 fake 会话继续执行，只有测试 Harness 传入 `allowFakeModel`。
 - 旧 fake 任务、会话历史与 `ChatDocument.mode` 保持只读兼容，不删除存储字段、不迁移；产品保存与结构化输入不再写入 mode（见 [ADR-0014](../adr/0014-formal-model-only-and-test-harness.md)）。
 - 团队改派只更新记录，旧 worker 可继续运行；正式入口团队操作拒绝旧 fake 会话继续执行。
 
 ## 测试入口
 
-`session-journal.test.ts`、`conversation-history.test.ts`、`session-history-search.test.ts`、`chat-submission.test.ts`、`inbox-execution.test.ts`。
+`session-journal.test.ts`、`session-sort.test.ts`、`conversation-history.test.ts`、`session-history-search.test.ts`、`chat-submission.test.ts`、`inbox-execution.test.ts`、`session-delete.test.ts`。
 
 文档：[历史分页](../architecture/history-pagination.md)。

@@ -41,16 +41,16 @@ pnpm dev
 
 ### 2. 不配置 Key，确认本地链路与模型引导
 
-1. 首次欢迎弹窗显示“连接模型”，选择“稍后设置”。进入“本机设置 → 通用偏好”，确认 Runtime 显示“已就绪”。
+1. 应用不再自动弹出通用欢迎对话框；先进入“本机设置 → 执行与运行 → 运行环境”，确认 Runtime 显示“已就绪”。
 2. 点击“运行离线探针”，等待“本地探针完成次数”增加。这验证 Runtime 与 main 的检查点保存链路。
-3. 创建项目，在新会话中确认显示“尚未配置可用模型。”与“配置模型”入口；任务创建按钮保持禁用，主进程也不接受无模型的创建请求。
+3. 点击“打开文件夹”选择一个本地文件夹，确认原生“创建项目并授权文件夹”提示；在新会话中确认项目名取自文件夹名，未配置模型时显示“配置模型后开始任务”引导卡片与“配置模型”入口，不渲染禁用的任务输入框；主进程也不接受无模型的创建请求。再次选择同一文件夹应复用已有项目。
 4. 页面不存在模拟模式文案或选择器。旧 fake 任务只作为只读历史保留，不能继续、重试或 fork；加载旧草稿会清理历史 mode 字段。
 
 fake 模型替身仅由独立测试 Harness（`apps/desktop/test/harness/`）装配到 `apps/desktop/.harness/`，由 `pnpm test:workbench` 等测试脚本单独构建和启动，不进入 `dist` 或安装包。确定性单元测试继续在内部控制器显式开启 `allowFakeModel` 验证 fake 流。相关实现见 [pi-model.ts](../../apps/desktop/src/execution/models/pi-model.ts) 与 [ADR-0014](../adr/0014-formal-model-only-and-test-harness.md)，回归测试见 [pi-agent-runtime.test.ts](../../apps/desktop/test/pi-agent-runtime.test.ts) 与工作台场景 B01–B05。
 
 ### 3. 按需连接真实模型
 
-进入“本机设置 → 模型接口”，填写 Provider ID、接口名称、Base URL、API 协议和 Key，获取模型列表或手动填写模型 ID，保存并选择模型。配置可用模型后即可在新会话创建任务；提交时由主进程原生确认窗口确认本次模型发送。
+进入“本机设置 → 模型”，从常用服务预设开始（也可自定义兼容接口），填写接口名称、Base URL、API 协议和 Key，获取模型列表或手动添加模型，保存并选择模型。配置可用模型后即可在新会话创建任务；提交时由主进程原生确认窗口确认本次模型发送。
 
 模型配置由桌面服务管理，不通过服务端 `.env` 配置。受保护存储不可用时，设置页支持仅在内存中保存 Key。
 
@@ -256,7 +256,7 @@ Desktop 产物位于根目录 `release/`。打包需要对应平台的 Electron�
 | `pnpm test` 提示缺少 Chromium                  | 执行 `pnpm --filter @workspace/renderer exec playwright install chromium`；Linux 额外系统依赖参考 CI                               |
 | Desktop 更新后仍是旧界面或旧行为               | 查看开发终端是否构建失败；失败时会保留旧 Electron 实例，修复错误后保存以触发重建                                                   |
 | 退出开发后 Key、项目与会话消失                 | 开发 Profile 是退出即清理的临时目录；跨重启持久化验证使用 `pnpm test:storage`                                                      |
-| 真实模型无法发送或任务创建禁用                 | 先在“本机设置 → 模型接口”配置并选择可用模型（含 Key 与目录模型）；检查项目权限与主进程原生确认窗口                                 |
-| 工具运行提示 Primary Runtime 不可用            | 在“本机设置 → 本地资源”检查准备状态；开发时可运行 `pnpm --filter @workspace/desktop runtime:prepare`                               |
+| 真实模型无法发送或任务创建禁用                 | 先在“本机设置 → 模型”配置并选择可用模型（含 Key 与目录模型）；检查项目权限与主进程原生确认窗口                                     |
+| 工具运行提示 Primary Runtime 不可用            | 在“本机设置 → 执行与运行 → 运行环境”检查准备状态；开发时可运行 `pnpm --filter @workspace/desktop runtime:prepare`                  |
 | 操作提示版本变化、作用域过期或保存未确认       | 刷新并读取已保存状态；保留原输入，按错误信息核验权限或存储，重试未确认命令时保留其身份                                             |
 | 关闭窗口后应用仍运行                           | 关闭通常隐藏到托盘或 Dock；从应用菜单选择“退出”才结束 Runtime                                                                      |
