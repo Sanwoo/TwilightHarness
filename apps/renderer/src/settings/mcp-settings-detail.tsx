@@ -113,6 +113,7 @@ const McpDetailForm = ({
   onSubmitted: () => void
 }): ReactElement => {
   const { busy, conflict, saved, editing, config, args, bindings, secretRef, secret, memory, setConfig, setArgs, setBindings, setSecretRef, setSecret, setMemory, submit, revoke, draft } = controller
+  const savedRevision = saved?.revision
   return (
     <McpSettingsForm
       state={{ editing, busy, conflict, saved, config, args, bindings, secretRef, secret, memory }}
@@ -131,7 +132,9 @@ const McpDetailForm = ({
         onRevoke: revoke,
         onCancel,
         onReloadDraft: (): void => draft.reset(),
-        onRebaseDraft: (): void => draft.change({ revision: saved!.revision }),
+        onRebaseDraft: (): void => {
+          if (savedRevision !== undefined) draft.change({ revision: savedRevision })
+        },
       }}
     >
       <McpDetailExtras controller={controller} savedServer={savedServer} editing={editing} />

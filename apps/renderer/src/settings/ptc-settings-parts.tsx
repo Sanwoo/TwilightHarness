@@ -119,6 +119,7 @@ export const PtcLimitsFields = ({
 /** Save, conflict resolution, reload and feedback controls for the PTC settings form. */
 export const PtcSettingsActions = ({ controller }: { controller: PtcSettingsController }): ReactElement => {
   const { draft, state, saving, reading, conflict, valid, feedback, setFeedback, save } = controller
+  const revision = state?.revision
   return (
     <SettingsFormActions
       label="保存 Node 程序设置"
@@ -127,7 +128,9 @@ export const PtcSettingsActions = ({ controller }: { controller: PtcSettingsCont
       loading={reading.loading}
       conflict={conflict}
       reload={reading.reload}
-      rebase={(): void => draft.change({ revision: state!.revision })}
+      rebase={(): void => {
+        if (revision !== undefined) draft.change({ revision })
+      }}
       save={(): void => {
         void save()
       }}

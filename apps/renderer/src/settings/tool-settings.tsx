@@ -84,6 +84,7 @@ const ParallelLimitField = ({ value, fieldError, disabled, onChange }: { value: 
 
 const ParallelSettingActions = ({ controller }: { controller: ParallelSettingController }): ReactElement => {
   const { draft, setting, conflict, fieldError, feedback, saving, reading, save, setFeedback } = controller
+  const revision = setting?.revision
   return (
     <SettingsFormActions
       label="保存工具设置"
@@ -92,7 +93,9 @@ const ParallelSettingActions = ({ controller }: { controller: ParallelSettingCon
       loading={reading.loading}
       conflict={conflict}
       reload={reading.reload}
-      rebase={(): void => draft.change({ revision: setting!.revision })}
+      rebase={(): void => {
+        if (revision !== undefined) draft.change({ revision })
+      }}
       save={(): void => {
         void save()
       }}

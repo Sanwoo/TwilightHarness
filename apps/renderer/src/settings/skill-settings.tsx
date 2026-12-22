@@ -13,6 +13,10 @@ export const SkillSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }):
   const controller = useSkillSettingsController(bridge)
   const { local, settings, loaded, readError, catalog, busy, error, draft, editing, file, path, scope, projectId, conflict } = controller
   const { refresh, submitRoot, toggleRoot, editRoot, cancelEdit, removeRoot, read, setProjectId, setPath, setScope, setFile, setLoadedFile } = controller
+  const settingsRevision = settings?.revision
+  const rebaseDraft = (): void => {
+    if (settingsRevision !== undefined) draft.change({ revision: settingsRevision })
+  }
   return (
     <section aria-label="Skills 设置" className="settings-section">
       <SkillSettingsHeader local={local} busy={busy} refresh={refresh} />
@@ -22,7 +26,7 @@ export const SkillSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }):
       </div>
       {conflict ? (
         <div className="settings-notice">
-          <DraftConflict disabled={busy} reload={() => draft.reset()} rebase={() => draft.change({ revision: settings!.revision })} />
+          <DraftConflict disabled={busy} reload={() => draft.reset()} rebase={rebaseDraft} />
         </div>
       ) : null}
       <SkillRootForm

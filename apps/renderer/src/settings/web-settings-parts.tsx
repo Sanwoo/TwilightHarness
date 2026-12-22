@@ -55,11 +55,18 @@ export const WebSettingsActions = ({
 /** Draft conflict resolution, save notice and read-failure retry alert. */
 export const WebSettingsFeedback = ({ controller }: { controller: WebSettingsController }): ReactElement => {
   const { draft, saved, conflict, busy, message, error, reading } = controller
+  const savedRevision = saved?.revision
   return (
     <>
       {conflict ? (
         <div className="settings-notice">
-          <DraftConflict disabled={busy} reload={() => draft.reset()} rebase={() => draft.change({ revision: saved!.revision })} />
+          <DraftConflict
+            disabled={busy}
+            reload={() => draft.reset()}
+            rebase={() => {
+              if (savedRevision !== undefined) draft.change({ revision: savedRevision })
+            }}
+          />
         </div>
       ) : null}
       {message ? (

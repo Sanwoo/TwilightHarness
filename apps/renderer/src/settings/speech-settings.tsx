@@ -4,11 +4,18 @@ import { DraftConflict } from '../app/draft-conflict.tsx'
 import { speechStatusSummary, useSpeechSettingsController } from './speech-settings-state.ts'
 import { SpeechActions, SpeechDownloadProgress, SpeechErrorNotice, SpeechLanguageField, SpeechOfflineDirectoryField, SpeechSourceField, SpeechTechnicalDetails } from './speech-settings-parts.tsx'
 
+const rebaseDraft =
+  (draft: ReturnType<typeof useSpeechSettingsController>['draft'], revision: number | undefined): (() => void) =>
+  (): void => {
+    if (revision !== undefined) draft.change({ revision })
+  }
+
 /** A static settings slot shows the download and destination before explicit preparation. */
 export const SpeechSettings = ({ onBack }: { onBack?: () => void }): ReactElement => {
   const controller = useSpeechSettingsController()
   const { status, error, message, draft, config, conflict, setConfig, run, preparing } = controller
   const disabled = conflict || preparing || !status || status.phase === 'unsupported'
+  const rebase = rebaseDraft(draft, status?.revision)
   return (
     <section aria-label="本地语音输入" className="settings-view" data-slot="speech-settings">
       {onBack ? (
@@ -21,7 +28,7 @@ export const SpeechSettings = ({ onBack }: { onBack?: () => void }): ReactElemen
         <h2 className="settings-page-title">本地语音输入</h2>
         <p className="settings-page-subtitle">{speechStatusSummary(status)} · 每次最多 60 秒，仅在本机处理</p>
       </header>
-      {conflict ? <DraftConflict disabled={preparing} reload={() => draft.reset()} rebase={() => draft.change({ revision: status!.revision })} /> : null}
+      {conflict ? <DraftConflict disabled={preparing} reload={() => draft.reset()} rebase={rebase} /> : null}
       <section aria-label="识别配置" className="settings-section">
         <h3 className="settings-section-title">识别配置</h3>
         <div className="settings-fields">
