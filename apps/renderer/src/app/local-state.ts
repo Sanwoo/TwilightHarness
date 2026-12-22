@@ -11,6 +11,7 @@ import { ipcErrorMessage } from './ipc-error.ts'
 import { desktopClient, getDesktopBridge } from './clients/app.ts'
 
 import { clearPreferences, hydratePreferences } from '../settings/preferences.ts'
+import { resetPendingSessionDeletes } from '../workbench/sessions/pending-session-deletes.ts'
 
 interface LocalView {
   snapshot: LocalSnapshot | null
@@ -52,6 +53,7 @@ const mergeModelCatalogs = (snapshot: LocalSnapshot): LocalSnapshot => {
 export const clearLocalView = (): void => {
   epoch++
   clearSessionDrafts()
+  resetPendingSessionDeletes()
   queue = createSerialQueue()
   queuedRefresh = undefined
   noticeSequence = 0
@@ -119,6 +121,7 @@ export const runLocal = (operation: () => Promise<LocalSnapshot>): Promise<boole
       const previous = useLocalView.getState().snapshot
       if (previous && (previous.scopeId !== next.scopeId || previous.generation !== next.generation)) {
         clearSessionDrafts()
+        resetPendingSessionDeletes()
         clearPreferences()
         clearResources()
         noticeSequence = 0

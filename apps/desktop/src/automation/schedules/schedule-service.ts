@@ -24,6 +24,7 @@ export interface Schedules {
   update: (binding: ScheduleBinding, request: ScheduleUpdate, signal?: AbortSignal) => Promise<ScheduleRecord>
   delete: (binding: ScheduleBinding, id: string, signal?: AbortSignal) => Promise<boolean>
   stopSession: (sessionId: string) => Promise<number>
+  removeSession: (sessionId: string) => Promise<number>
   requestDrive: () => void
   suspend: () => void
   dispose: () => Promise<void>
@@ -115,6 +116,21 @@ const stopSessionSchedules = (context: ScheduleServiceContext, sessionId: string
     return ids.size
   })
 
+/** Remove every schedule bound to a session that is being permanently deleted. */
+const removeSessionSchedules = (context: ScheduleServiceContext, sessionId: string): Promise<number> =>
+  context.serial(async () => {
+    const ids = new Set(
+      context.store
+        .read()
+        .tasks.filter((row) => row.sessionId === sessionId)
+        .map((row) => row.record.id),
+    )
+    if (!ids.size) return 0
+    await context.save((state) => ({ ...state, tasks: state.tasks.filter((row) => !ids.has(row.record.id)) }))
+    context.runtime.requestDrive()
+    return ids.size
+  })
+
 /** Management and dispatch share one queue; reads and no-op updates never drive the timer. */
 export const createScheduleService = (store: DurableStore<ScheduleState>, options: Options): Schedules => {
   const clock = options.clock ?? scheduleClock
@@ -154,6 +170,7 @@ export const createScheduleService = (store: DurableStore<ScheduleState>, option
     update: (binding, request, signal) => updateSchedule(context, binding, request, signal),
     delete: (binding, id, signal) => deleteSchedule(context, binding, id, signal),
     stopSession: (sessionId) => stopSessionSchedules(context, sessionId),
+    removeSession: (sessionId) => removeSessionSchedules(context, sessionId),
     requestDrive: runtime.requestDrive,
     suspend: runtime.suspend,
     dispose: async (): Promise<void> => {

@@ -16,6 +16,7 @@ export const SessionNavItem = ({
   searching,
   snippet,
   onOpen,
+  onDelete,
   act,
 }: {
   entry: SessionEntry
@@ -23,6 +24,7 @@ export const SessionNavItem = ({
   searching: boolean
   snippet: string | undefined
   onOpen: () => void
+  onDelete: () => void
   act: (action: SessionAction) => Promise<void>
 }): ReactElement => {
   const status = entry.unread ? '未读完成' : entry.status
@@ -53,7 +55,7 @@ export const SessionNavItem = ({
           </span>
         </button>
       </SidebarMenuSubButton>
-      <SessionActions entry={entry} act={act} />
+      <SessionActions entry={entry} act={act} onDelete={onDelete} />
     </SidebarMenuSubItem>
   )
 }

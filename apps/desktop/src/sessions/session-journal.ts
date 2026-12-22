@@ -11,6 +11,7 @@ import { fingerprint } from './session-journal-format.ts'
 import type { Session } from './session-journal-types.ts'
 import { createSessionJournalContext, type SessionJournalContext } from './session-journal-context.ts'
 import type { EntityOptions, JournalOptions, SessionJournal } from './session-journal-types.ts'
+import { removeSessionTree, sessionTreeIds } from './session-journal-delete.ts'
 
 export type { JournalEntry, SessionJournal, SessionSeed } from './session-journal-types.ts'
 
@@ -49,9 +50,12 @@ const createSessionJournalApi = (ctx: SessionJournalContext): SessionJournal => 
   },
   entries: (prefix) => [...ctx.sessions.values()].flatMap((session) => session.index.entries.filter((entry) => entry.key.startsWith(prefix))).map((entry) => structuredClone(entry)),
   visit: (visitor) => {
-    for (const session of ctx.sessions.values()) ctx.load(session, visitor)
+    for (const session of ctx.sessions.values())
+      ctx.load(session, (key, value): void => visitor(key, value, session.header.id, session.header.projectId === '_host' ? undefined : session.header.projectId))
   },
   files: () => [...ctx.sessions.values()].filter((session) => existsSync(session.path)).map((session) => session.path),
+  sessionTreeIds: (rootIds) => sessionTreeIds(ctx, rootIds),
+  removeSessions: (rootIds) => removeSessionTree(ctx, rootIds),
   read: (entry, validate, revision) => {
     const session = ctx.get(entry.session)
     const latest = ctx.load(session).get(entry.key)

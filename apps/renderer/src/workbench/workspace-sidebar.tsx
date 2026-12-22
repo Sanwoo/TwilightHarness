@@ -5,6 +5,7 @@ import { Sidebar } from '@workspace/ui/components/sidebar'
 import { useLocalView } from '../app/local-state.ts'
 import { useSessionSidebarController } from './workspace-sidebar-state.ts'
 import { WorkspaceSidebarFooter, WorkspaceSidebarHeaderSection, WorkspaceSidebarProjects } from './workspace-sidebar-parts.tsx'
+import { PendingDeleteToasts } from './sessions/pending-delete-toasts.tsx'
 
 /** Keep workspace navigation available across chat and settings, with a drawer on small viewports. */
 const SessionSidebar = (): ReactElement => {
@@ -14,6 +15,7 @@ const SessionSidebar = (): ReactElement => {
       <WorkspaceSidebarHeaderSection controller={controller} />
       <WorkspaceSidebarProjects controller={controller} />
       <WorkspaceSidebarFooter controller={controller} />
+      <PendingDeleteToasts />
     </Sidebar>
   )
 }

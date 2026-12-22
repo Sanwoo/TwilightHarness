@@ -4,6 +4,7 @@
  * Boundary: mutates only controller context and uses the declared profile service lifecycle table.
  */
 import { quitOrder } from './lifecycle/registry.ts'
+import { reconcileSessionDeletions } from '../sessions/session-delete.ts'
 import { quiesceProfile } from './profile-controller-services.ts'
 import type { ProfileControllerContext, ProfileServiceTable } from './profile-controller-types.ts'
 import type { ProfileResources } from './profile-resources.ts'
@@ -26,6 +27,7 @@ export const activateProfile = async (context: ProfileControllerContext, service
   context.stopped.delete('task-disconnect')
   await resources.taskControl?.reconnect()
   services.schedules.create(resources)
+  await reconcileSessionDeletions(resources)
   context.stopped.delete('native')
   context.profileState.send({ type: 'activated' })
   if (context.profileState.connection === 'online' && !context.profileState.quitting) resources.schedules?.requestDrive()

@@ -1,0 +1,261 @@
+/**
+ * Module: sessions/session-delete
+ * Responsibility: guard, tombstone and cascade a permanent conversation deletion across journal, tasks, preferences and artifacts.
+ * Boundary: runs inside the serialized main profile queue; no Renderer or IPC authority lives here.
+ */
+import type { SessionMetadata } from '@workspace/shared/sessions'
+import type { BlobRef } from '@workspace/shared/common'
+import { hasUnknownPiEffects } from '../execution/agent/pi-recovery.ts'
+import type { SessionManagerResources } from './session-manager.ts'
+
+type DeleteArtifact = NonNullable<SessionMetadata['deleteArtifacts']>[number]
+type RemovedSession = Awaited<ReturnType<SessionManagerResources['journal']['removeSessions']>>['removed'][number]
+
+const terminalTaskPhase = (phase: string): boolean => phase === 'completed' || phase === 'cancelled'
+
+const isBlobRef = (value: unknown): value is BlobRef => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const keys = Object.keys(value)
+  return keys.length === 3 && 'id' in value && 'bytes' in value && 'hash' in value && typeof value.id === 'string' && typeof value.bytes === 'number' && typeof value.hash === 'string'
+}
+
+const assertScope = (resources: Pick<SessionManagerResources, 'scope'>, input: { scopeId: string; generation: string }): void => {
+  if (input.scopeId !== resources.scope.scopeId || input.generation !== resources.scope.generation) throw new Error('会话 Profile已改变，请刷新。')
+}
+
+const taskIdsForEntry = (resources: SessionManagerResources, entry: SessionMetadata): { conversation: ReturnType<SessionManagerResources['conversations']['findById']>; taskIds: string[] } => {
+  const conversation = resources.conversations.findById(entry.id)
+  const ids = new Set<string>([entry.rootTaskId])
+  if (conversation) {
+    ids.add(conversation.rootTaskId)
+    for (const turn of conversation.turns) if (turn.taskId) ids.add(turn.taskId)
+  }
+  for (const row of resources.journal.entries('task:')) {
+    const folder = row.session.split('/').at(-1)
+    if (!folder || decodeURIComponent(folder) !== entry.id) continue
+    const metadata = row.metadata as { taskId?: string }
+    if (metadata.taskId) ids.add(metadata.taskId)
+  }
+  return { conversation, taskIds: [...ids] }
+}
+
+const journalSessionId = (location: string): string | undefined => {
+  const folder = location.split('/').at(-1)
+  return folder ? decodeURIComponent(folder) : undefined
+}
+
+const addSessionId = (ids: Set<string>, location: string): void => {
+  const id = journalSessionId(location)
+  if (id) ids.add(id)
+}
+
+const draftMatches = (row: { key: string }, entry: SessionMetadata): boolean => row.key === `draft:${entry.projectId}:${entry.id}`
+const inputMatches = (metadata: unknown, entry: SessionMetadata, taskIds: readonly string[]): boolean => {
+  const saved = (metadata as { input?: { conversationId?: string; taskId?: string } }).input
+  return saved?.conversationId === entry.id || (saved?.taskId !== undefined && taskIds.includes(saved.taskId))
+}
+const intentMatches = (metadata: unknown, taskIds: readonly string[]): boolean => {
+  const command = (metadata as { command?: { task_id?: string } }).command
+  return command?.task_id !== undefined && taskIds.includes(command.task_id)
+}
+const jobMatches = (metadata: unknown, entry: SessionMetadata): boolean => {
+  const job = metadata as { job?: { source?: { conversationId?: string } } }
+  return job.job?.source?.conversationId === entry.id
+}
+const workflowMatches = (metadata: unknown, entry: SessionMetadata): boolean => {
+  const workflow = metadata as { source?: { conversationId?: string } }
+  return workflow.source?.conversationId === entry.id
+}
+const taskMatches = (metadata: unknown, taskIds: readonly string[]): boolean => {
+  const taskId = (metadata as { taskId?: string }).taskId
+  return taskId !== undefined && taskIds.includes(taskId)
+}
+
+const auxSessionIds = (resources: SessionManagerResources, entry: SessionMetadata, taskIds: readonly string[]): string[] => {
+  const ids = new Set<string>()
+  for (const row of resources.journal.entries('draft:')) if (draftMatches(row, entry)) addSessionId(ids, row.session)
+  for (const row of resources.journal.entries('input:')) if (inputMatches(row.metadata, entry, taskIds)) addSessionId(ids, row.session)
+  for (const row of resources.journal.entries('intent:')) if (intentMatches(row.metadata, taskIds)) addSessionId(ids, row.session)
+  for (const row of resources.journal.entries('job:')) if (jobMatches(row.metadata, entry)) addSessionId(ids, row.session)
+  for (const row of resources.journal.entries('workflow:')) if (workflowMatches(row.metadata, entry)) addSessionId(ids, row.session)
+  for (const row of resources.journal.entries('task:')) if (taskMatches(row.metadata, taskIds)) addSessionId(ids, row.session)
+  const independent = new Set([...resources.conversations.catalog().entries.map((row): string => row.id), ...resources.conversations.identities().map((row): string => row.id)])
+  independent.delete(entry.id)
+  for (const id of independent) ids.delete(id)
+  ids.delete(entry.id)
+  return [...ids]
+}
+
+const rootSessionIds = (resources: SessionManagerResources, entry: SessionMetadata, taskIds: readonly string[]): string[] => [entry.id, ...auxSessionIds(resources, entry, taskIds)]
+
+const assertDeletable = (
+  resources: SessionManagerResources,
+  entry: SessionMetadata,
+  conversation: ReturnType<SessionManagerResources['conversations']['findById']>,
+  taskIds: readonly string[],
+  sessionIds: readonly string[],
+): void => {
+  if (resources.schedules?.list({ sessionId: entry.id }).tasks.some((task) => task.status === 'active')) throw new Error('此会话仍有启用的日程，请先在定时日程中停止，再删除会话。')
+  if (conversation?.pendingWorktree && !conversation.worktree) throw new Error('此会话的 Worktree 尚未就绪，请先处理后再删除。')
+  if (conversation?.turns.some((turn): boolean => ['waiting', 'claimed', 'processing'].includes(turn.status))) throw new Error('仍有排队或执行中的要求。请先处理队列，再删除会话。')
+  const deleted = new Set(sessionIds)
+  const active = resources.jobs
+    ?.list()
+    .find(
+      (job): boolean =>
+        (job.status === 'running' || job.status === 'stopping') &&
+        (job.owner === entry.id || deleted.has(job.owner) || job.source.conversationId === entry.id || (job.source.childId !== undefined && deleted.has(job.source.childId))),
+    )
+  if (active) throw new Error('仍有活动后台 Job。请先取消并等待进程清理后再删除会话。')
+  for (const id of taskIds) {
+    const task = resources.findTask(id)
+    if (!task) continue
+    if (!terminalTaskPhase(task.phase) || hasUnknownPiEffects(task)) throw new Error('任务仍在活动或需要核验。删除不会停止任务，请先停止并等待任务结束。')
+    if (task.children.some((child): boolean => !terminalTaskPhase(child.phase))) throw new Error('子代理任务仍在活动，请先停止后再删除会话。')
+  }
+}
+
+interface ArtifactScan {
+  resources: SessionManagerResources
+  refs: Map<string, DeleteArtifact>
+  queue: DeleteArtifact[]
+  bytes: number
+}
+
+const newArtifactScan = (resources: SessionManagerResources): ArtifactScan => ({ resources, refs: new Map(), queue: [], bytes: 0 })
+
+const scanRefs = (scan: ArtifactScan, value: unknown, projectId?: string): void => {
+  if (isBlobRef(value)) {
+    if (!projectId) return
+    const key = `${projectId}/${value.id}`
+    if (scan.refs.has(key)) return
+    const item = { projectId, ref: value }
+    scan.refs.set(key, item)
+    scan.queue.push(item)
+    return
+  }
+  if (!value || typeof value !== 'object') return
+  if (Array.isArray(value)) {
+    for (const row of value) scanRefs(scan, row, projectId)
+    return
+  }
+  const nestedProjectId = typeof (value as { projectId?: unknown }).projectId === 'string' ? (value as { projectId: string }).projectId : projectId
+  for (const [key, row] of Object.entries(value)) if (key !== 'deleteArtifacts') scanRefs(scan, row, nestedProjectId)
+}
+
+/** Follow JSON blob dependencies so deleting a fork seed or structured input does not strand nested artifacts. */
+const expandBlobRefs = (scan: ArtifactScan): void => {
+  const byteLimit = 32 * 1024 * 1024
+  while (scan.queue.length) {
+    const item = scan.queue.shift()!
+    if (scan.bytes + item.ref.bytes > byteLimit) continue
+    scan.bytes += item.ref.bytes
+    let text: string
+    try {
+      text = scan.resources.readArtifact(item.projectId, item.ref)
+    } catch {
+      continue
+    }
+    const trimmed = text.trim()
+    if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) continue
+    try {
+      scanRefs(scan, JSON.parse(trimmed), item.projectId)
+    } catch {
+      /* Non-JSON artifact text carries no nested references. */
+    }
+  }
+}
+
+const scanJournalArtifacts = (resources: SessionManagerResources, sessionIds: readonly string[]): DeleteArtifact[] => {
+  const scan = newArtifactScan(resources)
+  const targets = new Set(sessionIds)
+  resources.journal.visit((_key, value, sessionId, projectId): void => {
+    if (targets.has(sessionId)) scanRefs(scan, value, projectId)
+  })
+  expandBlobRefs(scan)
+  return [...scan.refs.values()]
+}
+
+const removeUnreferencedArtifacts = async (resources: SessionManagerResources, artifacts: readonly DeleteArtifact[], removed: readonly RemovedSession[]): Promise<void> => {
+  const target = newArtifactScan(resources)
+  for (const item of artifacts) {
+    const key = `${item.projectId}/${item.ref.id}`
+    if (target.refs.has(key)) continue
+    target.refs.set(key, item)
+    target.queue.push(item)
+  }
+  for (const session of removed) for (const value of session.values) scanRefs(target, value, session.projectId === '_host' ? undefined : session.projectId)
+  expandBlobRefs(target)
+  if (!target.refs.size) return
+  const live = newArtifactScan(resources)
+  for (const project of resources.snapshot().projects)
+    for (const id of resources.artifactIds(project.id)) live.refs.set(`${project.id}/${id}`, { projectId: project.id, ref: { id, bytes: 0, hash: '' } })
+  resources.journal.visit((_key, value, _sessionId, projectId): void => {
+    scanRefs(live, value, projectId)
+  })
+  expandBlobRefs(live)
+  for (const [key, item] of target.refs) {
+    if (live.refs.has(key)) continue
+    resources.removeArtifact(item.projectId, item.ref.id)
+  }
+}
+
+const persistDeleteArtifacts = async (resources: SessionManagerResources, entry: SessionMetadata): Promise<SessionMetadata> => {
+  if (entry.deleteArtifacts) return entry
+  const { taskIds } = taskIdsForEntry(resources, entry)
+  const sessionIds = resources.journal.sessionTreeIds(rootSessionIds(resources, entry, taskIds))
+  const deleteArtifacts = scanJournalArtifacts(resources, sessionIds)
+  const saved = await resources.conversations.editCatalog((catalog) => {
+    if (!catalog.entries.some((row): boolean => row.id === entry.id && row.deleting === true)) throw new Error('会话不存在。')
+    return { ...catalog, entries: catalog.entries.map((row) => (row.id === entry.id ? { ...row, deleteArtifacts } : row)) }
+  })
+  return saved.entries.find((row): boolean => row.id === entry.id)!
+}
+
+const finishSessionDelete = async (resources: SessionManagerResources, entry: SessionMetadata): Promise<void> => {
+  const current = await persistDeleteArtifacts(resources, entry)
+  const { taskIds } = taskIdsForEntry(resources, current)
+  const roots = rootSessionIds(resources, current, taskIds)
+  const sessionIds = resources.journal.sessionTreeIds(roots)
+  await resources.conversations.closeSessionHandles(current.id, current.projectId, taskIds, sessionIds)
+  await resources.removeTasks(taskIds)
+  await resources.jobHistory.removeSessions(current.id, sessionIds)
+  await resources.workflowHistory.removeSessions(current.id, sessionIds)
+  const removed = await resources.journal.removeSessions(roots)
+  await resources.schedules?.removeSession(current.id)
+  await resources.removeSessionPreferences(resources.scope, current.projectId, current.id)
+  await removeUnreferencedArtifacts(resources, current.deleteArtifacts ?? [], removed.removed)
+  await resources.conversations.editCatalog((catalog) => ({ ...catalog, entries: catalog.entries.filter((row): boolean => row.id !== current.id) }))
+  for (const id of new Set([current.id, ...sessionIds])) resources.web?.search.forgetSession?.(id)
+}
+
+/** Validate an explicit session delete, persist hidden tombstone and artifact candidates, then finish irreversible cleanup. */
+export const deleteSession = async (resources: SessionManagerResources, input: { scopeId: string; generation: string; revision: number }, id: string): Promise<void> => {
+  assertScope(resources, input)
+  const catalog = resources.conversations.catalog()
+  if (catalog.revision !== input.revision) throw new Error('会话列表已更新，请重试。')
+  const entry = catalog.entries.find((row): boolean => row.id === id)
+  if (!entry) throw new Error('会话不存在。')
+  if (!resources.projectSnapshot(entry.projectId)) throw new Error('项目不可访问。')
+  if (entry.deleting) {
+    await finishSessionDelete(resources, entry)
+    return
+  }
+  const { conversation, taskIds } = taskIdsForEntry(resources, entry)
+  const roots = rootSessionIds(resources, entry, taskIds)
+  const sessionIds = resources.journal.sessionTreeIds(roots)
+  assertDeletable(resources, entry, conversation, taskIds, sessionIds)
+  const deleteArtifacts = scanJournalArtifacts(resources, sessionIds)
+  await resources.conversations.editCatalog((saved) => {
+    if (saved.revision !== input.revision) throw new Error('会话列表已更新，请重试。')
+    if (!saved.entries.some((row): boolean => row.id === entry.id && !row.deleting)) throw new Error('会话不存在。')
+    return { ...saved, entries: saved.entries.map((row) => (row.id === entry.id ? { ...row, deleting: true as const, deleteArtifacts } : row)) }
+  })
+  await finishSessionDelete(resources, { ...entry, deleting: true, deleteArtifacts })
+}
+
+/** Complete deletes interrupted after tombstone commit; safe because every underlying delete is idempotent. */
+export const reconcileSessionDeletions = async (resources: SessionManagerResources): Promise<void> => {
+  const pending = resources.conversations.catalog().entries.filter((row): boolean => row.deleting === true)
+  for (const entry of pending) await finishSessionDelete(resources, entry)
+}

@@ -38,6 +38,8 @@ export interface ConversationStore {
   catalog: () => SessionCatalog
   editCatalog: (update: (catalog: SessionCatalog) => SessionCatalog) => Promise<SessionCatalog>
   goalAt: (id: string, boundary: number) => GoalState | undefined
+  /** Close and detach open entity handles owned by a session before its journal files are deleted. */
+  closeSessionHandles: (id: string, projectId: string, taskIds: readonly string[], sessionIds: readonly string[]) => Promise<void>
   create: (entry: SessionMetadata, ownerDeviceId: string, seed: SessionSeed | undefined, workspace: Pick<ConversationState, 'cwd' | 'worktree'>, goal?: GoalState) => Promise<SessionMetadata>
   find: (taskId: string) => ConversationState | undefined
   findById: (id: string) => ConversationState | undefined

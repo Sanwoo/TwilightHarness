@@ -13,6 +13,7 @@ import { createTaskCheckpointContext } from './task-checkpoint-store.ts'
 export interface TaskApi {
   createTurnTask: (candidate: TaskState) => Promise<TaskState>
   openTask: (id: string) => Promise<TaskState>
+  removeTasks: (ids: readonly string[]) => Promise<void>
   readTaskVersion: (id: string, version: number) => TaskState
   taskBoundary: (id: string, version: number, revision: number) => number
   listTasks: () => TaskState[]

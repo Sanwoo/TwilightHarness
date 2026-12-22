@@ -12,6 +12,10 @@ const ForkSelectionSchema = Type.Object(
   exact,
 )
 export const SessionSortSchema = Type.Union([Type.Literal('recent'), Type.Literal('manual')])
+export type SessionSort = Static<typeof SessionSortSchema>
+/** Per-project sort overrides; projects without an entry inherit the directory's default sort. */
+export const SessionProjectSortsSchema = Type.Record(LocalId, SessionSortSchema)
+export type SessionProjectSorts = Static<typeof SessionProjectSortsSchema>
 export const SessionSourceSchema = Type.Object(
   {
     requestId: LocalId,
@@ -27,6 +31,7 @@ export const SessionSourceSchema = Type.Object(
   },
   exact,
 )
+const DeleteArtifactSchema = Type.Object({ projectId: LocalId, ref: BlobRefSchema }, exact)
 export const SessionMetadataSchema = Type.Object(
   {
     id: LocalId,
@@ -40,12 +45,17 @@ export const SessionMetadataSchema = Type.Object(
     updatedAt: Revision,
     observed: Type.String({ maxLength: 200 }),
     seen: Type.String({ maxLength: 200 }),
+    deleting: Type.Optional(Type.Literal(true)),
+    deleteArtifacts: Type.Optional(Type.Array(DeleteArtifactSchema, { maxItems: 50000 })),
     source: Type.Optional(SessionSourceSchema),
   },
   exact,
 )
 export type SessionMetadata = Static<typeof SessionMetadataSchema>
-export const SessionCatalogSchema = Type.Object({ revision: Revision, sort: SessionSortSchema, entries: Type.Array(SessionMetadataSchema) }, exact)
+export const SessionCatalogSchema = Type.Object(
+  { revision: Revision, sort: SessionSortSchema, projectSorts: Type.Optional(SessionProjectSortsSchema), entries: Type.Array(SessionMetadataSchema) },
+  exact,
+)
 export type SessionCatalog = Static<typeof SessionCatalogSchema>
 export const SessionEntrySchema = Type.Object(
   {
@@ -67,6 +77,7 @@ export const SessionDirectorySchema = Type.Object(
   {
     revision: Revision,
     sort: SessionSortSchema,
+    projectSorts: Type.Optional(SessionProjectSortsSchema),
     entries: Type.Array(SessionEntrySchema),
   },
   exact,
@@ -76,9 +87,10 @@ export const SessionActionSchema = Type.Union([
   Type.Object({ kind: Type.Literal('rename'), id: LocalId, title: Type.String({ minLength: 1, maxLength: 80 }) }, exact),
   Type.Object({ kind: Type.Literal('pin'), id: LocalId, value: Type.Boolean() }, exact),
   Type.Object({ kind: Type.Literal('archive'), id: LocalId, value: Type.Boolean() }, exact),
+  Type.Object({ kind: Type.Literal('delete'), id: LocalId }, exact),
   Type.Object({ kind: Type.Literal('move'), id: LocalId, direction: Type.Union([Type.Literal('up'), Type.Literal('down')]) }, exact),
   Type.Object({ kind: Type.Literal('seen'), id: LocalId, completion: Type.String({ maxLength: 200 }) }, exact),
-  Type.Object({ kind: Type.Literal('sort'), value: SessionSortSchema }, exact),
+  Type.Object({ kind: Type.Literal('sort'), projectId: LocalId, value: SessionSortSchema }, exact),
 ])
 export type SessionAction = Static<typeof SessionActionSchema>
 export const ManageSessionInput = Type.Object({ ...ScopeInput.properties, revision: Revision, action: SessionActionSchema }, exact)
@@ -113,5 +125,20 @@ export const sessionMethods = {
 export type SessionBridge = IpcMethodsBridge<typeof sessionMethods>
 
 /** Keep pinned groups stable and apply the selected ordering inside each project. */
-export const sortSessions = <T extends SessionMetadata>(entries: T[], sort: SessionCatalog['sort']): T[] =>
+export const sortSessions = <T extends SessionMetadata>(entries: T[], sort: SessionSort): T[] =>
   entries.toSorted((a, b): number => Number(b.pinned) - Number(a.pinned) || (sort === 'recent' ? b.updatedAt - a.updatedAt : a.order - b.order) || a.id.localeCompare(b.id))
+
+/** Read one project's ordering while older catalogs fall back to their single default sort. */
+export const sessionSortFor = (directory: Pick<SessionDirectory, 'sort' | 'projectSorts'> | undefined, projectId: string): SessionSort =>
+  directory?.projectSorts?.[projectId] ?? directory?.sort ?? 'recent'
+
+/** Sort each project's rows with its own mode while preserving first-seen project group order. */
+export const sortSessionsByProject = <T extends SessionMetadata>(entries: T[], sortForProject: (projectId: string) => SessionSort): T[] => {
+  const groups = entries.reduce((byProject, entry) => {
+    const rows = byProject.get(entry.projectId)
+    if (rows) rows.push(entry)
+    else byProject.set(entry.projectId, [entry])
+    return byProject
+  }, new Map<string, T[]>())
+  return [...groups.entries()].flatMap(([projectId, rows]) => sortSessions(rows, sortForProject(projectId)))
+}

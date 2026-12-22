@@ -45,6 +45,12 @@ export interface SessionSeed {
   events: SessionEvent[]
   inheritedEventCount: number
 }
+/** Durable values owned by one removed session log, grouped by project for artifact cleanup. */
+export interface SessionInspection {
+  sessionId: string
+  projectId: string
+  values: unknown[]
+}
 /** Options for opening one durable entity into the session journal. */
 export interface EntityOptions<T> {
   session: string
@@ -69,8 +75,10 @@ export interface SessionJournal {
   entry: (key: string) => JournalEntry | undefined
   open: <T extends { revision: number }>(options: EntityOptions<T>) => DurableStore<T>
   read: <T>(entry: JournalEntry, validate: (value: unknown) => T, revision?: number) => T
-  visit: (visitor: (key: string, value: unknown) => void) => void
+  visit: (visitor: (key: string, value: unknown, sessionId: string, projectId: string | undefined) => void) => void
   files: () => string[]
+  sessionTreeIds: (rootIds: readonly string[]) => string[]
+  removeSessions: (rootIds: readonly string[]) => Promise<{ sessionIds: string[]; removed: SessionInspection[]; entries: JournalEntry[] }>
   root: string
   header: (session: string) => SessionHeader
 }

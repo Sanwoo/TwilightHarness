@@ -7,10 +7,11 @@ import { useSidebar } from '@workspace/ui/components/sidebar'
 import type { SessionAction, SessionEntry } from '@workspace/shared/sessions'
 import { useLocalView } from '../app/local-state.ts'
 import { resolveWorkbenchSelection, useWorkbench, refreshWorkbench } from './workbench-state.ts'
-import { openWorkspaceSession, useWorkspaceShell } from './workspace-shell.ts'
+import { openWorkspaceSession, openProjectFolder, useWorkspaceShell } from './workspace-shell.ts'
 import { sessionWatermark } from './sessions/session-watermark.ts'
 import { createSessionSearchController, type SearchView } from './sessions/session-search.ts'
 import { desktopClient } from '../app/clients/sessions.ts'
+import { scheduleSessionDelete, usePendingSessionDeletes } from './sessions/pending-session-deletes.ts'
 
 const useSessionSidebarSelection = () => {
   const local = useLocalView(useShallow((state) => (state.snapshot ? { scopeId: state.snapshot.scopeId, generation: state.snapshot.generation, projects: state.snapshot.projects } : null)))
@@ -34,14 +35,17 @@ const useSessionSidebarSelection = () => {
   const scopeId = local?.scopeId
   const generation = local?.generation
   const localAccess = useLocalView((state) => state.accessKey)
+  const busy = useLocalView((state) => state.busy)
   const committedAccess = useWorkbench((state) => state.accessKey)
   const access = JSON.stringify([localAccess, committedAccess])
   const directory = view.scopeId === scopeId && view.generation === generation ? view.sessions : undefined
-  return { local, view, creating, creatingSession, sessionId, projectId, scopeId, generation, access, directory }
+  const pendingDeletes = usePendingSessionDeletes((state) => state.pending)
+  return { local, view, creating, creatingSession, busy, sessionId, projectId, scopeId, generation, access, directory, pendingDeletes }
 }
 
 const useSessionSidebarUiState = () => {
   const [query, setQuery] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
   const needle = query.trim().toLocaleLowerCase()
   const [range, setRange] = useState<'active' | 'archived' | 'all'>('active')
   const [search, setSearch] = useState<SearchView & { key: string }>({ key: '', query: '', results: [], busy: false, error: false, limited: false, unavailable: 0 })
@@ -49,7 +53,25 @@ const useSessionSidebarUiState = () => {
   const [watermarks, setWatermarks] = useState<Record<string, number>>({})
   const [revealId, setRevealId] = useState<string>()
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
-  return { query, setQuery, needle, range, setRange, search, setSearch, managementError, setManagementError, watermarks, setWatermarks, revealId, setRevealId, expanded, setExpanded }
+  return {
+    query,
+    setQuery,
+    searchOpen,
+    setSearchOpen,
+    needle,
+    range,
+    setRange,
+    search,
+    setSearch,
+    managementError,
+    setManagementError,
+    watermarks,
+    setWatermarks,
+    revealId,
+    setRevealId,
+    expanded,
+    setExpanded,
+  }
 }
 
 interface SessionSearchOptions {
@@ -84,6 +106,7 @@ interface SessionListingOptions {
   local: ReturnType<typeof useSessionSidebarSelection>['local']
   view: ReturnType<typeof useSessionSidebarSelection>['view']
   directory: ReturnType<typeof useSessionSidebarSelection>['directory']
+  pendingDeletes: ReturnType<typeof useSessionSidebarSelection>['pendingDeletes']
   needle: string
   range: 'active' | 'archived' | 'all'
   projectId: string | undefined
@@ -95,11 +118,13 @@ interface SessionListingOptions {
   results: ReturnType<typeof useSessionSearch>['results']
 }
 
-const useSessionSidebarListing = ({ local, view, directory, needle, range, projectId, scopeId, generation, revealId, watermarks, setWatermarks, results }: SessionListingOptions) => {
+const useSessionSidebarListing = ({ local, view, directory, pendingDeletes, needle, range, projectId, scopeId, generation, revealId, watermarks, setWatermarks, results }: SessionListingOptions) => {
   const resultsById = new Map(results.map((result) => [result.id, result]))
   const projectsById = new Map(local?.projects.map((project) => [project.id, project]))
+  const hidden = new Set(pendingDeletes.map((entry) => entry.id))
   const entries = (directory?.entries ?? []).filter(
     (entry) =>
+      !hidden.has(entry.id) &&
       (range === 'all' || entry.archived === (range === 'archived')) &&
       (!needle || `${entry.title} ${projectsById.get(entry.projectId)?.name ?? ''}`.toLocaleLowerCase().includes(needle) || resultsById.has(entry.id)),
   )
@@ -141,7 +166,14 @@ const useSessionManagement = ({ scopeId, generation, directory }: Pick<SessionLi
   return { act }
 }
 
-const useSessionSidebarNavigation = ({ setRevealId, setExpanded, setQuery, needle }: Pick<ReturnType<typeof useSessionSidebarUiState>, 'setRevealId' | 'setExpanded' | 'setQuery' | 'needle'>) => {
+const useSessionSidebarNavigation = ({
+  setRevealId,
+  setExpanded,
+  setQuery,
+  setSearchOpen,
+  needle,
+  setManagementError,
+}: Pick<ReturnType<typeof useSessionSidebarUiState>, 'setRevealId' | 'setExpanded' | 'setQuery' | 'setSearchOpen' | 'needle' | 'setManagementError'>) => {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const { setOpenMobile } = useSidebar()
@@ -150,10 +182,20 @@ const useSessionSidebarNavigation = ({ setRevealId, setExpanded, setQuery, needl
     setOpenMobile(false)
     void navigate('/', { viewTransition: pathname !== '/' })
   }
+  const openProject = async (openConversation = true): Promise<void> => {
+    setManagementError('')
+    const result = await openProjectFolder({ openConversation })
+    if (!result) return
+    if (result.notice) setManagementError(result.notice)
+    if (result.outcome === 'cancelled' || !result.projectId) return
+    setExpanded((saved) => ({ ...saved, [result.projectId!]: true }))
+    showWorkspace()
+  }
   const openEntry = (entry: SessionEntry, project: string): void => {
     setRevealId(entry.id)
     setExpanded((saved) => ({ ...saved, [project]: true }))
     setQuery('')
+    setSearchOpen(false)
     openWorkspaceSession(entry)
     showWorkspace()
     if (needle)
@@ -163,7 +205,7 @@ const useSessionSidebarNavigation = ({ setRevealId, setExpanded, setQuery, needl
         row?.querySelector<HTMLButtonElement>('.session-nav-button')?.focus()
       })
   }
-  return { pathname, setOpenMobile, showWorkspace, openEntry }
+  return { pathname, setOpenMobile, showWorkspace, openEntry, openProject }
 }
 
 /** Compose sidebar selection, search, listing, management and navigation state. */
@@ -184,6 +226,7 @@ export const useSessionSidebarController = () => {
     local: selection.local,
     view: selection.view,
     directory: selection.directory,
+    pendingDeletes: selection.pendingDeletes,
     needle: ui.needle,
     range: ui.range,
     projectId: selection.projectId,
@@ -195,8 +238,29 @@ export const useSessionSidebarController = () => {
     results: search.results,
   })
   const management = useSessionManagement({ scopeId: selection.scopeId, generation: selection.generation, directory: selection.directory })
-  const navigation = useSessionSidebarNavigation({ setRevealId: ui.setRevealId, setExpanded: ui.setExpanded, setQuery: ui.setQuery, needle: ui.needle })
-  return { ...selection, ...ui, ...search, ...listing, ...management, ...navigation }
+  const navigation = useSessionSidebarNavigation({
+    setRevealId: ui.setRevealId,
+    setExpanded: ui.setExpanded,
+    setQuery: ui.setQuery,
+    setSearchOpen: ui.setSearchOpen,
+    needle: ui.needle,
+    setManagementError: ui.setManagementError,
+  })
+  const deleteEntry = (entry: SessionEntry): void => {
+    const hidden = new Set(usePendingSessionDeletes.getState().pending.map((row) => row.id))
+    if (hidden.has(entry.id)) return
+    const current = entry.draft ? selection.sessionId === entry.id : !selection.creating && selection.view.selectedTaskId === entry.taskId
+    const ordered = (selection.directory?.entries ?? []).filter((row) => row.id !== entry.id && !hidden.has(row.id))
+    scheduleSessionDelete(entry)
+    if (!current) return
+    const next = ordered.find((row) => row.projectId === entry.projectId) ?? ordered[0]
+    if (next) navigation.openEntry(next, next.projectId)
+    else {
+      useWorkspaceShell.setState({ creating: true, sessionId: undefined, draft: '' })
+      navigation.showWorkspace()
+    }
+  }
+  return { ...selection, ...ui, ...search, ...listing, ...management, ...navigation, deleteEntry }
 }
 
 /** Complete controller state consumed by the session sidebar sections. */

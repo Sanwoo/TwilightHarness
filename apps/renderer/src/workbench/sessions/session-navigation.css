@@ -26,7 +26,8 @@
 [data-slot='sidebar-menu-sub-button'].session-nav-button {
   min-width: 0;
   flex: 1;
-  height: 44px;
+  height: auto;
+  min-height: 36px;
   padding-block: 4px;
 }
 [data-slot='sidebar-menu-sub-button'].session-nav-button:is(:hover, :active, [data-active='true']) {

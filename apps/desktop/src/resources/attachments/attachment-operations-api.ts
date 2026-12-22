@@ -14,7 +14,7 @@ import { referenceAllowed } from '../../execution/control/task-validation.ts'
 import { chatFile } from '../../sessions/chat-service.ts'
 import type { DurableStore } from '../../storage/durable-store.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
-import { importSelectedFile, readBlob, readSelectedFile, writeBlob } from '../../storage/local-files.ts'
+import { deleteBlob, importSelectedFile, readBlob, readSelectedFile, writeBlob } from '../../storage/local-files.ts'
 import { type ProjectsState, type ProjectState } from '../../storage/profile-storage-schema.ts'
 import { validateChatImage } from './chat-image.ts'
 import type { ImageAttachments } from './image-attachments.ts'
@@ -34,6 +34,7 @@ export type AttachmentOperations = Pick<
   | 'readArtifact'
   | 'readText'
   | 'writeArtifact'
+  | 'removeArtifact'
 >
 
 /** Dependencies for binding profile-owned attachment operations. */
@@ -168,7 +169,7 @@ const createChatPathOperations = (context: AttachmentOperationsContext): Pick<At
   },
 })
 
-const createArtifactOperations = (context: AttachmentOperationsContext): Pick<AttachmentOperations, 'readBrowserUpload' | 'readArtifact' | 'readText' | 'writeArtifact'> => ({
+const createArtifactOperations = (context: AttachmentOperationsContext): Pick<AttachmentOperations, 'readBrowserUpload' | 'readArtifact' | 'readText' | 'writeArtifact' | 'removeArtifact'> => ({
   /** Read one immutable input identity; callers also enforce the Session's admitted input set. */
   readBrowserUpload: (projectId, fileId) => {
     context.guard(context.scope)
@@ -202,6 +203,12 @@ const createArtifactOperations = (context: AttachmentOperationsContext): Pick<At
       context.freeze()
       throw error
     }
+  },
+  /** Remove one unreferenced artifact by opaque id; paths stay confined to its project namespace. */
+  removeArtifact: (projectId: string, id: string): boolean => {
+    context.guard(context.scope)
+    const row = context.readProject(projectId)
+    return deleteBlob(join(context.artifacts, row.id), id)
   },
 })
 

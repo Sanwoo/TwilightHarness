@@ -212,13 +212,25 @@ const recoverTaskStore = async (ctx: SessionTaskStoreContext): Promise<void> => 
 
 const closeTaskStore = async (ctx: SessionTaskStoreContext): Promise<void> => {
   if (ctx.state.closed) return
-  ctx.state.closed = true
   await ctx.queue.drain()
   await ctx.raw.close()
+  ctx.state.closed = true
   ctx.state.verified.clear()
   if (--ctx.registry.owners === 0) {
     for (const child of ctx.children.values()) await child.close()
     ctx.children.clear()
+  }
+}
+
+/** Close every actor store bound to deleted tasks before their journal files disappear. */
+export const closeSessionTaskActors = async (journal: SessionJournal, actorIds: readonly string[]): Promise<void> => {
+  const registry = actorWriters.get(journal)
+  if (!registry) return
+  for (const id of actorIds) {
+    const store = registry.stores.get(id)
+    if (!store) continue
+    await store.close()
+    registry.stores.delete(id)
   }
 }
 

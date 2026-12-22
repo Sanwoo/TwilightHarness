@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { flushAllStructuredDrafts } from '../workbench/conversation/editor/structured-drafts.ts'
+import { flushPendingSessionDeletes } from '../workbench/sessions/pending-session-deletes.ts'
 import { pendingChatAttachment } from '../workbench/conversation/editor/chat-attachment-state.ts'
 import { currentSpeechCapture, useSpeechView } from '../workbench/conversation/speech/speech-state.ts'
 import { useLocalView } from './local-state.ts'
@@ -45,6 +46,7 @@ export const useQuitPreparation = (): boolean => {
             useQuitState.setState({ preparing: false, input })
           } else {
             if (scope) await flushAllStructuredDrafts(scope)
+            await flushPendingSessionDeletes()
             result = { requestId: request.requestId, status: 'ready', message: '' }
           }
         } catch {

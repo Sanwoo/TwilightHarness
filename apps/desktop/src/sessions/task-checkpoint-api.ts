@@ -8,6 +8,7 @@ import type { LocalCommitInput } from '@workspace/shared/shell'
 import { type TaskControlState, type TaskState } from '@workspace/shared/tasks'
 import type { DurableStore } from '../storage/durable-store.ts'
 import { RevisionConflict } from '../storage/local-error.ts'
+import { closeSessionTaskActors } from './session-task-store.ts'
 import type { TaskCheckpointContext } from './task-checkpoint-store.ts'
 import type { TaskApi } from './task-checkpoints.ts'
 
@@ -150,6 +151,40 @@ const createTask = async (ctx: TaskCheckpointContext, input: CreateTaskInput): P
   )
 }
 
+/** Close task checkpoints and actor stores for deleted conversations after active guards passed. */
+const removeTasks = async (ctx: TaskCheckpointContext, ids: readonly string[]): Promise<void> => {
+  ctx.guard(ctx.scope)
+  const taskIds = new Set(ids)
+  const stores = new Set<DurableStore<TaskState>>()
+  const actorIds = new Set<string>()
+  const historyKeys: string[] = []
+  for (const key of ctx.history.keys()) {
+    const taskId = key.slice(0, key.lastIndexOf('/'))
+    if (!taskIds.has(taskId)) continue
+    const store = ctx.history.get(key)!
+    for (const child of store.read().children) actorIds.add(child.id)
+    stores.add(store)
+    historyKeys.push(key)
+  }
+  for (const id of taskIds) {
+    const store = ctx.tasks.get(id)
+    if (!store) continue
+    for (const child of store.read().children) actorIds.add(child.id)
+    stores.add(store)
+  }
+  for (const store of stores) await store.close()
+  await closeSessionTaskActors(ctx.journal, [...actorIds])
+  for (const key of historyKeys) ctx.history.delete(key)
+  for (const id of taskIds) {
+    ctx.tasks.delete(id)
+    ctx.versions.delete(id)
+  }
+  for (const store of stores) {
+    const index = ctx.handles.indexOf(store)
+    if (index >= 0) ctx.handles.splice(index, 1)
+  }
+}
+
 /** Return a detached private checkpoint only to trusted main/Runtime code. */
 const readTask = (ctx: TaskCheckpointContext, id: string): TaskState => {
   ctx.guard(ctx.scope)
@@ -164,6 +199,7 @@ export const createTaskCheckpointApi = (ctx: TaskCheckpointContext): TaskApi => 
   openTask: async (id): Promise<TaskState> => readTask(ctx, id),
   readTaskVersion: (id, version): TaskState => readTaskVersion(ctx, id, version),
   createTurnTask: (candidate) => createTurnTask(ctx, candidate),
+  removeTasks: (ids) => removeTasks(ctx, ids),
   taskSummaries: (): ReturnType<TaskApi['taskSummaries']> => guardedTaskSummaries(ctx),
   findTask: (id) => findTask(ctx, id),
   listTasks: () => listTasks(ctx),

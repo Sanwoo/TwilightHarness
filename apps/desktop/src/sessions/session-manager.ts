@@ -6,13 +6,24 @@ import {
   type SessionEntry,
   type SessionListRequest,
   type SessionMetadata,
+  type SessionProjectSorts,
   sortSessions,
+  sortSessionsByProject,
 } from '@workspace/shared/sessions'
 import type { LocalScopeInput } from '@workspace/shared/shell'
 import type { TaskState } from '@workspace/shared/tasks'
 import { canonicalJson, parseDto } from '@workspace/shared/common'
 import { randomUUID } from 'node:crypto'
-import type { CapabilityResources, ConversationResources, ModelChatResources, PluginRuntime, ProfileScopeResources, TaskApi, WorkspaceResources } from '../kernel/contracts/profile.ts'
+import type {
+  CapabilityResources,
+  ConversationResources,
+  ModelChatResources,
+  PluginRuntime,
+  ProfileScopeResources,
+  ProjectResources,
+  TaskApi,
+  WorkspaceResources,
+} from '../kernel/contracts/profile.ts'
 import { hasUnknownPiEffects } from '../execution/agent/pi-recovery.ts'
 import { verifyPiInputs } from '../execution/agent/pi-verifier.ts'
 import { verifyConversationHistory } from '../execution/control/conversation-execution.ts'
@@ -20,26 +31,32 @@ import { LocalOperationError } from '../storage/local-error.ts'
 import { ForkSeedSchema } from './history-pin.ts'
 import { sessionEntryExecution } from './session-entry-state.ts'
 import { buildForkSeed } from './session-fork.ts'
+import { deleteSession } from './session-delete.ts'
 
 export type SessionDirectoryResources = Pick<ProfileScopeResources, 'scope' | 'projectSnapshot'> &
   Pick<WorkspaceResources, 'readArtifact'> &
   Pick<TaskApi, 'findTask' | 'taskSummaries'> &
   Pick<ConversationResources, 'conversations'>
 
-type SessionManagerResources = SessionDirectoryResources &
-  Pick<ProfileScopeResources, 'scope' | 'projectSnapshot' | 'revision' | 'deviceId'> &
-  Pick<TaskApi, 'readTask' | 'readTaskVersion' | 'findTask' | 'taskSummaries'> &
-  Pick<ConversationResources, 'conversations' | 'sessionHeader' | 'sessionEvents'> &
-  Pick<WorkspaceResources, 'readArtifact' | 'writeArtifact' | 'readText' | 'workspace'> &
+export type SessionManagerResources = SessionDirectoryResources &
+  Pick<ProfileScopeResources, 'scope' | 'projectSnapshot' | 'revision' | 'deviceId' | 'removeSessionPreferences' | 'snapshot'> &
+  Pick<ProjectResources, 'artifactIds'> &
+  Pick<TaskApi, 'readTask' | 'readTaskVersion' | 'findTask' | 'taskSummaries' | 'removeTasks'> &
+  Pick<ConversationResources, 'conversations' | 'journal' | 'sessionHeader' | 'sessionEvents'> &
+  Pick<WorkspaceResources, 'readArtifact' | 'writeArtifact' | 'removeArtifact' | 'readText' | 'workspace'> &
   Pick<PluginRuntime, 'registry'> &
   Partial<Pick<ModelChatResources, 'verifyChatInput'>> &
-  Pick<CapabilityResources, 'jobs' | 'schedules'>
+  Pick<CapabilityResources, 'jobs' | 'schedules' | 'jobHistory' | 'workflowHistory'> &
+  Partial<Pick<CapabilityResources, 'web'>>
 
 /** Reject stale generations and deleted projects before reading directory or body data. */
 export const assertSessionScope = (resources: Pick<ProfileScopeResources, 'scope' | 'projectSnapshot'>, input: LocalScopeInput, projectId?: string): void => {
   if (input.scopeId !== resources.scope.scopeId || input.generation !== resources.scope.generation) throw new Error('会话 Profile已改变，请刷新。')
   if (projectId && !resources.projectSnapshot(projectId)) throw new Error('项目不可访问。')
 }
+/** Keep only sort overrides for projects still present in this profile. */
+const accessibleProjectSorts = (resources: SessionDirectoryResources, sorts: SessionProjectSorts | undefined): SessionProjectSorts =>
+  Object.fromEntries(Object.entries(sorts ?? {}).filter(([projectId]) => !!resources.projectSnapshot(projectId)))
 /** Generate a bounded deterministic title once; missing authority never reads a cached prompt. */
 const defaultTitle = (resources: SessionDirectoryResources, task?: TaskState): string | undefined => {
   if (!task?.agent) return undefined
@@ -97,13 +114,15 @@ export const sessionDirectory = async (resources: SessionDirectoryResources): Pr
   }
   let current = catalog
   if (canonicalJson(entries) !== canonicalJson(catalog.entries)) current = await resources.conversations.editCatalog((saved) => ({ ...saved, entries }))
+  const projectSorts = accessibleProjectSorts(resources, current.projectSorts)
   projects.clear()
   return {
     revision: current.revision,
     sort: current.sort,
-    entries: sortSessions(
-      current.entries.filter((row): boolean => !!project(row.projectId)).map((row): SessionEntry => ({ ...row, ...sessionEntryExecution(resources, row, index) })),
-      current.sort,
+    projectSorts,
+    entries: sortSessionsByProject(
+      current.entries.filter((row): boolean => !!project(row.projectId) && !row.deleting).map((row): SessionEntry => ({ ...row, ...sessionEntryExecution(resources, row, index) })),
+      (projectId) => projectSorts[projectId] ?? current.sort,
     ),
   }
 }
@@ -123,12 +142,16 @@ const assertArchivable = (resources: SessionManagerResources, entry: SessionMeta
 /** Apply a version-bound directory action inside the same serialization boundary as conversation admission. */
 export const manageSession = async (resources: SessionManagerResources, input: ManageSessionRequest): Promise<SessionDirectory> => {
   assertSessionScope(resources, input)
+  if (input.action.kind === 'delete') {
+    await deleteSession(resources, input, input.action.id)
+    return sessionDirectory(resources)
+  }
+  if (input.action.kind === 'sort') assertSessionScope(resources, input, input.action.projectId)
   await resources.conversations.editCatalog((catalog) => {
     if (catalog.revision !== input.revision) throw new Error('会话列表已更新，请重试。')
     const action = input.action
     if (action.kind === 'sort') {
-      catalog.sort = action.value
-      return catalog
+      return { ...catalog, projectSorts: { ...accessibleProjectSorts(resources, catalog.projectSorts), [action.projectId]: action.value } }
     }
     const entry = catalog.entries.find((row): boolean => row.id === action.id)
     if (!entry) throw new Error('会话不存在。')
@@ -155,7 +178,7 @@ export const manageSession = async (resources: SessionManagerResources, input: M
       peers.forEach((row, order): void => {
         row.order = order
       })
-      catalog.sort = 'manual'
+      return { ...catalog, projectSorts: { ...accessibleProjectSorts(resources, catalog.projectSorts), [entry.projectId]: 'manual' } }
     }
     return catalog
   })

@@ -58,6 +58,7 @@ type ProfileBaseFacet = PluginRuntime &
     | 'workspace'
     | 'lifecycle'
     | 'conversations'
+    | 'journal'
     | 'models'
     | 'modelTransaction'
     | 'skills'
@@ -80,6 +81,7 @@ const createProfileBaseFacet = (input: Pick<BuildProfileResourcesInput, 'host' |
   workspace: bundle.workspace,
   lifecycle: bundle.lifecycle,
   conversations: input.history.conversations,
+  journal: input.history.journal,
   models: input.capabilities.models,
   modelTransaction: input.modelTransactions.run,
   skills: input.capabilities.skills,
@@ -92,8 +94,8 @@ const createProfileBaseFacet = (input: Pick<BuildProfileResourcesInput, 'host' |
 
 const createProfileScopeFacet = (
   input: Pick<BuildProfileResourcesInput, 'scope' | 'guard' | 'preferences' | 'projects' | 'readProjectSnapshot' | 'snapshot' | 'revision' | 'checkSequence'>,
-): Pick<ProfileResources, 'scope' | 'snapshot' | 'projectSnapshot' | 'revision' | 'assertScope' | 'loadPreferences' | 'savePreferences' | 'checkSequence'> => {
-  const { loadPreferences, savePreferences } = createUiPreferences({ scope: input.scope, store: input.preferences, guard: input.guard })
+): Pick<ProfileResources, 'scope' | 'snapshot' | 'projectSnapshot' | 'revision' | 'assertScope' | 'loadPreferences' | 'savePreferences' | 'removeSessionPreferences' | 'checkSequence'> => {
+  const { loadPreferences, savePreferences, removeSessionPreferences } = createUiPreferences({ scope: input.scope, store: input.preferences, guard: input.guard })
   return {
     scope: input.scope,
     snapshot: input.snapshot,
@@ -102,6 +104,7 @@ const createProfileScopeFacet = (
     assertScope: input.guard,
     loadPreferences,
     savePreferences,
+    removeSessionPreferences,
     checkSequence: input.checkSequence,
   }
 }

@@ -142,7 +142,34 @@ const createConversationCatalogApi = (ctx: ConversationStoreContext): Pick<Conve
     }),
 })
 
-const createConversationLifecycleApi = (ctx: ConversationStoreContext): Pick<ConversationStore, 'ensure' | 'update'> => ({
+const createConversationLifecycleApi = (ctx: ConversationStoreContext): Pick<ConversationStore, 'ensure' | 'update' | 'closeSessionHandles'> => ({
+  closeSessionHandles: (id, projectId, taskIds, sessionIds) =>
+    runConversationChange(ctx, async () => {
+      const targets = new Set(sessionIds)
+      const owned = (entry: { session: string }): boolean => {
+        const folder = entry.session.split('/').at(-1)
+        return folder !== undefined && targets.has(decodeURIComponent(folder))
+      }
+      const keys = new Set<string>([`conversation:${id}`, `draft:${projectId}:${id}`])
+      for (const entry of ctx.journal.entries('input:')) {
+        const saved = (entry.metadata as { input?: { conversationId?: string; taskId?: string } }).input
+        if (owned(entry) && (saved?.conversationId === id || (saved?.taskId !== undefined && taskIds.includes(saved.taskId)))) keys.add(entry.key)
+      }
+      for (const entry of ctx.journal.entries('intent:')) {
+        const command = (entry.metadata as { command?: { task_id?: string } }).command
+        if (owned(entry) && command?.task_id !== undefined && taskIds.includes(command.task_id)) keys.add(entry.key)
+      }
+      for (const entry of ctx.journal.entries('job:')) {
+        const history = entry.metadata as { job?: { source?: { conversationId?: string } } }
+        if (owned(entry) && history.job?.source?.conversationId === id) keys.add(entry.key)
+      }
+      for (const key of keys) {
+        const handle = ctx.handles.get(key)
+        if (!handle) continue
+        await handle.close()
+        ctx.handles.delete(key)
+      }
+    }),
   ensure: (task) =>
     runConversationChange(ctx, async () => {
       const old = findConversation(ctx, task.taskId)

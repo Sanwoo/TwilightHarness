@@ -20,6 +20,7 @@ export const SessionActionsMenu = ({
   submit,
   onRename,
   onArchive,
+  onDelete,
 }: {
   entry: SessionEntry
   busy: boolean
@@ -27,6 +28,7 @@ export const SessionActionsMenu = ({
   submit: (action: SessionAction) => Promise<void>
   onRename: () => void
   onArchive: () => void
+  onDelete: () => void
 }): ReactElement => (
   <DropdownMenu>
     <DropdownMenuTrigger asChild>
@@ -60,6 +62,10 @@ export const SessionActionsMenu = ({
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={onArchive}>{entry.archived ? '取消归档' : '归档'}</DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+          删除会话
+        </DropdownMenuItem>
       </DropdownMenuGroup>
     </DropdownMenuContent>
   </DropdownMenu>
@@ -99,26 +105,27 @@ const SessionRenameField = ({
   </Field>
 )
 
-const SessionDialogFooter = ({ isRename, busy, canSubmit, onClose }: { isRename: boolean; busy: boolean; canSubmit: boolean; onClose: () => void }): ReactElement => (
+const SessionDialogFooter = ({ dialog, busy, canSubmit, onClose }: { dialog: 'rename' | 'archive' | 'delete'; busy: boolean; canSubmit: boolean; onClose: () => void }): ReactElement => (
   <DialogFooter>
     <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
       取消
     </Button>
-    <Button type="submit" disabled={busy || !canSubmit}>
-      {busy ? '保存中…' : isRename ? '保存名称' : '确认归档'}
+    <Button type="submit" variant={dialog === 'delete' ? 'destructive' : 'default'} disabled={busy || !canSubmit}>
+      {busy ? '保存中…' : dialog === 'rename' ? '保存名称' : dialog === 'delete' ? '确认删除' : '确认归档'}
     </Button>
   </DialogFooter>
 )
 
 interface SessionActionDialogProps {
   entry: SessionEntry
-  dialog: 'rename' | 'archive' | null
+  dialog: 'rename' | 'archive' | 'delete' | null
   title: string
   busy: boolean
   error: string
   trigger: { current: HTMLButtonElement | null }
   composingRef: { current: boolean }
   submit: (action: SessionAction) => Promise<void>
+  onDelete: () => void
   onClose: () => void
   onTitleChange: (title: string) => void
 }
@@ -138,9 +145,13 @@ export const SessionActionDialog = (props: SessionActionDialogProps): ReactEleme
       }}
     >
       <DialogHeader>
-        <DialogTitle>{props.dialog === 'rename' ? '重命名会话' : '归档会话'}</DialogTitle>
+        <DialogTitle>{props.dialog === 'rename' ? '重命名会话' : props.dialog === 'delete' ? '删除会话' : '归档会话'}</DialogTitle>
         <DialogDescription>
-          {props.dialog === 'rename' ? '名称保存在此电脑，后续交流不会覆盖手动名称。' : '历史会保留，可随时取消归档。归档不会停止任务；活动任务和待执行队列必须先处理。'}
+          {props.dialog === 'rename'
+            ? '名称保存在此电脑，后续交流不会覆盖手动名称。'
+            : props.dialog === 'delete'
+              ? '会话历史和关联任务、附件会被永久删除；8 秒内可撤销，之后不可恢复。活动任务、队列和日程必须先处理。'
+              : '历史会保留，可随时取消归档。归档不会停止任务；活动任务和待执行队列必须先处理。'}
         </DialogDescription>
       </DialogHeader>
       <form
@@ -148,6 +159,10 @@ export const SessionActionDialog = (props: SessionActionDialogProps): ReactEleme
         onSubmit={(event): void => {
           event.preventDefault()
           if (props.composingRef.current || props.busy) return
+          if (props.dialog === 'delete') {
+            props.onDelete()
+            return
+          }
           void props.submit(props.dialog === 'rename' ? { kind: 'rename', id: props.entry.id, title: props.title } : { kind: 'archive', id: props.entry.id, value: true })
         }}
       >
@@ -163,7 +178,7 @@ export const SessionActionDialog = (props: SessionActionDialogProps): ReactEleme
             {props.error}
           </p>
         ) : null}
-        <SessionDialogFooter isRename={props.dialog === 'rename'} busy={props.busy} canSubmit={props.dialog !== 'rename' || !!props.title.trim()} onClose={props.onClose} />
+        <SessionDialogFooter dialog={props.dialog ?? 'archive'} busy={props.busy} canSubmit={props.dialog !== 'rename' || !!props.title.trim()} onClose={props.onClose} />
       </form>
     </DialogContent>
   </Dialog>
