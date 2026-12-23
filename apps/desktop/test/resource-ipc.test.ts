@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { presentedResource } from '../src/resources/presented-files.ts'
 import type { TrustedConfirmation, TrustedConfirmationRequest } from '../src/kernel/policy/index.ts'
+import { escapedText } from '../src/kernel/policy/shared.ts'
 import type { ResourceResources } from '../src/resources/resource-service.ts'
 import { createWorkspaceFiles } from '../src/resources/workspace/workspace-tools.ts'
 import { newLocalProject } from '../src/storage/project-state.ts'
@@ -377,7 +378,7 @@ test('resource IPC clears preview documents and windows on renderer reload and c
     await assert.rejects(invoke(resourceMethods.openSourceFile.channel, openInput), /操作已取消/)
     assert.equal(openedPaths.length, 0)
     assert.equal(confirmations.at(-1)?.kind, 'open-source-file')
-    assert.match(confirmations.at(-1)?.detail ?? '', new RegExp(openTarget.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+    assert.match(confirmations.at(-1)?.detail ?? '', new RegExp(escapedText(openTarget).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
     allowOpen = true
     assert.equal(((await invoke(resourceMethods.openSourceFile.channel, openInput)) as { opened: boolean }).opened, true)
     assert.deepEqual(openedPaths, [openTarget])
