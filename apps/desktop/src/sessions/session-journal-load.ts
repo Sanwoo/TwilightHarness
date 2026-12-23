@@ -6,11 +6,11 @@
 import { parseDto } from '@workspace/shared/common'
 import { type SessionEvent, type SessionHeader, SessionEventSchema, SessionHeaderSchema } from '@workspace/shared/sessions'
 import { closeSync, existsSync, lstatSync, openSync, readSync } from 'node:fs'
-import { dirname, relative } from 'node:path'
+import { dirname } from 'node:path'
 import { constants, zstdDecompressSync } from 'node:zlib'
 import { StorageRecoveryError } from '../storage/local-error.ts'
 import { replaySessionOperations } from './session-events.ts'
-import { entitySizeMap, entityValueBytes, fingerprint, frameEnd, frameLimit } from './session-journal-format.ts'
+import { entitySizeMap, entityValueBytes, fingerprint, frameEnd, frameLimit, sessionLocation } from './session-journal-format.ts'
 import type { JournalEntry, Session } from './session-journal-types.ts'
 
 /** Context state needed by the session replay/load pipeline. */
@@ -57,7 +57,7 @@ const applyJournalLine = (state: LoadState, line: string, salvage = false): void
   state.observe?.(structuredClone(event))
   // Immutable submitted inputs remain readable for attachment verification; inherited work never registers as live entities.
   if (event.seq >= (state.session.header.seedEventCount ?? 0) || event.key.startsWith('input:'))
-    state.entries.set(event.key, { session: relative(state.root, dirname(state.session.path)), key: event.key, metadata: event.metadata })
+    state.entries.set(event.key, { session: sessionLocation(state.root, dirname(state.session.path)), key: event.key, metadata: event.metadata })
   if (salvage) state.recovered.push(event)
   state.events.push(event)
   state.eventBytes += Buffer.byteLength(line)

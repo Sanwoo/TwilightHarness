@@ -10,7 +10,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, renameS
 import { dirname, join, relative, resolve } from 'node:path'
 import { Type } from 'typebox'
 import { publishSessionFile } from './session-filesystem.ts'
-import { encodeJournalFrame, fingerprint, segment } from './session-journal-format.ts'
+import { encodeJournalFrame, fingerprint, segment, sessionLocation } from './session-journal-format.ts'
 import { loadSession, type SessionLoadContext } from './session-journal-load.ts'
 import type { JournalEntry, JournalOptions, Session } from './session-journal-types.ts'
 
@@ -34,7 +34,7 @@ const resolveJournalRoot = (directory: string, options: JournalOptions): string 
   let ancestor = resolve(requestedRoot)
   while (!existsSync(ancestor)) ancestor = dirname(ancestor)
   if (ancestor === resolve(requestedRoot) && lstatSync(ancestor).isSymbolicLink()) throw new Error('Invalid session directory')
-  return join(realpathSync(ancestor), relative(ancestor, resolve(requestedRoot)))
+  return join(realpathSync.native(ancestor), relative(ancestor, resolve(requestedRoot)))
 }
 
 const assertSessionEncoding = (encodingPath: string, compressed: boolean): void => {
@@ -151,7 +151,7 @@ const restoreSessionIndex = (ctx: SessionJournalContext, session: Session, folde
       ),
       JSON.parse(readFileSync(path, 'utf8')) as unknown,
     )
-    if (value.fingerprint !== fingerprint(session.path) || value.bytes !== statSync(session.path).size || value.entries.some((entry) => entry.session !== relative(ctx.root, folder)))
+    if (value.fingerprint !== fingerprint(session.path) || value.bytes !== statSync(session.path).size || value.entries.some((entry) => entry.session !== sessionLocation(ctx.root, folder)))
       throw new Error('Stale session index')
     session.index = value
     value.entries.forEach((entry) => ctx.entriesByKey.set(entry.key, entry))

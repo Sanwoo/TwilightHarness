@@ -4,9 +4,10 @@
  * Boundary: journal persistence only; callers must close entity handles, guard active work and clear related domain stores first.
  */
 import { existsSync, lstatSync, rmSync } from 'node:fs'
-import { dirname, isAbsolute, relative } from 'node:path'
+import { dirname, isAbsolute } from 'node:path'
 import type { JournalEntry, Session, SessionInspection } from './session-journal-types.ts'
 import type { SessionJournalContext } from './session-journal-context.ts'
+import { sessionLocation } from './session-journal-format.ts'
 
 /** Resolve root session ids plus every session whose parentSession chain descends from them. */
 export const sessionTreeIds = (ctx: SessionJournalContext, rootIds: readonly string[]): string[] => {
@@ -45,7 +46,7 @@ export const removeSessionTree = async (ctx: SessionJournalContext, rootIds: rea
     session.release?.()
     session.release = undefined
     const directory = dirname(session.path)
-    const name = relative(ctx.root, directory)
+    const name = sessionLocation(ctx.root, directory)
     if (!name || name.startsWith('..') || isAbsolute(name)) throw new Error('Invalid session directory')
     if (!existsSync(directory)) continue
     if (lstatSync(directory).isSymbolicLink()) throw new Error('Invalid session directory')
