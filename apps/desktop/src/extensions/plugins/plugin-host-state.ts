@@ -98,9 +98,9 @@ const resolvePluginClient = (state: PluginHostState, pluginId: string, entry: st
   const build = JSON.parse(readFileSync(join(rendererRoot, '.vite/manifest.json'), 'utf8')) as Record<string, { file: string }>
   const file = build[resource]?.file
   if (typeof file !== 'string' || !/^assets\/[a-zA-Z0-9_-]+\.js$/.test(file)) throw new Error('Client resource is absent from the local build')
-  const root = realpathSync(rendererRoot)
+  const root = realpathSync.native(rendererRoot)
   const path = join(root, file)
-  if (relative(root, realpathSync(path)).startsWith(`..${sep}`) || lstatSync(path).isSymbolicLink() || lstatSync(dirname(path)).isSymbolicLink() || !lstatSync(path).isFile())
+  if (relative(root, realpathSync.native(path)).startsWith(`..${sep}`) || lstatSync(path).isSymbolicLink() || lstatSync(dirname(path)).isSymbolicLink() || !lstatSync(path).isFile())
     throw new Error('Client resource escaped its installation')
   return entry
 }

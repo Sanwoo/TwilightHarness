@@ -16,7 +16,7 @@ import type { CheckedInstallation, PluginManagerState } from './plugin-manager-s
 import { readPluginDependencies, redactPluginText } from './plugin-manager-utils.ts'
 
 /** Resolve an installed package root through pnpm's node_modules link. */
-export const installedPluginRoot = (state: PluginManagerState, name: string): string => realpathSync(join(state.directory, 'node_modules', name))
+export const installedPluginRoot = (state: PluginManagerState, name: string): string => realpathSync.native(join(state.directory, 'node_modules', name))
 
 /** Read pnpm's current pending/ignored build state from the installation directory. */
 export const pluginBuildState = (state: PluginManagerState): PluginBuildState => readPluginBuildState(state.directory)
@@ -34,7 +34,7 @@ export const pendingBuildSelectors = (state: PluginManagerState, packageName: st
     const resolver = createRequire(path)
     Object.keys({ ...metadata.dependencies, ...metadata.optionalDependencies, ...metadata.peerDependencies }).forEach((name) => {
       const dependency = installedPackageManifest(resolver, name)
-      if (dependency) visit(realpathSync(join(dependency, '..')))
+      if (dependency) visit(realpathSync.native(join(dependency, '..')))
     })
   }
   visit(installedPluginRoot(state, packageName))

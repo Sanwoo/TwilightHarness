@@ -8,7 +8,7 @@ const native = async (): Promise<typeof import('koffi').default> => (await impor
 export const acquireSessionLease = async (directory: string): Promise<() => void> => {
   await ensureSessionDirectory(directory)
   if (lstatSync(directory).isSymbolicLink()) throw new Error('Invalid session directory')
-  const path = join(realpathSync(directory), 'session.lock')
+  const path = join(realpathSync.native(directory), 'session.lock')
   const koffi = await native()
   if (process.platform === 'win32') {
     const api = koffi.load('kernel32.dll')

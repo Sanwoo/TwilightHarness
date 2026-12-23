@@ -43,14 +43,14 @@ export const installedPackageManifest = (resolver: NodeJS.Require, name: string)
 /** Every component is checked before code or client resources cross the package boundary. */
 export const packageFile = (directory: string, entry: string): string => {
   if (!entry || isAbsolute(entry) || entry.includes('\\') || entry.split('/').some((part) => !part || part === '.' || part === '..')) throw new Error('Invalid package entry')
-  const root = realpathSync(directory)
+  const root = realpathSync.native(directory)
   if (root !== directory || lstatSync(directory).isSymbolicLink()) throw new Error('Package root changed after verification')
   let path = root
   entry.split('/').forEach((part) => {
     path = join(path, part)
     if (lstatSync(path).isSymbolicLink()) throw new Error('Linked package entry is not allowed')
   })
-  const inside = relative(root, realpathSync(path))
+  const inside = relative(root, realpathSync.native(path))
   if (!inside || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside) || !lstatSync(path).isFile()) throw new Error('Package entry escaped its installation')
   return path
 }

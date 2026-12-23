@@ -47,7 +47,7 @@ export const inside = (root: string, path: string): string => {
 }
 
 const resolveVisitedPackage = (context: PackageGraphContext, name: string, reference: string, path: string) => {
-  const root = realpathSync(path)
+  const root = realpathSync.native(path)
   const local = inside(join(context.directory, 'node_modules/.pnpm'), root)
   const slot = local.split(sep)[0]!
   if (slot === 'node_modules' || !local.startsWith(`${slot}${sep}node_modules${sep}`)) throw new Error(`Unsupported pnpm package directory: ${name}`)
@@ -96,7 +96,7 @@ const visitPackage = (context: PackageGraphContext, name: string, reference: str
       links[dependency] = null
       return
     }
-    const dependencyRoot = realpathSync(dirname(file))
+    const dependencyRoot = realpathSync.native(dirname(file))
     links[dependency] = inside(context.directory, dependencyRoot)
     const ref = locked[dependency]
     if (!ref) throw new Error(`Dependency binding is absent from the lockfile: ${dependency}`)

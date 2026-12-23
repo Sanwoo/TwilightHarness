@@ -21,7 +21,7 @@ type RegisterResourceIpc = (controller: unknown, window: unknown, url: string, r
 test('resource IPC clears preview documents and windows on renderer reload and crash', async (context): Promise<void> => {
   const pi = await createPiFixture()
   const task = pi.current()
-  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'TwilightHarness-resource-ipc-')))
+  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), 'TwilightHarness-resource-ipc-')))
   context.after(() => rmSync(directory, { recursive: true, force: true }))
   const page = join(directory, 'page.html')
   writeFileSync(page, '<!doctype html><h1>Preview</h1>')

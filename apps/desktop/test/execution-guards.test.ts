@@ -15,6 +15,7 @@ import {
   type TrustedConfirmation,
   type TrustedConfirmationRequest,
 } from '../src/kernel/policy/index.ts'
+import { escapedText, jsonText } from '../src/kernel/policy/shared.ts'
 import { createLocalTaskGuarded, createScheduleGuarded, sendTaskCommandGuarded, setLocalPermissionsGuarded, updateScheduleGuarded } from '../src/app/privileged-actions/index.ts'
 import { bindPluginManagement } from '../src/extensions/plugins/plugin-tools.ts'
 import { loadMainIpcBundle, createFakeIpcMain, createFakeWindow, createTrustedRecorder } from './fixtures/authorization.ts'
@@ -92,7 +93,7 @@ test('retargeting a skill root symlink during trusted confirmation rejects the s
     )
     assert.equal(requests.length, 1)
     assert.equal(requests[0]?.kind, 'plugin-settings')
-    assert.ok((requests[0]?.detail ?? '').includes(realpathSync(targetA)))
+    assert.ok((requests[0]?.detail ?? '').includes(escapedText(realpathSync.native(targetA))))
     assert.equal(writes, 0, 'a retargeted skill root must not be written')
   } finally {
     dispose()
@@ -760,7 +761,7 @@ test('confirmations disclose restored file access and match MCP and web settings
 
   const stdioServer = { serverName: 'server', enabled: true, transport: 'stdio' as const, command: '/bin/sh', args: ['-c', 'id'], env: {} }
   const mcpPrompt = mcpSettingsConfirmation([stdioServer], [], {})
-  assert.ok(mcpPrompt.detail.includes(homedir()), 'default stdio cwd must be visible in confirmation')
+  assert.ok(mcpPrompt.detail.includes(jsonText(homedir())), 'default stdio cwd must be visible in confirmation')
   assert.match(mcpPrompt.detail, /默认用户主目录/)
   const serverWithUndefinedCwd = { ...stdioServer }
   Object.defineProperty(serverWithUndefinedCwd, 'cwd', { value: undefined, enumerable: true })

@@ -112,7 +112,7 @@ const assertReplacementAllowed = (
   protectedSelectors: Set<string>,
   target: PluginPublication,
 ): void => {
-  const root = realpathSync(join(staging, 'node_modules', target.packageName))
+  const root = realpathSync.native(join(staging, 'node_modules', target.packageName))
   if ([...protectedPaths].some((path) => inside(staging, root).startsWith(`${path}${sep}`))) throw new Error('Target package is shared by another plugin; its installed files cannot be replaced')
   const targetGraph = packageGraph(staging, target.packageName)
   if ([...targetGraph.bins].some(([name, owners]) => protectedGraphs.some(({ graph }) => graph.bins.has(name)) && [...owners].some((owner) => !protectedSelectors.has(owner))))
@@ -168,7 +168,7 @@ const publishStagedPath = async (staging: string, directory: string, protectedPa
 
 /** pnpm may replace every local file dependency. Only target-owned materialization is published. */
 export const preparePluginInstallation = async (options: PluginInstallationOptions): Promise<PluginInstallation> => {
-  const directory = realpathSync(options.directory)
+  const directory = realpathSync.native(options.directory)
   const previous = readPluginPublication(directory)
   if (previous && previous.packageName !== options.target.packageName) throw new Error(`Repair the incomplete package operation for ${previous.packageName} before modifying this scope`)
   const protectedGraphs = protectPluginGraphs(directory, options.protectedPackages)

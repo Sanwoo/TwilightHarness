@@ -41,7 +41,7 @@ interface SkillPathIdentity {
 /** Validate the allowlisted skill path and capture every physical component identity. */
 const resolveSkillResourcePath = (root: string, name: string, file: string): { path: string; identities: SkillPathIdentity[] } => {
   if (!/^[a-z]+(?:-[a-z]+)*$/.test(name) || !/^(SKILL\.md|references\/[a-z-]+\.md)$/.test(file)) throw new Error('Skill path is not allowlisted')
-  const base = realpathSync(root)
+  const base = realpathSync.native(root)
   if (lstatSync(root).isSymbolicLink()) throw new Error('Linked skill directory')
   const path = join(root, name, file)
   const identities = [{ path: root, stat: lstatSync(root) }]
@@ -52,7 +52,7 @@ const resolveSkillResourcePath = (root: string, name: string, file: string): { p
     if (stat.isSymbolicLink()) throw new Error('Linked skill resource')
     identities.push({ path: component, stat })
   }
-  if (relative(base, realpathSync(path)).startsWith(`..${sep}`)) throw new Error('Skill resource outside trusted root')
+  if (relative(base, realpathSync.native(path)).startsWith(`..${sep}`)) throw new Error('Skill resource outside trusted root')
   return { path, identities }
 }
 

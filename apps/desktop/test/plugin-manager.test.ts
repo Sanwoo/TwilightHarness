@@ -104,7 +104,7 @@ test('local plugin inspection binds canonical source and rejects package drift a
       guard: async (): Promise<void> => {},
     })
     assert.equal(inspection.kind, 'local')
-    assert.equal(inspection.source, `file:${realpathSync(packageDirectory)}`)
+    assert.equal(inspection.source, `file:${realpathSync.native(packageDirectory)}`)
     assert.equal(inspection.packageName, 'twilight-local-demo')
     assert.equal(inspection.manifest.id, 'local-demo')
     const receipt = await manager.operate(

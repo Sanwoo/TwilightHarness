@@ -20,7 +20,7 @@ const route: ModelRoute = {
 }
 
 test('image references reject forgery and originals survive derived-cache corruption and removal', async (): Promise<void> => {
-  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'TwilightHarness-image-cache-')))
+  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), 'TwilightHarness-image-cache-')))
   const cache = join(directory, 'cache/attachments')
   const images = createImageAttachments(join(directory, 'attachments/v1'), cache)
   try {

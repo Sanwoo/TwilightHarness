@@ -123,8 +123,8 @@ const startSpeechWorkerProcess = async (state: SpeechRuntimeState, owner: Speech
     {
       executable: 'node',
       args: ['--input-type=module', '--eval', `process.argv[2]=${JSON.stringify(JSON.stringify(config))}; await import(${JSON.stringify(bootstrap)});`],
-      cwd: realpathSync(state.options.directory),
-      policy: { mode: 'read-only', workspaceRoot: realpathSync(state.options.directory), additionalWritableRoots: [] },
+      cwd: realpathSync.native(state.options.directory),
+      policy: { mode: 'read-only', workspaceRoot: realpathSync.native(state.options.directory), additionalWritableRoots: [] },
       timeoutMs: 300000,
       pty: false,
     },

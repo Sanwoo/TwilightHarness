@@ -8,8 +8,8 @@ export const configureTestUserData = (testPath: string | undefined, desktopSmoke
   if (testPath) {
     const candidate = resolve(testPath)
     mkdirSync(candidate, { recursive: true })
-    const canonical = realpathSync(candidate)
-    if (!canonical.startsWith(realpathSync(tmpdir()) + sep) || !canonical.split(sep).at(-1)?.startsWith('TwilightHarness-'))
+    const canonical = realpathSync.native(candidate)
+    if (!canonical.startsWith(realpathSync.native(tmpdir()) + sep) || !canonical.split(sep).at(-1)?.startsWith('TwilightHarness-'))
       throw new Error('Test userData must be a TwilightHarness-* temporary directory')
     app.setPath('userData', canonical)
     app.setPath('sessionData', join(canonical, 'session'))
