@@ -22,10 +22,12 @@
 
 - IPC 注册校验 sender、senderFrame、可信文档 URL、参数个数；错误只透传 `LocalOperationError` 消息。
 - 打包资源哈希/供应链固定；Windows 沙箱与 ConPTY 差异由适配器处理。
+- 文件路径 canonical 身份统一使用 native realpath 长路径。
+- Windows 控制子进程的 fd 7 管道使用 overlapped 模式。
 - 出站代理 finalizer 在退出时释放。
 
 ## 测试入口
 
-`packaging-target.test.ts`、`preview-window-policy.test.ts`、`ipc-boundary-guards.test.ts`、`broker-boundaries.test.ts`、`windows-sandbox.test.ts`（Windows 平台）。
+`packaging-target.test.ts`、`preview-window-policy.test.ts`、`ipc-boundary-guards.test.ts`、`broker-boundaries.test.ts`、`ptc-result-transfer.test.ts`、`windows-sandbox.test.ts`（Windows 平台）。
 
 文档：[进程模型](../architecture/process-model.md)、[平台适配 ADR](../adr/0008-platform-adapters-and-sandbox.md)。

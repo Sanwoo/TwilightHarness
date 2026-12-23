@@ -29,6 +29,7 @@ cache/                         可重建缓存（请求图片、搜索输出等�
 ## 会话日志与索引
 
 - `session-journal.ts` 追加事实事件与帧；未完成尾帧可恢复。
+- journal 条目与可重建索引的 `session` location 固定使用 POSIX 分隔符；Windows 旧索引在打开时按 stale 重建。
 - `conversation-history.ts` / `conversation-history-index.ts` 读日志、索引与游标；索引可重建，日志是事实来源。
 - 同一条消息/历史分页的身份、继承与 fork 边界在读取时重验授权。
 
