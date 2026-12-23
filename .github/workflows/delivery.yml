@@ -1,5 +1,6 @@
 # 自动执行代码检查、测试和构建，验证项目质量及桌面应用的关键功能。
-# PR 仅执行检查；master 推送或手动运行通过检查后，生成三平台未签名安装包、交付清单与 SBOM 供下载验证。
+# 流水线分三段：quality（Ubuntu 静态门禁）→ test（macOS/Windows/Linux 全量测试）→ package（三平台未签名安装包、交付清单与 SBOM）。
+# PR 运行 quality 与 test 并跳过 package；master 推送或手动运行且三平台测试全部通过后才构建安装包。
 name: Reproducible unsigned delivery
 on:
   push:
@@ -17,7 +18,7 @@ env:
   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
   NODE_USE_ENV_PROXY: '1'
 jobs:
-  checks:
+  quality:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -37,23 +38,59 @@ jobs:
       - run: pnpm check:comments
       - run: pnpm check:docs
       - run: pnpm check:licenses
+      - run: pnpm check:audit
       - run: pnpm check:maintainability
       - run: pnpm check:duplication
       - run: pnpm test:scripts
       - run: pnpm typecheck
-      - run: pnpm --filter @workspace/renderer exec playwright install --with-deps chromium
+      - run: pnpm build
+      - run: pnpm check:bundle-budget
+  test:
+    needs: quality
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.22.1
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @workspace/renderer exec playwright install chromium
       # Hosted Ubuntu's AppArmor user-namespace restriction prevents Chromium's sandbox.
       # Keep chromiumSandbox:true; this adjustment applies only to the disposable CI host.
-      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: pnpm test:coverage
-      - run: pnpm check:patch-coverage
+      - if: runner.os == 'Linux'
+        run: |
+          pnpm --filter @workspace/renderer exec playwright install-deps chromium
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - if: runner.os == 'Linux'
+        run: pnpm test:coverage
+      - if: runner.os == 'Linux'
+        run: pnpm check:patch-coverage
         env:
           BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD~1' }}
       - run: pnpm test
-      - run: pnpm build
-      - run: pnpm check:bundle-budget
+      - if: runner.os != 'Linux'
+        run: pnpm test:storage
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a pnpm test:storage
+      - if: runner.os != 'Linux'
+        run: pnpm test:workbench
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a pnpm test:workbench
+      # test is a separate job from quality; regenerate the report from the built renderer dist for the coverage artifact.
+      - if: runner.os == 'Linux'
+        run: pnpm check:bundle-budget
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: runner.os == 'Linux' && always()
         with:
           name: coverage-reports
           path: |
@@ -64,10 +101,8 @@ jobs:
             apps/renderer/coverage/bundle-report.json
           if-no-files-found: ignore
           retention-days: 7
-      - run: xvfb-run -a pnpm test:storage
-      - run: xvfb-run -a pnpm test:workbench
-  packages:
-    needs: checks
+  package:
+    needs: test
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
@@ -99,8 +134,6 @@ jobs:
         run: pnpm package:installer
       - if: runner.os == 'Linux'
         run: xvfb-run -a pnpm package:installer
-      - if: runner.os == 'Windows'
-        run: pnpm --filter @workspace/desktop exec node --test test/windows-sandbox.test.ts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-${{ matrix.os }}
