@@ -58,7 +58,7 @@ test('installed plugin package graph resolves locked dependencies and pending bu
   await linkDirectory(dependencyRoot, join(directory, 'node_modules/.pnpm/plugin@1.0.0/node_modules/dep'))
   await writeScopeFiles(directory)
   const graph = packageGraph(directory, 'plugin')
-  assert.ok(graph.paths.has('node_modules/plugin'))
+  assert.ok(graph.paths.has(join('node_modules', 'plugin')))
   assert.ok(graph.selectors.has('plugin@1.0.0'))
   assert.ok(graph.selectors.has('dep@2.0.0'))
   assert.deepEqual(pendingBuildSelectors({ directory } as PluginManagerState, 'plugin', ['plugin@1.0.0', 'dep@2.0.0', 'other@3.0.0']), ['plugin@1.0.0', 'dep@2.0.0'])
