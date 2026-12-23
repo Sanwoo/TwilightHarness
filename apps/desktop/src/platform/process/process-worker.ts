@@ -188,7 +188,8 @@ process.on('message', (message: unknown): void => {
       child = spawn(command.executable, command.args, {
         cwd: launch.cwd,
         env: command.env,
-        stdio: ['pipe', 'pipe', 'pipe', 'ignore', 'ignore', 'ignore', 'ignore', command.control ? 'pipe' : 'ignore'],
+        // Windows requires FILE_FLAG_OVERLAPPED for a full-duplex fd 7 pipe wrapped by the child's net.Socket.
+        stdio: ['pipe', 'pipe', 'pipe', 'ignore', 'ignore', 'ignore', 'ignore', command.control ? 'overlapped' : 'ignore'],
         detached: process.platform !== 'win32',
         windowsHide: true,
       })
