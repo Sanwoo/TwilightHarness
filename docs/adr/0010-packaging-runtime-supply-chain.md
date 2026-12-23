@@ -14,7 +14,7 @@
 - 主运行时按 manifest 固定版本与 SHA-256，ASAR 内保存外部 payload 哈希清单。
 - 受信任技能按字节计算摘要，`.gitattributes` 固定 LF 检出；打包审计验证 public 图标与 renderer 图标一致。
 - 移除的旧入口（retired service）不得出现在产物；冗余 worker 入口禁止打包；独立测试 Harness（`.harness/` 或 `dist/` 下的 `test-harness` 入口）不得进入安装包或 ASAR（见 [ADR-0014](0014-formal-model-only-and-test-harness.md)）。
-- 发布工作流覆盖 macOS / Windows / Linux 矩阵，并在发布产物中附带 CycloneDX SBOM（根目录 `sbom-*.cdx.json`）；打包前安装所需 Playwright 浏览器并验证平台冒烟。
+- 发布工作流覆盖 macOS / Windows / Linux 矩阵，并在发布产物中附带 CycloneDX SBOM（根目录 `sbom-*.cdx.json`）；打包 job 仅在三平台完整测试矩阵全部通过后运行（PR 事件跳过，见 [ADR-0021](0021-three-platform-ci-test-matrix.md)），打包前安装所需 Playwright 浏览器并保留 `auditPackage` 审计。
 - 不引入签名证书自动发现；发布为未签名交付物，签名策略另行立项。
 - preload 由 `build-preload.ts` 以 esbuild 打包为单文件 CJS，并开启 `minify` 与 `keepNames`：压缩桥接样板体积，同时保留函数/类名以避免依赖名称反射的行为变化；产物仍受 `audit-package` 的 `preload.cjs` 存在性校验约束。
 - 所有第三方 GitHub Actions 固定到完整 commit SHA；`.github/dependabot.yml` 维护 Actions 与依赖升级（不自动合并 major 升级）；如切换 Renovate 必须先移除 Dependabot 配置。
@@ -37,4 +37,4 @@
 
 ## 验证
 
-`pnpm package:installer`、`pnpm check:audit`、`pnpm check:licenses`、`apps/desktop/scripts/build-preload.ts`、`apps/desktop/scripts/audit-package.ts`、`.github/workflows/delivery.yml`、`.github/workflows/security.yml`、`scripts/audit-allowlist.json`、`docs/reference/audit-policy.md`、`docs/reference/license-policy.md`。
+`pnpm package:installer`、`pnpm check:audit`、`pnpm check:licenses`、`apps/desktop/scripts/build-preload.ts`、`apps/desktop/scripts/audit-package.ts`、`.github/workflows/delivery.yml`、`.github/workflows/security.yml`、`scripts/audit-allowlist.json`、`docs/reference/audit-policy.md`、`docs/reference/license-policy.md`、`docs/adr/0021-three-platform-ci-test-matrix.md`。

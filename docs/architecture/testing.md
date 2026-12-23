@@ -8,12 +8,22 @@
 | Renderer 单元     | `pnpm --filter @workspace/renderer test:unit`                                    | 状态模型、纯函数、controller                                                                                                        |
 | Renderer 浏览器   | `pnpm --filter @workspace/renderer test:browser`（Vitest + Playwright Chromium） | 交互、可访问性、键盘/焦点、异步竞态                                                                                                 |
 | Shared            | `pnpm --filter @workspace/shared test`                                           | DTO schema、周期日程、任务控制与属性测试                                                                                            |
-| 真实存储冒烟      | `pnpm test:storage`                                                              | Electron 持久化、崩溃恢复、退出重启（Linux CI 用 xvfb）                                                                             |
+| 真实存储冒烟      | `pnpm test:storage`                                                              | Electron 持久化、崩溃恢复、退出重启（Linux CI 用 `xvfb-run`，macOS/Windows 直接运行）                                               |
 | 工作台冒烟        | `pnpm test:workbench`                                                            | 真实 Electron 场景：B01 主流程/隔离/重启、B02 权限取消、B03 窗口沙箱与导航拦截、B04 陈旧命令回绝、B05 正式入口无模型引导/无模拟界面 |
 | 打包审计          | `pnpm package:installer` / `audit-package`                                       | 资源清单、哈希、原生依赖、冗余入口                                                                                                  |
 | 架构/门禁         | `pnpm check:*`、`pnpm test:scripts`                                              | 依赖方向与全仓边界、循环、重复度、注释、文档、未使用导出、许可证、补丁覆盖率、bundle 预算                                           |
 
 `apps/desktop/test/legacy-fake-readonly.test.ts` 覆盖正式打开/重连/唤醒/退出不修改旧 fake 任务、问题、审批与对话状态，以及 Job 取消（含 orphan 来源）守卫。工作台场景可用 `node apps/desktop/scripts/workbench.ts --scenario B02` 单独调试；默认无参数运行全部场景。脚本会先构建独立的 `apps/desktop/.harness` 测试入口；B01/B02/B04 等依赖 fake 流的场景启动 Harness 装配，B03/B05 与性能冒烟启动正式产品入口。Harness 与 `.harness/` 不进入 `dist`、安装包或 ASAR，详细边界见 [ADR-0014](../adr/0014-formal-model-only-and-test-harness.md)。确定性单元测试继续通过内部控制器与测试夹具使用 fake 模型流（需显式 `allowFakeModel`）。PR 跑全部快速门禁与场景；性能与变异任务放 Nightly（见 `docs/architecture/performance.md` 与 `.github/workflows/nightly.yml`），安全扫描定时任务见 `.github/workflows/security.yml`。
+
+## CI 分层
+
+`.github/workflows/delivery.yml` 按三段串联，见 [ADR-0021](../adr/0021-three-platform-ci-test-matrix.md)：
+
+- `quality`（仅 Ubuntu）：`lint`、`typecheck`、`check:unused`、`check:architecture`、`check:comments`、`check:docs`、`check:licenses`、`check:audit`、`check:maintainability`、`check:duplication`、`test:scripts`、`build`、`check:bundle-budget`。
+- `test`（`macos-15`、`windows-2022`、`ubuntu-24.04` 矩阵）：每个平台安装 Playwright Chromium 后执行 `pnpm test`、`pnpm test:storage`、`pnpm test:workbench`；Linux 的存储与工作台冒烟使用 `xvfb-run -a`，macOS/Windows 直接运行。`fail-fast: false` 同时暴露三平台失败原因。仅 Ubuntu 运行 `pnpm test:coverage` 与 `pnpm check:patch-coverage` 并上传覆盖率报告（含 `bundle-report.json`）。
+- `package`（三平台矩阵）：仅在 `push` 到 `master` 或 `workflow_dispatch` 且三平台 `test` 全部通过后运行，执行 SBOM、`pnpm package:installer`、`auditPackage` 与制品上传；PR 跳过。
+
+Windows 沙箱测试由 `apps/desktop/test/windows-sandbox.test.ts` 在 `pnpm test` 中自然执行，不再依赖打包阶段的单独步骤。
 
 ## 覆盖率
 
@@ -52,8 +62,8 @@ Renderer 浏览器测试使用 `axe-core` 对主工作台导航壳执行 WCAG A/
 
 ## 门禁命令
 
-根目录执行顺序：`pnpm lint` → `pnpm typecheck` → `pnpm test` → `pnpm build`；CI 快速门禁追加 `pnpm check:unused`、`pnpm check:architecture`、`pnpm check:comments`、`pnpm check:docs`、`pnpm check:licenses`、`pnpm check:maintainability`、`pnpm check:duplication`、`pnpm test:scripts`、`pnpm test:coverage`、`pnpm check:patch-coverage`、`pnpm check:bundle-budget`，随后运行 `pnpm test`、`pnpm build`、`pnpm test:storage`、`pnpm test:workbench`。Nightly 追加 `pnpm test:perf`、`pnpm test:mutation`；安全 workflow（PR/push/定时）执行 `pnpm check:audit`、依赖审查、CodeQL、gitleaks；发布流水线追加 `pnpm package:installer`、平台打包审计与源码/锁文件 SBOM。
+根目录执行顺序：`pnpm lint` → `pnpm typecheck` → `pnpm test` → `pnpm build`；CI `quality` 执行 `pnpm lint`、`pnpm typecheck`、`pnpm check:unused`、`pnpm check:architecture`、`pnpm check:comments`、`pnpm check:docs`、`pnpm check:licenses`、`pnpm check:audit`、`pnpm check:maintainability`、`pnpm check:duplication`、`pnpm test:scripts`、`pnpm build`、`pnpm check:bundle-budget`。三平台 `test` 矩阵执行 `pnpm test`、`pnpm test:storage`、`pnpm test:workbench`（Linux 冒烟使用 `xvfb-run -a`），仅 Ubuntu 追加 `pnpm test:coverage` 与 `pnpm check:patch-coverage`。Nightly 追加 `pnpm test:perf`、`pnpm test:mutation`；安全 workflow（PR/push/定时）执行 `pnpm check:audit`、依赖审查、CodeQL、gitleaks；发布流水线在三平台 `test` 通过后执行 `pnpm package:installer`、平台打包审计与源码/锁文件 SBOM。
 
 `pnpm check:docs` 校验必需文档、本地链接、本地锚点、`§x.y` 章节引用与 Mermaid 围栏；`pnpm check:comments` 校验模块头/公开 JSDoc/禁用注释/TODO 登记；`pnpm check:maintainability` 以文件 300 行、函数 60 行、近似复杂度 15 为门槛并登记可移除豁免（当前 0 文件 / 0 函数豁免）；`pnpm check:duplication` 预算 3%（当前 0 候选块）。
 
-ADR：[ADR-0009](../adr/0009-testing-strategy-and-quality-gates.md)、[ADR-0011](../adr/0011-workspace-boundary-gate.md)。
+ADR：[ADR-0009](../adr/0009-testing-strategy-and-quality-gates.md)、[ADR-0011](../adr/0011-workspace-boundary-gate.md)、[ADR-0021](../adr/0021-three-platform-ci-test-matrix.md)。

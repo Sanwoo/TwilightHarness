@@ -31,8 +31,9 @@
 
 ## 发布前
 
+- [ ] CI `quality` 通过；PR 上三平台 `test` 矩阵通过且 `package` 按事件条件跳过。
 - [ ] `pnpm package:installer` 通过并运行 `auditPackage`。
-- [ ] 跨平台矩阵（macOS/Windows/Linux）全部成功；Windows 沙箱测试通过。
+- [ ] `master` push 或 `workflow_dispatch` 下，三平台 `test` 矩阵（`pnpm test`、`pnpm test:storage`、`pnpm test:workbench`）全部通过后才触发三平台 `package` 矩阵并全部成功；Windows 沙箱测试在 `pnpm test` 中实际通过（非 skip）；Linux 冒烟使用 `xvfb-run -a`；Ubuntu 覆盖率与补丁覆盖率通过且报告已上传。
 - [ ] 三平台 `sbom-*.cdx.json`（CycloneDX SBOM，扫描源码与锁文件）已生成并随制品上传/归档。
 - [ ] `pnpm check:licenses` 通过；新增许可证例外已评审并在 `scripts/license-policy.json` 登记 `reason` 与 `cleanup`。
 - [ ] `pnpm check:audit`、`actions/dependency-review-action`、CodeQL、gitleaks 在 PR/定时任务通过；所有 audit allowlist 条目均包含 `advisory/package/reason/reviewBy` 且未过期。

@@ -34,10 +34,12 @@ pnpm package:installer
 
 当前交付为未签名安装包；签名与公证不在本流水线范围。
 
-## 平台
+## 平台与 CI
 
-- 发布 CI 矩阵：`macos-15`、`windows-2022`、`ubuntu-24.04`（Linux 使用 `xvfb-run`）。
-- Windows 额外运行 `windows-sandbox.test.ts`。
+- `delivery.yml` 按 `quality` → `test` → `package` 串联：`quality` 仅在 Ubuntu 执行静态门禁、`pnpm build` 与 `check:bundle-budget`；`test` 与 `package` 均为 `macos-15`、`windows-2022`、`ubuntu-24.04` 矩阵。
+- `test` 在每个平台安装 Playwright Chromium 后执行 `pnpm test`、`pnpm test:storage`、`pnpm test:workbench`。Linux 额外安装 Chromium 系统依赖并解除宿主 AppArmor 限制，`test:storage` 与 `test:workbench` 使用 `xvfb-run -a`；macOS/Windows 直接运行。Windows 全量测试自然覆盖 `windows-sandbox.test.ts`，不再依赖打包阶段的单独步骤。
+- 覆盖率（`pnpm test:coverage`、`pnpm check:patch-coverage`）仅在 Ubuntu 执行并上传 LCOV 与 `bundle-report.json`；三平台功能测试覆盖平台行为。
+- `package` 仅在三平台 `test` 全部通过且事件为 `push` 到 `master` 或 `workflow_dispatch` 时运行，PR 跳过打包。打包前安装 Chromium，Linux 以 `xvfb-run -a pnpm package:installer` 打包，macOS/Windows 直接运行；保留 SBOM、`auditPackage` 与制品上传。
 - 打包元数据由 `packaging-platforms.ts` / `packaged-dependencies.ts` 单表驱动；新增目标需同步审计与清单。
 
 ## 约束
@@ -46,4 +48,4 @@ pnpm package:installer
 - 受信任技能与 `.gitattributes` 文本按 LF 保持字节稳定；图标变更需同步审计断言。
 - 主运行时版本/哈希由 `platform/primary-runtime/runtime-definition.ts` 与供应链清单固定。
 
-相关 ADR：[ADR-0010](../adr/0010-packaging-runtime-supply-chain.md)。
+相关 ADR：[ADR-0010](../adr/0010-packaging-runtime-supply-chain.md)、[ADR-0021](../adr/0021-three-platform-ci-test-matrix.md)。
