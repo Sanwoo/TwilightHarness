@@ -145,9 +145,13 @@ test('weak safeStorage backend is memory only with no plaintext fallback', async
 })
 
 test('backup manifests reject legacy formats explicitly and accept the current format', async (context): Promise<void> => {
-  const { verifyBackup, UnsupportedBackupError } = await import('../src/storage/local-backup.ts')
+  const { verifyBackup, writeBackup, UnsupportedBackupError } = await import('../src/storage/local-backup.ts')
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-backup-format-'))
-  context.after(() => rm(directory, { recursive: true, force: true }))
+  const profile = await mkdtemp(join(tmpdir(), 'TwilightHarness-backup-profile-'))
+  context.after(async () => {
+    await rm(directory, { recursive: true, force: true })
+    await rm(profile, { recursive: true, force: true })
+  })
   const manifest = { format: 5, appVersion: 'test', createdAt: 1, identity: { profileId: 'profile', deviceId: 'device' }, files: [] }
   await writeFile(join(directory, 'manifest.json'), JSON.stringify({ ...manifest, format: 4 }))
   assert.throws(
@@ -156,6 +160,8 @@ test('backup manifests reject legacy formats explicitly and accept the current f
   )
   await writeFile(join(directory, 'manifest.json'), JSON.stringify(manifest))
   assert.deepEqual(verifyBackup(directory, 'test'), manifest)
+  const backup = writeBackup(profile, directory, manifest.identity, 'test')
+  assert.equal(verifyBackup(backup, 'test').identity.profileId, 'profile')
 })
 
 test('Profile startup archives v1 stores and never overwrites unknown data', async (context): Promise<void> => {
