@@ -234,6 +234,13 @@
   flex-shrink: 0;
   object-fit: contain;
 }
+.welcome-brand-mark-dark,
+.dark .welcome-brand-mark-light {
+  display: none;
+}
+.dark .welcome-brand-mark-dark {
+  display: block;
+}
 .welcome-heading h2 {
   font-size: 28px;
   line-height: 36px;

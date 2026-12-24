@@ -152,7 +152,8 @@ export const HomePageAlerts = ({ controller }: { controller: HomePageController 
 const WelcomeHeading = ({ session }: { session: HomePageController['session'] }): ReactElement => (
   <div className="welcome-heading">
     <div className="welcome-brand">
-      <img className="welcome-brand-mark" src="./icon.png" width={36} height={36} alt="" />
+      <img className="welcome-brand-mark welcome-brand-mark-light" src="./icon.png" width={36} height={36} alt="" />
+      <img className="welcome-brand-mark welcome-brand-mark-dark" src="./icon-dark.png" width={36} height={36} alt="" />
       <h2>{session?.source ? '在分支中继续交流' : '开始一项任务'}</h2>
     </div>
     {session?.source ? (
