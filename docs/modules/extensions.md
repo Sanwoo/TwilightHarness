@@ -15,6 +15,8 @@
 - 插件包校验与内容边界由 main 执行；Renderer 插件客户端不得进入主工作台文档。
 - 受信任技能按字节计算 SHA-256（LF 固定；`trusted-skill-manifest.ts` 是清单来源）；打包产物由审计验证。
 - 新增技能根目录/修改技能设置属于受保护变更。
+- 插件设置由声明式编辑器按主进程提供的 JSON schema 渲染简单对象表单（布尔、字符串、数字/整数、枚举/字面量联合、可选字段），不支持或空 schema 回退原始 JSON 编辑；写入仍由 main 按槽位 schema 校验并保留 revision 冲突语义（见 [ADR-0019](../adr/0019-settings-simplification.md)）。
+- 内置通用插件设置槽为 `skills`、`ptc`、`browser`；PTC 槽只向用户暴露语法与持久化，执行限额由部署常量解析。
 
 ## 端口
 

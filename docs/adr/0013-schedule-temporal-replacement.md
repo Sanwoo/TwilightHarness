@@ -1,6 +1,6 @@
 # ADR-0013: Schedule 本地 Gregorian 求值与校验编译缓存
 
-- 状态：已接受
+- 状态：已被 [ADR-0020](0020-third-party-harness-substitutes.md) 部分替代（日程底层改回 Temporal polyfill + croner 薄适配）
 - 日期：2026-12-20
 - 影响范围：`packages/shared/src/schedules/*`、`packages/shared/src/common/validation.ts`、`apps/desktop/src/sessions/conversation-history*.ts`
 

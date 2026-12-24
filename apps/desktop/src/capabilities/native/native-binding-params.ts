@@ -69,7 +69,7 @@ const applyNativeInputDefaults = (input: SelectedNativeInput, params: Record<str
       throw new ToolExecutionError('INVALID_ARGUMENT', error instanceof Error ? error.message : '组合键无效。')
     }
   }
-  if (input.method === 'typeText' || input.method === 'pressKey') delete params.snapshotId
+  if (input.method === 'pressKey') delete params.snapshotId
 }
 
 /** Validate observation and coordinate inputs, then fill fixed native defaults. */

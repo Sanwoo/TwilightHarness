@@ -46,6 +46,7 @@ export const packagedTarget = (platform: NodeJS.Platform, arch: string): Package
         : new RegExp(`^node_modules/@deepseek-ai/node-addon-system-${target}/[^/]+/[^/]+\\.node$`),
       new RegExp(`^${RegExp.escape(imageNativeFile)}$`),
       new RegExp(`^node_modules/${speechPackage}/sherpa-onnx\\.node$`),
+      new RegExp(`^node_modules/@crowecawcaw/xa11y-${target}/[^/]+\\.node$`),
     ],
     runtimeAddons: [
       new RegExp(`^dependencies/office/node_modules/@koromix/koffi-${target}/[^/]+/koffi\\.node$`),

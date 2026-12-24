@@ -1,57 +1,46 @@
-import { JsonValueSchema, parseDto, Sha256Schema, type JsonValue } from '@workspace/shared/common'
-import { createHash, randomUUID } from 'node:crypto'
+import { exact, JsonValueSchema, parseDto, type JsonValue } from '@workspace/shared/common'
+import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { access, readFile } from 'node:fs/promises'
+import { access } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { release } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Type } from 'typebox'
 import { createJsonLineReader } from '../../platform/process/json-lines.ts'
 import type { ManagedProcess, ProcessHost } from '../../platform/process/process-host.ts'
-import { unpackedPath } from '../../storage/asar-path.ts'
+import { workerResources } from '../../platform/resources/packaged-resources.ts'
+import { unpackedFileUrl, unpackedPath } from '../../storage/asar-path.ts'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
 
-const exact = { additionalProperties: false }
-const manifestSchema = Type.Object(
-  {
-    protocol: Type.Literal(1),
-    platform: Type.Literal('darwin'),
-    arch: Type.String(),
-    minimumOs: Type.Literal(14),
-    swift: Type.Literal(6),
-    upstream: Type.Literal('f3803c96974ad4a94195fb97e5c637e9c2a3afe3'),
-    signing: Type.Literal('development-adhoc'),
-    sourceSha256: Sha256Schema,
-    sha256: Sha256Schema,
-  },
-  exact,
-)
 const frameSchema = Type.Union([
   Type.Object({ id: Type.String(), result: JsonValueSchema }, exact),
   Type.Object({ id: Type.Union([Type.String(), Type.Null()]), error: Type.Object({ code: Type.String(), message: Type.String() }, exact) }, exact),
   Type.Object({ type: Type.Literal('diagnostic'), requestId: Type.String(), stage: Type.String(), elapsedMs: Type.Number(), errorCode: Type.Optional(Type.String()) }, exact),
 ])
-export const nativeHelperDirectory = unpackedPath(fileURLToPath(new URL('../../native/', import.meta.url)))
+
+const agentDesktopBinaryName = (): string | undefined => {
+  if (process.platform !== 'darwin') return undefined
+  return process.arch === 'arm64' ? 'agent-desktop-darwin-arm64' : process.arch === 'x64' ? 'agent-desktop-darwin-x64' : undefined
+}
+
+const agentDesktopBinary = (): string => {
+  const name = agentDesktopBinaryName()
+  if (!name) throw new ToolExecutionError('NATIVE_UNAVAILABLE', 'agent-desktop is unavailable for this platform')
+  const packageDirectory = dirname(createRequire(import.meta.url).resolve('agent-desktop/package.json'))
+  return unpackedPath(join(packageDirectory, 'bin', name))
+}
+
+export const nativeHelperDirectory = agentDesktopBinaryName() === undefined ? '' : dirname(agentDesktopBinary())
 export const nativeHelperSupport = async (): Promise<{ phase: 'ready' | 'unsupported' | 'missing' | 'failed'; message: string }> => {
   if (process.platform !== 'darwin' || Number(release().split('.')[0]) < 23 || !['arm64', 'x64'].includes(process.arch))
     return { phase: 'unsupported', message: '原生 CUA 仅支持 macOS 14+ arm64/x64。' }
   try {
-    const contents = await readFile(join(nativeHelperDirectory, 'manifest.json'), 'utf8')
-    const pin = await readFile(new URL('../../native.sha256', import.meta.url), 'utf8')
-    if (createHash('sha256').update(contents).digest('hex') !== pin.trim()) return { phase: 'failed', message: '原生 helper 资源清单完整性不符，请重新构建或安装。' }
-    const manifest = parseDto(manifestSchema, JSON.parse(contents))
-    const binary = join(nativeHelperDirectory, 'twilight-cua-native')
-    await access(binary, constants.X_OK)
-    if (
-      manifest.arch !== process.arch ||
-      createHash('sha256')
-        .update(await readFile(binary))
-        .digest('hex') !== manifest.sha256
-    )
-      return { phase: 'failed', message: '原生 helper 架构或 SHA-256 不符。请重新构建或安装应用。' }
+    await access(agentDesktopBinary(), constants.X_OK)
+    await access(unpackedPath(fileURLToPath(new URL(`../../${workerResources.nativeHelper.file}`, import.meta.url))), constants.F_OK)
     return { phase: 'ready', message: '原生控制资源已就绪；应用许可与 macOS 系统权限分别授权。' }
   } catch (error: unknown) {
-    return { phase: 'missing', message: `原生 helper 缺失或清单无效，请运行 pnpm --filter @workspace/desktop native:build 或重新安装。${error instanceof Error ? error.message.slice(0, 200) : ''}` }
+    return { phase: 'missing', message: `agent-desktop 原生资源缺失，请重新安装依赖或重新构建应用。${error instanceof Error ? error.message.slice(0, 200) : ''}` }
   }
 }
 
@@ -103,22 +92,18 @@ const startNativeRuntimeProcess = async (state: NativeRuntimeState, frames: Fram
   const support = await nativeHelperSupport()
   if (support.phase !== 'ready') throw new ToolExecutionError('NATIVE_UNAVAILABLE', support.message)
   if (state.closed) throw new Error('原生执行已关闭。')
-  const handle = await state.processes.start(
-    {
-      executable: join(nativeHelperDirectory, 'twilight-cua-native'),
-      args: ['--max-response-bytes', '8388608', '--ax-timeout-ms', '3000', '--timeout-ms', '30000', '--screenshot-timeout-ms', '10000', '--shutdown-grace-ms', '3000'],
-      cwd: state.directory,
-      policy: { mode: 'danger-full-access', workspaceRoot: state.directory, additionalWritableRoots: [] },
-      timeoutMs: 300000,
-      pty: false,
-    },
+  const helper = unpackedFileUrl(new URL(`../../${workerResources.nativeHelper.file}`, import.meta.url))
+  const configuration = JSON.stringify({ binary: agentDesktopBinary(), session: `twilight-${randomUUID()}` })
+  const program = `process.argv[2]=${JSON.stringify(configuration)}; await import(${JSON.stringify(helper)});`
+  const handle = await state.processes.startNode(
+    program,
+    { cwd: state.directory, policy: { mode: 'danger-full-access', workspaceRoot: state.directory, additionalWritableRoots: [] }, timeoutMs: 300000 },
     state.startupAbort.signal,
     undefined,
     undefined,
     (chunk, truncated): void => {
       if (chunk.stream === 'stdout') receiveNativeOutput(state, frames, chunk.text, truncated)
     },
-    { env: {}, ownerDeadline: true, maxOutputBytes: 12 * 1024 * 1024 },
   )
   state.handle = handle
   void handle.result.then(

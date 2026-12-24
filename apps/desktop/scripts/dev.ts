@@ -58,13 +58,12 @@ const watcher = watch(
   [
     ...['apps/desktop', 'packages/shared'].flatMap((workspace) => ['src', 'tsconfig.json', 'package.json'].map((path) => join(root, workspace, path))),
     join(directory, 'scripts'),
-    join(directory, 'native'),
     join(directory, 'public'),
     join(directory, 'bundled'),
     join(root, 'packages/typescript-config'),
     ...['pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json'].map((path) => join(root, path)),
   ],
-  { ignoreInitial: true, ignored: (path) => /(?:^|[/\\])(?:node_modules|\.build|dist)(?:[/\\]|$)|NativeProtocol\.generated\.swift$/u.test(path) },
+  { ignoreInitial: true, ignored: (path) => /(?:^|[/\\])(?:node_modules|\.build|dist)(?:[/\\]|$)/u.test(path) },
 )
 watcher.on('all', (_event, path) => {
   builder.invalidate(developmentChanges(root, directory, path))

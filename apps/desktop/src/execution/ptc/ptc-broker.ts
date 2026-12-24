@@ -49,15 +49,18 @@ const readPtcResultChunk = (config: PtcSettings, active: Evaluation, raw: unknow
 const handlePtcOutputLimit = (active: Evaluation, raw: unknown): JsonValue => {
   const notice = parseDto(PtcCompletionSchema, raw)
   if (notice.token !== active.data.token) throw new Error('Output limit belongs to another evaluation')
-  active.finish({ error: { kind: 'output-limit', message: 'Program output limit exceeded; retained variables were cleared' } }, true)
+  active.finish({ error: { kind: 'output-limit', message: 'Program output limit exceeded; retained state was cleared' } }, true)
   return null
 }
 
 const handlePtcCompletion = (active: Evaluation, raw: unknown): JsonValue => {
   const completion = parseDto(PtcCompletionSchema, raw)
   if (completion.token !== active.data.token) throw new Error('Completion belongs to another evaluation')
+  const { logs, ...outcome } = completion
+  logs?.forEach((text): void => active.admit(text, false))
   active.completed = true
-  setImmediate((): void => active.finish(completion, completion.error?.kind === 'output-limit'))
+  const clear = completion.error?.kind === 'output-limit' || completion.error?.kind === 'timeout'
+  setImmediate((): void => active.finish(outcome, clear))
   return null
 }
 

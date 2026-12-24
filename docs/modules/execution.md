@@ -14,7 +14,7 @@
 - `agent/pi-scheduler.ts` / `pi-broker.ts` / `pi-actors`：代理并发、Runtime 请求转发与工具门禁。
 - `models/`：Provider 目录、模型切换事务、请求构建、重试与失败分类。
 - `tools/`：工具注册、内置工具与执行错误 `ToolExecutionError`。
-- `ptc/`、`runtime/`：PTC host 与 Runtime worker。
+- `ptc/`、`runtime/`：PTC host 与 Runtime worker；PTC 在受管 Node 环境内通过 `@earendil-works/pi-codemode`（QuickJS WASM worker thread）执行，持久状态为 JSON `store/load`（`per-call` 新 VM；`persistent-in-memory` 与持久化 `vm-script` 共享 JSON 状态，不保留 live JS 变量/闭包）。
 
 ## 不变量
 
@@ -23,9 +23,11 @@
 - 真实模型请求逐类确认，工具动作逐次重验项目/任务/工作区授权。
 - 正式装配只允许真实模型执行；fake 任务命令、维护、inbox/goal 投递与创建仅由 `TaskControllerOptions.allowFakeModel` 的测试夹显式开启。旧 fake 任务在正式入口只读：启动、重连、唤醒与对话推进跳过 fake 根任务，不会暂停、挂起或创建后续 fake turn；fork 来源校验同样拒绝 fake 历史（见 [ADR-0014](../adr/0014-formal-model-only-and-test-harness.md)）。
 - 取消与超时使用 AbortSignal；不吞掉原因。
+- 模型请求仅对有界可重试失败（空响应、限流、服务端、超时、传输）退避重试，最多 5 次、延迟 500ms 起且上限 10s；鉴权、4xx、上下文溢出不再重试，历史 `always` 策略仅保留事件可读性（见 [ADR-0019](../adr/0019-settings-simplification.md)）。
+- 工具批次上限固定为 10（对齐 DSH agent-loop），由工具 `isConcurrencySafe` 元数据决定并行；MCP 仅在显式只读或非破坏性幂等且非开放世界注解下并行。PTC 用户配置只保留语法与持久化，六个资源限额由 `ptcDeploymentLimits` 统一提供；PTC 输出/超时/权限变化清空 JSON 状态，失败求值不提交 store 写入（见 [ADR-0020](../adr/0020-third-party-harness-substitutes.md)）。模型目录默认每 10 分钟自动同步并保留手动刷新；旧 Provider 字段在 Profile 打开时归一化。
 
 ## 测试入口
 
-`execution-guards.test.ts`、`pi-agent-runtime.test.ts`、`delegation.test.ts`、`context-compaction.test.ts`、`broker-boundaries.test.ts`、`guarded-operation.test.ts`。
+`execution-guards.test.ts`、`pi-agent-runtime.test.ts`、`delegation.test.ts`、`context-compaction.test.ts`、`broker-boundaries.test.ts`、`guarded-operation.test.ts`、`model-request-retry.test.ts`、`mcp-concurrency.test.ts`。
 
 文档：[任务执行](../architecture/task-execution.md)、[权限矩阵](../reference/permission-matrix.md)。

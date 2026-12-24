@@ -4,7 +4,7 @@
 
 - Node.js `>=24.22.0`（CI 24.22.1）、pnpm `10.33.2`。
 - 已执行 `pnpm install --frozen-lockfile`；Renderer 浏览器测试与打包需 Playwright Chromium。
-- macOS 打包需要 Swift 6 / Xcode 命令行工具；Linux 无显示器需 `xvfb-run`。
+- macOS 打包不再需要 Swift/Xcode；agent-desktop 与 xa11y 原生依赖随 node_modules 打包（见 [ADR-0020](../adr/0020-third-party-harness-substitutes.md)）。Linux 无显示器需 `xvfb-run`。
 
 ## 构建
 

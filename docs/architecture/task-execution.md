@@ -34,7 +34,7 @@ stateDiagram-v2
 ## 取消与重试
 
 - 认领失败或中断的普通命令保留原任务身份，重试不丢用户后续编辑。
-- 模型请求重试与 provider failure 由 `execution/models/pi-request-retry.ts`、`pi-provider-failure.ts` 处理；超时/取消使用显式 AbortSignal。
+- 模型请求重试与 provider failure 由 `execution/models/pi-request-retry.ts`、`pi-provider-failure.ts` 处理；仅有界可重试失败退避重试（最多 5 次、10s 上限），鉴权/4xx/上下文溢出不重试；超时/取消使用显式 AbortSignal。工具批次默认上限 10（对齐 DSH agent-loop），按工具元数据与 MCP 安全注解决定并行。见 [ADR-0019](../adr/0019-settings-simplification.md)。
 - 真实模型发送必须经过 `real-model-command-guard.ts` 与原生确认；子代理/答案/唤醒分别记录确认种类。
 - 正式装配只执行真实模型；旧 fake 任务在正式入口只读，继续/重试/分支/日程/团队命令被拒绝。fake 执行仅在独立测试 Harness 或显式 `allowFakeModel` 测试夹中可用，见 [ADR-0014](../adr/0014-formal-model-only-and-test-harness.md)。
 

@@ -24,9 +24,7 @@ export const abortPtcEvaluation = (evaluation: Evaluation, runtime: PtcEvaluatio
     {
       error: {
         kind: runtime.deadline.signal.aborted ? 'timeout' : 'abort',
-        message: runtime.deadline.signal.aborted
-          ? 'Program elapsed deadline reached; retained variables were cleared'
-          : 'Program cancelled; earlier effects remain and retained variables were cleared',
+        message: runtime.deadline.signal.aborted ? 'Program elapsed deadline reached; retained state was cleared' : 'Program cancelled; earlier effects remain and retained state was cleared',
       },
     },
     true,
@@ -38,7 +36,7 @@ export const admitPtcOutput = (evaluation: Evaluation, config: PtcSettings, text
   if (evaluation.settled) return
   const size = Buffer.byteLength(JSON.stringify(text)) + 1
   if (truncated || evaluation.bytes + size > config.maxOutputBytes - Math.min(4096, Math.floor(config.maxOutputBytes / 4)) || evaluation.logs.length >= 2048) {
-    evaluation.finish({ error: { kind: 'output-limit', message: 'Program output limit exceeded; retained variables were cleared' } }, true)
+    evaluation.finish({ error: { kind: 'output-limit', message: 'Program output limit exceeded; retained state was cleared' } }, true)
     return
   }
   evaluation.logs.push(text)

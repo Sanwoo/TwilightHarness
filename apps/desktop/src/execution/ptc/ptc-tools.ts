@@ -7,7 +7,7 @@ export const registerPtcTool = (registry: Pick<ToolRegistry, 'register'>): (() =
       name: 'run_code',
       version: '1.0.0',
       description:
-        'Execute TypeScript in OS-confined standalone Node. Await tools.name(args) from this actor’s visible tool snapshot. Print or return curated JSON/text; image references are attached. Syntax and memory retention follow the current settings. One-time wider sandbox access requires justification and approval; nested tools retain their own checks. External effects are never automatically replayed.',
+        'Execute TypeScript in an isolated QuickJS code-mode sandbox. Await tools.name(args) from this actor’s visible tool snapshot. Print with inspect/text or return curated JSON/text; image references from inner tools are attached. Persistent modes keep JSON state only through store/load. One-time wider sandbox access requires justification and approval; nested tools retain their own checks. External effects are never automatically replayed.',
       parameters: RunCodeInputSchema,
       roles: ['main', 'agent'],
       permission: 'file',

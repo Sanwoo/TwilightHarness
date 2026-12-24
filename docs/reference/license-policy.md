@@ -19,5 +19,6 @@
 - 未知/缺失许可证一律视为不合规，不得静默忽略。
 - 许可证变更记录在 PR 说明与必要的 ADR 更新中。
 - OpenCode v2.6.6 websearch provider 实现按 MIT 许可证复制到 `apps/desktop/src/capabilities/web/opencode/` 并保留 `LICENSE`；不引入 Effect 作为依赖。
+- 第三方底层库替换清单与供应链说明见 [ADR-0020](../adr/0020-third-party-harness-substitutes.md)：`agent-desktop`（Apache-2.0，发布前复核上游 LICENSE 文件）、`@deepseek-ai/dsh-sandbox-windows-acl`（BSD-3-Clause）、`@js-temporal/polyfill`（ISC）、`croner`（MIT）、`@earendil-works/pi-codemode`/`quickjs-wasi`（MIT）、`@tanstack/react-virtual`（MIT）；打包通知见 `apps/desktop/src/platform/resources/THIRD-PARTY-NOTICES.md`。
 
 相关文档：[ADR-0010](../adr/0010-packaging-runtime-supply-chain.md)、[发布检查清单](../runbooks/release-checklist.md)。

@@ -3,17 +3,14 @@ import { desktopBuildSteps } from './build-steps.ts'
 
 interface Changes {
   dependencies: boolean
-  native: boolean
 }
 
 /** Classify watched inputs, not emitted output, before coalescing a build cycle. */
 export const developmentChanges = (root: string, directory: string, path: string): Changes => {
   const workspacePath = relative(root, path).split(sep).join('/')
-  const desktopPath = relative(directory, path).split(sep).join('/')
   const dependencyConfig = ['pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json'].includes(workspacePath)
   return {
     dependencies: dependencyConfig || /^(?:packages\/(?:shared|typescript-config))(?:\/|$)/u.test(workspacePath),
-    native: dependencyConfig || desktopPath.startsWith('native/') || desktopPath === 'scripts/build-native.ts' || workspacePath === 'packages/shared/src/capabilities/native.ts',
   }
 }
 
@@ -36,7 +33,6 @@ export const createDevelopmentBuilder = (options: {
   let ready = false
   let closing = false
   let dirty = true
-  let nativeDirty = true
   let dependenciesDirty = true
   let building: Promise<void> | undefined
   const rebuild = (): void => {
@@ -44,18 +40,15 @@ export const createDevelopmentBuilder = (options: {
     building = (async (): Promise<void> => {
       while (dirty && !closing) {
         dirty = false
-        const native = nativeDirty
-        nativeDirty = false
         const dependencies = dependenciesDirty
         dependenciesDirty = false
         try {
           if (dependencies) await options.run('pnpm', ['exec', 'turbo', 'run', 'build', '--filter=@workspace/shared'], options.root)
-          for (const step of desktopBuildSteps({ development: true, native })) {
+          for (const step of desktopBuildSteps({ development: true })) {
             if (closing) return
             await options.run(step.command, step.args, options.directory)
           }
         } catch (error: unknown) {
-          nativeDirty ||= native
           dependenciesDirty ||= dependencies
           if (!closing) options.failed(error)
           continue
@@ -79,7 +72,6 @@ export const createDevelopmentBuilder = (options: {
     invalidate: (changes) => {
       dirty = true
       dependenciesDirty ||= changes.dependencies
-      nativeDirty ||= changes.native
       rebuild()
     },
     close: () => {

@@ -184,12 +184,12 @@ const SpreadsheetRow = ({
 
 /** Render a small viewport plus frozen headings while retaining the source's physical row/column coordinates. */
 export const SpreadsheetSheet = ({ sheet, styles }: { sheet: Sheet; styles: PreviewCellStyle[] }): ReactElement => {
-  const { model, scrollRef } = useSpreadsheetSheet(sheet)
+  const { model, attachScroll } = useSpreadsheetSheet(sheet)
   return (
     <div className="min-w-0 overflow-hidden rounded-lg border bg-white text-black">
       <SpreadsheetFormulaBar model={model} styles={styles} />
       <div
-        ref={scrollRef}
+        ref={attachScroll}
         className="relative h-[60vh] min-h-64 overflow-auto outline-offset-[-2px]"
         role="grid"
         aria-label={`只读工作表：${sheet.name}`}
@@ -198,7 +198,6 @@ export const SpreadsheetSheet = ({ sheet, styles }: { sheet: Sheet; styles: Prev
         aria-activedescendant={model.activeRow && model.activeColumn ? `${model.gridId}-${model.selected.row}-${model.selected.column}` : undefined}
         aria-colcount={sheet.columns.length}
         tabIndex={0}
-        onScroll={model.onScroll}
         onCopy={(event): void => {
           event.preventDefault()
           event.clipboardData.setData('text/plain', model.active?.text ?? '')

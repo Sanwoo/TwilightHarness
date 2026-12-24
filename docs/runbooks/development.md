@@ -20,12 +20,12 @@ TwilightHarness 是一个以本机 Profile 为数据与权限边界的 Electron 
 
 在仓库根目录执行命令。版本以 [package.json](../../package.json) 为准：
 
-| 工具                | 要求                             | 用途                                                                     |
-| ------------------- | -------------------------------- | ------------------------------------------------------------------------ |
-| Node.js             | `>=24.22.0`；CI 使用 `24.22.1`   | 运行应用、构建脚本和直接执行的 TypeScript 测试                           |
-| pnpm                | `10.33.2`                        | 工作区依赖与脚本管理                                                     |
-| macOS 原生工具链    | Swift 6、可用的 Xcode 命令行工具 | macOS 上 Desktop 构建会编译并签名原生辅助程序；其最低系统版本为 macOS 14 |
-| Playwright Chromium | 使用下面的安装命令               | Renderer 浏览器测试；应用内浏览器与打包也需要 Chromium                   |
+| 工具                | 要求                           | 用途                                                   |
+| ------------------- | ------------------------------ | ------------------------------------------------------ |
+| Node.js             | `>=24.22.0`；CI 使用 `24.22.1` | 运行应用、构建脚本和直接执行的 TypeScript 测试         |
+| pnpm                | `10.33.2`                      | 工作区依赖与脚本管理                                   |
+| macOS 原生依赖      | 可安装 npm 原生包的环境        | agent-desktop/xa11y 随依赖安装；无 Swift 编译步骤      |
+| Playwright Chromium | 使用下面的安装命令             | Renderer 浏览器测试；应用内浏览器与打包也需要 Chromium |
 
 ```bash
 node --version
@@ -50,7 +50,7 @@ fake 模型替身仅由独立测试 Harness（`apps/desktop/test/harness/`）装
 
 ### 3. 按需连接真实模型
 
-进入“本机设置 → 模型”，从常用服务预设开始（也可自定义兼容接口），填写接口名称、Base URL、API 协议和 Key，获取模型列表或手动添加模型，保存并选择模型。配置可用模型后即可在新会话创建任务；提交时由主进程原生确认窗口确认本次模型发送。
+进入“本机设置 → 模型”，从常用服务预设开始（也可自定义兼容接口），填写 API Key（自定义接口在连接区填写 Base URL/协议，身份与端点高级字段在“高级选项”），模型目录自动同步也可手动刷新；模型 ID/容量与压缩覆盖收进模型条目高级选项。保存并选择模型。配置可用模型后即可在新会话创建任务；提交时由主进程原生确认窗口确认本次模型发送。
 
 模型配置由桌面服务管理，不通过服务端 `.env` 配置。受保护存储不可用时，设置页支持仅在内存中保存 Key。
 
@@ -243,7 +243,7 @@ pnpm exec turbo run package --filter=@workspace/desktop  # 当前平台目录包
 
 Desktop 产物位于根目录 `release/`。打包需要对应平台的 Electron、Chromium、固定运行资源及原生工具链，资源缺失时可能需要网络；脚本使用 `--publish never` 禁止自动发布。跨平台交付流程见 [.github/workflows/delivery.yml](../../.github/workflows/delivery.yml)。
 
-不要直接编辑 `dist/`、`.harness/`、`release/`、`.desktop-stage/`、`.runtime/` 或 `NativeProtocol.generated.swift`。原生协议来自 shared 的 `NativeToolInputSchema`，通过 [build-native.ts](../../apps/desktop/scripts/build-native.ts) 生成；构建资源的来源与目标文件名统一定义在 `packaged-resources.ts`。
+不要直接编辑 `dist/`、`.harness/`、`release/`、`.desktop-stage/` 或 `.runtime/`。原生 CUA helper 由 `agent-desktop` 适配，不再生成 Swift 协议文件；构建资源的来源与目标文件名统一定义在 `packaged-resources.ts` 与 [ADR-0020](../adr/0020-third-party-harness-substitutes.md)。
 
 ## 常见问题
 
@@ -252,7 +252,7 @@ Desktop 产物位于根目录 `release/`。打包需要对应平台的 Electron�
 | 浏览器能打开界面，但项目、设置或执行功能不可用 | Vite 页面没有 Electron 的 `window.harness`；通过 `pnpm dev` 启动并使用桌面窗口                                                     |
 | Vite 提示 5173 被占用，或 Desktop 等待后退出   | 端口固定且启用 `strictPort`，先停止占用进程；桌面脚本等待 Vite 最长约 30 秒                                                        |
 | Electron 缺失或安装不完整                      | 执行 `pnpm --filter @workspace/desktop exec install-electron`，检查下载网络与代理；Electron 二进制会在首次运行 Electron 时按需下载 |
-| macOS 构建在 `swift` 或 `codesign` 阶段失败    | 检查 Swift 6 和 Xcode 命令行工具；Desktop 构建包含原生辅助程序                                                                     |
+| macOS 原生 CUA helper 缺失或权限被拒           | 检查 `agent-desktop` / `xa11y` 依赖与 macOS 辅助功能/屏幕录制授权；查看 `nativeHelperSupport` 状态                                 |
 | `pnpm test` 提示缺少 Chromium                  | 执行 `pnpm --filter @workspace/renderer exec playwright install chromium`；Linux 额外系统依赖参考 CI                               |
 | Desktop 更新后仍是旧界面或旧行为               | 查看开发终端是否构建失败；失败时会保留旧 Electron 实例，修复错误后保存以触发重建                                                   |
 | 退出开发后 Key、项目与会话消失                 | 开发 Profile 是退出即清理的临时目录；跨重启持久化验证使用 `pnpm test:storage`                                                      |

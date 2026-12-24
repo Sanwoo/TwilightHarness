@@ -7,9 +7,10 @@
 
 - `src/app/`：路由、布局、providers、错误边界、`query-client.ts`、`clients/desktop-client.ts`、`local-state.ts`。
 - `src/settings/`：模型、MCP、Web、Native、Speech、Skill、执行设置与本地资源面板。设置页统一采用单列 `720px` 的列表 → 选择 → 详情布局；分类为应用权限、本地资源、执行与运行、模型、网页检索、MCP 服务、插件、通用偏好。执行设置、Node 程序调用、运行环境与进程沙箱归入“执行与运行”，本地语音输入从“本地资源”进入，内置插件设置展示在“插件”页。
-- `src/workbench/`：会话与对话、execution 面板、资源预览、Markdown、workspaces、sessions。
+- 设置主界面只展示权限预设、审批策略、提问超时等待（默认持续等待）与模型连接主路径；子代理上限/待办并行、模型身份与端点、模型上下文/输出与压缩覆盖、PTC 限额与模型重试/目录间隔均不占主路径（高级覆盖折叠或移除），见 [ADR-0019](../adr/0019-settings-simplification.md)。
+- `src/workbench/`：会话与对话、execution 面板、资源预览（表格预览使用 `@tanstack/react-virtual` 虚拟化滚动，保留合并单元格/冻结行列/键盘导航与可访问性）、Markdown、workspaces、sessions。
 - `src/automation/`：日程/Job/Workflow 面板与编辑器。
-- `src/plugins/`：插件管理面板与客户端运行时。
+- `src/plugins/`：插件管理面板与客户端运行时；`declarative-schema.ts` / `declarative-setting*.tsx` 按 schema 渲染简单对象设置表单，复杂/空 schema 回退 JSON，并复用 revision 冲突与重新读取流程。
 - `src/hooks/`、`src/styles/`：共享 hooks 与 token/全局样式。
 - `test/browser/`：Vitest + Playwright Chromium 浏览器测试；`test/*.test.ts`：Node 单元测试。
 

@@ -16,9 +16,21 @@
     "src/preload.ts",
     "src/platform/process/process-worker.ts",
     "src/execution/ptc/ptc-worker.ts",
+    "src/execution/ptc/ptc-worker-support.ts",
+    "src/execution/ptc/ptc-worker-program.ts",
+    "src/execution/ptc/ptc-worker-evaluate.ts",
+    "src/execution/ptc/codemode-worker.ts",
     "src/automation/workflows/workflow-worker.ts",
     "src/capabilities/speech/speech-worker.ts",
-    "src/platform/sandbox/windows/runner.ts",
+    "src/platform/sandbox/windows-acl-runner.ts",
+    "src/capabilities/native/agent-desktop-helper.ts",
+    "src/capabilities/native/agent-desktop-cli.ts",
+    "src/capabilities/native/agent-desktop-apps.ts",
+    "src/capabilities/native/agent-desktop-actions.ts",
+    "src/capabilities/native/agent-desktop-state.ts",
+    "src/capabilities/native/agent-desktop-service.ts",
+    "src/capabilities/native/agent-desktop-tool-actions.ts",
+    "src/capabilities/native/agent-desktop-xa11y.ts",
     "src/resources/preview/csv-preview-worker.ts"
   ]
 }

@@ -83,5 +83,90 @@
     "file": "packages/shared/src/shell/test-harness.ts",
     "reason": "共享 Harness 契约仅含标记、固定通道表与单行谓词，Node --experimental-test-coverage 未为该 barrel 子模块生成 LCOV 记录；契约、标记谓词与复用 DTO 由 packages/shared/test/test-harness.test.ts 逐字段断言。",
     "cleanup": "当覆盖率工具记录该 barrel 子模块，或把通道/谓词移入独立可执行模块并采集覆盖率后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/capabilities/native/agent-desktop-apps.ts",
+    "reason": "agent-desktop CLI 应用/窗口发现依赖 macOS 安装目录与真实 Accessibility/TCC 会话；纯身份函数由 agent-desktop-adapter.test.ts 覆盖，CLI 行为由真实 macOS PoC 验证。",
+    "cleanup": "为 agent-desktop CLI 提供可注入 fake binary 的 Node 覆盖率夹具后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/capabilities/native/agent-desktop-cli.ts",
+    "reason": "agent-desktop CLI 子进程执行需真实桌面程序与系统辅助功能/屏幕录制授权，Node 覆盖无法采集其内部行。",
+    "cleanup": "当 CLI adapter 支持依赖注入并有 fake binary 覆盖测试后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/capabilities/native/agent-desktop-helper.ts",
+    "reason": "原生 helper 通过 ProcessHost 子进程 JSONL 协议运行，Node 覆盖率不采集子进程行；协议边界由 native-service.test.ts 与真实 macOS PoC 覆盖。",
+    "cleanup": "当 helper 协议可进程内注入或采集子进程覆盖率后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/capabilities/native/agent-desktop-service.ts",
+    "reason": "原生 helper 服务方法依赖 agent-desktop CLI 与 macOS TCC 会话；binding 权限与审批由 native-service.test.ts 覆盖。",
+    "cleanup": "当服务层可通过 fake agent-desktop binary 单元测试覆盖后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/capabilities/native/agent-desktop-state.ts",
+    "reason": "helper 内窗口/快照状态依赖 agent-desktop CLI 响应；映射逻辑与真实工具 PoC 验证，Node 子进程覆盖率不可采集。",
+    "cleanup": "当 helper 可直接在 Node 测试中注入 CLI 响应后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/capabilities/native/agent-desktop-tool-actions.ts",
+    "reason": "工具动作依赖 macOS 系统辅助功能与真实窗口输入；安全语义由 native binding 与真实平台测试覆盖。",
+    "cleanup": "当动作层可注入 fake CLI/TCC 环境测试后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/capabilities/native/agent-desktop-xa11y.ts",
+    "reason": "xa11y 原生输入模拟器需要真实 macOS 桌面焦点/辅助功能会话，CI Node 覆盖率无法安全执行输入注入。",
+    "cleanup": "当输入模拟器可注入 stub 并覆盖动作参数映射后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/execution/ptc/codemode-worker.ts",
+    "reason": "pi-codemode worker thread 入口只在子进程中加载，Parent Node LCOV 不记录其单行导入；打包后 quickjs.wasm/worker 可用性由真实构建与 PTC 测试覆盖。",
+    "cleanup": "当 worker 入口纳入子进程覆盖率采集或由集成覆盖率工具覆盖后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/execution/ptc/ptc-worker-evaluate.ts",
+    "reason": "PTC 求值在受管 Node 子进程内通过 QuickJS worker thread 执行，父测试进程 LCOV 不采集子进程行；ptc-result-transfer.test.ts 与 ptc-codemode.test.ts 端到端覆盖。",
+    "cleanup": "当 PTC worker 覆盖率可汇聚到主进程 LCOV 后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/execution/ptc/ptc-worker-program.ts",
+    "reason": "PTC worker 子进程源码适配在受管进程中执行，父进程覆盖率不采集；TypeScript/最终表达式行为由 ptc-codemode.test.ts 端到端覆盖。",
+    "cleanup": "当 worker 覆盖率可汇聚到主进程 LCOV 后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/execution/ptc/ptc-worker-support.ts",
+    "reason": "PTC worker 子进程控制 RPC/工具桥接在受管进程中执行，父进程覆盖率不采集；协议与结果分块由 ptc-result-transfer.test.ts 覆盖。",
+    "cleanup": "当 worker 覆盖率可汇聚到主进程 LCOV 后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/execution/ptc/ptc-worker.ts",
+    "reason": "PTC worker 入口只在 ProcessHost 管理的子进程中运行，父进程 LCOV 不采集；两条协议端到端测试覆盖其行为。",
+    "cleanup": "当 worker 覆盖率可汇聚到主进程 LCOV 后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/platform/sandbox/windows-acl-runner.ts",
+    "reason": "Windows ACL runner 仅在 win32 受限 token 真机上可执行，macOS/Linux 单测环境无法运行 Win32 API；参数/打包映射由 windows-sandbox.test.ts 平台条件测试与打包审计覆盖。",
+    "cleanup": "在 Windows 真机覆盖率 CI 接入后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/platform/sandbox/windows-scope.ts",
+    "reason": "Windows supervisor Job Object scope 仅调用 Win32 API，非 Windows 环境无法执行；清理契约由 platform/process 测试与 Windows 真机验证覆盖。",
+    "cleanup": "在 Windows 真机覆盖率 CI 接入后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/automation/workflows/workflow-worker.ts",
+    "reason": "workflow worker 只在受管 Node 子进程中运行，父进程 LCOV 不采集；workflow 协议由既有工作流测试覆盖。",
+    "cleanup": "当子进程覆盖率汇聚后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/capabilities/speech/speech-worker.ts",
+    "reason": "speech worker 只在受管 Node 子进程中运行，父进程 LCOV 不采集；语音服务测试覆盖协议与资源边界。",
+    "cleanup": "当子进程覆盖率汇聚后移除该豁免。"
+  },
+  {
+    "file": "apps/desktop/src/platform/process/process-worker.ts",
+    "reason": "process-worker 仅在主进程 spawn 的 supervisor 子进程中运行，父进程 LCOV 不采集；进程宿主行为由 process 相关测试覆盖。",
+    "cleanup": "当子进程覆盖率汇聚后移除该豁免。"
   }
 ]
