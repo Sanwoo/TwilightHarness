@@ -25,6 +25,9 @@
   --selection: #eaf0f9;
   --selection-hover: #e0e9f6;
   --selection-border: #dbe4f2;
+  --nav-selected: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --nav-selected-hover: color-mix(in srgb, var(--foreground) 9%, transparent);
+  --nav-selected-pressed: color-mix(in srgb, var(--foreground) 12%, transparent);
   --brand: #0066cc;
   --destructive: #bd3040;
   --destructive-foreground: #ffffff;
@@ -42,7 +45,7 @@
   --sidebar-primary: #0066cc;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-hover: #ededf0;
-  --sidebar-accent: var(--selection);
+  --sidebar-accent: var(--nav-selected);
   --sidebar-accent-foreground: #1d1d1f;
   --sidebar-border: #e6e6e9;
   --sidebar-ring: #0071e3;
@@ -72,6 +75,9 @@
   --selection: #2c3645;
   --selection-hover: #344156;
   --selection-border: #3d495d;
+  --nav-selected: color-mix(in srgb, var(--foreground) 8%, transparent);
+  --nav-selected-hover: color-mix(in srgb, var(--foreground) 11%, transparent);
+  --nav-selected-pressed: color-mix(in srgb, var(--foreground) 14%, transparent);
   --brand: #8abaff;
   --destructive: #ee929e;
   --destructive-foreground: #1c1c1e;
@@ -88,7 +94,7 @@
   --sidebar-primary: #8abaff;
   --sidebar-primary-foreground: #1c1c1e;
   --sidebar-hover: #2d2d30;
-  --sidebar-accent: var(--selection);
+  --sidebar-accent: var(--nav-selected);
   --sidebar-accent-foreground: #f5f5f7;
   --sidebar-border: #323235;
   --sidebar-ring: #8abaff;

@@ -5,64 +5,33 @@
  */
 'use client'
 
+import * as React from 'react'
 import { cn } from '@workspace/ui/lib/utils'
 import { PanelLeftIcon } from 'lucide-react'
-import * as React from 'react'
-
 import { Button } from '@workspace/ui/components/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@workspace/ui/components/sheet'
 import { SIDEBAR_WIDTH_MOBILE, useSidebar } from './context'
 
-function useSidebarDesktopInert(isMobile: boolean, collapsible: 'offcanvas' | 'icon' | 'none', state: 'expanded' | 'collapsed', desktopRef: React.RefObject<HTMLDivElement | null>): void {
-  React.useLayoutEffect(() => {
-    const node = desktopRef.current
-    if (!node) return
-    const hidden = !isMobile && collapsible === 'offcanvas' && state === 'collapsed'
-    if (hidden && node.contains(document.activeElement)) {
-      node.closest('[data-slot="sidebar-wrapper"]')?.querySelector<HTMLElement>('[data-sidebar="trigger"]')?.focus()
-    }
-    node.inert = hidden
-  }, [isMobile, collapsible, state, desktopRef])
+type SidebarProps = React.ComponentProps<'div'> & {
+  side?: 'left' | 'right'
+  variant?: 'sidebar' | 'floating' | 'inset'
+  collapsible?: 'offcanvas' | 'icon' | 'none'
 }
 
-function SidebarMobile({
-  side,
-  openMobile,
-  setOpenMobile,
-  openerRef,
-  children,
-  ...props
-}: React.ComponentProps<'div'> & {
-  side: 'left' | 'right'
-  openMobile: boolean
-  setOpenMobile: (open: boolean) => void
-  openerRef: React.RefObject<HTMLElement | null>
-}): React.JSX.Element {
+function SidebarMobile({ side, openMobile, setOpenMobile, children, ...props }: Omit<SidebarProps, 'side'> & { side: 'left' | 'right'; openMobile: boolean; setOpenMobile: (open: boolean) => void }) {
   return (
     <Sheet open={openMobile} onOpenChange={setOpenMobile} {...props}>
       <SheetContent
         data-sidebar="sidebar"
         data-slot="sidebar"
         data-mobile="true"
-        onOpenAutoFocus={() => {
-          openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-        }}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault()
-          const target = openerRef.current?.isConnected ? openerRef.current : document.querySelector<HTMLElement>('[data-sidebar="trigger"]')
-          target?.focus()
-        }}
         className="bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0 [&>button]:hidden"
-        style={
-          {
-            '--sidebar-width': SIDEBAR_WIDTH_MOBILE,
-          } as React.CSSProperties
-        }
+        style={{ '--sidebar-width': SIDEBAR_WIDTH_MOBILE } as React.CSSProperties}
         side={side}
       >
         <SheetHeader className="sr-only">
-          <SheetTitle>项目与会话</SheetTitle>
-          <SheetDescription>切换项目、会话与本机设置。</SheetDescription>
+          <SheetTitle>Sidebar</SheetTitle>
+          <SheetDescription>Displays the mobile sidebar.</SheetDescription>
         </SheetHeader>
         <div className="flex h-full w-full flex-col">{children}</div>
       </SheetContent>
@@ -76,16 +45,14 @@ function SidebarDesktop({
   collapsible,
   state,
   className,
-  desktopRef,
   children,
   ...props
-}: React.ComponentProps<'div'> & {
+}: Omit<SidebarProps, 'side' | 'variant' | 'collapsible'> & {
   side: 'left' | 'right'
   variant: 'sidebar' | 'floating' | 'inset'
   collapsible: 'offcanvas' | 'icon' | 'none'
   state: 'expanded' | 'collapsed'
-  desktopRef: React.RefObject<HTMLDivElement | null>
-}): React.JSX.Element {
+}) {
   return (
     <div
       className="group peer text-sidebar-foreground hidden md:block"
@@ -94,13 +61,11 @@ function SidebarDesktop({
       data-variant={variant}
       data-side={side}
       data-slot="sidebar"
-      ref={desktopRef}
     >
-      {/* This is what handles the sidebar gap on desktop */}
       <div
         data-slot="sidebar-gap"
         className={cn(
-          'relative w-(--sidebar-width) bg-transparent',
+          'relative w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-linear',
           'group-data-[collapsible=offcanvas]:w-0',
           'group-data-[side=right]:rotate-180',
           variant === 'floating' || variant === 'inset' ? 'group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]' : 'group-data-[collapsible=icon]:w-(--sidebar-width-icon)',
@@ -109,8 +74,8 @@ function SidebarDesktop({
       <div
         data-slot="sidebar-container"
         className={cn(
-          'fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-transform duration-200 ease-(--ease-out) md:flex',
-          side === 'left' ? 'left-0 group-data-[collapsible=offcanvas]:-translate-x-full' : 'right-0 group-data-[collapsible=offcanvas]:translate-x-full',
+          'fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear md:flex',
+          side === 'left' ? 'left-0 group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]' : 'right-0 group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)]',
           variant === 'floating' || variant === 'inset'
             ? 'p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]'
             : 'group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l',
@@ -130,23 +95,8 @@ function SidebarDesktop({
   )
 }
 
-export function Sidebar({
-  side = 'left',
-  variant = 'sidebar',
-  collapsible = 'offcanvas',
-  className,
-  children,
-  ...props
-}: React.ComponentProps<'div'> & {
-  side?: 'left' | 'right'
-  variant?: 'sidebar' | 'floating' | 'inset'
-  collapsible?: 'offcanvas' | 'icon' | 'none'
-}): React.JSX.Element {
+function Sidebar({ side = 'left', variant = 'sidebar', collapsible = 'offcanvas', className, children, ...props }: SidebarProps) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
-  const openerRef = React.useRef<HTMLElement | null>(null)
-  const desktopRef = React.useRef<HTMLDivElement>(null)
-  useSidebarDesktopInert(isMobile, collapsible, state, desktopRef)
-
   if (collapsible === 'none') {
     return (
       <div data-slot="sidebar" className={cn('bg-sidebar text-sidebar-foreground flex h-full w-(--sidebar-width) flex-col', className)} {...props}>
@@ -154,24 +104,22 @@ export function Sidebar({
       </div>
     )
   }
-
   if (isMobile) {
     return (
-      <SidebarMobile side={side} openMobile={openMobile} setOpenMobile={setOpenMobile} openerRef={openerRef} {...props}>
+      <SidebarMobile side={side ?? 'left'} openMobile={openMobile} setOpenMobile={setOpenMobile} {...props}>
         {children}
       </SidebarMobile>
     )
   }
-
   return (
-    <SidebarDesktop side={side} variant={variant} collapsible={collapsible} state={state} className={className} desktopRef={desktopRef} {...props}>
+    <SidebarDesktop side={side ?? 'left'} variant={variant} collapsible={collapsible} state={state} className={className} {...props}>
       {children}
     </SidebarDesktop>
   )
 }
 
-export function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<typeof Button>): React.JSX.Element {
-  const { toggleSidebar, isMobile, open, openMobile } = useSidebar()
+function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<typeof Button>) {
+  const { toggleSidebar } = useSidebar()
 
   return (
     <Button
@@ -179,9 +127,7 @@ export function SidebarTrigger({ className, onClick, ...props }: React.Component
       data-slot="sidebar-trigger"
       variant="ghost"
       size="icon"
-      aria-expanded={isMobile ? openMobile : open}
-      title="切换侧栏（⌘B / Ctrl+B）"
-      className={cn('size-8', className)}
+      className={cn('size-7', className)}
       onClick={(event) => {
         onClick?.(event)
         toggleSidebar()
@@ -189,24 +135,24 @@ export function SidebarTrigger({ className, onClick, ...props }: React.Component
       {...props}
     >
       <PanelLeftIcon />
-      <span className="sr-only">切换侧栏</span>
+      <span className="sr-only">Toggle Sidebar</span>
     </Button>
   )
 }
 
-export function SidebarRail({ className, ...props }: React.ComponentProps<'button'>): React.JSX.Element {
+function SidebarRail({ className, ...props }: React.ComponentProps<'button'>) {
   const { toggleSidebar } = useSidebar()
 
   return (
     <button
       data-sidebar="rail"
       data-slot="sidebar-rail"
-      aria-label="切换侧栏"
+      aria-label="Toggle Sidebar"
       tabIndex={-1}
       onClick={toggleSidebar}
-      title="切换侧栏"
+      title="Toggle Sidebar"
       className={cn(
-        'hover:after:bg-sidebar-border absolute inset-y-0 z-20 hidden w-4 -translate-x-1/2 transition-colors duration-160 ease-(--ease-out) group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:left-1/2 after:w-[2px] sm:flex',
+        'hover:after:bg-sidebar-border absolute inset-y-0 z-20 hidden w-4 -translate-x-1/2 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:left-1/2 after:w-[2px] sm:flex',
         'in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize',
         '[[data-side=left][data-state=collapsed]_&]:cursor-e-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize',
         'hover:group-data-[collapsible=offcanvas]:bg-sidebar group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full',
@@ -219,7 +165,7 @@ export function SidebarRail({ className, ...props }: React.ComponentProps<'butto
   )
 }
 
-export function SidebarInset({ className, ...props }: React.ComponentProps<'main'>): React.JSX.Element {
+function SidebarInset({ className, ...props }: React.ComponentProps<'main'>) {
   return (
     <main
       data-slot="sidebar-inset"
@@ -232,3 +178,5 @@ export function SidebarInset({ className, ...props }: React.ComponentProps<'main
     />
   )
 }
+
+export { Sidebar, SidebarInset, SidebarRail, SidebarTrigger }
