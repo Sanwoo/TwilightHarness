@@ -4,6 +4,7 @@ import { type ReactElement, useState } from 'react'
 import { FileText, FolderOpen, Monitor, RefreshCw, SlidersHorizontal } from 'lucide-react'
 import { Button } from '@workspace/ui/components/button'
 import { SidebarTrigger } from '@workspace/ui/components/sidebar'
+import { TooltipHint } from '@workspace/ui/composites/tooltip-hint'
 import { Alert, AlertDescription } from '@workspace/ui/components/alert'
 import { Skeleton } from '@workspace/ui/components/skeleton'
 import { lazyContent } from '../app/lazy-content.tsx'
@@ -90,10 +91,12 @@ export const HomePageToolbar = ({ controller }: { controller: HomePageController
       <div className="ml-auto flex shrink-0 items-center gap-2">
         <RefreshWorkbenchButton scope={scope} />
         {!newTask ? (
-          <Button id="execution-details-trigger" variant="ghost" size="sm" aria-label="执行详情" title="执行详情" onClick={(): void => setDetailsSession(sessionKey)}>
-            <SlidersHorizontal data-icon="inline-start" />
-            <span className="toolbar-label">执行详情</span>
-          </Button>
+          <TooltipHint content="执行详情">
+            <Button id="execution-details-trigger" variant="ghost" size="sm" aria-label="执行详情" onClick={(): void => setDetailsSession(sessionKey)}>
+              <SlidersHorizontal data-icon="inline-start" />
+              <span className="toolbar-label">执行详情</span>
+            </Button>
+          </TooltipHint>
         ) : null}
         <Button
           id="results-trigger"

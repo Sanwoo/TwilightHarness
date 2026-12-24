@@ -1,6 +1,7 @@
 /** Presentational job directory rows, output paging and history entries. */
 import { type JobDirectory, type JobListRequest, type JobOutput, type JobView, jobTerminal } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
+import { Disclosure } from '@workspace/ui/composites/disclosure'
 import { useState, type ReactElement } from 'react'
 import { localQueryKey, useLocalQuery } from '../app/query-client.ts'
 import { useResourceAccess } from '../workbench/resources/resource-catalog.ts'
@@ -72,11 +73,18 @@ const JobRow = ({ input, job, refresh, readOnly }: { input: JobListRequest; job:
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   return (
-    <details className="my-3 min-w-0 rounded-lg border p-4" onToggle={(event): void => setOpen(event.currentTarget.open)} data-job-id={job.id}>
-      <summary className="cursor-pointer break-all">
-        {statuses[job.status]} · {job.kind} · {job.label.slice(0, 120)}
-        {job.label.length > 120 ? '…' : ''}
-      </summary>
+    <Disclosure
+      className="my-3 min-w-0 rounded-lg border p-4"
+      triggerClassName="cursor-pointer break-all"
+      onOpenChange={setOpen}
+      data-job-id={job.id}
+      summary={
+        <>
+          {statuses[job.status]} · {job.kind} · {job.label.slice(0, 120)}
+          {job.label.length > 120 ? '…' : ''}
+        </>
+      }
+    >
       <p className="text-muted-foreground my-2 text-xs break-all">
         {job.id} · 来源 {job.source.childId ? `子 Agent ${job.source.childId.slice(0, 8)}` : '主会话'} · {job.source.taskId.slice(0, 8)} v{job.source.taskVersion} · {job.delivery}
       </p>
@@ -112,7 +120,7 @@ const JobRow = ({ input, job, refresh, readOnly }: { input: JobListRequest; job:
       ) : null}
       {error ? <p role="alert">{error}</p> : null}
       {visited ? <JobOutputView input={input} job={job} visible={open && visible} /> : null}
-    </details>
+    </Disclosure>
   )
 }
 

@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react'
 import { type TaskCommand, type UserQuestionAnswer, type UserQuestionState, questionAnswerSkipped } from '@workspace/shared/tasks'
 import { Button } from '@workspace/ui/components/button'
+import { Disclosure } from '@workspace/ui/composites/disclosure'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
 import { Textarea } from '@workspace/ui/components/textarea'
 import { SafeMarkdown } from '../markdown/safe-markdown.tsx'
@@ -54,10 +55,9 @@ export const PlanReview = ({ question, disabled, send }: { question: UserQuestio
     <section className="parameter-form" aria-label="计划评审">
       <p role="status">{planStatusText(question, answer)}</p>
       <SafeMarkdown text={item.detail ?? ''} />
-      <details>
-        <summary>查看计划原文</summary>
+      <Disclosure summary="查看计划原文">
         <pre className="mt-3 max-h-80 overflow-auto rounded-lg border p-3 text-xs break-words whitespace-pre-wrap">{item.detail}</pre>
-      </details>
+      </Disclosure>
       {active ? (
         <>
           <Field>

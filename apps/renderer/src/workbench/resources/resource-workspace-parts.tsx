@@ -6,11 +6,11 @@
 import { type Resource, resourceKey } from '@workspace/shared/resources'
 import { Button } from '@workspace/ui/components/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@workspace/ui/components/empty'
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@workspace/ui/components/resizable'
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@workspace/ui/composites/resizable'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@workspace/ui/components/tabs'
 import { ArrowLeft, Rows2, X } from 'lucide-react'
 import type { ReactElement, RefObject } from 'react'
-import type { GroupImperativeHandle } from '@workspace/ui/components/resizable'
+import type { GroupImperativeHandle } from '@workspace/ui/composites/resizable'
 import { ContentBoundary } from '../../app/content-boundary.tsx'
 import { activeChildOpener } from './conversation-navigation.ts'
 import { ResourceBody } from './resource-content.tsx'
@@ -77,7 +77,7 @@ export const ResourceWorkspaceError = ({ model }: { model: ResourceWorkspaceMode
   )
 
 const ResourceTabList = ({ model }: { model: ResourceWorkspaceModel }): ReactElement => (
-  <TabsList variant="pill" className="resource-tab-list" aria-label="已打开的资源">
+  <TabsList variant="default" className="resource-tab-list" aria-label="已打开的资源">
     {model.layout.tabs.map((resource): ReactElement => {
       const key = resourceKey(resource)
       return (

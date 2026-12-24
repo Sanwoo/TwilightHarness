@@ -5,7 +5,7 @@ import type { CreateWorktree, WorktreeRequest, WorktreeView } from '@workspace/s
 import { Button } from '@workspace/ui/components/button'
 import { Input } from '@workspace/ui/components/input'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
-import { SelectControl } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/composites/select-control'
 import { desktopClient } from '../../app/clients/sessions.ts'
 
 export const WorktreeSelection = ({ value, onChange, disabled }: { value: CreateWorktree | undefined; onChange: (value: CreateWorktree | undefined) => void; disabled: boolean }): ReactElement => (

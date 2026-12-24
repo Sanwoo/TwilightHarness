@@ -1,7 +1,7 @@
 /** Presentational task facts, action buttons and update forms for team tasks. */
 import type { TeamAction, TeamReceipt, TeamTaskView, TeamView } from '@workspace/shared/tasks'
 import { Button } from '@workspace/ui/components/button'
-import { SelectControl } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/composites/select-control'
 import { Field, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
 import { Textarea } from '@workspace/ui/components/textarea'

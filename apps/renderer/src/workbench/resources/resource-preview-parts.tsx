@@ -5,7 +5,7 @@ import type { PreviewFormat } from '@workspace/shared/resources'
 import { Alert, AlertDescription } from '@workspace/ui/components/alert'
 import { Button } from '@workspace/ui/components/button'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
-import { SelectControl } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/composites/select-control'
 import type { ResourcePreviewController } from './resource-preview-state.ts'
 
 const formatNames: Record<PreviewFormat, string> = { auto: '自动', markdown: 'Markdown', code: '代码 / 源码', text: '纯文本', html: 'HTML', spreadsheet: '电子表格' }

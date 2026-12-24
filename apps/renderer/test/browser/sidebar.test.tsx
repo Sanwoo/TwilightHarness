@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { page } from 'vitest/browser'
-import { Sidebar, SidebarProvider, SidebarTrigger } from '@workspace/ui/components/sidebar'
+import { SidebarProvider, SidebarTrigger } from '@workspace/ui/components/sidebar'
+import { AccessibleSidebar } from '@workspace/ui/composites/sidebar'
 import '../../src/styles/globals.css'
 import { mountBrowserTest, settleBrowserTest } from './fixture.tsx'
 
@@ -11,9 +12,9 @@ test('collapsed offcanvas sidebars are inert while icon sidebars remain interact
     await settleBrowserTest(() =>
       fixture.root.render(
         <SidebarProvider defaultOpen={false}>
-          <Sidebar>
+          <AccessibleSidebar>
             <button id="audit-hidden-control">Hidden sidebar action</button>
-          </Sidebar>
+          </AccessibleSidebar>
         </SidebarProvider>,
       ),
     )
@@ -26,9 +27,9 @@ test('collapsed offcanvas sidebars are inert while icon sidebars remain interact
       fixture.root.render(
         <SidebarProvider key="expanded">
           <SidebarTrigger />
-          <Sidebar>
+          <AccessibleSidebar>
             <button id="focus-return">Action</button>
-          </Sidebar>
+          </AccessibleSidebar>
         </SidebarProvider>,
       ),
     )
@@ -38,9 +39,9 @@ test('collapsed offcanvas sidebars are inert while icon sidebars remain interact
     await settleBrowserTest(() =>
       fixture.root.render(
         <SidebarProvider defaultOpen={false}>
-          <Sidebar collapsible="icon">
+          <AccessibleSidebar collapsible="icon">
             <button id="icon-action">Action</button>
-          </Sidebar>
+          </AccessibleSidebar>
         </SidebarProvider>,
       ),
     )

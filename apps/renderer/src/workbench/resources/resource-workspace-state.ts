@@ -5,7 +5,7 @@
  */
 import { type Resource, resourceKey } from '@workspace/shared/resources'
 import { useLayoutEffect, useRef, type RefObject, type UIEvent } from 'react'
-import type { GroupImperativeHandle } from '@workspace/ui/components/resizable'
+import type { GroupImperativeHandle } from '@workspace/ui/composites/resizable'
 import { useCompactWorkspace } from '../../hooks/use-compact-workspace.ts'
 import { usePageVisible } from '../../hooks/use-page-visible.ts'
 import { useResourceCatalog } from './resource-catalog.ts'

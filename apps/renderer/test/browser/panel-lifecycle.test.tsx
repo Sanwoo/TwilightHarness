@@ -44,9 +44,11 @@ test('team task revisions retain editor identity and require explicit conflict r
     await act(async () => {
       await page.getByRole('button', { name: /item · 任务/ }).click()
     })
-    const details = [...fixture.container.querySelectorAll('details')].find((node) => node.querySelector('summary')?.textContent === '编辑任务与依赖')!
+    const disclosure = [...fixture.container.querySelectorAll<HTMLElement>('[data-disclosure]')].find(
+      (node) => node.querySelector('[data-slot="collapsible-trigger"]')?.textContent === '编辑任务与依赖',
+    )!
     await settleBrowserTest(() => {
-      details.open = true
+      disclosure.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')!.click()
     })
     await act(async () => {
       await page.getByRole('textbox', { name: '编辑标题', exact: true }).fill('尚未提交的标题')
@@ -56,7 +58,7 @@ test('team task revisions retain editor identity and require explicit conflict r
     await settleBrowserTest(changed)
     expect(fixture.container.querySelector('#team-edit-subject')).toBe(editor)
     expect((editor as HTMLInputElement).value).toBe('尚未提交的标题')
-    expect(details.open).toBe(true)
+    expect(disclosure.getAttribute('data-state')).toBe('open')
     await act(async () => {
       await page.getByRole('button', { name: '保留修改并采用最新版本', exact: true }).click()
     })

@@ -4,6 +4,7 @@ import { SpeechInput } from './speech/speech-input.tsx'
 import { useId, type ReactElement, type ReactNode } from 'react'
 import { ArrowUp, LoaderCircle, Monitor } from 'lucide-react'
 import { Button } from '@workspace/ui/components/button'
+import { TooltipHint } from '@workspace/ui/composites/tooltip-hint'
 
 import { type ChatInputProps } from './editor/chat-input.tsx'
 
@@ -24,9 +25,11 @@ const TaskComposerToolbar = (props: { toolbar: ReactNode; busy: boolean; submitL
         <Monitor aria-hidden="true" />
         本机任务
       </span>
-      <Button type="submit" size="icon" aria-label={props.submitLabel} title="Enter 发送 · Shift + Enter 换行" disabled={!props.canSubmit}>
-        {props.busy ? <LoaderCircle className="motion-safe:animate-spin" /> : <ArrowUp />}
-      </Button>
+      <TooltipHint content="Enter 发送 · Shift + Enter 换行">
+        <Button type="submit" size="icon" aria-label={props.submitLabel} disabled={!props.canSubmit}>
+          {props.busy ? <LoaderCircle className="motion-safe:animate-spin" /> : <ArrowUp />}
+        </Button>
+      </TooltipHint>
     </div>
   </>
 )

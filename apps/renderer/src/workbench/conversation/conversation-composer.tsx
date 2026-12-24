@@ -1,6 +1,7 @@
 import { type ChatReference, type ChatScope, chatText } from '@workspace/shared/sessions'
 import { type PlanProjection, type TaskViewRow, planModeLabel, taskTerminal } from '@workspace/shared/tasks'
 import { Button } from '@workspace/ui/components/button'
+import { TooltipHint } from '@workspace/ui/composites/tooltip-hint'
 import { ArrowUp, Check, LoaderCircle, Monitor, Square } from 'lucide-react'
 import { useState, type ReactElement } from 'react'
 import { SpeechInput } from './speech/speech-input.tsx'
@@ -81,9 +82,11 @@ const ComposerToolbar = ({
         </Button>
       ) : null}
       {stoppable ? (
-        <Button type="button" size="icon" variant="outline" aria-label="停止当前执行" title="停止当前执行" disabled={!canStop} onClick={onRequestStop}>
-          <Square />
-        </Button>
+        <TooltipHint content="停止当前执行">
+          <Button type="button" size="icon" variant="outline" aria-label="停止当前执行" disabled={!canStop} onClick={onRequestStop}>
+            <Square />
+          </Button>
+        </TooltipHint>
       ) : null}
       {running ? (
         <Button type="button" size="sm" variant="ghost" disabled={!canSubmit} onClick={onSteer}>

@@ -34,8 +34,8 @@ test('team creation, task and message forms retain rejected submissions and clea
   })
   const render = (): void => fixture.root.render(<AgentTeam {...scope} />)
   const expand = (): void =>
-    fixture.container.querySelectorAll('details').forEach((details) => {
-      details.open = true
+    fixture.container.querySelectorAll<HTMLElement>('[data-slot="collapsible-trigger"][data-state="closed"]').forEach((trigger) => {
+      trigger.click()
     })
   try {
     await settleBrowserTest(render)

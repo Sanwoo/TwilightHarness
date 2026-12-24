@@ -92,14 +92,16 @@ svg.lucide {
 [data-slot='tabs-content']:focus-visible {
   outline-offset: -2px;
 }
-summary,
 button {
   cursor: pointer;
 }
 button:disabled {
   cursor: not-allowed;
 }
-:where(.settings-content, .operation-approvals, .parameter-form) details > summary {
+.disclosure-content[data-state='closed'] {
+  display: none;
+}
+:where(.settings-content, .operation-approvals, .parameter-form) [data-disclosure] > [data-slot='collapsible-trigger'] {
   min-height: 32px;
   padding: 4px 8px;
   border-radius: 8px;
@@ -109,14 +111,14 @@ button:disabled {
     color 160ms var(--ease-out),
     background-color 160ms var(--ease-out);
 }
-:where(.settings-content, .operation-approvals, .parameter-form) details > summary:hover {
+:where(.settings-content, .operation-approvals, .parameter-form) [data-disclosure] > [data-slot='collapsible-trigger']:hover {
   background: var(--accent);
   color: var(--foreground);
 }
-:where(.settings-content, .operation-approvals, .parameter-form) details > summary:active {
+:where(.settings-content, .operation-approvals, .parameter-form) [data-disclosure] > [data-slot='collapsible-trigger']:active {
   background: var(--pressed);
 }
-:where(.settings-content, .operation-approvals, .parameter-form) details[open] > summary {
+:where(.settings-content, .operation-approvals, .parameter-form) [data-disclosure][data-state='open'] > [data-slot='collapsible-trigger'] {
   color: var(--foreground);
 }
 ::selection {

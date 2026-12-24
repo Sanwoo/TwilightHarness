@@ -4,6 +4,7 @@ import { startResourceRead } from '../resources/resource-read.ts'
 import { desktopClient } from '../../app/clients/sessions.ts'
 
 import { Button } from '@workspace/ui/components/button'
+import { TooltipHint } from '@workspace/ui/composites/tooltip-hint'
 import { HistoryRequestContext } from '../conversation/conversation-history-context.ts'
 import { useResourceAccess } from '../resources/resource-catalog.ts'
 import { loadResourceSession, tryOpenResource } from '../resources/resource-state.ts'
@@ -127,37 +128,41 @@ export const MarkdownLink = ({ href = '', children }: ComponentProps<'a'>): Reac
   return (
     <span className="markdown-navigation">
       {navigation.enabled && target?.kind === 'web' ? (
-        <a
-          href={href}
-          className="markdown-link"
-          aria-disabled={navigation.busy || undefined}
-          title={`在系统浏览器打开：${href}`}
-          onClick={(event): void => {
-            event.preventDefault()
-            if (!navigation.busy) void navigation.open()
-          }}
-          onAuxClick={(event): void => {
-            event.preventDefault()
-            if (event.button === 1 && !navigation.busy) void navigation.open()
-          }}
-        >
-          <LinkedImageContext.Provider value={true}>{children}</LinkedImageContext.Provider>
-        </a>
+        <TooltipHint content={`在系统浏览器打开：${href}`}>
+          <a
+            href={href}
+            className="markdown-link"
+            aria-disabled={navigation.busy || undefined}
+            onClick={(event): void => {
+              event.preventDefault()
+              if (!navigation.busy) void navigation.open()
+            }}
+            onAuxClick={(event): void => {
+              event.preventDefault()
+              if (event.button === 1 && !navigation.busy) void navigation.open()
+            }}
+          >
+            <LinkedImageContext.Provider value={true}>{children}</LinkedImageContext.Provider>
+          </a>
+        </TooltipHint>
       ) : navigation.enabled ? (
-        <Button
-          type="button"
-          variant="link"
-          className="markdown-link"
-          disabled={navigation.busy}
-          title={`${target?.kind === 'web' ? '在系统浏览器打开' : '打开已授权资源'}：${href}`}
-          onClick={(): void => {
-            void navigation.open()
-          }}
-        >
-          <LinkedImageContext.Provider value={true}>{children}</LinkedImageContext.Provider>
-        </Button>
+        <TooltipHint content={`${target?.kind === 'web' ? '在系统浏览器打开' : '打开已授权资源'}：${href}`}>
+          <Button
+            type="button"
+            variant="link"
+            className="markdown-link"
+            disabled={navigation.busy}
+            onClick={(): void => {
+              void navigation.open()
+            }}
+          >
+            <LinkedImageContext.Provider value={true}>{children}</LinkedImageContext.Provider>
+          </Button>
+        </TooltipHint>
       ) : (
-        <span title="此链接未获准打开">{children}</span>
+        <TooltipHint content="此链接未获准打开">
+          <span>{children}</span>
+        </TooltipHint>
       )}
       {navigation.error ? (
         <span role="status" className="markdown-navigation-error">

@@ -2,6 +2,7 @@ import type { ChatScope } from '@workspace/shared/sessions'
 import { Button } from '@workspace/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@workspace/ui/components/dialog'
 import { Mic, Square, X } from 'lucide-react'
+import { TooltipHint } from '@workspace/ui/composites/tooltip-hint'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { lazyContent } from '../../../app/lazy-content.tsx'
 import { getDesktopBridge } from '../../../app/clients/sessions.ts'
@@ -41,9 +42,11 @@ interface SpeechActionControlsProps {
 const SpeechActionControls = ({ active, phase, disabled, pendingCount, settings, onSettingsChange, onStart, stopAction }: SpeechActionControlsProps): ReactElement => (
   <div className="flex items-center gap-1">
     {!active ? (
-      <Button type="button" size="icon" variant="ghost" aria-label="语音输入" title="本机语音输入到草稿" disabled={disabled || pendingCount >= 4 || !getDesktopBridge()} onClick={onStart}>
-        <Mic />
-      </Button>
+      <TooltipHint content="本机语音输入到草稿">
+        <Button type="button" size="icon" variant="ghost" aria-label="语音输入" disabled={disabled || pendingCount >= 4 || !getDesktopBridge()} onClick={onStart}>
+          <Mic />
+        </Button>
+      </TooltipHint>
     ) : (
       <>
         {phase === 'recording' ? (

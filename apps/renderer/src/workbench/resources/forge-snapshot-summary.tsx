@@ -1,6 +1,7 @@
 import type { ForgeMethod, ForgeView } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
-import { SelectControl } from '@workspace/ui/components/select'
+import { Disclosure } from '@workspace/ui/composites/disclosure'
+import { SelectControl } from '@workspace/ui/composites/select-control'
 import type { ReactElement } from 'react'
 import { methodNames } from './forge-labels.ts'
 
@@ -26,16 +27,19 @@ const ForgeSnapshotFacts = ({ snapshot }: { snapshot: NonNullable<ForgeView['sna
       Base {snapshot.baseSha}
     </p>
     {snapshot.body ? (
-      <details>
-        <summary>PR 描述</summary>
+      <Disclosure summary="PR 描述">
         <p className="mt-2 break-words whitespace-pre-wrap">{snapshot.body}</p>
-      </details>
+      </Disclosure>
     ) : null}
-    <details open>
-      <summary>
-        检查（{snapshot.checks.length}
-        {snapshot.checksTruncated ? '，已截断' : ''}）
-      </summary>
+    <Disclosure
+      defaultOpen
+      summary={
+        <>
+          检查（{snapshot.checks.length}
+          {snapshot.checksTruncated ? '，已截断' : ''}）
+        </>
+      }
+    >
       {snapshot.checks.length ? (
         <ul className="mt-2 grid gap-1">
           {snapshot.checks.map((check, index) => (
@@ -48,7 +52,7 @@ const ForgeSnapshotFacts = ({ snapshot }: { snapshot: NonNullable<ForgeView['sna
       ) : (
         <p>未返回检查。</p>
       )}
-    </details>
+    </Disclosure>
   </div>
 )
 

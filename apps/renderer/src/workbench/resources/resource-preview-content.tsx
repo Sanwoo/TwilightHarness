@@ -4,6 +4,7 @@ import { useState, type ReactElement } from 'react'
 import { lazyContent } from '../../app/lazy-content.tsx'
 import { type PreviewFormat, type Resource, type ResourceContent, type ResourceScope, previewLanguage } from '@workspace/shared/resources'
 import { Button } from '@workspace/ui/components/button'
+import { Disclosure } from '@workspace/ui/composites/disclosure'
 import { usePreviewWindowOpen, type ActiveHtmlPreview } from './preview-window.ts'
 import { PreviewWindowButton, PreviewWindowStatus } from './preview-window.tsx'
 import { MarkdownCode } from '../markdown/markdown-code.tsx'
@@ -91,14 +92,13 @@ const PdfPreview = ({ content }: { content: Extract<ResourceContent, { kind: 'pd
   return (
     <>
       {content.missingFonts.length ? (
-        <details className="text-sm">
-          <summary>缺少 {content.missingFonts.length} 种字体，排版可能变化</summary>
+        <Disclosure className="text-sm" summary={`缺少 ${content.missingFonts.length} 种字体，排版可能变化`}>
           <ul>
             {content.missingFonts.map((font): ReactElement => (
               <li key={font}>{font}</li>
             ))}
           </ul>
-        </details>
+        </Disclosure>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <PreviewWindowButton busy={busy} onOpen={(): void => void open()} />
