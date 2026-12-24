@@ -4,8 +4,8 @@ import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
 import { ImageAttachmentRefSchema } from './tools.js'
 import { JsonValueSchema } from '../common/json.js'
 import { ResourceScopeSchema } from '../resources/resource-workspace.js'
+import { exact } from '../common/identity.js'
 
-const exact = { additionalProperties: false }
 const token = Type.String({ minLength: 1, maxLength: 256 })
 const windowId = Type.Integer({ minimum: 1, maximum: 4294967295 })
 const point = Type.Number({ minimum: 0, maximum: 100000 })

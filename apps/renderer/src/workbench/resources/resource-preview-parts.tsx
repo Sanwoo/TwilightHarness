@@ -5,7 +5,7 @@ import type { PreviewFormat } from '@workspace/shared/resources'
 import { Alert, AlertDescription } from '@workspace/ui/components/alert'
 import { Button } from '@workspace/ui/components/button'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/components/select'
 import type { ResourcePreviewController } from './resource-preview-state.ts'
 
 const formatNames: Record<PreviewFormat, string> = { auto: '自动', markdown: 'Markdown', code: '代码 / 源码', text: '纯文本', html: 'HTML', spreadsheet: '电子表格' }
@@ -18,23 +18,14 @@ export const ResourcePreviewToolbar = ({ controller }: { controller: ResourcePre
       {pathResource ? (
         <Field orientation="horizontal" className="w-auto">
           <FieldLabel htmlFor={formatId}>格式</FieldLabel>
-          <Select value={format} onValueChange={(value): void => selectFormat(value as PreviewFormat)}>
-            <SelectTrigger id={formatId} aria-label="预览格式" className="w-auto">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value="auto">自动</SelectItem>
-                {formats
-                  .filter((item) => item !== 'auto')
-                  .map((item): ReactElement => (
-                    <SelectItem key={item} value={item}>
-                      {formatNames[item]}
-                    </SelectItem>
-                  ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+          <SelectControl
+            id={formatId}
+            ariaLabel="预览格式"
+            triggerClassName="w-auto"
+            value={format}
+            onValueChange={(value): void => selectFormat(value as PreviewFormat)}
+            options={formats.map((item) => ({ value: item, label: formatNames[item] }))}
+          />
         </Field>
       ) : null}
       <Button variant="ghost" size="sm" onClick={reload}>

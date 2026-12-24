@@ -1,6 +1,6 @@
 import type { ForgeMethod, ForgeView } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/components/select'
 import type { ReactElement } from 'react'
 import { methodNames } from './forge-labels.ts'
 
@@ -69,24 +69,15 @@ const ForgeSnapshotActions = ({ snapshot, operationError, busy, method, onMethod
           标记 Ready
         </Button>
       ) : null}
-      <Select
+      <SelectControl
+        ariaLabel="合并方法"
+        triggerClassName="w-auto"
+        placeholder="无可用合并方法"
         value={snapshot.methods.includes(method) ? method : (snapshot.methods[0] ?? '')}
-        onValueChange={(value) => onMethodChange(value as ForgeMethod)}
         disabled={busy || !snapshot.methods.length}
-      >
-        <SelectTrigger aria-label="合并方法" className="w-auto">
-          <SelectValue placeholder="无可用合并方法" />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectGroup>
-            {snapshot.methods.map((method) => (
-              <SelectItem key={method} value={method}>
-                {methodNames[method]}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
+        onValueChange={(value) => onMethodChange(value as ForgeMethod)}
+        options={snapshot.methods.map((method) => ({ value: method, label: methodNames[method] }))}
+      />
       <Button size="sm" disabled={busy || !!operationError || !snapshot.mergeReady || !snapshot.methods.length} onClick={() => onRequestAction('merge')}>
         合并 PR
       </Button>

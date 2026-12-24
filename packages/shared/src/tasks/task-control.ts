@@ -1,6 +1,6 @@
 import { Type, type Static } from 'typebox'
 import { ModelSelectionSchema } from '../capabilities/models.js'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, PositiveRevision, Revision } from '../common/identity.js'
 import { ScopeInput, type IpcMethod, type IpcMethodsBridge } from '../common/ipc-contract.js'
 import { ConversationActionSchema, ConversationViewSchema, isConversationAction } from '../sessions/conversation.js'
 import { CreateWorktreeSchema } from '../sessions/worktree.js'
@@ -13,8 +13,6 @@ import { CapabilityUsageSchema, SkillSummarySchema } from '../capabilities/capab
 import { canonicalJson } from '../common/json.js'
 import { TurnExecutionSchema } from './lifecycle.js'
 
-const exact = { additionalProperties: false }
-const positive = Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })
 export const TaskPhaseSchema = Type.Union([
   Type.Literal('ready'),
   Type.Literal('running'),
@@ -27,7 +25,7 @@ export const TaskPhaseSchema = Type.Union([
 export const TaskActionSchema = Type.Union([
   ConversationActionSchema,
   FormSubmissionSchema,
-  Type.Object({ kind: Type.Literal('continue'), project_version: positive }, exact),
+  Type.Object({ kind: Type.Literal('continue'), project_version: PositiveRevision }, exact),
   Type.Object({ kind: Type.Literal('stop') }, exact),
   Type.Object(
     {
@@ -35,7 +33,7 @@ export const TaskActionSchema = Type.Union([
       childId: LocalId,
       childAttempt: Revision,
       parentAttempt: Revision,
-      project_version: positive,
+      project_version: PositiveRevision,
 
       requestId: LocalId,
       delivery: Type.Union([Type.Literal('queue'), Type.Literal('steer')]),
@@ -52,12 +50,12 @@ export const TaskCommandSchema = Type.Object(
   {
     command_id: LocalId,
     // Transport retry metadata never creates a new Inbox delivery.
-    delivery: Type.Optional(positive),
+    delivery: Type.Optional(PositiveRevision),
     task_id: LocalId,
-    task_version: positive,
+    task_version: PositiveRevision,
     expected_revision: Revision,
     expected_state: TaskPhaseSchema,
-    expires_at: positive,
+    expires_at: PositiveRevision,
     action: TaskActionSchema,
   },
   exact,
@@ -65,11 +63,11 @@ export const TaskCommandSchema = Type.Object(
 export const TaskAckSchema = Type.Object(
   {
     command_id: LocalId,
-    delivery: Type.Optional(positive),
+    delivery: Type.Optional(PositiveRevision),
     messageId: Type.Optional(LocalId),
     status: Type.Union([Type.Literal('applied'), Type.Literal('rejected')]),
     reason: Type.Union([Type.String({ maxLength: 120 }), Type.Null()]),
-    applied_at: positive,
+    applied_at: PositiveRevision,
     revision: Revision,
     phase: TaskPhaseSchema,
   },
@@ -95,13 +93,13 @@ export const TaskViewStateSchema = Type.Object(
     task_id: LocalId,
     project_id: LocalId,
     owner_device_id: LocalId,
-    task_version: positive,
+    task_version: PositiveRevision,
     revision: Revision,
-    attempt: positive,
+    attempt: PositiveRevision,
     phase: TaskPhaseSchema,
     question_id: Type.Union([LocalId, Type.Null()]),
 
-    project_version: positive,
+    project_version: PositiveRevision,
   },
   exact,
 )
@@ -123,7 +121,7 @@ export const TaskViewSchema = Type.Object(
 )
 export const TaskControlStateSchema = Type.Object(
   {
-    project_version: positive,
+    project_version: PositiveRevision,
     question_id: Type.Union([LocalId, Type.Null()]),
     in_flight: Type.Boolean(),
     receipts: Type.Array(TaskReceiptSchema),

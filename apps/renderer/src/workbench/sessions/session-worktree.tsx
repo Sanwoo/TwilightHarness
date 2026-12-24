@@ -5,24 +5,23 @@ import type { CreateWorktree, WorktreeRequest, WorktreeView } from '@workspace/s
 import { Button } from '@workspace/ui/components/button'
 import { Input } from '@workspace/ui/components/input'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/components/select'
 import { desktopClient } from '../../app/clients/sessions.ts'
 
 export const WorktreeSelection = ({ value, onChange, disabled }: { value: CreateWorktree | undefined; onChange: (value: CreateWorktree | undefined) => void; disabled: boolean }): ReactElement => (
   <div className="mb-4 flex min-w-0 flex-col gap-4">
     <Field>
       <FieldLabel htmlFor="session-workspace">会话工作区</FieldLabel>
-      <Select value={value ? 'worktree' : 'directory'} disabled={disabled} onValueChange={(kind): void => onChange(kind === 'worktree' ? { repository: '', from: 'HEAD' } : undefined)}>
-        <SelectTrigger id="session-workspace">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectGroup>
-            <SelectItem value="directory">原工作目录</SelectItem>
-            <SelectItem value="worktree">新 Git worktree</SelectItem>
-          </SelectGroup>
-        </SelectContent>
-      </Select>
+      <SelectControl
+        id="session-workspace"
+        value={value ? 'worktree' : 'directory'}
+        disabled={disabled}
+        options={[
+          { value: 'directory', label: '原工作目录' },
+          { value: 'worktree', label: '新 Git worktree' },
+        ]}
+        onValueChange={(kind): void => onChange(kind === 'worktree' ? { repository: '', from: 'HEAD' } : undefined)}
+      />
     </Field>
     {value ? (
       <>

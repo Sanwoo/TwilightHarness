@@ -1,7 +1,7 @@
 /** Presentational task facts, action buttons and update forms for team tasks. */
 import type { TeamAction, TeamReceipt, TeamTaskView, TeamView } from '@workspace/shared/tasks'
 import { Button } from '@workspace/ui/components/button'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/components/select'
 import { Field, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
 import { Textarea } from '@workspace/ui/components/textarea'
@@ -81,23 +81,13 @@ export const TeamTaskOwnerEditor = ({ task, view, disabled, ownership, act }: Ta
     <>
       <Field>
         <FieldLabel htmlFor="team-task-owner">改派给</FieldLabel>
-        <Select value={owner} onValueChange={(owner) => ownership.change({ owner })} disabled={disabled || task.status === 'completed'}>
-          <SelectTrigger id="team-task-owner">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectGroup>
-              <SelectItem value="__unassigned__">不分配</SelectItem>
-              {view.members
-                .filter((member) => member.phase === 'active')
-                .map((member) => (
-                  <SelectItem key={member.id} value={member.name}>
-                    {member.name}
-                  </SelectItem>
-                ))}
-            </SelectGroup>
-          </SelectContent>
-        </Select>
+        <SelectControl
+          id="team-task-owner"
+          value={owner}
+          disabled={disabled || task.status === 'completed'}
+          onValueChange={(owner) => ownership.change({ owner })}
+          options={[{ value: '__unassigned__', label: '不分配' }, ...view.members.filter((member) => member.phase === 'active').map((member) => ({ value: member.name, label: member.name }))]}
+        />
       </Field>
       {conflict ? <DraftConflict disabled={disabled} reload={() => ownership.reset()} rebase={() => ownership.change({ revision: task.revision })} /> : null}
       <Button

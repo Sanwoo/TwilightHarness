@@ -2,8 +2,8 @@ import { Type, type Static } from 'typebox'
 import { Sha256Schema } from '../common/hash.js'
 import { ToolNameSchema } from './tools.js'
 import { SkillDiagnosticSchema, SkillInvocationSchema, SkillSourceSchema } from './skills.js'
+import { exact } from '../common/identity.js'
 
-const exact = { additionalProperties: false }
 const name = Type.String({ minLength: 1, maxLength: 64, pattern: '^[a-z0-9][a-z0-9_-]*$' })
 export const CapabilityPinSchema = Type.Object({ name, version: Type.String({ minLength: 1, maxLength: 40 }), hash: Sha256Schema }, exact)
 export const ToolCapabilityPinSchema = Type.Object({ ...CapabilityPinSchema.properties, name: ToolNameSchema }, exact)

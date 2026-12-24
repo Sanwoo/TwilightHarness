@@ -1,7 +1,7 @@
 import { Type, type Static, type TSchema } from 'typebox'
 import { LocalId, Revision } from './identity.js'
+import { exact } from './identity.js'
 
-const exact = { additionalProperties: false }
 // scopeId + generation 标识一次打开的资源作用域；恢复后旧请求不能因 Profile 名称相同而继续有效。
 export const ScopeInput = Type.Object({ scopeId: LocalId, generation: LocalId }, exact)
 export const CommitInput = Type.Object({ ...ScopeInput.properties, expectedRevision: Revision }, exact)

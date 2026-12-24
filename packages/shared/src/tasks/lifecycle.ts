@@ -1,9 +1,8 @@
 import { Type, type Static } from 'typebox'
 import { RecordedModelRouteSchema } from '../capabilities/models.js'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, Revision } from '../common/identity.js'
 import { ModelRetrySchema, ModelRetryStateSchema } from './model-retry.js'
 
-const exact = { additionalProperties: false }
 export const TurnOutcomeSchema = Type.Enum(['completed', 'tool_completed', 'error', 'aborted', 'cancelled', 'length', 'empty', 'blocked', 'interrupted', 'forked'])
 export type TurnOutcome = Static<typeof TurnOutcomeSchema>
 export const LifecycleEventSchema = Type.Object(

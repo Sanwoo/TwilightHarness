@@ -1,9 +1,8 @@
 import { Type, type Static } from 'typebox'
 import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, Revision } from '../common/identity.js'
 import { ChatScopeSchema } from '../sessions/chat.js'
 
-const exact = { additionalProperties: false }
 const pcm = { sampleRate: 16000, channels: 1, bitsPerSample: 16, headerBytes: 44 } as const
 export const speechFormat = {
   ...pcm,

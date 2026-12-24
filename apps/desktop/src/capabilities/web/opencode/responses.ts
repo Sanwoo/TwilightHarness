@@ -5,6 +5,7 @@
  */
 import { Type, type Static } from 'typebox'
 import { parseDto } from '@workspace/shared/common'
+import { WebOptionalTextSchema } from '@workspace/shared/capabilities'
 
 export interface OpenCodeSearchHit {
   url: string
@@ -14,7 +15,6 @@ export interface OpenCodeSearchHit {
 }
 
 const text = Type.String()
-const optionalText = Type.Optional(Type.Union([Type.String(), Type.Null()]))
 const textContent = Type.Array(Type.Object({ type: Type.Literal('text'), text }))
 
 export const McpToolStatusSchema = Type.Object({
@@ -24,17 +24,17 @@ export const McpToolStatusSchema = Type.Object({
 export const McpTextOutputSchema = Type.Object({ content: textContent })
 const FirecrawlOutputSchema = Type.Object({
   data: Type.Object({
-    web: Type.Array(Type.Object({ url: text, title: optionalText, description: optionalText })),
+    web: Type.Array(Type.Object({ url: text, title: WebOptionalTextSchema, description: WebOptionalTextSchema })),
   }),
 })
 export const ParallelOutputSchema = Type.Object({
   content: textContent,
   structuredContent: Type.Object({
-    results: Type.Array(Type.Object({ url: text, title: optionalText, publish_date: optionalText, excerpts: Type.Array(text) })),
+    results: Type.Array(Type.Object({ url: text, title: WebOptionalTextSchema, publish_date: WebOptionalTextSchema, excerpts: Type.Array(text) })),
   }),
 })
 export const PerplexityOutputSchema = Type.Object({
-  results: Type.Array(Type.Object({ title: text, url: text, snippet: text, date: optionalText })),
+  results: Type.Array(Type.Object({ title: text, url: text, snippet: text, date: WebOptionalTextSchema })),
 })
 export const TavilyOutputSchema = Type.Object({
   results: Type.Array(Type.Object({ title: text, url: text, content: text })),

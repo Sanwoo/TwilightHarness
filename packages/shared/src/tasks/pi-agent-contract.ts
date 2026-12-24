@@ -3,12 +3,11 @@ import { scheduleToolSchemas } from '../schedules/schedule.js'
 import { ModelSelectionSchema } from '../capabilities/models.js'
 import { PiMetricsSchema } from './observability.js'
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, Revision } from '../common/identity.js'
 
 import { DelegateBatchSchema, subagentToolSchemas } from './delegation.js'
 import { TimedAskUserQuestionSchema, ReviewSchema } from './user-questions.js'
 
-const exact = { additionalProperties: false }
 export const PiModeSchema = Type.Union([Type.Literal('fake'), Type.Literal('real')])
 const piSubmissionProperties = { model: Type.Optional(ModelSelectionSchema), prompt: Type.String({ minLength: 1, maxLength: 8000 }), chatInputId: Type.Optional(LocalId) }
 /** Product task submission never chooses an execution adapter; main binds real-model execution. */

@@ -1,11 +1,10 @@
 import { Type } from 'typebox'
-import { LocalId } from '../common/identity.js'
+import { exact, LocalId } from '../common/identity.js'
 import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
 import { ScopeInput } from '../common/ipc-contract.js'
 import { SkillSummarySchema } from './capability-state.js'
 import { SkillDiagnosticSchema } from './skills.js'
 
-const exact = { additionalProperties: false }
 export const SkillCatalogSchema = Type.Object(
   { skills: Type.Array(SkillSummarySchema, { maxItems: 1024 }), complete: Type.Boolean(), diagnostics: Type.Array(SkillDiagnosticSchema, { maxItems: 1024 }) },
   exact,

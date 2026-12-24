@@ -1,6 +1,6 @@
 import { Type, type Static } from 'typebox'
+import { exact } from '../common/identity.js'
 
-const exact = { additionalProperties: false }
 const path = Type.String({ minLength: 1, maxLength: 4096 })
 export const SkillInvocationSchema = Type.Object({ modelInvocable: Type.Boolean(), userInvocable: Type.Boolean() }, exact)
 export const SkillSourceSchema = Type.Object(

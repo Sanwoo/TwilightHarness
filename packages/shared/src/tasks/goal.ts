@@ -1,9 +1,7 @@
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, PositiveRevision, Revision } from '../common/identity.js'
 
-const exact = { additionalProperties: false }
-const positive = Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })
-export const GoalRefSchema = Type.Object({ id: LocalId, revision: positive }, exact)
+export const GoalRefSchema = Type.Object({ id: LocalId, revision: PositiveRevision }, exact)
 export const GoalBlockReasonSchema = Type.Object({ code: Type.String({ pattern: '^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$' }), message: Type.String({ minLength: 1 }) }, exact)
 export const GoalStateSchema = Type.Object(
   {
@@ -11,7 +9,7 @@ export const GoalStateSchema = Type.Object(
     objective: Type.String({ minLength: 1 }),
     phase: Type.Enum(['active', 'paused', 'blocked', 'complete']),
     blockedReason: Type.Optional(GoalBlockReasonSchema),
-    maxGoalRounds: positive,
+    maxGoalRounds: PositiveRevision,
     roundsStarted: Revision,
     createdAt: Revision,
     updatedAt: Revision,
@@ -20,10 +18,10 @@ export const GoalStateSchema = Type.Object(
   exact,
 )
 export const GoalViewSchema = Type.Object({ ...GoalStateSchema.properties, activation: Type.Enum(['armed', 'disarmed']) }, exact)
-export const GoalSourceSchema = Type.Object({ kind: Type.Literal('goal'), ...GoalRefSchema.properties, round: positive }, exact)
+export const GoalSourceSchema = Type.Object({ kind: Type.Literal('goal'), ...GoalRefSchema.properties, round: PositiveRevision }, exact)
 export const GoalMutationSchema = Type.Union([
-  Type.Object({ operation: Type.Literal('create'), objective: Type.String({ minLength: 1, maxLength: 8000 }), maxGoalRounds: Type.Optional(positive) }, exact),
-  Type.Object({ operation: Type.Literal('edit'), ref: GoalRefSchema, objective: Type.Optional(Type.String({ minLength: 1, maxLength: 8000 })), maxGoalRounds: Type.Optional(positive) }, exact),
+  Type.Object({ operation: Type.Literal('create'), objective: Type.String({ minLength: 1, maxLength: 8000 }), maxGoalRounds: Type.Optional(PositiveRevision) }, exact),
+  Type.Object({ operation: Type.Literal('edit'), ref: GoalRefSchema, objective: Type.Optional(Type.String({ minLength: 1, maxLength: 8000 })), maxGoalRounds: Type.Optional(PositiveRevision) }, exact),
   Type.Object({ operation: Type.Enum(['pause', 'resume', 'complete']), ref: GoalRefSchema }, exact),
   Type.Object({ operation: Type.Literal('block'), ref: GoalRefSchema, reason: GoalBlockReasonSchema }, exact),
 ])
@@ -34,14 +32,14 @@ export const GoalEventSchema = Type.Union([
 ])
 export const goalToolSchemas = {
   get_goal: Type.Object({}, exact),
-  create_goal: Type.Object({ objective: Type.String({ minLength: 1, maxLength: 8000 }), max_goal_rounds: Type.Optional(positive) }, exact),
+  create_goal: Type.Object({ objective: Type.String({ minLength: 1, maxLength: 8000 }), max_goal_rounds: Type.Optional(PositiveRevision) }, exact),
   update_goal: Type.Object(
     {
       goal_id: LocalId,
-      revision: positive,
+      revision: PositiveRevision,
       action: Type.Enum(['edit', 'pause', 'resume', 'complete', 'blocked']),
       objective: Type.Optional(Type.String({ maxLength: 8000 })),
-      max_goal_rounds: Type.Optional(positive),
+      max_goal_rounds: Type.Optional(PositiveRevision),
       blocked_reason: Type.Optional(Type.String()),
     },
     exact,

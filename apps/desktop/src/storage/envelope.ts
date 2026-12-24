@@ -1,7 +1,5 @@
-import { parseDto } from '@workspace/shared/common'
+import { exact, parseDto } from '@workspace/shared/common'
 import { Type, type TSchema } from 'typebox'
-
-const exact = { additionalProperties: false }
 
 /** Wrap one domain snapshot with its exact format version; key order is stable for disk verification. */
 export const snapshotEnvelope = <T>(version: number, state: T): { snapshot: { state: T; version: number } } => ({ snapshot: { state, version } })

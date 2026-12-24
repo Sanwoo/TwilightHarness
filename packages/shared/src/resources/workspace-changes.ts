@@ -1,7 +1,6 @@
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, Revision } from '../common/identity.js'
 
-const exact = { additionalProperties: false }
 /** Only the turn identity is durable; paths, contents and comparisons belong to the live Host. */
 export const WorkspaceChangesIndexSchema = Type.Object({ sessionId: LocalId, turnId: LocalId }, exact)
 export type WorkspaceChangesIndex = Static<typeof WorkspaceChangesIndexSchema>

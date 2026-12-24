@@ -1,10 +1,9 @@
 import { Type, type Static } from 'typebox'
 import { PermissionPresetSchema } from '../tasks/execution-settings.js'
 import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, Revision } from '../common/identity.js'
 import { ScopeInput } from '../common/ipc-contract.js'
 
-const exact = { additionalProperties: false }
 const path = Type.String({ minLength: 1, maxLength: 32768 })
 export const ProcessPolicySchema = Type.Object({ mode: PermissionPresetSchema, workspaceRoot: path, additionalWritableRoots: Type.Array(path, { maxItems: 16 }) }, exact)
 export type ProcessPolicy = Static<typeof ProcessPolicySchema>

@@ -1,8 +1,7 @@
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, Revision } from '../common/identity.js'
 import { QuestionTimeoutSchema, type UserQuestionConfig } from './execution-settings.js'
 
-const exact = { additionalProperties: false }
 const option = Type.Object({ label: Type.String({ minLength: 1, maxLength: 200 }), description: Type.Optional(Type.String({ maxLength: 2000 })) }, exact)
 const question = {
   id: LocalId,

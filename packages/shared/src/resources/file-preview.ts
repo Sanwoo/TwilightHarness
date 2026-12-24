@@ -1,6 +1,6 @@
 import { Type, type Static } from 'typebox'
+import { exact } from '../common/identity.js'
 
-const exact = { additionalProperties: false }
 export const previewLimits = { fileBytes: 32 * 1024 * 1024, spreadsheetBytes: 16 * 1024 * 1024, cells: 250000, assetBytes: 4 * 1024 * 1024, assets: 64 } as const
 export const PreviewFormatSchema = Type.Enum(['auto', 'text', 'code', 'markdown', 'html', 'spreadsheet'])
 export type PreviewFormat = Static<typeof PreviewFormatSchema>

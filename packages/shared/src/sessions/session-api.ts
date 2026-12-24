@@ -1,12 +1,11 @@
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, Revision } from '../common/identity.js'
 import { ScopeInput, type IpcMethod, type IpcMethodsBridge } from '../common/ipc-contract.js'
 
 import { BlobRefSchema } from '../common/blob.js'
 import { ChildAddressSchema } from '../tasks/delegation.js'
 import { PiModeSchema } from '../tasks/pi-agent-contract.js'
 
-const exact = { additionalProperties: false }
 const ForkSelectionSchema = Type.Object(
   { taskId: LocalId, taskVersion: Revision, attempt: Revision, atSeq: Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })), child: Type.Optional(ChildAddressSchema) },
   exact,

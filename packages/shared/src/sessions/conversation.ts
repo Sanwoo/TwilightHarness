@@ -1,12 +1,11 @@
 import { Type, type Static } from 'typebox'
 import { Sha256Schema } from '../common/hash.js'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, Revision } from '../common/identity.js'
 import { GoalActionSchema, GoalViewSchema } from '../tasks/goal.js'
 import { PlanModeActionSchema, PlanProjectionSchema } from '../tasks/plan-mode.js'
 import { UserQuestionStateSchema } from '../tasks/user-questions.js'
 import { InboxContentSchema, InboxInclusionSchema, InboxSendSchema } from './inbox.js'
 
-const exact = { additionalProperties: false }
 export const ConversationTurnSchema = Type.Object(
   {
     ...InboxSendSchema.properties,

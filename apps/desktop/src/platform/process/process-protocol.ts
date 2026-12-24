@@ -1,10 +1,8 @@
 import { Type, type Static } from 'typebox'
-import { JsonValueSchema } from '@workspace/shared/common'
+import { exact, JsonValueSchema, PositiveRevision } from '@workspace/shared/common'
 import { ProcessLaunchSchema, ProcessResultSchema, ProcessOutputSchema } from '@workspace/shared/capabilities'
 
-const exact = { additionalProperties: false }
-const rpcId = Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })
-export const ProgramCallSchema = Type.Object({ type: Type.Literal('tool'), id: rpcId, name: Type.String({ pattern: '^[a-z][A-Za-z0-9_-]{0,63}$' }), args: JsonValueSchema }, exact)
+export const ProgramCallSchema = Type.Object({ type: Type.Literal('tool'), id: PositiveRevision, name: Type.String({ pattern: '^[a-z][A-Za-z0-9_-]{0,63}$' }), args: JsonValueSchema }, exact)
 export const ProcessCommandSchema = Type.Union([
   Type.Object(
     {
@@ -24,7 +22,7 @@ export const ProcessCommandSchema = Type.Union([
   Type.Object({ type: Type.Literal('input'), text: Type.String({ maxLength: 32768 }) }, exact),
   Type.Object({ type: Type.Literal('end') }, exact),
   Type.Object({ type: Type.Literal('cancel'), reason: Type.String({ maxLength: 300 }) }, exact),
-  Type.Object({ type: Type.Literal('rpc-result'), id: rpcId, result: JsonValueSchema }, exact),
+  Type.Object({ type: Type.Literal('rpc-result'), id: PositiveRevision, result: JsonValueSchema }, exact),
 ])
 export type ProcessCommand = Static<typeof ProcessCommandSchema>
 export const ProcessEventSchema = Type.Union([

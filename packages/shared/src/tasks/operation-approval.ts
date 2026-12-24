@@ -3,12 +3,11 @@ import { ProcessLaunchSchema } from '../capabilities/process.js'
 import { ApprovalPolicySchema, PermissionPresetSchema } from './execution-settings.js'
 import { Sha256Schema } from '../common/hash.js'
 import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, Revision } from '../common/identity.js'
 import { ScopeInput } from '../common/ipc-contract.js'
 import { JsonValueSchema } from '../common/json.js'
 import { ToolNameSchema } from '../capabilities/tools.js'
 
-const exact = { additionalProperties: false }
 export const ApprovalOutcomeSchema = Type.Enum(['allowed-once', 'rejected', 'cancelled', 'unavailable'])
 export type ApprovalOutcome = Static<typeof ApprovalOutcomeSchema>
 

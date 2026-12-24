@@ -1,8 +1,7 @@
 import { type IpcMethod, type IpcMethodsBridge, ScopeInput } from '../common/ipc-contract.js'
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, Revision } from '../common/identity.js'
 
-const exact = { additionalProperties: false }
 export const JobStatusSchema = Type.Enum(['running', 'stopping', 'completed', 'killed', 'failed'])
 export type JobStatus = Static<typeof JobStatusSchema>
 export const jobTerminal = (status: JobStatus): boolean => status !== 'running' && status !== 'stopping'

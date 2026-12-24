@@ -1,6 +1,6 @@
 import type { ForgeDiff, ForgeScope, ForgeText, ForgeView } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/components/select'
 import { useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { ipcErrorMessage } from '../../app/ipc-error.ts'
 import { ForgeFileView } from './forge-file-view.tsx'
@@ -74,20 +74,13 @@ const ForgeDiffReadButton = ({
 )
 
 const ForgeDiffSelect = ({ files, value, onSelect }: { files: ForgeDiff['files']; value: string; onSelect: (value: string) => void }): ReactElement => (
-  <Select value={value} onValueChange={onSelect}>
-    <SelectTrigger aria-label="PR 文件" className="w-full">
-      <SelectValue />
-    </SelectTrigger>
-    <SelectContent>
-      <SelectGroup>
-        {files.map((file) => (
-          <SelectItem key={file.path} value={file.path}>
-            {file.path} · +{file.additions} −{file.deletions}
-          </SelectItem>
-        ))}
-      </SelectGroup>
-    </SelectContent>
-  </Select>
+  <SelectControl
+    ariaLabel="PR 文件"
+    triggerClassName="w-full"
+    value={value}
+    onValueChange={onSelect}
+    options={files.map((file) => ({ value: file.path, label: `${file.path} · +${file.additions} −${file.deletions}` }))}
+  />
 )
 
 const ForgeDiffText = ({ snapshot, fileKey, fileText }: { snapshot: ForgeSnapshot; fileKey: string; fileText: { key: string; label: string; value: ForgeText } }): ReactElement | null =>

@@ -1,10 +1,9 @@
 import { Type, type Static } from 'typebox'
 import { CapabilityPinSchema, ToolCapabilityPinSchema } from '../capabilities/capability-state.js'
 import { Sha256Schema } from '../common/hash.js'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, Revision } from '../common/identity.js'
 import { canonicalJson } from '../common/json.js'
 
-const exact = { additionalProperties: false }
 export const InputDependenciesSchema = Type.Object(
   {
     complete: Type.Boolean(),

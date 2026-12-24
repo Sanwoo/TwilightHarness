@@ -4,10 +4,9 @@ import { ModelSettingsSchema } from '../capabilities/models.js'
 import { normalizeResourceLayout, SessionResourceLayoutSchema } from '../resources/resource-layout.js'
 import { ExecutionSettingsSchema, ExecutionSettingsStateSchema } from '../tasks/execution-settings.js'
 import { Sha256Schema } from '../common/hash.js'
-import { LocalId, LocalName, Revision } from '../common/identity.js'
+import { exact, LocalId, LocalName, Revision } from '../common/identity.js'
 import { CommitInput, ScopeInput, type IpcMethod, type IpcMethodsBridge } from '../common/ipc-contract.js'
 
-const exact = { additionalProperties: false }
 export const ProjectCommitInput = Type.Object({ ...CommitInput.properties, projectId: LocalId }, exact)
 export const ReadingAnchorSchema = Type.Object(
   {

@@ -1,6 +1,6 @@
 import { Type, type Static } from 'typebox'
 import { Sha256Schema } from '../common/hash.js'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, Revision } from '../common/identity.js'
 import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
 import { ScopeInput } from '../common/ipc-contract.js'
 import { InboxSourceSchema } from '../sessions/inbox.js'
@@ -16,7 +16,6 @@ import { ApprovalPolicyFactSchema, OperationApprovalSchema } from '../tasks/oper
 import { TodosSchema } from '../tasks/todo.js'
 import { WorkspaceChangesIndexSchema } from './workspace-changes.js'
 
-const exact = { additionalProperties: false }
 export const WorkbenchSnapshotInput = Type.Object({ ...ScopeInput.properties, projectId: Type.Optional(LocalId), taskId: Type.Optional(LocalId) }, exact)
 export const WorkbenchSnapshotSchema = Type.Object(
   {

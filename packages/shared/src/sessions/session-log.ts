@@ -1,5 +1,5 @@
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, Revision } from '../common/identity.js'
 import { LifecycleEventSchema } from '../tasks/lifecycle.js'
 import { PresentedEventSchema } from '../resources/presented-files.js'
 import { TodoWriteEventSchema } from '../tasks/todo.js'
@@ -10,7 +10,6 @@ import { WorkflowEventSchema } from '../capabilities/workflow.js'
 import { GoalEventSchema } from '../tasks/goal.js'
 import { WorkspaceChangesEventSchema } from '../resources/workspace-changes.js'
 
-const exact = { additionalProperties: false }
 export const SessionHeaderSchema = Type.Object(
   {
     type: Type.Literal('session'),

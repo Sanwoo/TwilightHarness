@@ -2,9 +2,8 @@ import { Type, type Static } from 'typebox'
 import { ImageMediaTypeSchema } from '../resources/images.js'
 import { Sha256Schema } from '../common/hash.js'
 import { JsonValueSchema } from '../common/json.js'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, PositiveRevision, Revision } from '../common/identity.js'
 
-const exact = { additionalProperties: false }
 export const ToolNameSchema = Type.String({ pattern: '^[a-z][A-Za-z0-9_-]{0,63}$' })
 export const ImageAttachmentRefSchema = Type.Object(
   {
@@ -13,14 +12,12 @@ export const ImageAttachmentRefSchema = Type.Object(
     fileId: LocalId,
     version: Revision,
     hash: Sha256Schema,
-    bytes: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
+    bytes: PositiveRevision,
     mediaType: ImageMediaTypeSchema,
-    width: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
-    height: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
+    width: PositiveRevision,
+    height: PositiveRevision,
     // Orientation-applied source dimensions are display information, outside the stored-byte identity.
-    originalDimensions: Type.Optional(
-      Type.Object({ width: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }), height: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }) }, exact),
-    ),
+    originalDimensions: Type.Optional(Type.Object({ width: PositiveRevision, height: PositiveRevision }, exact)),
   },
   exact,
 )

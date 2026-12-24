@@ -1,5 +1,5 @@
 import { type GoalMutation, type GoalView, type TaskState, GoalStateSchema, goalToolSchemas } from '@workspace/shared/tasks'
-import { type JsonValue, parseDto } from '@workspace/shared/common'
+import { exact, type JsonValue, parseDto } from '@workspace/shared/common'
 import { createHash } from 'node:crypto'
 import { Type, type Static } from 'typebox'
 import type { PiResources } from '../../execution/agent/pi-resources.ts'
@@ -10,7 +10,6 @@ import { ToolExecutionError, type ToolRegistry } from '../../execution/tools/too
 type Resources = Pick<PiResources, 'conversations' | 'taskControl'>
 type GoalUpdateInput = Static<typeof goalToolSchemas.update_goal>
 
-const exact = { additionalProperties: false }
 const output = {
   schema: Type.Union([
     Type.Object({ goal: Type.Null() }, exact),

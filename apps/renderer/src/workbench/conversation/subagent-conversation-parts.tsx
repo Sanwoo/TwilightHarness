@@ -9,7 +9,7 @@ import { type ChildContinuation } from '../execution/child-continuation.ts'
 import { Button } from '@workspace/ui/components/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@workspace/ui/components/collapsible'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/components/select'
 import { Textarea } from '@workspace/ui/components/textarea'
 import { ToolOutcomes } from '../execution/execution-activity.tsx'
 import { ModelRetryStatus } from '../execution/model-retry-status.tsx'
@@ -23,25 +23,15 @@ export type SubagentResource = Extract<Resource, { kind: 'subagent' }>
 
 /** Select one recorded subagent attempt without leaving the parent conversation. */
 export const SubagentAttemptSelect = ({ scope, resource, attempts }: { scope: ResourceScope; resource: SubagentResource; attempts: number[] }): ReactElement => (
-  <Select
+  <SelectControl
+    ariaLabel="选择子代理尝试"
+    triggerClassName="w-32"
     value={String(resource.attempt)}
     onValueChange={(value): void => {
       requestAnimationFrame((): void => openResource(scope, { ...resource, attempt: Number(value) }))
     }}
-  >
-    <SelectTrigger aria-label="选择子代理尝试" className="w-32">
-      <SelectValue />
-    </SelectTrigger>
-    <SelectContent>
-      <SelectGroup>
-        {attempts.map((attempt): ReactElement => (
-          <SelectItem key={attempt} value={String(attempt)}>
-            尝试 {attempt}
-          </SelectItem>
-        ))}
-      </SelectGroup>
-    </SelectContent>
-  </Select>
+    options={attempts.map((attempt) => ({ value: String(attempt), label: `尝试 ${attempt}` }))}
+  />
 )
 
 /** Render refresh, role identity, stop control and attempt selection. */
@@ -219,17 +209,16 @@ export const SubagentDock = (props: {
           placeholder="调度器允许续接时，可在此补充要求"
         />
       </Field>
-      <Select value={props.delivery} onValueChange={(value): void => props.onDelivery(value === 'steer' ? 'steer' : 'queue')} disabled={!props.editable}>
-        <SelectTrigger aria-label="子代理输入方式">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectGroup>
-            <SelectItem value="queue">排队</SelectItem>
-            <SelectItem value="steer">在下一步引导</SelectItem>
-          </SelectGroup>
-        </SelectContent>
-      </Select>
+      <SelectControl
+        ariaLabel="子代理输入方式"
+        value={props.delivery}
+        disabled={!props.editable}
+        options={[
+          { value: 'queue', label: '排队' },
+          { value: 'steer', label: '在下一步引导' },
+        ]}
+        onValueChange={(value): void => props.onDelivery(value === 'steer' ? 'steer' : 'queue')}
+      />
       <Button disabled={!props.canSend} onClick={props.onSend}>
         {props.pending ? '重试同一续接命令' : '发送给子代理'}
       </Button>

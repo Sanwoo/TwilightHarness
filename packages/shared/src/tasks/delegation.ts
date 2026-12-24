@@ -1,12 +1,11 @@
 import { Type, type Static } from 'typebox'
 import { ModelSelectionSchema, RecordedModelRouteSchema } from '../capabilities/models.js'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, Revision } from '../common/identity.js'
 import { JsonValueSchema } from '../common/json.js'
 import { PermissionsSchema } from '../shell/local.js'
 import { PermissionPresetSchema } from './execution-settings.js'
 import type { TaskState } from './task-state.js'
 
-const exact = { additionalProperties: false }
 /** An actor address is meaningful only inside its authorized parent task/version. */
 export const ChildAddressSchema = Type.Object({ id: LocalId, attempt: Revision }, exact)
 export type ChildAddress = Static<typeof ChildAddressSchema>

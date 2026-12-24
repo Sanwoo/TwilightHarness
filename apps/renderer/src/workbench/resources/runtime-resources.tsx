@@ -1,9 +1,10 @@
 import type { RuntimeResources } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
-import { ChevronDown } from 'lucide-react'
 import { useEffect, useState, type ReactElement } from 'react'
 import { useMergeState } from '../../hooks/use-merge-state.ts'
 import { desktopClient, getDesktopBridge } from '../../app/clients/resources.ts'
+import { SettingsDetails } from '../../settings/settings-details.tsx'
+import { SettingsStatusLine, SettingsTextButton, SettingsQuietButton } from '../../settings/settings-feedback.tsx'
 
 const labels: Record<RuntimeResources['phase'], string> = {
   unprepared: '待准备',
@@ -48,9 +49,9 @@ const useRuntimeResourceStatus = (attempt: number, setLoaded: (attempt: number) 
 const RuntimeHeader = ({ loading, onReload }: { loading: boolean; onReload: () => void }): ReactElement => (
   <div className="settings-section-head">
     <h3 className="settings-section-title">内置运行环境</h3>
-    <Button type="button" variant="ghost" size="sm" className="settings-text-action" disabled={!getDesktopBridge() || loading} onClick={onReload}>
+    <SettingsTextButton disabled={!getDesktopBridge() || loading} onClick={onReload}>
       {loading ? '正在读取…' : '重新读取'}
-    </Button>
+    </SettingsTextButton>
   </div>
 )
 
@@ -72,26 +73,16 @@ const RuntimeStatusDetails = ({ status }: { status: RuntimeResources | null }): 
           </span>
         </div>
       </div>
-      <details className="settings-details">
-        <summary>
-          <span>Python 文档依赖（{Object.keys(status.pythonPackages).length}）</span>
-          <ChevronDown aria-hidden="true" className="settings-details-chevron" />
-        </summary>
-        <div className="settings-details-body">
-          <ul className="settings-status-line flex flex-col gap-1" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
-            {Object.entries(status.pythonPackages).map(([name, version]): ReactElement => (
-              <li key={name}>
-                {name} {version}
-              </li>
-            ))}
-          </ul>
-        </div>
-      </details>
-      {status.progress ? (
-        <p role="status" className="settings-status-line">
-          {status.progress}
-        </p>
-      ) : null}
+      <SettingsDetails summary={`Python 文档依赖（${Object.keys(status.pythonPackages).length}）`}>
+        <ul className="settings-status-line flex flex-col gap-1" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+          {Object.entries(status.pythonPackages).map(([name, version]): ReactElement => (
+            <li key={name}>
+              {name} {version}
+            </li>
+          ))}
+        </ul>
+      </SettingsDetails>
+      {status.progress ? <SettingsStatusLine>{status.progress}</SettingsStatusLine> : null}
       {status.diagnostic ? (
         <p role={status.phase === 'failed' ? 'alert' : 'status'} className={status.phase === 'failed' ? 'settings-status-line is-error' : 'settings-status-line'}>
           {status.diagnostic.message}
@@ -107,9 +98,9 @@ const RuntimeActions = ({ status, cancelling, onPrepare, onCancel }: { status: R
       {status?.phase === 'ready' ? '修复运行环境' : '准备 / 修复运行环境'}
     </Button>
     {status?.phase === 'preparing' ? (
-      <Button type="button" variant="ghost" className="settings-quiet-action" disabled={cancelling} onClick={onCancel}>
+      <SettingsQuietButton disabled={cancelling} onClick={onCancel}>
         {cancelling ? '正在取消…' : '取消准备'}
-      </Button>
+      </SettingsQuietButton>
     ) : null}
   </div>
 )
@@ -153,11 +144,7 @@ export const RuntimeResourcesPanel = (): ReactElement => {
       )}
       <RuntimeStatusDetails status={status} />
       <RuntimeActions status={status} cancelling={cancelling} onPrepare={(): void => void prepare()} onCancel={(): void => void cancel()} />
-      {error ? (
-        <p role="alert" className="settings-status-line is-error">
-          {error}
-        </p>
-      ) : null}
+      {error ? <SettingsStatusLine error>{error}</SettingsStatusLine> : null}
     </section>
   )
 }

@@ -1,9 +1,9 @@
 import { Type, type Static } from 'typebox'
+import { exact } from '../common/identity.js'
 
 const id = Type.String({ minLength: 1, maxLength: 160 })
 const tokens = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })
 
-const exact = { additionalProperties: false }
 export const CompactionPolicySchema = Type.Object(
   {
     thresholdRatio: Type.Optional(Type.Number({ exclusiveMinimum: 0, maximum: 1 })),
