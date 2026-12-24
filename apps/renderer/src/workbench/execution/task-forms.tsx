@@ -3,6 +3,7 @@ import { type TaskCommand, type UserQuestionState, type UserQuestionAnswer } fro
 import { PlanReview } from './plan-review.tsx'
 import { createSessionDraft } from '../../app/session-draft.ts'
 import { useLocalView } from '../../app/local-state.ts'
+import { Disclosure } from '@workspace/ui/composites/disclosure'
 import { QuestionForm } from './task-question-form.tsx'
 
 const questionDrafts = createSessionDraft<{ answers: UserQuestionAnswer['answers'] }>()
@@ -27,12 +28,16 @@ const QuestionAnswer = ({ question, disabled, send }: { question: UserQuestionSt
   return active ? (
     form
   ) : (
-    <details className="completed-question">
-      <summary>
-        {question.status === 'skipped' ? '已跳过问答' : question.status === 'cancelled' ? '问答已取消' : question.status === 'unavailable' ? '问答已结束' : '已提交回答'} · {question.questions.length}{' '}
-        个问题
-      </summary>
+    <Disclosure
+      className="completed-question"
+      summary={
+        <>
+          {question.status === 'skipped' ? '已跳过问答' : question.status === 'cancelled' ? '问答已取消' : question.status === 'unavailable' ? '问答已结束' : '已提交回答'} ·{' '}
+          {question.questions.length} 个问题
+        </>
+      }
+    >
       {form}
-    </details>
+    </Disclosure>
   )
 }

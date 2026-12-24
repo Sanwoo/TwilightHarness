@@ -77,9 +77,13 @@ test('model settings opens a provider from the list and presets prefill a new se
     })
     await settleBrowserTest()
     await expect.element(page.getByRole('heading', { name: 'Anthropic', exact: true })).toBeVisible()
-    expect(document.activeElement).toBe(fixture.container.querySelector('.model-detail-head h2'))
+    expect(document.activeElement).toBe(fixture.container.querySelector('.settings-view-head h2'))
     expect(fixture.container.querySelector<HTMLInputElement>('#provider-id')!.readOnly).toBe(true)
-    expect(fixture.container.querySelector<HTMLDetailsElement>('details.model-entry-details')!.open).toBe(false)
+    expect(fixture.container.querySelector<HTMLElement>('.model-entry-details')!.getAttribute('data-state')).toBe('closed')
+    expect([...fixture.container.querySelectorAll('button')].some((button) => button.textContent?.trim() === '获取模型列表')).toBe(false)
+    await expect.element(page.getByRole('button', { name: '刷新 Anthropic 模型目录', exact: true })).toBeVisible()
+    expect(fixture.container.querySelector('#provider-memory')?.getAttribute('aria-describedby')).toBe('provider-memory-description')
+    expect(fixture.container.querySelector('button[aria-label="移除模型 Claude"]')?.classList.contains('is-danger')).toBe(true)
 
     await act(async () => {
       await page.getByRole('button', { name: '模型服务', exact: true }).click()
@@ -98,10 +102,11 @@ test('model settings opens a provider from the list and presets prefill a new se
     })
     await settleBrowserTest()
     await expect.element(page.getByRole('heading', { name: 'OpenAI', exact: true })).toBeVisible()
-    expect(fixture.container.querySelector('.model-detail-section [for="provider-url"]')).toBeNull()
+    expect(fixture.container.querySelector('.settings-section [for="provider-url"]')).toBeNull()
     expect(fixture.container.querySelector<HTMLInputElement>('#provider-id')!.value).toBe('openai')
     expect(fixture.container.querySelector<HTMLInputElement>('#provider-name')!.value).toBe('OpenAI')
     expect(fixture.container.querySelector<HTMLInputElement>('#provider-url')!.value).toBe('https://api.openai.com/v1')
+    await expect.element(page.getByRole('button', { name: '获取模型列表', exact: true })).toBeEnabled()
     await act(async () => {
       await page.getByText('高级选项', { exact: true }).click()
     })
@@ -122,7 +127,7 @@ test('model settings opens a provider from the list and presets prefill a new se
     await settleBrowserTest()
     await expect.element(page.getByRole('heading', { name: 'Anthropic', exact: true })).toBeVisible()
     expect(fixture.container.querySelector<HTMLInputElement>('#provider-key')!.value).toBe('')
-    expect(fixture.container.querySelector('details.model-entry-details')).toBeNull()
+    expect(fixture.container.querySelector('.model-entry-details')).toBeNull()
   } finally {
     await fixture.dispose()
   }
@@ -163,7 +168,7 @@ test('choosing another service starts from a clean connection draft', async (): 
     await settleBrowserTest()
     await expect.element(page.getByRole('heading', { name: 'Anthropic', exact: true })).toBeVisible()
     expect(fixture.container.querySelector<HTMLInputElement>('#provider-key')!.value).toBe('')
-    expect(fixture.container.querySelector('details.model-entry-details')).toBeNull()
+    expect(fixture.container.querySelector('.model-entry-details')).toBeNull()
   } finally {
     await fixture.dispose()
   }
@@ -225,15 +230,16 @@ test('model entries collapse by default and expand to edit parameters', async ()
       await page.getByRole('button', { name: /^Anthropic /u }).click()
     })
     await settleBrowserTest()
-    const details = fixture.container.querySelector<HTMLDetailsElement>('details.model-entry-details')!
-    expect(details.open).toBe(false)
+    const entry = fixture.container.querySelector<HTMLElement>('.model-entry-details')!
+    expect(entry.getAttribute('data-state')).toBe('closed')
     expect(fixture.container.textContent).toContain('图片')
     expect(fixture.container.textContent).toContain('推理')
     await act(async () => {
       await page.getByText('Claude', { exact: true }).click()
     })
     await settleBrowserTest()
-    expect(details.open).toBe(true)
+    expect(entry.getAttribute('data-state')).toBe('open')
+    expect(entry.querySelector('[data-slot="collapsible-trigger"]')?.getAttribute('aria-expanded')).toBe('true')
     await expect.element(page.getByRole('textbox', { name: '模型 ID', exact: true })).toBeVisible()
     expect(fixture.container.querySelector<HTMLInputElement>('#model-id-0')!.value).toBe('claude')
   } finally {
@@ -257,24 +263,24 @@ test('collapsed model entries still participate in native validation and reopen 
       await page.getByRole('button', { name: /^Anthropic /u }).click()
     })
     await settleBrowserTest()
-    const details = fixture.container.querySelector<HTMLDetailsElement>('details.model-entry-details')!
-    const summary = details.querySelector('summary')!
+    const entry = fixture.container.querySelector<HTMLElement>('.model-entry-details')!
+    const trigger = entry.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')!
     await act(async () => {
-      await summary.click()
+      trigger.click()
     })
     const modelId = fixture.container.querySelector<HTMLInputElement>('#model-id-0')!
     await act(async () => {
       await page.getByRole('textbox', { name: '模型 ID', exact: true }).fill('')
     })
     await act(async () => {
-      await summary.click()
+      trigger.click()
     })
-    expect(details.open).toBe(false)
+    expect(entry.getAttribute('data-state')).toBe('closed')
     await act(async () => {
       await page.getByRole('button', { name: '保存更改', exact: true }).click()
     })
     await settleBrowserTest()
-    expect(details.open).toBe(true)
+    expect(entry.getAttribute('data-state')).toBe('open')
     expect(modelId.getAttribute('aria-invalid')).toBe('true')
     expect(fixture.container.querySelector('[role="alert"]')?.textContent).toContain('模型 ID')
   } finally {
@@ -298,27 +304,35 @@ test('invalid nested compaction fields reopen every collapsed ancestor', async (
       await page.getByRole('button', { name: /^Anthropic /u }).click()
     })
     await settleBrowserTest()
-    const entry = fixture.container.querySelector<HTMLDetailsElement>('details.model-entry-details')!
-    const advanced = entry.querySelector<HTMLDetailsElement>('details.model-advanced')!
+    const entry = fixture.container.querySelector<HTMLElement>('.model-entry-details')!
+    const advanced = entry.querySelector<HTMLElement>('.model-advanced')!
+    const entryTrigger = entry.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')!
+    const advancedTrigger = advanced.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')!
+    const compaction = [...advanced.querySelectorAll<HTMLElement>('.settings-details')].find((node) => node.querySelector('[data-slot="collapsible-trigger"]')?.textContent?.startsWith('上下文压缩'))!
+    const compactionTrigger = compaction.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')!
     await act(async () => {
       await page.getByText('Claude', { exact: true }).click()
-      advanced.querySelector<HTMLElement>('summary')!.click()
-      await page.getByText('上下文压缩 · 模型策略覆盖', { exact: true }).click()
+      advancedTrigger.click()
+      compactionTrigger.click()
     })
     await act(async () => {
       await page.getByRole('spinbutton', { name: '触发比例', exact: true }).fill('1.5')
     })
-    const compaction = advanced.querySelector<HTMLDetailsElement>('details')!
-    compaction.open = false
-    advanced.open = false
-    entry.open = false
+    await act(async () => {
+      compactionTrigger.click()
+      advancedTrigger.click()
+      entryTrigger.click()
+    })
+    expect(entry.getAttribute('data-state')).toBe('closed')
+    expect(advanced.getAttribute('data-state')).toBe('closed')
+    expect(compaction.getAttribute('data-state')).toBe('closed')
     await act(async () => {
       await page.getByRole('button', { name: '保存更改', exact: true }).click()
     })
     await settleBrowserTest()
-    expect(entry.open).toBe(true)
-    expect(advanced.open).toBe(true)
-    expect(compaction.open).toBe(true)
+    expect(entry.getAttribute('data-state')).toBe('open')
+    expect(advanced.getAttribute('data-state')).toBe('open')
+    expect(compaction.getAttribute('data-state')).toBe('open')
     const threshold = fixture.container.querySelector<HTMLInputElement>('#model-compaction-0-thresholdRatio')!
     expect(threshold.getAttribute('aria-invalid')).toBe('true')
     expect(document.activeElement).toBe(threshold)
@@ -387,6 +401,7 @@ test('model picker groups models by provider and filters them with search', asyn
     })
     await expect.element(page.getByRole('option', { name: /Claude/u })).toBeVisible()
     await expect.element(page.getByRole('option', { name: /o3/u })).toBeVisible()
+    expect(fixture.container.ownerDocument.querySelector('[role="option"][aria-current="true"]')?.textContent).toContain('GPT')
     await act(async () => {
       await page.getByRole('combobox', { name: '搜索模型', exact: true }).fill('claude')
     })
@@ -558,8 +573,7 @@ test('saved persistence round-trips without legacy catalog interval controls', a
       await page.getByRole('button', { name: /^Memory Provider /u }).click()
     })
     await settleBrowserTest()
-    expect(fixture.container.querySelector('[role="checkbox"]#provider-memory')!.getAttribute('aria-checked')).toBe('true')
-    expect(fixture.container.querySelector('#provider-refresh')).toBeNull()
+    expect(fixture.container.querySelector('[role="switch"]#provider-memory')!.getAttribute('aria-checked')).toBe('true')
     expect(fixture.container.querySelector('#provider-listing')).toBeNull()
     expect(fixture.container.querySelector('#provider-id')).not.toBeVisible()
 
@@ -571,7 +585,7 @@ test('saved persistence round-trips without legacy catalog interval controls', a
       await page.getByRole('button', { name: /^Protected Provider /u }).click()
     })
     await settleBrowserTest()
-    expect(fixture.container.querySelector('[role="checkbox"]#provider-memory')!.getAttribute('aria-checked')).toBe('false')
+    expect(fixture.container.querySelector('[role="switch"]#provider-memory')!.getAttribute('aria-checked')).toBe('false')
   } finally {
     await fixture.dispose()
   }
@@ -647,16 +661,18 @@ test('model picker supports listbox keyboard navigation and selection', async ()
     })
     const search = page.getByRole('combobox', { name: '搜索模型', exact: true })
     await expect.element(search).toBeVisible()
-    const searchInput = fixture.container.ownerDocument.querySelector<HTMLInputElement>('[role="combobox"][aria-label="搜索模型"]')!
-    expect(searchInput.getAttribute('aria-activedescendant')).toMatch(/-option-0$/u)
+    const searchInput = fixture.container.ownerDocument.querySelector<HTMLInputElement>('[role="combobox"]')!
     await act(async () => {
       await userEvent.keyboard('{ArrowDown>}{/ArrowDown}')
     })
-    expect(searchInput.getAttribute('aria-activedescendant')).toMatch(/-option-1$/u)
+    const first = searchInput.getAttribute('aria-activedescendant')
+    expect(first).toBeTruthy()
     await act(async () => {
       await userEvent.keyboard('{End>}{/End}')
     })
-    expect(searchInput.getAttribute('aria-activedescendant')).toMatch(/-option-2$/u)
+    const last = searchInput.getAttribute('aria-activedescendant')
+    expect(last).toBeTruthy()
+    expect(last).not.toBe(first)
     await act(async () => {
       await userEvent.keyboard('{Home>}{/Home}')
       await userEvent.keyboard('{ArrowDown>}{/ArrowDown}')
@@ -665,6 +681,52 @@ test('model picker supports listbox keyboard navigation and selection', async ()
     await settleBrowserTest()
     expect(selections).toHaveLength(1)
     expect(selections[0]).toEqual({ provider: 'openai', model: 'o3' })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('model picker shows empty state, closes on Escape and refreshes catalogs on reopen', async (): Promise<void> => {
+  let catalogReads = 0
+  const fixture = mountBrowserTest({
+    getModelCatalog: async (input) => {
+      catalogReads++
+      const provider = local.models.providers.find((row) => row.id === input.providerId)
+      return { scopeId: input.scopeId, generation: input.generation, providerId: input.providerId, revision: 1, provider: provider ?? null }
+    },
+    setDefaultModel: async () => local.models,
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      fixture.root.render(
+        <MemoryRouter>
+          <ModelPicker />
+        </MemoryRouter>,
+      )
+    })
+    await act(async () => {
+      await page.getByRole('button', { name: '模型：Anthropic Claude', exact: true }).click()
+    })
+    const search = page.getByRole('combobox', { name: '搜索模型', exact: true })
+    await expect.element(search).toBeVisible()
+    await act(async () => {
+      await search.fill('no-such-model')
+    })
+    await expect.element(page.getByText('没有匹配的模型', { exact: true })).toBeVisible()
+    await act(async () => {
+      fixture.container.ownerDocument.querySelector<HTMLInputElement>('[cmdk-input]')!.focus()
+      await userEvent.keyboard('{Escape}')
+    })
+    await settleBrowserTest()
+    await expect.poll(() => fixture.container.ownerDocument.querySelector('[cmdk-input]'), { timeout: 1500 }).toBeNull()
+    const readsBefore = catalogReads
+    await act(async () => {
+      await page.getByRole('button', { name: '模型：Anthropic Claude', exact: true }).click()
+    })
+    await settleBrowserTest()
+    expect(catalogReads).toBeGreaterThan(readsBefore)
+    await expect.element(page.getByRole('option', { name: /Claude/u })).toBeVisible()
   } finally {
     await fixture.dispose()
   }

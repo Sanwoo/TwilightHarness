@@ -1,9 +1,9 @@
 import type { McpServer, McpSettings } from '@workspace/shared/capabilities'
-import { ChevronRight } from 'lucide-react'
 import type { ReactElement } from 'react'
 import { mcpServerStatus } from './mcp-connection-status.ts'
 import { SettingsDetails } from './settings-details.tsx'
 import { SettingsTextButton } from './settings-feedback.tsx'
+import { SettingsListRow } from './settings-list-row.tsx'
 
 type McpConnection = McpSettings['connections'][number]
 
@@ -16,13 +16,16 @@ export const McpServerList = ({ servers, connections, onOpen }: { servers: McpSe
         const state = connections.find((connection) => connection.serverName === server.serverName)
         const metaClass = state?.phase === 'failed' ? 'settings-row-meta is-error' : state?.phase === 'reconnecting' ? 'settings-row-meta is-warning' : 'settings-row-meta'
         return (
-          <button key={server.serverName} type="button" className="settings-list-row" onClick={() => onOpen(server)}>
-            <span className="settings-row-copy">
-              <span className="settings-row-name">{server.serverName}</span>
-              <span className={metaClass}>{mcpServerStatus(server, state)}</span>
-            </span>
-            <ChevronRight aria-hidden="true" className="settings-row-chevron" />
-          </button>
+          <SettingsListRow
+            key={server.serverName}
+            onSelect={() => onOpen(server)}
+            content={
+              <>
+                <span className="settings-row-name">{server.serverName}</span>
+                <span className={metaClass}>{mcpServerStatus(server, state)}</span>
+              </>
+            }
+          />
         )
       })}
     </div>
@@ -41,18 +44,12 @@ export const McpConnectionSection = ({
   busy: boolean
   onReconnect: (server: McpServer) => void
 }): ReactElement => (
-  <section aria-label="状态与工具" className="settings-section">
+  <section aria-label="连接诊断" className="settings-section mcp-diagnostics">
     <div className="settings-section-head">
-      <h3 className="settings-section-title">状态与工具</h3>
+      <h3 className="settings-section-title">连接诊断</h3>
       <SettingsTextButton disabled={busy || !server.enabled} onClick={() => onReconnect(server)}>
         重连
       </SettingsTextButton>
-    </div>
-    <div className="settings-kv-list">
-      <div className="settings-kv-row">
-        <span className="settings-kv-key">连接状态</span>
-        <span className="settings-kv-value">{mcpServerStatus(server, state)}</span>
-      </div>
     </div>
     {state?.diagnostic ? (
       <p role="status" className="settings-status-line is-error">

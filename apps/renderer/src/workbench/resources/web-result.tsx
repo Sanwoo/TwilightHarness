@@ -1,5 +1,6 @@
 import type { WebResultView, WebSearchResult } from '@workspace/shared/capabilities'
 import { Badge } from '@workspace/ui/components/badge'
+import { Disclosure } from '@workspace/ui/composites/disclosure'
 import type { ReactElement } from 'react'
 import { MarkdownLink } from '../markdown/markdown-navigation.tsx'
 
@@ -58,12 +59,11 @@ export const WebResultCard = ({ value }: { value: WebResultView }): ReactElement
 }
 
 const SearchUsage = ({ provider, usage }: { provider: string; usage: WebSearchResult['usage'] }): ReactElement => (
-  <details className="text-muted-foreground text-xs">
-    <summary>搜索请求用量 · {provider}</summary>
+  <Disclosure className="text-muted-foreground text-xs" summary={`搜索请求用量 · ${provider}`}>
     {usage.map((request, index) => (
       <p key={index} className="mt-1 break-words">
         {request.model} · 输入 {request.inputTokens ?? '未知'} / 输出 {request.outputTokens ?? '未知'} Token · 搜索 {request.searches ?? '未知'} 次
       </p>
     ))}
-  </details>
+  </Disclosure>
 )

@@ -75,10 +75,15 @@ test('plugin catalog and activation failures are visible, retryable, and leave u
     })
     await settleBrowserTest()
     expect(fixture.container.querySelector('[aria-label="插件 retry"] [role="alert"]')?.textContent).toContain('客户端加载失败')
+    expect(fixture.container.querySelector('[aria-label="插件 retry"] h3')?.textContent).toBe('插件管理')
+    expect(fixture.container.querySelector('[aria-label="插件 retry"] section[aria-label="插件设置"]')).toBeNull()
     failActivation = false
     await clickButton('重试插件 retry')
     expect(fixture.container.textContent).not.toContain('客户端加载失败')
     expect(settingReads).toEqual(['stable'])
+    await act(async () => {
+      await page.getByText('插件资源（1）', { exact: true }).click()
+    })
     await clickButton('查看资源 resource')
     expect(fixture.container.textContent).toContain('资源读取失败')
     await clickButton('查看资源 resource')

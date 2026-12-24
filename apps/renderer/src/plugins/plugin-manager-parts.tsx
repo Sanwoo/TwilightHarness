@@ -5,11 +5,11 @@ import { Button } from '@workspace/ui/components/button'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
 import type { PluginAction, PluginInspection, PluginManagerView, PluginReceipt, PluginRecord } from '@workspace/shared/capabilities'
-import { ChevronRight } from 'lucide-react'
 import { pluginRestartRequired, pluginStatusLabel } from './plugin-manager-state.ts'
 import { PluginActivationError } from './plugin-runtime.tsx'
 import { SettingsDetails } from '../settings/settings-details.tsx'
 import { SettingsStatusLine, SettingsTextButton, SettingsQuietButton } from '../settings/settings-feedback.tsx'
+import { SettingsListRow } from '../settings/settings-list-row.tsx'
 
 const application = { unchanged: '尚未应用', applied: '已生效', 'restart-required': '需重启应用', failed: '失败', unknown: '结果未知，请核对磁盘' } as const
 
@@ -105,15 +105,18 @@ export const PluginCatalogList = ({ view, onOpen }: { view: PluginManagerView | 
         const active = view.active.find((row) => row.id === record.manifest.id)
         const restartRequired = pluginRestartRequired(view, record, active)
         return (
-          <button key={record.manifest.id} type="button" className="settings-list-row" onClick={() => onOpen(record)}>
-            <span className="settings-row-copy">
-              <span className="settings-row-name">
-                {record.manifest.id} <span className="settings-row-meta">{record.manifest.version}</span>
-              </span>
-              <span className={restartRequired ? 'settings-row-meta is-warning' : 'settings-row-meta'}>{pluginStatusLabel(record, active, restartRequired)}</span>
-            </span>
-            <ChevronRight aria-hidden="true" className="settings-row-chevron" />
-          </button>
+          <SettingsListRow
+            key={record.manifest.id}
+            onSelect={() => onOpen(record)}
+            content={
+              <>
+                <span className="settings-row-name">
+                  {record.manifest.id} <span className="settings-row-meta">{record.manifest.version}</span>
+                </span>
+                <span className={restartRequired ? 'settings-row-meta is-warning' : 'settings-row-meta'}>{pluginStatusLabel(record, active, restartRequired)}</span>
+              </>
+            }
+          />
         )
       })}
     </div>
@@ -187,7 +190,7 @@ export const PluginOperationLogs = ({
   disabled: boolean
   onRetry: (receipt: PluginReceipt) => void
 }): ReactElement => (
-  <SettingsDetails summary="操作记录与日志" onToggle={(event) => setLogsOpen(event.currentTarget.open)}>
+  <SettingsDetails summary="操作记录与日志" onOpenChange={setLogsOpen}>
     {logsOpen && source ? <p className="settings-status-line">来源：{source}</p> : null}
     {logsOpen &&
       operations

@@ -107,7 +107,6 @@ interface SessionListingOptions {
   view: ReturnType<typeof useSessionSidebarSelection>['view']
   directory: ReturnType<typeof useSessionSidebarSelection>['directory']
   pendingDeletes: ReturnType<typeof useSessionSidebarSelection>['pendingDeletes']
-  needle: string
   range: 'active' | 'archived' | 'all'
   projectId: string | undefined
   scopeId: string | undefined
@@ -115,37 +114,27 @@ interface SessionListingOptions {
   revealId: string | undefined
   watermarks: Record<string, number>
   setWatermarks: (value: Record<string, number> | ((current: Record<string, number>) => Record<string, number>)) => void
-  results: ReturnType<typeof useSessionSearch>['results']
 }
 
-const useSessionSidebarListing = ({ local, view, directory, pendingDeletes, needle, range, projectId, scopeId, generation, revealId, watermarks, setWatermarks, results }: SessionListingOptions) => {
-  const resultsById = new Map(results.map((result) => [result.id, result]))
-  const projectsById = new Map(local?.projects.map((project) => [project.id, project]))
+const useSessionSidebarListing = ({ local, view, directory, pendingDeletes, range, projectId, scopeId, generation, revealId, watermarks, setWatermarks }: SessionListingOptions) => {
   const hidden = new Set(pendingDeletes.map((entry) => entry.id))
-  const entries = (directory?.entries ?? []).filter(
-    (entry) =>
-      !hidden.has(entry.id) &&
-      (range === 'all' || entry.archived === (range === 'archived')) &&
-      (!needle || `${entry.title} ${projectsById.get(entry.projectId)?.name ?? ''}`.toLocaleLowerCase().includes(needle) || resultsById.has(entry.id)),
-  )
+  const entries = (directory?.entries ?? []).filter((entry) => !hidden.has(entry.id) && (range === 'all' || entry.archived === (range === 'archived')))
   const entriesByProject = entries.reduce((groups, entry) => {
     const rows = groups.get(entry.projectId)
     if (rows) rows.push(entry)
     else groups.set(entry.projectId, [entry])
     return groups
   }, new Map<string, SessionEntry[]>())
-  const projects = local?.projects.filter((project): boolean => !needle || entriesByProject.has(project.id)) ?? []
-  const raisedWatermarks = needle
-    ? watermarks
-    : projects.reduce((marks, project) => {
-        if (project.id !== projectId) return marks
-        const key = `${scopeId}/${generation}/${project.id}`
-        const required = sessionWatermark(entriesByProject.get(project.id) ?? [], marks[key] ?? 5, view.selectedTaskId ?? undefined, revealId)
-        return required > (marks[key] ?? 5) ? { ...marks, [key]: required } : marks
-      }, watermarks)
+  const projects = local?.projects ?? []
+  const raisedWatermarks = projects.reduce((marks, project) => {
+    if (project.id !== projectId) return marks
+    const key = `${scopeId}/${generation}/${project.id}`
+    const required = sessionWatermark(entriesByProject.get(project.id) ?? [], marks[key] ?? 5, view.selectedTaskId ?? undefined, revealId)
+    return required > (marks[key] ?? 5) ? { ...marks, [key]: required } : marks
+  }, watermarks)
   // Automatic raises persist until collapse, as in DSH's session tree.
   if (raisedWatermarks !== watermarks) setWatermarks(raisedWatermarks)
-  return { resultsById, entriesByProject, projects, raisedWatermarks }
+  return { entriesByProject, projects, raisedWatermarks }
 }
 
 const useSessionManagement = ({ scopeId, generation, directory }: Pick<SessionListingOptions, 'scopeId' | 'generation' | 'directory'>) => {
@@ -171,9 +160,8 @@ const useSessionSidebarNavigation = ({
   setExpanded,
   setQuery,
   setSearchOpen,
-  needle,
   setManagementError,
-}: Pick<ReturnType<typeof useSessionSidebarUiState>, 'setRevealId' | 'setExpanded' | 'setQuery' | 'setSearchOpen' | 'needle' | 'setManagementError'>) => {
+}: Pick<ReturnType<typeof useSessionSidebarUiState>, 'setRevealId' | 'setExpanded' | 'setQuery' | 'setSearchOpen' | 'setManagementError'>) => {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const { setOpenMobile } = useSidebar()
@@ -198,12 +186,6 @@ const useSessionSidebarNavigation = ({
     setSearchOpen(false)
     openWorkspaceSession(entry)
     showWorkspace()
-    if (needle)
-      requestAnimationFrame((): void => {
-        const row = document.querySelector(`[data-session-id="${CSS.escape(entry.id)}"]`)
-        row?.scrollIntoView({ block: 'nearest' })
-        row?.querySelector<HTMLButtonElement>('.session-nav-button')?.focus()
-      })
   }
   return { pathname, setOpenMobile, showWorkspace, openEntry, openProject }
 }
@@ -227,7 +209,6 @@ export const useSessionSidebarController = () => {
     view: selection.view,
     directory: selection.directory,
     pendingDeletes: selection.pendingDeletes,
-    needle: ui.needle,
     range: ui.range,
     projectId: selection.projectId,
     scopeId: selection.scopeId,
@@ -235,7 +216,6 @@ export const useSessionSidebarController = () => {
     revealId: ui.revealId,
     watermarks: ui.watermarks,
     setWatermarks: ui.setWatermarks,
-    results: search.results,
   })
   const management = useSessionManagement({ scopeId: selection.scopeId, generation: selection.generation, directory: selection.directory })
   const navigation = useSessionSidebarNavigation({
@@ -243,9 +223,9 @@ export const useSessionSidebarController = () => {
     setExpanded: ui.setExpanded,
     setQuery: ui.setQuery,
     setSearchOpen: ui.setSearchOpen,
-    needle: ui.needle,
     setManagementError: ui.setManagementError,
   })
+  const resultsById = new Map(search.results.map((result) => [result.id, result]))
   const deleteEntry = (entry: SessionEntry): void => {
     const hidden = new Set(usePendingSessionDeletes.getState().pending.map((row) => row.id))
     if (hidden.has(entry.id)) return
@@ -260,7 +240,7 @@ export const useSessionSidebarController = () => {
       navigation.showWorkspace()
     }
   }
-  return { ...selection, ...ui, ...search, ...listing, ...management, ...navigation, deleteEntry }
+  return { ...selection, ...ui, ...search, ...listing, resultsById, ...management, ...navigation, deleteEntry }
 }
 
 /** Complete controller state consumed by the session sidebar sections. */

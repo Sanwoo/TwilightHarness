@@ -5,7 +5,8 @@
  */
 import type { ComponentProps, ReactElement, ReactNode } from 'react'
 import { Button } from '@workspace/ui/components/button'
-import { Checkbox } from '@workspace/ui/components/checkbox'
+import { Switch } from '@workspace/ui/components/switch'
+import { cn } from '@workspace/ui/lib/utils'
 
 /** Inline status or error paragraph with the shared settings status styling and ARIA role. */
 export const SettingsStatusLine = ({ error = false, children }: { error?: boolean; children: ReactNode }): ReactElement => (
@@ -16,15 +17,15 @@ export const SettingsStatusLine = ({ error = false, children }: { error?: boolea
 
 /** Ghost small text action with optional danger tone and composed extra classes. */
 export const SettingsTextButton = ({ danger = false, className, ...props }: Omit<ComponentProps<typeof Button>, 'type' | 'variant' | 'size'> & { danger?: boolean }): ReactElement => (
-  <Button type="button" variant="ghost" size="sm" className={`settings-text-action${danger ? 'is-danger' : ''}${className ? ` ${className}` : ''}`} {...props} />
+  <Button type="button" variant="ghost" size="sm" className={cn('settings-text-action', danger && 'is-danger', className)} {...props} />
 )
 
 /** Quiet ghost action used for secondary inline setting controls. */
 export const SettingsQuietButton = ({ className, ...props }: Omit<ComponentProps<typeof Button>, 'type' | 'variant'>): ReactElement => (
-  <Button type="button" variant="ghost" className={`settings-quiet-action${className ? ` ${className}` : ''}`} {...props} />
+  <Button type="button" variant="ghost" className={cn('settings-quiet-action', className)} {...props} />
 )
 
-/** Label, optional description and trailing switch with matching checkbox semantics. */
+/** Label, optional description and trailing switch control. */
 export const SettingsSwitchRow = ({
   id,
   label,
@@ -53,14 +54,6 @@ export const SettingsSwitchRow = ({
         </span>
       ) : null}
     </span>
-    <Checkbox
-      id={id}
-      aria-label={label}
-      aria-describedby={descriptionId}
-      className="settings-switch"
-      checked={checked}
-      disabled={disabled}
-      onCheckedChange={(value): void => onChange(value === true)}
-    />
+    <Switch id={id} aria-label={label} aria-describedby={descriptionId} checked={checked} disabled={disabled} onCheckedChange={onChange} />
   </div>
 )

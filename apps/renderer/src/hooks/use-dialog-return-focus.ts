@@ -5,7 +5,7 @@ export const useDialogReturnFocus = (): { onOpenAutoFocus: () => void; onCloseAu
   const trigger = useRef<HTMLElement | null>(null)
   return {
     onOpenAutoFocus: (): void => {
-      trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      trigger.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null
     },
     onCloseAutoFocus: (event): void => {
       const target = trigger.current?.isConnected && trigger.current.getClientRects().length ? trigger.current : document.getElementById('workspace-main')

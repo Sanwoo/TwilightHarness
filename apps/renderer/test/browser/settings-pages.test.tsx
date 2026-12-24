@@ -1,14 +1,18 @@
 import { act } from 'react'
+import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
-import { page } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import type { RuntimeResources, SandboxSupport, SpeechStatus } from '@workspace/shared/capabilities'
 import { defaultPreferences, type DesktopBridge, type LocalSnapshot, type RuntimeStatus } from '@workspace/shared/shell'
+import { SidebarProvider } from '@workspace/ui/components/sidebar'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { ExecutionRuntimeSettings } from '../../src/settings/execution-runtime-settings.tsx'
 import { ExecutionSettings } from '../../src/settings/execution-settings.tsx'
 import { LocalResourcesSettings } from '../../src/settings/local-resources.tsx'
 import { PluginProvider } from '../../src/plugins/plugin-runtime.tsx'
 import { RuntimeResourcesPanel } from '../../src/workbench/resources/runtime-resources.tsx'
+import { SpeechSettings } from '../../src/settings/speech-settings.tsx'
+import { SettingsPage } from '../../src/settings/settings-page.tsx'
 import { clickButton, mountBrowserTest, settleBrowserTest } from './fixture.tsx'
 import '../../src/styles/globals.css'
 
@@ -145,9 +149,14 @@ test('local resources project detail edits permissions, grants, files and speech
     expect(fixture.container.textContent).toContain('权限')
     expect(fixture.container.textContent).toContain('目录授权')
     expect(fixture.container.textContent).toContain('需求说明.md')
+    const projectCrumb = fixture.container.querySelector('[data-slot="breadcrumb"]')
+    expect(projectCrumb?.textContent).toMatch(/本机设置.*本地资源.*示例项目/u)
+    expect(projectCrumb?.querySelector('[data-slot="breadcrumb-page"]')?.getAttribute('aria-current')).toBe('page')
+    expect(projectCrumb?.querySelector('[data-slot="breadcrumb-link"]')?.textContent).toBe('本地资源')
+    expect(fixture.container.querySelector('#project-project-fileAccess')?.getAttribute('aria-describedby')).toBe('project-project-fileAccess-description')
 
     await act(async () => {
-      await page.getByRole('checkbox', { name: '模型发送', exact: true }).click()
+      await page.getByRole('switch', { name: '模型发送', exact: true }).click()
     })
     await settleBrowserTest()
     expect(permissionInputs[0]).toMatchObject({ projectId: 'project', permissions: { fileAccess: true, modelSend: true, browserAccess: false } })
@@ -160,9 +169,30 @@ test('local resources project detail edits permissions, grants, files and speech
     expect(chosen).toBe(1)
 
     await act(async () => {
-      fixture.container.querySelector<HTMLDetailsElement>('details.settings-disclosure')!.open = true
+      await page.getByText('项目文件（1）', { exact: true }).click()
     })
-    expect(fixture.container.textContent).toContain(`SHA-256 ${'a'.repeat(64)}`)
+    const fileDetails = [...fixture.container.querySelectorAll<HTMLElement>('.settings-details')].find((node) =>
+      node.querySelector('[data-slot="collapsible-trigger"]')?.textContent?.startsWith('项目文件（1）'),
+    )
+    expect(fileDetails?.getAttribute('data-state')).toBe('open')
+    const disclosure = fixture.container.querySelector<HTMLElement>('.settings-disclosure')!
+    await act(async () => {
+      disclosure.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')!.click()
+    })
+    expect(disclosure.getAttribute('data-state')).toBe('open')
+    expect(disclosure.querySelector('[data-slot="collapsible-trigger"]')?.getAttribute('aria-expanded')).toBe('true')
+    await expect.element(page.getByText(/SHA-256/)).toBeVisible()
+    const fileTrigger = disclosure.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')!
+    await act(async () => {
+      fileTrigger.click()
+    })
+    expect(disclosure.getAttribute('data-state')).toBe('closed')
+    expect(fileTrigger.getAttribute('aria-expanded')).toBe('false')
+    await act(async () => {
+      fileTrigger.focus()
+      await userEvent.keyboard('{Enter}')
+    })
+    expect(disclosure.getAttribute('data-state')).toBe('open')
 
     await clickButton('本地资源')
     await act(async () => {
@@ -171,6 +201,10 @@ test('local resources project detail edits permissions, grants, files and speech
     await settleBrowserTest()
     expect(fixture.container.textContent).toContain('识别配置')
     expect(fixture.container.textContent).toContain('模型文件')
+    const speechCrumb = fixture.container.querySelector('[data-slot="breadcrumb"]')
+    expect(speechCrumb?.textContent).toMatch(/本机设置.*本地资源.*本地语音输入/u)
+    expect(speechCrumb?.querySelector('[data-slot="breadcrumb-link"]')?.textContent).toBe('本地资源')
+    expect([...fixture.container.querySelectorAll('button')].some((button) => button.textContent === '保存语音设置')).toBe(false)
     await clickButton('下载并准备模型')
     expect(configured).toBe(1)
     expect(prepared).toBe(1)
@@ -224,29 +258,53 @@ test('execution settings save and execution runtime views report status and plug
       )
     })
     expect(fixture.container.textContent).toContain('本机执行')
+    expect(fixture.container.textContent).toContain('工作区可写 · 需要时询问 · 最多 8 个并行子代理')
+    expect(fixture.container.querySelector('[data-slot="breadcrumb"]')).toBeNull()
     await act(async () => {
       await page.getByRole('button', { name: /^执行设置/u }).click()
     })
     await settleBrowserTest()
+    const executionCrumb = fixture.container.querySelector('[data-slot="breadcrumb"]')
+    expect(executionCrumb?.textContent).toMatch(/本机设置.*执行与运行.*执行设置/u)
+    expect(executionCrumb?.querySelector('[data-slot="breadcrumb-page"]')?.textContent).toBe('执行设置')
+    expect(executionCrumb?.querySelector('[data-slot="breadcrumb-link"]')?.textContent).toBe('执行与运行')
     await act(async () => {
       await page.getByText('高级选项', { exact: true }).click()
     })
     await act(async () => {
+      await page.getByRole('combobox', { name: '审批策略', exact: true }).click()
+    })
+    await act(async () => {
+      await page.getByRole('option', { name: '不询问，直接拒绝', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await expect.poll(() => document.querySelector('[data-slot="select-content"]')).toBeNull()
+    await act(async () => {
       await page.getByLabelText('最大活跃子代理', { exact: true }).fill('9')
-      await page.getByRole('checkbox', { name: '允许多项待办同时进行', exact: true }).click()
+      await page.getByRole('switch', { name: '允许多项待办同时进行', exact: true }).click()
+    })
+    await clickButton('恢复默认值')
+    expect(fixture.container.querySelector<HTMLInputElement>('#execution-maxActiveSubagents')!.value).toBe('8')
+    expect(fixture.container.querySelector<HTMLInputElement>('#execution-maxDepth')!.value).toBe('1')
+    await act(async () => {
+      await page.getByLabelText('最大活跃子代理', { exact: true }).fill('9')
+      await page.getByRole('switch', { name: '允许多项待办同时进行', exact: true }).click()
     })
     await act(async () => {
-      await page.getByRole('checkbox', { name: '超时后继续独立工作', exact: true }).click()
+      await page.getByRole('switch', { name: '超时后继续独立工作', exact: true }).click()
     })
     await act(async () => {
-      await page.getByLabelText('默认等待秒数', { exact: true }).fill('60')
+      await page.getByLabelText('等待时长', { exact: true }).fill('60')
     })
     await clickButton('保存执行设置')
     expect(saves[0]?.settings.maxActiveSubagents).toBe(9)
     expect(saves[0]?.settings.allowParallelInProgress).toBe(false)
+    expect(saves[0]?.settings.permissionPreset).toBe('workspace-write')
+    expect(saves[0]?.settings.approvalPolicy).toBe('ask')
     expect(saves[0]?.settings.userQuestions).toEqual({ mode: 'timed', timeout: 60 })
     expect(fixture.container.textContent).toContain('已保存')
     await clickButton('执行与运行')
+    expect(fixture.container.querySelector('[data-slot="breadcrumb"]')).toBeNull()
 
     await act(async () => {
       await page.getByRole('button', { name: /^运行环境/u }).click()
@@ -254,18 +312,18 @@ test('execution settings save and execution runtime views report status and plug
     await settleBrowserTest()
     expect(fixture.container.textContent).toContain('Electron 33 · Node 24 · Pi 0.8')
     expect(fixture.container.textContent).toContain('内置运行环境')
+    expect(fixture.container.textContent).toContain('seatbelt')
+    expect(fixture.container.textContent).toContain('已完成 2 次')
+    const runtimeDetails = [...fixture.container.querySelectorAll<HTMLElement>('.settings-details')]
+    expect(runtimeDetails.find((node) => node.querySelector('[data-slot="collapsible-trigger"]')?.textContent?.startsWith('组件版本'))?.getAttribute('data-state')).toBe('closed')
+    expect(runtimeDetails.find((node) => node.querySelector('[data-slot="collapsible-trigger"]')?.textContent?.startsWith('Python 文档依赖'))?.getAttribute('data-state')).toBe('closed')
     expect(runtimeReads).toBeGreaterThanOrEqual(1)
+    expect(sandboxReads).toBeGreaterThanOrEqual(1)
     await clickButton('运行离线探针')
     expect(probes).toBe(1)
-    await clickButton('执行与运行')
-
-    await act(async () => {
-      await page.getByRole('button', { name: /^进程沙箱/u }).click()
-    })
-    await settleBrowserTest()
-    expect(fixture.container.textContent).toContain('seatbelt')
     const beforeSandbox = sandboxReads
-    await clickButton('重新检查支持状态')
+    await clickButton('重新检查')
+    await settleBrowserTest()
     expect(sandboxReads).toBeGreaterThan(beforeSandbox)
     await clickButton('执行与运行')
 
@@ -336,6 +394,125 @@ test('legacy timed questions with timeout -1 stay on default indefinite waiting'
     await clickButton('保存执行设置')
     expect(saves[0]?.settings.userQuestions).toEqual({ mode: 'legacy' })
   } finally {
+    await fixture.dispose()
+  }
+})
+
+test('speech settings dialog view omits hierarchical breadcrumb without back navigation', async () => {
+  const fixture = mountBrowserTest({
+    getSpeechStatus: async () => speechStatus,
+    onSpeechChanged: () => () => {},
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: base })
+      fixture.root.render(<SpeechSettings />)
+    })
+    expect(fixture.container.textContent).toContain('本地语音输入')
+    expect(fixture.container.querySelector('[data-slot="breadcrumb"]')).toBeNull()
+    expect(fixture.container.querySelector('.settings-view-head.is-top')).not.toBeNull()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('settings detail breadcrumb renders in the shared workspace toolbar and returns to category root', async () => {
+  const fixture = mountBrowserTest({
+    onStatus: () => () => {},
+    getStatus: async () => runtimeStatus,
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: base })
+      fixture.root.render(
+        <MemoryRouter initialEntries={['/settings?tab=execution']}>
+          <SidebarProvider>
+            <SettingsPage />
+          </SidebarProvider>
+        </MemoryRouter>,
+      )
+    })
+    const toolbar = fixture.container.querySelector<HTMLElement>('header.workspace-toolbar')!
+    const content = fixture.container.querySelector<HTMLElement>('.settings-content')!
+    expect(toolbar.querySelector('[data-slot="breadcrumb"]')?.textContent).toMatch(/本机设置.*执行与运行/u)
+    expect(toolbar.querySelector('[data-slot="breadcrumb-page"]')?.textContent).toBe('执行与运行')
+    expect(content.querySelector('[data-slot="breadcrumb"]')).toBeNull()
+
+    await act(async () => {
+      await page.getByRole('button', { name: /^执行设置/u }).click()
+    })
+    await settleBrowserTest()
+    expect(toolbar.querySelector('[data-slot="breadcrumb"]')?.textContent).toMatch(/本机设置.*执行与运行.*执行设置/u)
+    expect(toolbar.querySelector('[data-slot="breadcrumb-page"]')?.getAttribute('aria-current')).toBe('page')
+    expect(toolbar.querySelector('[data-slot="breadcrumb-link"]')?.textContent).toBe('执行与运行')
+    expect(content.querySelector('[data-slot="breadcrumb"]')).toBeNull()
+
+    await act(async () => {
+      await page.getByRole('button', { name: '执行与运行', exact: true }).click()
+    })
+    await settleBrowserTest()
+    expect(fixture.container.textContent).toContain('本机执行')
+    expect(toolbar.querySelector('[data-slot="breadcrumb"]')?.textContent).toMatch(/本机设置.*执行与运行/u)
+    expect(toolbar.querySelector('[data-slot="breadcrumb-page"]')?.textContent).toBe('执行与运行')
+    expect(content.querySelector('[data-slot="breadcrumb"]')).toBeNull()
+
+    await act(async () => {
+      await page.getByRole('tab', { name: '模型', exact: true }).click()
+    })
+    await settleBrowserTest()
+    expect(toolbar.querySelector('[data-slot="breadcrumb"]')?.textContent).toMatch(/本机设置.*模型.*连接模型服务/u)
+    expect(toolbar.querySelector('[data-slot="breadcrumb-page"]')?.textContent).toBe('连接模型服务')
+    expect(toolbar.querySelector('[data-slot="breadcrumb"]')?.textContent).not.toContain('执行设置')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('settings category selection uses neutral surfaces with a neutral horizontal tab underline', async () => {
+  const fixture = mountBrowserTest({
+    onStatus: () => () => {},
+    getStatus: async () => runtimeStatus,
+  })
+  const probe = document.createElement('div')
+  document.body.append(probe)
+  const resolveColor = (variable: string): string => {
+    probe.style.backgroundColor = `var(${variable})`
+    return getComputedStyle(probe).backgroundColor
+  }
+  const renderPage = (): Promise<void> =>
+    settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: base })
+      fixture.root.render(
+        <MemoryRouter initialEntries={['/settings?tab=execution']}>
+          <SidebarProvider>
+            <SettingsPage />
+          </SidebarProvider>
+        </MemoryRouter>,
+      )
+    })
+  try {
+    await page.viewport(900, 900)
+    await renderPage()
+    const horizontalActive = fixture.container.querySelector<HTMLElement>('[data-slot="tabs-trigger"][data-state="active"]')!
+    expect(getComputedStyle(horizontalActive).backgroundColor).toBe('rgba(0, 0, 0, 0)')
+    expect(getComputedStyle(horizontalActive, '::after').backgroundColor).toBe(resolveColor('--foreground'))
+    expect(getComputedStyle(horizontalActive).borderRadius).toBe('8px')
+    expect(getComputedStyle(horizontalActive).paddingLeft).toBe('10px')
+
+    await settleBrowserTest(() => fixture.root.render(null))
+    await page.viewport(1280, 900)
+    await renderPage()
+    const verticalActive = fixture.container.querySelector<HTMLElement>('[data-slot="tabs-trigger"][data-state="active"]')!
+    const verticalStyle = getComputedStyle(verticalActive)
+    expect(verticalStyle.backgroundColor).toBe(resolveColor('--nav-selected'))
+    expect(verticalStyle.backgroundColor).not.toBe(resolveColor('--selection'))
+    expect(verticalStyle.boxShadow).toBe('none')
+    expect(getComputedStyle(verticalActive, '::before').content).toBe('none')
+    expect(verticalStyle.borderRadius).toBe('8px')
+    expect(verticalStyle.height).toBe('36px')
+    expect(verticalStyle.paddingLeft).toBe('10px')
+  } finally {
+    probe.remove()
     await fixture.dispose()
   }
 })

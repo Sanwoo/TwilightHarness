@@ -6,6 +6,7 @@ import { useMediaQuery } from '@workspace/ui/hooks/use-media-query'
 import { useSearchParams } from 'react-router'
 import { useLocalView } from '../app/local-state.ts'
 import { usePreferences, usePreferencesReady } from './preferences.ts'
+import { SettingsBreadcrumbProvider, SettingsPageBreadcrumb } from './settings-detail-breadcrumb.tsx'
 import { SettingsPageTabs } from './settings-page-tabs.tsx'
 import { useSettingsPageState } from './settings-page-state.ts'
 
@@ -29,32 +30,36 @@ export const SettingsPage = (): ReactElement => {
   const preferences = usePreferences()
   const hydrated = usePreferencesReady()
   const vertical = useMediaQuery('(min-width: 1100px)')
+  const categoryTitle = categories.find((category) => category.id === tab)?.title ?? '本地资源'
   const { saving, preferenceError, status, error, readError, updatePreferences, startProbe } = useSettingsPageState(tab)
   return (
-    <div className="settings-page">
-      <header className="workspace-toolbar">
-        <SidebarTrigger />
-        <h1 className="text-sm font-medium">本机设置</h1>
-      </header>
-      <div className="settings-content">
-        <SettingsPageTabs
-          categories={categories}
-          tab={tab}
-          vertical={vertical}
-          onTabChange={(value: string): void => void setParams({ tab: value }, { replace: true })}
-          local={local}
-          localError={localError}
-          hydrated={hydrated}
-          saving={saving}
-          preferences={preferences}
-          status={status}
-          preferenceError={preferenceError}
-          error={error}
-          readError={readError}
-          updatePreferences={updatePreferences}
-          startProbe={startProbe}
-        />
+    <SettingsBreadcrumbProvider>
+      <div className="settings-page">
+        <header className="workspace-toolbar">
+          <SidebarTrigger />
+          <h1 className="sr-only">本机设置</h1>
+          <SettingsPageBreadcrumb categoryTitle={categoryTitle} />
+        </header>
+        <div className="settings-content">
+          <SettingsPageTabs
+            categories={categories}
+            tab={tab}
+            vertical={vertical}
+            onTabChange={(value: string): void => void setParams({ tab: value }, { replace: true })}
+            local={local}
+            localError={localError}
+            hydrated={hydrated}
+            saving={saving}
+            preferences={preferences}
+            status={status}
+            preferenceError={preferenceError}
+            error={error}
+            readError={readError}
+            updatePreferences={updatePreferences}
+            startProbe={startProbe}
+          />
+        </div>
       </div>
-    </div>
+    </SettingsBreadcrumbProvider>
   )
 }

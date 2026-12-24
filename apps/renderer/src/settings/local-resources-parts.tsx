@@ -4,11 +4,11 @@
  * Boundary: presentational home view; workspace state and actions stay in LocalResourcesSettings.
  */
 import type { LocalProject, LocalSnapshot } from '@workspace/shared/shell'
-import { ChevronRight } from 'lucide-react'
 import type { ReactElement } from 'react'
 import { getDesktopBridge } from '../app/clients/settings.ts'
 import { SettingsDetails } from './settings-details.tsx'
 import { SettingsStatusLine, SettingsTextButton } from './settings-feedback.tsx'
+import { SettingsListRow } from './settings-list-row.tsx'
 
 const ProjectInventorySection = ({
   snapshot,
@@ -37,15 +37,18 @@ const ProjectInventorySection = ({
       snapshot.projects.length ? (
         <div className="settings-list">
           {snapshot.projects.map((project) => (
-            <button key={project.id} type="button" className="settings-list-row" onClick={(): void => onOpenProject(project)}>
-              <span className="settings-row-copy">
-                <span className="settings-row-name">{project.name}</span>
-                <span className="settings-row-meta">
-                  {project.folder ? '已授权' : '未关联文件夹'} · {project.grants.length} 个目录 · {project.files.length} 个文件
-                </span>
-              </span>
-              <ChevronRight aria-hidden="true" className="settings-row-chevron" />
-            </button>
+            <SettingsListRow
+              key={project.id}
+              onSelect={(): void => onOpenProject(project)}
+              content={
+                <>
+                  <span className="settings-row-name">{project.name}</span>
+                  <span className="settings-row-meta">
+                    {project.folder ? '已授权' : '未关联文件夹'} · {project.grants.length} 个目录 · {project.files.length} 个文件
+                  </span>
+                </>
+              }
+            />
           ))}
         </div>
       ) : (
@@ -62,13 +65,15 @@ const LocalFeatureSection = ({ speechSummary, onOpenSpeech }: { speechSummary: s
   <section aria-label="本地功能" className="settings-section">
     <h2 className="settings-section-title">本地功能</h2>
     <div className="settings-list">
-      <button type="button" className="settings-list-row" onClick={onOpenSpeech}>
-        <span className="settings-row-copy">
-          <span className="settings-row-name">本地语音输入</span>
-          <span className="settings-row-meta">{speechSummary}</span>
-        </span>
-        <ChevronRight aria-hidden="true" className="settings-row-chevron" />
-      </button>
+      <SettingsListRow
+        onSelect={onOpenSpeech}
+        content={
+          <>
+            <span className="settings-row-name">本地语音输入</span>
+            <span className="settings-row-meta">{speechSummary}</span>
+          </>
+        }
+      />
     </div>
   </section>
 )

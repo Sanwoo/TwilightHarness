@@ -10,6 +10,7 @@ import { Field, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
 import { desktopClient } from '../app/clients/settings.ts'
 import { SettingsQuietButton } from './settings-feedback.tsx'
+import { SettingsListRow } from './settings-list-row.tsx'
 
 export type RunNativeOperation = (operation: () => Promise<void>) => void
 
@@ -18,19 +19,18 @@ const NativeDiscoveredApps = ({ apps, busy, setSelector }: { apps: NativeApps; b
   apps.length ? (
     <div className="settings-list">
       {apps.map((app) => (
-        <button
+        <SettingsListRow
           key={`${app.id}/${app.pid ?? app.path}`}
-          type="button"
-          className="settings-list-row settings-compact-row"
+          className="settings-compact-row"
           disabled={busy}
-          onClick={() => setSelector(app.path ?? String(app.pid ?? app.id))}
-        >
-          <span className="settings-row-copy">
+          onSelect={() => setSelector(app.path ?? String(app.pid ?? app.id))}
+          content={
             <span className="settings-row-name">
               {app.displayName} · {app.isRunning ? '运行中' : '已安装'}
             </span>
-          </span>
-        </button>
+          }
+          trailing={null}
+        />
       ))}
     </div>
   ) : null

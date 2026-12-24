@@ -1,6 +1,7 @@
 /** Workflow run records and stage/member event presentation. */
 import type { WorkflowDirectory, WorkflowEvent } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
+import { Disclosure } from '@workspace/ui/composites/disclosure'
 import type { ReactElement } from 'react'
 
 const eventText = (event: WorkflowEvent): string => {
@@ -26,11 +27,17 @@ const WorkflowRunCard = ({ record, events }: WorkflowDirectory[number]): ReactEl
   const lastPhase = events.findLast((event) => event.type === 'workflow/phase')
   const ended = record.event.type === 'workflow/end'
   return (
-    <details data-workflow-id={record.runId} className="my-3 min-w-0 rounded-lg border p-4">
-      <summary className="cursor-pointer text-sm break-all">
-        {record.meta.name} · {record.jobId ? '后台 Job' : ended ? '脚本已结束' : '结束状态未记录'}
-        {lastPhase ? ` · ${lastPhase.title}` : ''}
-      </summary>
+    <Disclosure
+      data-workflow-id={record.runId}
+      className="my-3 min-w-0 rounded-lg border p-4"
+      triggerClassName="cursor-pointer text-sm break-all"
+      summary={
+        <>
+          {record.meta.name} · {record.jobId ? '后台 Job' : ended ? '脚本已结束' : '结束状态未记录'}
+          {lastPhase ? ` · ${lastPhase.title}` : ''}
+        </>
+      }
+    >
       <p className="text-muted-foreground my-2 text-xs break-all">
         Run {record.runId}
         {record.jobId ? ` · Job ${record.jobId}（状态与取消见后台 Jobs）` : ''}
@@ -46,9 +53,10 @@ const WorkflowRunCard = ({ record, events }: WorkflowDirectory[number]): ReactEl
           size="sm"
           variant="link"
           onClick={(): void => {
-            const panel = document.querySelector<HTMLDetailsElement>('[data-jobs-panel]')
-            if (panel) {
-              panel.open = true
+            const panel = document.querySelector<HTMLElement>('[data-jobs-panel]')
+            const trigger = panel?.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')
+            if (panel && trigger) {
+              if (trigger.getAttribute('data-state') === 'closed') trigger.click()
               panel.scrollIntoView({ block: 'nearest' })
             }
           }}
@@ -56,7 +64,7 @@ const WorkflowRunCard = ({ record, events }: WorkflowDirectory[number]): ReactEl
           查看所属 Job
         </Button>
       ) : null}
-    </details>
+    </Disclosure>
   )
 }
 

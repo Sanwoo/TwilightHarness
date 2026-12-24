@@ -11,9 +11,9 @@
 ## 决策
 
 - `.github/workflows/delivery.yml` 拆分为 `quality` → `test` → `package` 三个 job，后两者 `needs` 前序 job。
-- `quality` 仅在 `ubuntu-24.04` 执行与平台无关的门禁：`lint`、`typecheck`、静态检查（`check:unused`、`check:architecture`、`check:comments`、`check:docs`、`check:licenses`、`check:audit`、`check:maintainability`、`check:duplication`）、`test:scripts`、`build` 与 `check:bundle-budget`；不将静态门禁重复到 macOS/Windows。
+- `quality` 仅在 `ubuntu-24.04` 执行与平台无关的核心门禁：`lint`、`check:architecture`、`typecheck`、`build` 与 `check:bundle-budget`；仓库巡检与按路径触发的文档、脚本、依赖策略检查按 [ADR-0024](0024-ci-gate-layering.md) 分层，不将静态门禁重复到 macOS/Windows。
 - `test` 在 `macos-15`、`windows-2022`、`ubuntu-24.04` 矩阵上安装 Playwright Chromium 后执行 `pnpm test`、`pnpm test:storage`、`pnpm test:workbench`；Linux 安装 Chromium 系统依赖、解除宿主 AppArmor user-namespace 限制，并使用 `xvfb-run -a` 运行存储与工作台冒烟，macOS/Windows 直接运行。矩阵 `fail-fast: false`，同时暴露三平台失败原因。
-- 覆盖率门禁只在 Ubuntu 执行一次：`pnpm test:coverage`、`pnpm check:patch-coverage`（保留 `BASE_REF` 与 `fetch-depth: 0`），并上传既有 `coverage-reports` 产物路径（含 `bundle-report.json`）。`test` job 与 `quality` 分离，Ubuntu 在已构建的 Renderer dist 上重新运行 `check:bundle-budget` 以生成随覆盖率上传的报告。
+- 覆盖率门禁只在 Ubuntu 执行一次：`pnpm test:coverage` 同时完成测试与覆盖率收集，随后运行 `pnpm check:patch-coverage`（保留 `BASE_REF` 与 `fetch-depth: 0`）并上传 `coverage-reports` 产物；`bundle-report.json` 由 `quality` job 的 `pnpm build` 与 `pnpm check:bundle-budget` 生成后单独上传，`test` job 不再重复执行体积预算。
 - `package` 依赖 `test`，仅在 `push` 到 `master` 或 `workflow_dispatch` 且三平台测试全部通过后运行；PR 跳过打包。三平台打包矩阵保留 CycloneDX SBOM、`pnpm package:installer`、`auditPackage` 与原有制品上传路径；Linux 使用 `xvfb-run -a`。
 - `test` 在 Windows 上完整运行 `pnpm test`，`windows-sandbox.test.ts` 由测试套件自然执行并必须真实通过；移除 `package` job 中单独的 Windows 沙箱测试步骤，避免重复覆盖。
 - 不引入签名、公证或发布流程改造；不新增无依据的 `continue-on-error`、平台跳过或门禁放宽。

@@ -35,6 +35,7 @@
     "react-router": "catalog:",
     "remark-gfm": "catalog:",
     "remark-math": "catalog:",
+    "sonner": "catalog:",
     "zustand": "catalog:"
   },
   "devDependencies": {

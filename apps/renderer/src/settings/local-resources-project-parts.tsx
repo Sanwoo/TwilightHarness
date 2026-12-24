@@ -10,10 +10,11 @@ import { type LocalOutput, type LocalProject, type LocalSnapshot } from '@worksp
 import { Button } from '@workspace/ui/components/button'
 import { Field, FieldDescription, FieldLabel } from '@workspace/ui/components/field'
 import { Textarea } from '@workspace/ui/components/textarea'
-import { ChevronRight } from 'lucide-react'
+import { Disclosure } from '@workspace/ui/composites/disclosure'
 import { runLocal } from '../app/local-state.ts'
 import { desktopClient } from '../app/clients/settings.ts'
 import type { ProjectCommitContext } from './local-resources-project-state.ts'
+import { SettingsDetails } from './settings-details.tsx'
 import { SettingsSwitchRow, SettingsTextButton, SettingsQuietButton } from './settings-feedback.tsx'
 
 const permissionFields = [
@@ -32,6 +33,7 @@ export const ProjectPermissionSection = ({ project, busy, context }: { project: 
         id={`project-${project.id}-${permission}`}
         label={label}
         description={description}
+        descriptionId={`project-${project.id}-${permission}-description`}
         checked={project.permissions[permission]}
         disabled={busy}
         onChange={(checked): void => {
@@ -39,7 +41,7 @@ export const ProjectPermissionSection = ({ project, busy, context }: { project: 
         }}
       />
     ))}
-    <p className="settings-status-line">各项授权独立。模型执行需在任务中明确选择；浏览器开启并获得浏览器与文件授权后可访问真实网站，登录和验证码由本机用户接管。</p>
+    <p className="settings-status-line">各项授权独立；模型执行需在任务中明确选择；浏览器需开启浏览器与文件授权后才能访问真实网站，登录和验证码由本机用户接管。</p>
   </section>
 )
 
@@ -94,29 +96,32 @@ export const ProjectGrantSection = ({ project, busy, context }: { project: Local
 
 /** Read-only inventory of imported project files with checksum disclosure. */
 export const ProjectFileSection = ({ files }: { files: LocalProject['files'] }): ReactElement => (
-  <section aria-label="项目文件" className="settings-section">
-    <h3 className="settings-section-title">文件</h3>
+  <SettingsDetails summary={`项目文件（${files.length}）`}>
     {files.length ? (
-      <div className="settings-list">
+      <div className="settings-list is-flush">
         {files.map((file): ReactElement => (
-          <details key={file.id} className="settings-disclosure">
-            <summary>
-              <ChevronRight aria-hidden="true" />
-              <span className="settings-row-name">{file.name}</span>
-              <span className="settings-row-meta">
-                {file.bytes.toLocaleString()} 字节 · {file.readable ? '本机不可变快照' : '访问已关闭'}
-              </span>
-            </summary>
-            <div className="settings-disclosure-body">
-              v{file.version} · SHA-256 {file.hash}
-            </div>
-          </details>
+          <Disclosure
+            key={file.id}
+            className="settings-disclosure"
+            chevron="leading"
+            summary={
+              <>
+                <span className="settings-row-name">{file.name}</span>
+                <span className="settings-row-meta">
+                  {file.bytes.toLocaleString()} 字节 · {file.readable ? '本机不可变快照' : '访问已关闭'}
+                </span>
+              </>
+            }
+            contentClassName="settings-disclosure-body"
+          >
+            v{file.version} · SHA-256 {file.hash}
+          </Disclosure>
         ))}
       </div>
     ) : (
       <p className="settings-status-line">尚未导入项目文件快照。</p>
     )}
-  </section>
+  </SettingsDetails>
 )
 
 type ProjectDraft = Draft<{ text: string; draftId: string | null }>
@@ -134,7 +139,7 @@ export const ProjectDraftField = ({
   busy: boolean
 }): ReactElement => (
   <Field className="settings-field">
-    <FieldLabel htmlFor={`draft-${project.id}`}>项目草稿</FieldLabel>
+    <FieldLabel htmlFor={`draft-${project.id}`}>草稿内容</FieldLabel>
     <Textarea
       id={`draft-${project.id}`}
       aria-label={`${project.name}草稿`}
@@ -167,7 +172,7 @@ export const ProjectDraftControls = ({
   <>
     {conflict ? (
       <div role="status">
-        <p>已保存版本发生变化，当前修改已保留。</p>
+        <p className="settings-status-line">已保存版本发生变化，当前修改已保留。</p>
         <div className="settings-inline-actions">
           <SettingsTextButton disabled={!reading.data || busy} onClick={() => draft.reset()}>
             载入最新内容

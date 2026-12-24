@@ -346,7 +346,7 @@ test('provider form identifies required and integer fields and keeps a failed ke
       await page.getByRole('textbox', { name: '模型 ID', exact: true }).fill('model')
     })
     await act(async () => {
-      fixture.container.querySelector<HTMLDetailsElement>('details.model-entry-details details.model-advanced')!.open = true
+      fixture.container.querySelector<HTMLElement>('.model-entry-details .model-advanced [data-slot="collapsible-trigger"]')!.click()
     })
     const context = fixture.container.querySelector<HTMLInputElement>('#model-context-0')!
     await act(async () => {
@@ -429,6 +429,9 @@ test('project drafts load before editing and allow explicit empty saves without 
     await settleBrowserTest(() => loaded.resolve({ revision: 1, draftId: 'original', text }))
     expect(fixture.container.querySelector('textarea')!.value).toBe('磁盘草稿')
     expect([...fixture.container.querySelectorAll('button')].find((button) => button.textContent === '保存草稿')!.disabled).toBe(true)
+    await act(async () => {
+      await page.getByText('项目草稿', { exact: true }).click()
+    })
     await act(async () => {
       await page.getByRole('textbox', { name: '项目草稿', exact: true }).fill('')
     })

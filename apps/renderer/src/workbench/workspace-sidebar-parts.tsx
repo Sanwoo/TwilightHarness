@@ -4,6 +4,7 @@ import type { ReactElement } from 'react'
 import { NavLink, useSearchParams } from 'react-router'
 import { ChevronDown, FolderOpen, ListFilter, Plus, Settings } from 'lucide-react'
 import { Button } from '@workspace/ui/components/button'
+import { TooltipHint } from '@workspace/ui/composites/tooltip-hint'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@workspace/ui/components/dropdown-menu'
 import { SidebarContent, SidebarFooter, SidebarGroup, SidebarMenu, SidebarMenuItem, SidebarMenuButton, SidebarMenuSub, SidebarMenuSubItem, SidebarSeparator } from '@workspace/ui/components/sidebar'
 import { sessionSortFor, type SessionEntry, type SessionSort } from '@workspace/shared/sessions'
@@ -11,76 +12,63 @@ import { SchedulesButton } from '../automation/schedules-button.tsx'
 import { newConversation } from './workspace-shell.ts'
 import { SessionNavItem } from './sessions/session-nav.tsx'
 import { WorkspaceSidebarHeader } from './workspace-sidebar-header.tsx'
+import { WorkspaceSearchPalette } from './workspace-search-palette.tsx'
 import { sessionWatermark } from './sessions/session-watermark.ts'
 import type { SessionSidebarController } from './workspace-sidebar-state.ts'
 
 type SessionProject = NonNullable<SessionSidebarController['local']>['projects'][number]
 
-/** Header commands, expandable search, plugins shortcut, more menu and search feedback. */
+/** Header commands, search palette, plugins shortcut and more menu. */
 export const WorkspaceSidebarHeaderSection = ({ controller }: { controller: SessionSidebarController }): ReactElement => {
   const [params] = useSearchParams()
-  const {
-    pathname,
-    query,
-    setQuery,
-    searchOpen,
-    setSearchOpen,
-    creatingSession,
-    projectId,
-    busy,
-    openProject,
-    showWorkspace,
-    range,
-    setRange,
-    needle,
-    search,
-    results,
-    managementError,
-    setOpenMobile,
-  } = controller
+  const { pathname, setQuery, searchOpen, setSearchOpen, creatingSession, projectId, busy, openProject, showWorkspace, range, setRange, managementError, setOpenMobile } = controller
   const pluginsActive = pathname === '/settings' && params.get('tab') === 'plugins'
   return (
-    <WorkspaceSidebarHeader
-      pathname={pathname}
-      query={query}
-      onQuery={setQuery}
-      searchOpen={searchOpen}
-      onSearchOpenChange={setSearchOpen}
-      creatingSession={creatingSession}
-      onNewConversation={(): void => {
-        if (!projectId) {
+    <>
+      <WorkspaceSidebarHeader
+        pathname={pathname}
+        searchOpen={searchOpen}
+        onSearchOpen={(): void => setSearchOpen(true)}
+        onSearchClose={(): void => {
+          setQuery('')
+          setSearchOpen(false)
+        }}
+        creatingSession={creatingSession}
+        onNewConversation={(): void => {
+          if (!projectId) {
+            setOpenMobile(false)
+            void openProject()
+            return
+          }
+          void newConversation(projectId).then((opened): void => {
+            if (opened) showWorkspace()
+          })
+        }}
+        pluginsActive={pluginsActive}
+        range={range}
+        onRange={setRange}
+        busy={busy}
+        onOpenProject={(): void => {
           setOpenMobile(false)
-          void openProject()
-          return
-        }
-        void newConversation(projectId).then((opened): void => {
-          if (opened) showWorkspace()
-        })
-      }}
-      pluginsActive={pluginsActive}
-      range={range}
-      onRange={setRange}
-      busy={busy}
-      onOpenProject={(): void => {
-        setOpenMobile(false)
-        void openProject(false)
-      }}
-      needle={needle}
-      search={search}
-      resultCount={results.length}
-      managementError={managementError}
-      closeMobile={(): void => setOpenMobile(false)}
-    />
+          void openProject(false)
+        }}
+        managementError={managementError}
+        closeMobile={(): void => setOpenMobile(false)}
+      />
+      <WorkspaceSearchPalette controller={controller} />
+    </>
   )
 }
 
 const ProjectSortMenu = ({ project, sort, disabled, onSort }: { project: SessionProject; sort: SessionSort; disabled: boolean; onSort: (sort: SessionSort) => void }): ReactElement => (
   <DropdownMenu>
-    <DropdownMenuTrigger asChild>
-      <button type="button" className="project-row-action" aria-label={`排序 ${project.name} 的会话`} title="会话排序" disabled={disabled}>
-        <ListFilter aria-hidden="true" />
-      </button>
-    </DropdownMenuTrigger>
+    <TooltipHint content="会话排序">
+      <DropdownMenuTrigger asChild>
+        <button type="button" className="project-row-action" aria-label={`排序 ${project.name} 的会话`} disabled={disabled}>
+          <ListFilter aria-hidden="true" />
+        </button>
+      </DropdownMenuTrigger>
+    </TooltipHint>
     <DropdownMenuContent side="bottom" align="end" sideOffset={4} className="sidebar-command-menu">
       <DropdownMenuLabel className="sidebar-command-menu-label">会话排序</DropdownMenuLabel>
       <DropdownMenuRadioGroup value={sort} onValueChange={(value): void => (value === 'recent' || value === 'manual' ? onSort(value) : undefined)}>
@@ -107,40 +95,23 @@ const ProjectRowActions = ({
   onSort: (sort: SessionSort) => void
 }): ReactElement => (
   <div className="project-row-actions">
-    <button type="button" className="project-row-action" aria-label={`在 ${project.name} 中新建会话`} title={`在 ${project.name} 中新建会话`} disabled={creatingSession} onClick={onNew}>
-      <Plus aria-hidden="true" />
-    </button>
     <ProjectSortMenu project={project} sort={sort} disabled={sortDisabled} onSort={onSort} />
+    <TooltipHint content={`在 ${project.name} 中新建会话`}>
+      <button type="button" className="project-row-action" aria-label={`在 ${project.name} 中新建会话`} disabled={creatingSession} onClick={onNew}>
+        <Plus aria-hidden="true" />
+      </button>
+    </TooltipHint>
   </div>
 )
 
 /** One project group with hover-only new-session and per-project sort actions. */
 const SessionProjectItem = ({ controller, project }: { controller: SessionSidebarController; project: SessionProject }): ReactElement => {
-  const {
-    scopeId,
-    generation,
-    needle,
-    range,
-    directory,
-    entriesByProject,
-    view,
-    revealId,
-    watermarks,
-    raisedWatermarks,
-    expanded,
-    projectId,
-    creatingSession,
-    setExpanded,
-    setManagementError,
-    showWorkspace,
-    act,
-  } = controller
+  const { scopeId, generation, directory, entriesByProject, view, revealId, raisedWatermarks, expanded, projectId, creatingSession, setExpanded, setManagementError, showWorkspace, act } = controller
   const rows = entriesByProject.get(project.id) ?? []
-  const key = JSON.stringify([scopeId, generation, project.id, needle, range])
-  const listKey = needle ? key : `${scopeId}/${generation}/${project.id}`
+  const listKey = `${scopeId}/${generation}/${project.id}`
   const baseline = sessionWatermark(rows, 5, view.selectedTaskId ?? undefined, revealId)
-  const watermark = needle ? (watermarks[listKey] ?? 5) : Math.max(raisedWatermarks[listKey] ?? 5, baseline)
-  const open = expanded[project.id] ?? (!!needle || project.id === projectId)
+  const watermark = Math.max(raisedWatermarks[listKey] ?? 5, baseline)
+  const open = expanded[project.id] ?? project.id === projectId
   return (
     <SidebarMenuItem className="project-menu-item" data-project-id={project.id}>
       <SidebarMenuButton
@@ -192,7 +163,7 @@ const SessionProjectSessions = ({
   watermark: number
   baseline: number
 }): ReactElement => {
-  const { needle, creating, sessionId, view, resultsById, openEntry, deleteEntry, act, setWatermarks } = controller
+  const { creating, sessionId, view, openEntry, deleteEntry, act, setWatermarks } = controller
   return (
     <SidebarMenuSub id={`project-sessions-${project.id}`}>
       {rows.slice(0, watermark).map((entry: SessionEntry): ReactElement => (
@@ -200,14 +171,12 @@ const SessionProjectSessions = ({
           key={entry.id}
           entry={entry}
           active={entry.draft ? sessionId === entry.id : !creating && view.selectedTaskId === entry.taskId}
-          searching={!!needle}
-          snippet={resultsById.get(entry.id)?.snippet}
           onOpen={(): void => openEntry(entry, project.id)}
           onDelete={(): void => deleteEntry(entry)}
           act={act}
         />
       ))}
-      {rows.length > (needle ? 5 : baseline) ? (
+      {rows.length > baseline ? (
         <SidebarMenuSubItem>
           <Button
             variant="ghost"
@@ -222,9 +191,9 @@ const SessionProjectSessions = ({
   )
 }
 
-/** Workspace project tree, search-empty feedback and no-project hint. */
+/** Workspace project tree and no-project hint. */
 export const WorkspaceSidebarProjects = ({ controller }: { controller: SessionSidebarController }): ReactElement => {
-  const { local, projects, needle, search, searchKey, busy, openProject, setOpenMobile } = controller
+  const { local, projects, busy, openProject, setOpenMobile } = controller
   return (
     <SidebarContent className="overflow-x-hidden">
       <SidebarGroup className="sidebar-projects px-3">
@@ -233,11 +202,6 @@ export const WorkspaceSidebarProjects = ({ controller }: { controller: SessionSi
             <SessionProjectItem key={project.id} controller={controller} project={project} />
           ))}
         </SidebarMenu>
-        {needle && search.key === searchKey && !search.busy && !search.error && !projects.length ? (
-          <p role="status" className="sidebar-hint">
-            没有匹配的会话
-          </p>
-        ) : null}
         {!local?.projects.length ? (
           <div className="sidebar-empty-projects">
             <p>暂无项目</p>

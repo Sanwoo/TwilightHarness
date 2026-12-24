@@ -2,8 +2,8 @@
 
 import type { Preferences } from '@workspace/shared/shell'
 import type { ReactElement } from 'react'
-import { Checkbox } from '@workspace/ui/components/checkbox'
-import { SelectControl } from '@workspace/ui/components/select'
+import { Switch } from '@workspace/ui/components/switch'
+import { SelectControl } from '@workspace/ui/composites/select-control'
 import { getDesktopBridge } from '../app/clients/settings.ts'
 import { SettingsStatusLine } from './settings-feedback.tsx'
 
@@ -68,12 +68,7 @@ const TogglePreferenceRow = ({
   disabled: boolean
   onCheckedChange: (checked: boolean) => void
 }): ReactElement => (
-  <PreferenceRow
-    id={id}
-    label={label}
-    description={description}
-    control={<Checkbox id={id} aria-label={label} className="settings-switch" checked={checked} disabled={disabled} onCheckedChange={(value): void => onCheckedChange(value === true)} />}
-  />
+  <PreferenceRow id={id} label={label} description={description} control={<Switch id={id} aria-label={label} checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />} />
 )
 
 /** Interface preference controls and save feedback. */

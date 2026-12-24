@@ -3,6 +3,7 @@ import type { TeamAction, TeamAddress, TeamReceipt, TeamTaskView, TeamView } fro
 import { Badge } from '@workspace/ui/components/badge'
 import { Button } from '@workspace/ui/components/button'
 import { Empty, EmptyHeader, EmptyTitle } from '@workspace/ui/components/empty'
+import { Disclosure } from '@workspace/ui/composites/disclosure'
 import { Field, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
 import { Textarea } from '@workspace/ui/components/textarea'
@@ -18,8 +19,7 @@ type TaskDraft = { subject: string; description: string; scopes: string }
 
 /** Spawn form for adding a teammate with a retained draft and revision-checked submission. */
 export const TeamCreationForm = ({ draft, revision, disabled, act }: { draft: Draft<CreationDraft>; revision: number; disabled: boolean; act: TeamAct }): ReactElement => (
-  <details>
-    <summary className="cursor-pointer text-sm">添加队友</summary>
+  <Disclosure summary="添加队友" triggerClassName="cursor-pointer text-sm">
     <form
       className="mt-4 flex min-w-0 flex-col gap-4"
       onSubmit={(event: SubmitEvent<HTMLFormElement>) => {
@@ -71,7 +71,7 @@ export const TeamCreationForm = ({ draft, revision, disabled, act }: { draft: Dr
       </FieldGroup>
       <Button disabled={disabled}>创建队友</Button>
     </form>
-  </details>
+  </Disclosure>
 )
 
 const TeamMemberCard = ({ address, member, disabled, act }: { address: TeamAddress; member: TeamView['members'][number]; disabled: boolean; act: TeamAct }): ReactElement => (
@@ -84,10 +84,9 @@ const TeamMemberCard = ({ address, member, disabled, act }: { address: TeamAddre
     {member.role === 'teammate' ? <p className="text-sm break-words">{member.description}</p> : null}
     {member.reason ? <p className="text-muted-foreground text-xs break-words">{member.reason}</p> : null}
     {member.phase === 'active' && member.role === 'teammate' ? (
-      <details>
-        <summary className="cursor-pointer text-xs">消息与控制</summary>
+      <Disclosure summary="消息与控制" triggerClassName="cursor-pointer text-xs">
         <TeamMessageForm address={address} member={member} disabled={disabled} act={act} />
-      </details>
+      </Disclosure>
     ) : null}
   </li>
 )
@@ -153,8 +152,7 @@ export const TeamTaskBoardList = ({ tasks, selected, onSelect }: { tasks: TeamTa
 
 /** Shared task creation form with newline-separated write scope parsing. */
 export const TeamTaskCreateForm = ({ draft, revision, disabled, act }: { draft: Draft<TaskDraft>; revision: number; disabled: boolean; act: TeamAct }): ReactElement => (
-  <details>
-    <summary className="cursor-pointer text-sm">创建共享任务</summary>
+  <Disclosure summary="创建共享任务" triggerClassName="cursor-pointer text-sm">
     <form
       className="mt-4 flex min-w-0 flex-col gap-4"
       onSubmit={(event: SubmitEvent<HTMLFormElement>) => {
@@ -205,7 +203,7 @@ export const TeamTaskCreateForm = ({ draft, revision, disabled, act }: { draft: 
       </FieldGroup>
       <Button disabled={disabled}>创建任务</Button>
     </form>
-  </details>
+  </Disclosure>
 )
 
 /** Shared task board including selection detail and task creation forms. */

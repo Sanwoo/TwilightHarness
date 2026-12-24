@@ -107,10 +107,10 @@ test('Job output retries the failed page and rejects output from retired authori
   try {
     await settleBrowserTest(() => fixture.root.render(<JobsPanel input={scope} />))
     await settleBrowserTest(() => {
-      fixture.container.querySelector('details')!.open = true
+      fixture.container.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')!.click()
     })
     await settleBrowserTest(() => {
-      fixture.container.querySelector<HTMLDetailsElement>('[data-job-id]')!.open = true
+      fixture.container.querySelector<HTMLElement>('[data-job-id] [data-slot="collapsible-trigger"]')!.click()
     })
     await act(async () => {
       await page.getByRole('button', { name: '下一页输出', exact: true }).click()
@@ -153,13 +153,13 @@ test('read-only job history hides cancellation while live jobs remain actionable
   try {
     await settleBrowserTest(() => fixture.root.render(<JobsPanel input={scope} readOnly />))
     await settleBrowserTest(() => {
-      fixture.container.querySelector('details')!.open = true
+      fixture.container.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')!.click()
     })
     await expect.poll(() => fixture.container.textContent).toContain('running job')
     expect(fixture.container.textContent).not.toContain('取消 Job')
     await settleBrowserTest(() => fixture.root.render(<JobsPanel input={scope} />))
     await settleBrowserTest(() => {
-      fixture.container.querySelector<HTMLDetailsElement>('[data-job-id]')!.open = true
+      fixture.container.querySelector<HTMLElement>('[data-job-id] [data-slot="collapsible-trigger"]')!.click()
     })
     await expect.element(page.getByRole('button', { name: '取消 Job', exact: true })).toBeVisible()
   } finally {
@@ -179,7 +179,7 @@ test('Workflow refresh retries its failed scoped summary', async () => {
   try {
     await settleBrowserTest(() => fixture.root.render(<WorkflowsPanel input={scope} />))
     await settleBrowserTest(() => {
-      fixture.container.querySelector('details')!.open = true
+      fixture.container.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')!.click()
     })
     await act(async () => {
       await page.getByRole('button', { name: '刷新 Workflow', exact: true }).click()

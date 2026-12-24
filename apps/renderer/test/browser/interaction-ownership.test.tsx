@@ -415,10 +415,16 @@ test.each(['success', 'failure'])('MCP switching retires old %s without resettin
   try {
     await settleBrowserTest(() => fixture.root.render(<McpSettingsPanel {...scope} />))
     await openServer('First')
+    await act(async () => {
+      await page.getByText('共享资源', { exact: true }).click()
+    })
     await click('发现资源')
     await click('MCP 服务')
     await openServer('Second')
     expect(cancelled).toContain(reads[0]!.id)
+    await act(async () => {
+      await page.getByText('共享资源', { exact: true }).click()
+    })
     await click('发现资源')
     await settleBrowserTest(() => {
       if (outcome === 'success') reads[0]!.response.resolve({ result: 'old server' })
@@ -1012,6 +1018,7 @@ test('a draft failure leaves stop available and cleanup retries never submit ano
 test('session search follows the range for titles and sends the same range to the body reader', async () => {
   const ranges: string[] = []
   const reply = Promise.withResolvers<Awaited<ReturnType<DesktopBridge['searchSessions']>>>()
+  const options = (): string[] => [...document.querySelectorAll<HTMLElement>('.search-palette-results [role="option"]')].map((node) => node.textContent ?? '')
   const fixture = mountBrowserTest({
     searchSessions: async (input) => {
       ranges.push(input.range!)
@@ -1035,36 +1042,59 @@ test('session search follows the range for titles and sends the same range to th
       )
     })
     await click('搜索')
+    await click('会话')
+    const search = page.getByRole('combobox', { name: '搜索会话', exact: true })
     await act(async () => {
-      await page.getByRole('textbox', { name: '搜索会话' }).fill('已完成')
+      await search.fill('已完成')
     })
     await flush()
     await expect.poll(() => ranges.at(-1)).toBe('active')
-    expect(fixture.container.querySelectorAll('[data-session-id]')).toHaveLength(1)
+    expect(options()).toEqual([expect.stringContaining('已完成的任务')])
+    await act(async () => {
+      await userEvent.keyboard('{Escape}')
+    })
+    await settleBrowserTest()
     await click('更多')
     await act(async () => {
       await page.getByRole('menuitemradio', { name: '全部', exact: true }).click()
     })
     await flush()
+    await click('搜索')
+    await click('会话')
+    await act(async () => {
+      await page.getByRole('combobox', { name: '搜索会话', exact: true }).fill('已完成')
+    })
+    await flush()
     await expect.poll(() => ranges.at(-1)).toBe('all')
-    expect(fixture.container.querySelectorAll('[data-session-id]')).toHaveLength(2)
+    expect(options()).toEqual([expect.stringContaining('已完成的任务'), expect.stringContaining('已完成的归档')])
+    await act(async () => {
+      await userEvent.keyboard('{Escape}')
+    })
+    await settleBrowserTest()
     await click('更多')
     await act(async () => {
       await page.getByRole('menuitemradio', { name: '已归档', exact: true }).click()
     })
     await flush()
-    await expect.poll(() => ranges.at(-1)).toBe('archived')
-    expect(fixture.container.querySelector('[data-session-id]')?.getAttribute('data-session-id')).toBe('archived')
+    await click('搜索')
+    await click('会话')
     await act(async () => {
-      await page.getByRole('textbox', { name: '搜索会话' }).fill('无匹配')
+      await page.getByRole('combobox', { name: '搜索会话', exact: true }).fill('已完成')
     })
     await flush()
-    expect(fixture.container.textContent).not.toContain('没有匹配的会话')
+    await expect.poll(() => ranges.at(-1)).toBe('archived')
+    expect(options()).toEqual([expect.stringContaining('已完成的归档')])
+    await act(async () => {
+      await page.getByRole('combobox', { name: '搜索会话', exact: true }).fill('无匹配')
+    })
+    await flush()
+    expect(document.body.textContent).toContain('正在检索正文…')
+    expect(document.body.textContent).not.toContain('没有找到匹配结果')
     await act(async () => {
       reply.resolve({ ...scope, query: '无匹配', results: [], hasMore: false, unavailable: 0 })
     })
     await settleBrowserTest()
-    await expect.element(page.getByText('没有匹配的会话')).toBeVisible()
+    await expect.element(page.getByText('没有找到匹配结果', { exact: true })).toBeVisible()
   } finally {
     await fixture.dispose()
   }

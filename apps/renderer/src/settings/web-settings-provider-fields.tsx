@@ -11,6 +11,7 @@ import { Input } from '@workspace/ui/components/input'
 import { ChevronRight } from 'lucide-react'
 import { isCustomHttpNoAuth, webServiceGroups } from './web-service-catalog.ts'
 import { SettingsDetails } from './settings-details.tsx'
+import { SettingsListRow } from './settings-list-row.tsx'
 
 /** Service inventory with grouped rows; a row opens the matching connection detail. */
 export const WebSearchServiceList = ({ saved, busy, onOpen }: { saved: WebSettings | null; busy: boolean; onOpen: (kind: WebSearchConfigKind) => void }): ReactElement => (
@@ -20,20 +21,24 @@ export const WebSearchServiceList = ({ saved, busy, onOpen }: { saved: WebSettin
         {group.label ? <div className="settings-group-label">{group.label}</div> : null}
         <div className="settings-list">
           {group.options.map((option) => (
-            <button
+            <SettingsListRow
               key={option.kind}
-              type="button"
-              className={option.compact ? 'settings-list-row settings-compact-row' : 'settings-list-row'}
+              className={option.compact ? 'settings-compact-row' : undefined}
               disabled={busy || !saved}
-              onClick={(): void => onOpen(option.kind)}
-            >
-              <span className="settings-row-copy">
-                <span className="settings-row-name">{option.name}</span>
-                {option.compact ? null : <span className="settings-row-meta">{option.meta}</span>}
-              </span>
-              {saved?.config.kind === option.kind ? <span className="settings-row-tag">当前</span> : null}
-              <ChevronRight aria-hidden="true" className="settings-row-chevron" />
-            </button>
+              onSelect={(): void => onOpen(option.kind)}
+              content={
+                <>
+                  <span className="settings-row-name">{option.name}</span>
+                  {option.compact ? null : <span className="settings-row-meta">{option.meta}</span>}
+                </>
+              }
+              trailing={
+                <>
+                  {saved?.config.kind === option.kind ? <span className="settings-row-tag">当前</span> : null}
+                  <ChevronRight aria-hidden="true" className="settings-row-chevron" />
+                </>
+              }
+            />
           ))}
         </div>
       </div>

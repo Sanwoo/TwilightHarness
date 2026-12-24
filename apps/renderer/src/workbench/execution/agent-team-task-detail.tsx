@@ -1,5 +1,6 @@
 import type { TeamAction, TeamAddress, TeamReceipt, TeamTaskView, TeamView } from '@workspace/shared/tasks'
 import { Alert, AlertDescription } from '@workspace/ui/components/alert'
+import { Disclosure } from '@workspace/ui/composites/disclosure'
 import type { ReactElement } from 'react'
 import { dependencyDrafts, ownerDrafts, taskDrafts } from './agent-team-shared.ts'
 import { TeamTaskActions, TeamTaskDependencyForm, TeamTaskEditForm, TeamTaskFacts, TeamTaskOwnerEditor, type TeamTaskUpdate } from './agent-team-task-parts.tsx'
@@ -42,11 +43,10 @@ export const TeamTaskDetail = ({
         <>
           <TeamTaskActions task={task} disabled={disabled} update={applyUpdate} />
           <TeamTaskOwnerEditor task={task} view={view} disabled={disabled} ownership={ownership} act={act} />
-          <details>
-            <summary className="cursor-pointer text-sm">编辑任务与依赖</summary>
+          <Disclosure summary="编辑任务与依赖" triggerClassName="cursor-pointer text-sm">
             <TeamTaskEditForm task={task} disabled={disabled} act={act} draft={draft} />
             <TeamTaskDependencyForm task={task} disabled={disabled} act={act} dependencies={dependencies} />
-          </details>
+          </Disclosure>
         </>
       ) : null}
     </section>

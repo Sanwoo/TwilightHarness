@@ -1,6 +1,6 @@
 import type { ForgeDiff, ForgeScope, ForgeText, ForgeView } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
-import { SelectControl } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/composites/select-control'
 import { useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { ipcErrorMessage } from '../../app/ipc-error.ts'
 import { ForgeFileView } from './forge-file-view.tsx'

@@ -5,12 +5,12 @@
  */
 import { useState, type ReactElement } from 'react'
 import type { ModelProviderView } from '@workspace/shared/capabilities'
-import { Button } from '@workspace/ui/components/button'
 import { RefreshCw } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { acceptModelCatalogChange, useLocalView } from '../app/local-state.ts'
 import { desktopClient } from '../app/clients/settings.ts'
 import { providerCatalogKey } from './model-status.ts'
+import { SettingsTextButton } from './settings-feedback.tsx'
 
 const catalogLabel = (provider: ModelProviderView, error: string): string => {
   const catalog = provider.catalog
@@ -41,10 +41,10 @@ export const ProviderCatalogStatus = ({ provider }: { provider: ModelProviderVie
         <span role="status">{catalogLabel(provider, error)}</span>
         {catalog.updatedAt !== null ? <span className="model-catalog-time">最后更新 {new Date(catalog.updatedAt).toLocaleTimeString()}</span> : null}
       </div>
-      <Button type="button" variant="ghost" size="sm" className="model-text-action" disabled={catalog.status === 'loading'} onClick={refresh} aria-label={`刷新 ${provider.name} 模型目录`}>
+      <SettingsTextButton disabled={catalog.status === 'loading'} onClick={refresh} aria-label={`刷新 ${provider.name} 模型目录`}>
         <RefreshCw aria-hidden="true" />
         <span>{catalog.status === 'error' ? '重试' : '刷新'}</span>
-      </Button>
+      </SettingsTextButton>
       {catalog.error || error ? (
         <p role="alert" className="provider-catalog-error">
           {catalog.error ?? error}

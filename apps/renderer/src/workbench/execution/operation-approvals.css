@@ -39,10 +39,10 @@
   border-radius: 8px;
   background: var(--background);
 }
-.operation-approvals details > .operation-approval-card {
+.operation-approvals [data-disclosure] > [data-slot='collapsible-content'] > .operation-approval-card {
   margin-top: 12px;
 }
-.operation-approvals > details > ul {
+.operation-approvals > [data-disclosure] > [data-slot='collapsible-content'] > ul {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -50,7 +50,7 @@
   color: var(--muted-foreground);
   font-size: 12px;
 }
-.operation-approvals summary {
+.operation-approvals [data-slot='collapsible-trigger'] {
   cursor: pointer;
   font-size: 13px;
 }

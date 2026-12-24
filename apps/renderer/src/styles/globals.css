@@ -1,6 +1,7 @@
 @import '@workspace/ui/globals.css';
 @import './base.css';
 @import '../workbench/workbench.css';
+@import '../workbench/search-palette.css';
 @import '../settings/settings.css';
 @import '../workbench/conversation/conversation.css';
 @import '../workbench/markdown/markdown.css';

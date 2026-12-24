@@ -139,7 +139,7 @@ export const SettingsPageTabs = (props: SettingsTabProps): ReactElement => {
       onValueChange={props.onTabChange}
       className="settings-layout"
     >
-      <TabsList ref={navigation} variant={props.vertical ? 'pill' : 'line'} className="settings-tabs" aria-label="设置分类">
+      <TabsList ref={navigation} variant={props.vertical ? 'default' : 'line'} className="settings-tabs" aria-label="设置分类">
         {props.categories.map(({ id, title }) => (
           <TabsTrigger key={id} value={id}>
             {title}

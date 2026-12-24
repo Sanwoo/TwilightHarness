@@ -1,10 +1,10 @@
 import type { LocalScopeInput } from '@workspace/shared/shell'
-import { ChevronLeft } from 'lucide-react'
 import type { ReactElement } from 'react'
 import { useState } from 'react'
 import { webSearchModeSummary, webServiceSubtitle, webServiceTitle } from './web-service-catalog.ts'
 import { useWebSettingsController } from './web-settings-state.ts'
-import { WebAdvancedFields, WebConnectionFields, WebFreeSearchNote, WebSearchServiceList, WebSettingsActions, WebSettingsFeedback } from './web-settings-parts.tsx'
+import { WebAdvancedFields, WebConnectionFields, WebFreeSearchNote, WebSearchServiceList, WebSettingsActions, WebSettingsFeedback, WebSettingsProblems } from './web-settings-parts.tsx'
+import { SettingsDetailBreadcrumb } from './settings-detail-breadcrumb.tsx'
 
 type WebSettingsController = ReturnType<typeof useWebSettingsController>
 
@@ -24,6 +24,7 @@ const WebServiceChooser = ({ controller, onOpen }: { controller: WebSettingsCont
           </p>
         ) : null}
       </header>
+      <WebSettingsProblems controller={controller} />
       <section aria-label="搜索服务" className="settings-section">
         <h3 className="settings-section-title">搜索服务</h3>
         <WebSearchServiceList
@@ -83,10 +84,7 @@ const WebServiceDetail = ({ controller, onBack }: { controller: WebSettingsContr
   const { config, key, memory, saved, busy, conflict, setConfig, setKey, setMemory, save } = controller
   return (
     <section aria-label="网页检索设置" className="settings-view">
-      <button type="button" className="settings-back" onClick={onBack}>
-        <ChevronLeft aria-hidden="true" />
-        <span>网页检索</span>
-      </button>
+      <SettingsDetailBreadcrumb items={[{ label: '本机设置' }, { label: '网页检索', onClick: onBack }, { label: webServiceTitle(config.kind) }]} />
       <header className="settings-view-head">
         <h2 className="settings-page-title">{webServiceTitle(config.kind)}</h2>
         <p className="settings-page-subtitle">{webServiceSubtitle(config.kind)}</p>
@@ -96,6 +94,7 @@ const WebServiceDetail = ({ controller, onBack }: { controller: WebSettingsContr
           </p>
         ) : null}
       </header>
+      <WebSettingsProblems controller={controller} />
       <form
         onSubmit={(event): void => {
           event.preventDefault()

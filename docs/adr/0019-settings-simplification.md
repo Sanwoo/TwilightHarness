@@ -10,7 +10,7 @@
 
 ## 决策
 
-- **执行设置分层。** 主界面只保留权限预设、审批策略和“提问超时等待”单一开关加秒数（默认持续等待）；子代理并发/嵌套深度、待办并行移入折叠的“高级选项”，保留默认值重置与成本/费用提示。`maxParallelToolCalls` 从 `ExecutionSettingsSchema` 移除，`normalizeExecutionSettings` 在读取旧 Profile 和保存入口删除该字段、补齐缺失的必填默认值，精确 IPC DTO 继续拒绝未知字段。
+- **执行设置分层。** 主界面只保留权限预设、审批策略和“提问超时等待”单一开关加秒数（默认持续等待）；子代理并发/嵌套深度、待办并行移入折叠的“高级选项”，保留默认值重置与成本/费用提示。`maxParallelToolCalls` 从 `ExecutionSettingsSchema` 移除，`normalizeExecutionSettings` 在读取旧 Profile 和保存入口删除该字段、补齐缺失的必填默认值，精确 IPC DTO 继续拒绝未知字段。后续将独立审批策略覆盖移入“高级选项”、统一恢复默认值并把进程沙箱并入运行环境页，见 [ADR-0022](0022-execution-settings-secondary-pages.md)。
 - **PTC 用户面与部署面分离。** `PtcUserSettings` 只包含 `executionMode` 与 `scriptPersistence`；六个执行/输出/消息/堆限额由 `ptcDeploymentLimits` 固定为部署常量。`PtcSettingsInputSchema` 联合用户对象与完整旧对象，旧完整对象仍可由 Profile 和插件槽读取，但 `resolvePtcSettings` 始终以部署限额覆盖旧限额；内置插件写入落盘规范化为用户对象，权限确认比较解析后的完整运行配置。
 - **模型目录自动同步。** 模型 Provider 不再暴露远端目录开关与刷新间隔；默认缓存周期由共享 `defaultModelCatalogMaxAgeMs` 单一提供，只保留手动刷新。旧 Provider 记录中的 `listing`、`retryPolicy`、`modelsMaxAgeMs` 在打开 Profile 时经 `normalizeModelRegistryState` 原始输入归一化后按精确 `StateSchema` 校验，首次确认写回后从磁盘移除；`DurableStore` 磁盘漂移校验比较归一化后的已确认状态，使旧字段可在首次写入时安全清理。
 - **模型重试有界化。** 移除 `retryPolicy: always` 配置与无限重试；`pi-request-retry.ts` 使用共享 `boundedModelRetry`（500ms 起步、10s 上限、最多 5 次、10% 抖动）和 `retryableModelFailureCodes`（空响应、限流、服务端、超时、传输），鉴权/4xx/上下文溢出不重试。历史 `RetryPolicySchema` 和 `ModelRetrySchema` 保留以解析旧事件/任务记录，新 Provider 保存不再写入 `retryPolicy`。

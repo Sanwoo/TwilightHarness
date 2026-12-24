@@ -1,7 +1,8 @@
 import { useState, type ReactElement } from 'react'
 import type { ApprovalPolicyFact, OperationApproval } from '@workspace/shared/tasks'
 import type { LocalScopeInput } from '@workspace/shared/shell'
-import { SelectControl } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/composites/select-control'
+import { Disclosure } from '@workspace/ui/composites/disclosure'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
 import { refreshWorkbench } from '../workbench-state.ts'
 import { desktopClient } from '../../app/clients/sessions.ts'
@@ -23,18 +24,16 @@ const ApprovalCard = ({ approval }: { approval: OperationApproval }): ReactEleme
       <dd>{approval.request.reason}</dd>
     </dl>
     {approval.request.execution ? (
-      <details open>
-        <summary>准确命令与沙箱策略</summary>
+      <Disclosure defaultOpen summary="准确命令与沙箱策略">
         <pre className="break-all whitespace-pre-wrap">{JSON.stringify(approval.request.execution, null, 2)}</pre>
-      </details>
+      </Disclosure>
     ) : null}
     <p role="status">{approval.decision ? outcomeLabels[approval.decision.outcome] : '等待主进程安全确认窗口中的真人确认'}</p>
     <p className="operation-approval-attribution">
       工具 {approval.toolName} · 调用 {approval.callId} · Session {approval.sessionId.slice(0, 8)}
       {approval.decision ? ` · ${new Date(approval.decision.decidedAt).toLocaleString()}` : ''}
     </p>
-    <details>
-      <summary>调用归属与参数</summary>
+    <Disclosure summary="调用归属与参数">
       <p>
         任务 {approval.taskId} v{approval.taskVersion} · 代理 {approval.actorId} · 尝试 {approval.attempt}
       </p>
@@ -42,7 +41,7 @@ const ApprovalCard = ({ approval }: { approval: OperationApproval }): ReactEleme
         Turn {approval.turnId} · Step {approval.stepId}
       </p>
       <pre>{JSON.stringify(approval.arguments, null, 2)}</pre>
-    </details>
+    </Disclosure>
   </article>
 )
 
@@ -65,17 +64,15 @@ const ApprovalPolicyField = ({ policy, disabled, busy, onChange }: { policy: App
 )
 
 const ApprovalHistory = ({ history }: { history: OperationApproval[] }): ReactElement => (
-  <details>
-    <summary>审批历史（最近 {history.length} 项）</summary>
+  <Disclosure summary={`审批历史（最近 ${history.length} 项）`}>
     {history.toReversed().map((approval) => (
       <ApprovalCard key={approval.id} approval={approval} />
     ))}
-  </details>
+  </Disclosure>
 )
 
 const ApprovalPolicyHistory = ({ policies }: { policies: ApprovalPolicyFact[] }): ReactElement => (
-  <details>
-    <summary>审批策略记录</summary>
+  <Disclosure summary="审批策略记录">
     <ul>
       {policies.map((row) => (
         <li key={row.id}>
@@ -84,7 +81,7 @@ const ApprovalPolicyHistory = ({ policies }: { policies: ApprovalPolicyFact[] })
         </li>
       ))}
     </ul>
-  </details>
+  </Disclosure>
 )
 
 /** The panel renders approval state and safe policy changes; decisions stay in main-owned trusted confirmation. */

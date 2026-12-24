@@ -4,6 +4,7 @@ import { useBackgroundActivity } from './background-activity.ts'
 import { ReadingVisibility, useReadingVisible } from '../hooks/reading-visibility.ts'
 import { useVisiblePolling } from '../hooks/use-visible-polling.ts'
 import { desktopClient } from '../app/clients/automation.ts'
+import { Disclosure } from '@workspace/ui/composites/disclosure'
 import { JobDirectorySection } from './jobs-panel-entries.tsx'
 
 const jobsLabel = (count: number, activeCount: number): string => `后台 Jobs${count ? ` · ${count}` : ''}${activeCount ? ` · ${activeCount} 个活动任务` : ''}`
@@ -36,8 +37,7 @@ export const JobsPanel = ({ input, readOnly = false }: { input: JobListRequest; 
   const activeCount = activity.summary?.jobs.active ?? 0
   if (!activity.loading && !activity.error && !error && !count) return null
   return (
-    <details data-jobs-panel className="my-3 min-w-0 shrink-0 rounded-lg border p-4" onToggle={(event): void => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer text-sm">{jobsLabel(count, activeCount)}</summary>
+    <Disclosure data-jobs-panel className="my-3 min-w-0 shrink-0 rounded-lg border p-4" triggerClassName="cursor-pointer text-sm" summary={jobsLabel(count, activeCount)} onOpenChange={setOpen}>
       {visited ? (
         <ReadingVisibility value={open && visible}>
           <section aria-label="后台 Jobs" className="max-h-[40vh] overflow-y-auto">
@@ -45,6 +45,6 @@ export const JobsPanel = ({ input, readOnly = false }: { input: JobListRequest; 
           </section>
         </ReadingVisibility>
       ) : null}
-    </details>
+    </Disclosure>
   )
 }

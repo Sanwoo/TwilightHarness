@@ -13,16 +13,12 @@ import { SessionActions } from './session-actions.tsx'
 export const SessionNavItem = ({
   entry,
   active,
-  searching,
-  snippet,
   onOpen,
   onDelete,
   act,
 }: {
   entry: SessionEntry
   active: boolean
-  searching: boolean
-  snippet: string | undefined
   onOpen: () => void
   onDelete: () => void
   act: (action: SessionAction) => Promise<void>
@@ -30,7 +26,7 @@ export const SessionNavItem = ({
   const status = entry.unread ? '未读完成' : entry.status
   const detail = [status !== entry.title ? status : '', entry.archived ? '已归档' : ''].filter(Boolean).join(' · ')
   return (
-    <SidebarMenuSubItem key={entry.id} data-session-id={entry.id} data-search={searching && !!snippet} className="session-nav-item">
+    <SidebarMenuSubItem key={entry.id} data-session-id={entry.id} className="session-nav-item">
       <SidebarMenuSubButton asChild className="session-nav-button" isActive={active}>
         <button
           type="button"
@@ -51,7 +47,6 @@ export const SessionNavItem = ({
                 {detail}
               </small>
             ) : null}
-            {searching && snippet ? <small className="session-snippet">{snippet}</small> : null}
           </span>
         </button>
       </SidebarMenuSubButton>

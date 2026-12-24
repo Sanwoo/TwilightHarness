@@ -2,7 +2,6 @@
 
 import type { McpServer } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
-import { ChevronLeft } from 'lucide-react'
 import { useState, type ReactElement } from 'react'
 import { ConfirmAction } from '../app/confirm-action.tsx'
 import { mcpServerStatus } from './mcp-connection-status.ts'
@@ -11,6 +10,7 @@ import { McpConnectionSection } from './mcp-server-list.tsx'
 import { McpSettingsForm } from './mcp-settings-form.tsx'
 import { useMcpSettingsController } from './mcp-settings-state.ts'
 import { SettingsStatusLine } from './settings-feedback.tsx'
+import { SettingsDetailBreadcrumb } from './settings-detail-breadcrumb.tsx'
 
 type McpSettingsController = ReturnType<typeof useMcpSettingsController>
 
@@ -45,10 +45,7 @@ const McpDetailMessages = ({ notice, error }: { notice: string; error: string })
 
 const McpDetailHeading = ({ title, subtitle, readError, onBack }: { title: string; subtitle: string; readError: string; onBack: () => void }): ReactElement => (
   <>
-    <button type="button" className="settings-back" onClick={onBack}>
-      <ChevronLeft aria-hidden="true" />
-      <span>MCP 服务</span>
-    </button>
+    <SettingsDetailBreadcrumb items={[{ label: '本机设置' }, { label: 'MCP 服务', onClick: onBack }, { label: title }]} />
     <header className="settings-view-head">
       <h2 className="settings-page-title">{title}</h2>
       <p className="settings-page-subtitle">{subtitle}</p>
@@ -74,7 +71,6 @@ const McpDetailExtras = ({ controller, savedServer, editing }: { controller: Mcp
       ) : null}
       {editing ? (
         <McpResourcePanel
-          editing={editing}
           reading={reading}
           uri={uri}
           {...(resource.key === readKey && resource.value ? { result: resource.value } : {})}
@@ -90,17 +86,7 @@ const McpDetailExtras = ({ controller, savedServer, editing }: { controller: Mcp
   )
 }
 
-const McpDetailForm = ({
-  controller,
-  savedServer,
-  onCancel,
-  onSubmitted,
-}: {
-  controller: McpSettingsController
-  savedServer: McpServer | undefined
-  onCancel: () => void
-  onSubmitted: () => void
-}): ReactElement => {
+const McpDetailForm = ({ controller, onCancel, onSubmitted }: { controller: McpSettingsController; onCancel: () => void; onSubmitted: () => void }): ReactElement => {
   const { busy, conflict, saved, editing, config, args, bindings, secretRef, secret, memory, setConfig, setArgs, setBindings, setSecretRef, setSecret, setMemory, submit, revoke, draft } = controller
   const savedRevision = saved?.revision
   return (
@@ -125,9 +111,7 @@ const McpDetailForm = ({
           if (savedRevision !== undefined) draft.change({ revision: savedRevision })
         },
       }}
-    >
-      <McpDetailExtras controller={controller} savedServer={savedServer} editing={editing} />
-    </McpSettingsForm>
+    />
   )
 }
 
@@ -154,8 +138,9 @@ export const McpDetailView = ({
     <div className="settings-column">
       <section aria-label={`MCP 服务 ${title}`} className="settings-view">
         <McpDetailHeading title={title} subtitle={subtitle} readError={readError} onBack={onBack} />
-        <McpDetailForm controller={controller} savedServer={savedServer} onCancel={onCancel} onSubmitted={onSubmitted} />
+        <McpDetailForm controller={controller} onCancel={onCancel} onSubmitted={onSubmitted} />
         <McpDetailMessages notice={notice} error={error} />
+        <McpDetailExtras controller={controller} savedServer={savedServer} editing={editing} />
         {savedServer ? (
           <McpDangerZone
             server={savedServer}

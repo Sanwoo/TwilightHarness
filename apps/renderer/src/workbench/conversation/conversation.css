@@ -161,7 +161,7 @@
   flex: 1;
   min-width: 0;
 }
-.execution-step-body summary,
+.execution-step-body [data-slot='collapsible-trigger'],
 .execution-step-title {
   display: flex;
   align-items: center;
@@ -169,14 +169,11 @@
   gap: 8px;
   font-size: 13px;
 }
-.execution-step-body summary {
+.execution-step-body [data-slot='collapsible-trigger'] {
   list-style: none;
   cursor: pointer;
 }
-.execution-step-body summary::-webkit-details-marker {
-  display: none;
-}
-.execution-step-body summary:hover > span:first-child {
+.execution-step-body [data-slot='collapsible-trigger']:hover > span:first-child {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -272,7 +269,7 @@
   font-size: 13px;
 }
 
-.completed-question > summary {
+.completed-question > [data-slot='collapsible-trigger'] {
   cursor: pointer;
   padding-block: 8px;
 }

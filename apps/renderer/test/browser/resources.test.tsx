@@ -14,6 +14,15 @@ import { clickButton, mountBrowserTest, settleBrowserTest, workbenchSnapshot } f
 const scope = { scopeId: 'observation-scope', generation: 'generation-a', projectId: 'project-a', conversationId: 'conversation-a', taskId: 'task-a' }
 const pdfUrl = (index: number): string => `twilight-preview://00000000-0000-4000-8000-00000000000${index}/document.pdf`
 
+const clickPreviewButton = async (container: HTMLElement, name: string): Promise<void> => {
+  // Windows Chromium can detach the Vitest frame while Playwright clicks a button that unmounts itself.
+  await settleBrowserTest(() => {
+    const button = [...container.querySelectorAll<HTMLButtonElement>('button')].find((node) => node.textContent?.trim() === name)
+    if (!button) throw new Error(`Preview button not found: ${name}`)
+    button.click()
+  })
+}
+
 const deferredReads = () => {
   const reads: { id: string; response: PromiseWithResolvers<ResourceContent> }[] = []
   const released: string[] = []
@@ -42,11 +51,11 @@ test('file preview cancellation, reload, authorization invalidation and late-res
     const preview = (text: string): ResourceContent => ({ kind: 'file', name: 'note.txt', text, offset: 0, total: text.length, next: null })
     const resource = { kind: 'file' as const, id: 'preview-regression', version: 1 }
     await settleBrowserTest(() => root.render(<ResourcePreview scope={scope} resource={resource} visible />))
-    await clickButton('取消预览')
+    await clickPreviewButton(container, '取消预览')
     expect(released).toEqual([reads[0]!.id])
     await settleBrowserTest(() => reads[0]!.response.resolve(preview('Cancelled preview body')))
     expect(!container.textContent!.includes('Cancelled preview body'), 'A cancelled file reply cannot restore preview content').toBe(true)
-    await clickButton('重新加载')
+    await clickPreviewButton(container, '重新加载')
     await settleBrowserTest(() => reads[1]!.response.resolve(preview('Authorized preview body')))
     expect(container.textContent!.includes('Authorized preview body'), 'The file preview layer must render the authorized response').toBe(true)
     await settleBrowserTest(() => useWorkbench.setState({ snapshot: { ...snapshot, projectAccess: { [scope.projectId]: 'c'.repeat(64) } } }))
@@ -275,9 +284,9 @@ test('late PDF replies release their own documents and late failures leave the c
   const pdf: ResourceContent = { kind: 'pdf', name: 'notes.pdf', path: 'notes.pdf', version: '1', url: pdfUrl(3), missingFonts: [] }
   try {
     await settleBrowserTest(() => fixture.root.render(<ResourcePreview scope={scope} resource={{ kind: 'workspace-file', id: 'pdf-preview' }} visible />))
-    await clickButton('取消预览')
-    await clickButton('重新加载')
-    await clickButton('重新加载')
+    await clickPreviewButton(fixture.container, '取消预览')
+    await clickPreviewButton(fixture.container, '重新加载')
+    await clickPreviewButton(fixture.container, '重新加载')
     const [cancelled, superseded, current] = reads
     await settleBrowserTest(() => current!.response.resolve(pdf))
     expect(released).toEqual([cancelled!.id, superseded!.id])

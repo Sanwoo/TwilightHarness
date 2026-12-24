@@ -3,7 +3,7 @@ import type { ReactElement } from 'react'
 import { Checkbox } from '@workspace/ui/components/checkbox'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
-import { SelectControl } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/composites/select-control'
 import type { DeclarativeSchemaForm, SchemaField, SchemaFormValue, SchemaFormValues } from './declarative-schema.ts'
 
 const unsetOption = '__unset__'

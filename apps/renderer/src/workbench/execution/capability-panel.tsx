@@ -1,10 +1,10 @@
 import type { ReactElement } from 'react'
 import type { CapabilityUsage, SkillSummary } from '@workspace/shared/capabilities'
+import { Disclosure } from '@workspace/ui/composites/disclosure'
 
 /** Show execution-device usage and local differences using safe metadata, never transcript content. */
 export const CapabilityPanel = ({ usage, localSkills }: { usage: CapabilityUsage; localSkills: SkillSummary[] | undefined }): ReactElement => (
-  <details className="min-w-0 rounded border p-3">
-    <summary>本次已用技能与工具（执行电脑）</summary>
+  <Disclosure className="min-w-0 rounded border p-3" summary="本次已用技能与工具（执行电脑）">
     {usage.length ? (
       usage.map((actor) => (
         <div key={actor.actorId} className="mt-3 flex min-w-0 flex-col gap-1">
@@ -49,5 +49,5 @@ export const CapabilityPanel = ({ usage, localSkills }: { usage: CapabilityUsage
     ) : (
       <p className="mt-2">尚无已确认的能力使用记录。</p>
     )}
-  </details>
+  </Disclosure>
 )

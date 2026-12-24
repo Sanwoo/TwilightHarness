@@ -1,26 +1,24 @@
-import type { ReactElement } from 'react'
+'use client'
+
 import { cn } from '@workspace/ui/lib/utils'
 import { GripVerticalIcon } from 'lucide-react'
 import * as ResizablePrimitive from 'react-resizable-panels'
 
-/** Arrange accessible, keyboard-resizable panels along the requested orientation. */
-function ResizablePanelGroup({ className, ...props }: ResizablePrimitive.GroupProps): ReactElement {
+function ResizablePanelGroup({ className, ...props }: ResizablePrimitive.GroupProps) {
   return <ResizablePrimitive.Group data-slot="resizable-panel-group" className={cn('flex h-full w-full aria-[orientation=vertical]:flex-col', className)} {...props} />
 }
 
-/** Retain a panel’s content while its controlled size changes. */
-function ResizablePanel({ ...props }: ResizablePrimitive.PanelProps): ReactElement {
+function ResizablePanel({ ...props }: ResizablePrimitive.PanelProps) {
   return <ResizablePrimitive.Panel data-slot="resizable-panel" {...props} />
 }
 
-/** Expose the separator with an optional grip and the registry focus treatment. */
 function ResizableHandle({
   withHandle,
   className,
   ...props
 }: ResizablePrimitive.SeparatorProps & {
   withHandle?: boolean
-}): ReactElement {
+}) {
   return (
     <ResizablePrimitive.Separator
       data-slot="resizable-handle"
@@ -40,5 +38,3 @@ function ResizableHandle({
 }
 
 export { ResizableHandle, ResizablePanel, ResizablePanelGroup }
-
-export type { GroupImperativeHandle, Layout } from 'react-resizable-panels'

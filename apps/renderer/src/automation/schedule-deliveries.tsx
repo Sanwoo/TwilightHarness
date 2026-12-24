@@ -1,4 +1,5 @@
 import type { ScheduleTask } from '@workspace/shared/schedules'
+import { Disclosure } from '@workspace/ui/composites/disclosure'
 import { useState, type ReactElement } from 'react'
 import { statuses, timeText } from './schedule-utils.ts'
 
@@ -6,12 +7,13 @@ import { statuses, timeText } from './schedule-utils.ts'
 export const ScheduleDeliveries = ({ task, turns }: { task: ScheduleTask; turns: ReadonlyMap<string, { status: string }> }): ReactElement => {
   const [visited, setVisited] = useState(false)
   return (
-    <details
-      onToggle={(event): void => {
-        if (event.currentTarget.open) setVisited(true)
+    <Disclosure
+      triggerClassName="cursor-pointer"
+      summary={`投递记录 · ${task.deliveries.length}`}
+      onOpenChange={(open): void => {
+        if (open) setVisited(true)
       }}
     >
-      <summary className="cursor-pointer">投递记录 · {task.deliveries.length}</summary>
       {visited ? (
         <>
           {task.earlierRecordsPruned ? <p className="text-muted-foreground mt-2">较早记录已裁剪（保留最近 30 天、最多 200 条）。</p> : null}
@@ -32,6 +34,6 @@ export const ScheduleDeliveries = ({ task, turns }: { task: ScheduleTask; turns:
           )}
         </>
       ) : null}
-    </details>
+    </Disclosure>
   )
 }

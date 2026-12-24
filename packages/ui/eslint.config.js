@@ -10,7 +10,7 @@ export default [
         'warn',
         {
           allowConstantExport: true,
-          allowExportNames: ['buttonVariants', 'useSidebar'],
+          allowExportNames: ['buttonVariants', 'useSidebar', 'badgeVariants', 'tabsListVariants'],
         },
       ],
     },

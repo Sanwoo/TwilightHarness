@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react'
 import { type ResourceScope, type ResourceList, resourceKey } from '@workspace/shared/resources'
 import { Button } from '@workspace/ui/components/button'
-import { SelectControl } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/composites/select-control'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
 import { openResource } from './resource-state.ts'
 
