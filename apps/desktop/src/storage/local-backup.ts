@@ -24,7 +24,7 @@ type Manifest = Static<typeof ManifestSchema>
 
 /** Write a new versioned backup after the caller has checkpointed, sealed and closed all writers. */
 export const writeBackup = (directory: string, parent: string, identity: LocalIdentity, appVersion: string, expected?: Manifest, historyRoot?: string): string => {
-  const destination = join(realpathSync(parent), `TwilightHarness-backup-${randomUUID()}`)
+  const destination = join(realpathSync.native(parent), `TwilightHarness-backup-${randomUUID()}`)
   const staging = `${destination}.partial`
   mkdirSync(staging, { mode: 0o700 })
   try {
@@ -62,7 +62,7 @@ export class UnsupportedBackupError extends Error {
 
 /** Verify exact file membership, versions, references and hashes before any isolated restore. */
 export const verifyBackup = (directory: string, appVersion: string): Manifest => {
-  directory = realpathSync(directory)
+  directory = realpathSync.native(directory)
   const encoded: unknown = JSON.parse(readBounded(directory, 'manifest.json', 8 * 1024 * 1024).toString('utf8'))
   if (!encoded || typeof encoded !== 'object' || !('format' in encoded) || encoded.format !== BACKUP_FORMAT) throw new UnsupportedBackupError()
   const manifest = parseDto(ManifestSchema, encoded)

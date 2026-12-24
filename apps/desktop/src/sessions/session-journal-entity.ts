@@ -6,14 +6,14 @@
 import type { SessionEvent } from '@workspace/shared/sessions'
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, ftruncateSync, fsyncSync, openSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
-import { dirname, relative } from 'node:path'
+import { dirname } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import type { DurableStore, MutableState, ReadonlyState } from '../storage/durable-store.ts'
 import { RevisionConflict, StorageRecoveryError } from '../storage/local-error.ts'
 import { sessionOperations } from './session-events.ts'
 import { acquireSessionLease, publishSessionFile, syncSessionDirectory } from './session-filesystem.ts'
 import { cacheSessionIndex, claimSessionEncoding, type SessionJournalContext } from './session-journal-context.ts'
-import { entityRecordBytes, entitySizeMap, entityValueBytes, fingerprint } from './session-journal-format.ts'
+import { entityRecordBytes, entitySizeMap, entityValueBytes, fingerprint, sessionLocation } from './session-journal-format.ts'
 import type { EntityOptions, Session } from './session-journal-types.ts'
 
 const writers = new Set<string>()
@@ -142,7 +142,7 @@ const applyCommitSuccess = <T extends { revision: number }>(
     bytes: statSync(session.path).size,
     seq: event.seq + 1,
     fingerprint: session.fingerprint,
-    entries: [...session.index.entries.filter((entry) => entry.key !== input.key), { session: relative(ctx.root, dirname(session.path)), key: input.key, metadata: event.metadata }],
+    entries: [...session.index.entries.filter((entry) => entry.key !== input.key), { session: sessionLocation(ctx.root, dirname(session.path)), key: input.key, metadata: event.metadata }],
   }
   ctx.entriesByKey.set(input.key, session.index.entries.at(-1)!)
   ctx.touch(session, session.valueBytes + (session.eventsBytes ?? 0))

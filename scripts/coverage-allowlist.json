@@ -50,6 +50,11 @@
     "cleanup": "当菜单组合可在无 Electron 运行时测试后移除该豁免。"
   },
   {
+    "file": "apps/desktop/src/app/test-user-data.ts",
+    "reason": "测试隔离 userData helper 仅由 Electron bootstrap 在 ready 前调用；Node 测试经 esbuild 注入 electron 验证行为，无法把行覆盖映射回该源码文件。",
+    "cleanup": "当 Electron 模块可在 Node 测试中直接 mock 或测试隔离接线移出 src 后移除该豁免。"
+  },
+  {
     "file": "apps/desktop/src/automation/schedules/schedule-ipc.ts",
     "reason": "Electron 日程 IPC 注册与 allowFakeModel 透传接线由真实 Electron 冒烟覆盖；Node 测试经 esbuild 注入 electron 执行，无法将行覆盖映射回该源码文件。",
     "cleanup": "当 IPC 接线可通过可注入的 Node 测试直接导入源码并采集覆盖率时移除该豁免。"

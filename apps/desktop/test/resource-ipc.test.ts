@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { presentedResource } from '../src/resources/presented-files.ts'
 import type { TrustedConfirmation, TrustedConfirmationRequest } from '../src/kernel/policy/index.ts'
+import { escapedText } from '../src/kernel/policy/shared.ts'
 import type { ResourceResources } from '../src/resources/resource-service.ts'
 import { createWorkspaceFiles } from '../src/resources/workspace/workspace-tools.ts'
 import { newLocalProject } from '../src/storage/project-state.ts'
@@ -21,7 +22,7 @@ type RegisterResourceIpc = (controller: unknown, window: unknown, url: string, r
 test('resource IPC clears preview documents and windows on renderer reload and crash', async (context): Promise<void> => {
   const pi = await createPiFixture()
   const task = pi.current()
-  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'TwilightHarness-resource-ipc-')))
+  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), 'TwilightHarness-resource-ipc-')))
   context.after(() => rmSync(directory, { recursive: true, force: true }))
   const page = join(directory, 'page.html')
   writeFileSync(page, '<!doctype html><h1>Preview</h1>')
@@ -377,7 +378,7 @@ test('resource IPC clears preview documents and windows on renderer reload and c
     await assert.rejects(invoke(resourceMethods.openSourceFile.channel, openInput), /操作已取消/)
     assert.equal(openedPaths.length, 0)
     assert.equal(confirmations.at(-1)?.kind, 'open-source-file')
-    assert.match(confirmations.at(-1)?.detail ?? '', new RegExp(openTarget.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+    assert.match(confirmations.at(-1)?.detail ?? '', new RegExp(escapedText(openTarget).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
     allowOpen = true
     assert.equal(((await invoke(resourceMethods.openSourceFile.channel, openInput)) as { opened: boolean }).opened, true)
     assert.deepEqual(openedPaths, [openTarget])

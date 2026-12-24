@@ -67,7 +67,8 @@ const assertBrowserManifest = (manifest: BrowserManifest): void => {
 const resolveBundledBrowser = async (root: string, manifest: BrowserManifest): Promise<string> => {
   assertBrowserManifest(manifest)
   const executable = join(root, manifest.executable)
-  if (!existsSync(executable) || !statSync(executable).isFile() || relative(realpathSync(root), realpathSync(executable)).startsWith(`..${sep}`)) throw new Error('Browser binary missing')
+  if (!existsSync(executable) || !statSync(executable).isFile() || relative(realpathSync.native(root), realpathSync.native(executable)).startsWith(`..${sep}`))
+    throw new Error('Browser binary missing')
   if ((await fileDigest(executable)) !== manifest.sha256) throw new Error('Browser hash mismatch')
   return executable
 }

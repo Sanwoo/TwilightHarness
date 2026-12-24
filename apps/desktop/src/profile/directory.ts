@@ -20,7 +20,7 @@ export const hostProfile = (argv: string[]): LocalIdentity => ({
 })
 
 /** Compute the hashed profile directory under userData for a host identity. */
-export const localDirectory = (userData: string, identity: LocalIdentity): string => join(realpathSync(userData), 'profiles', createHash('sha256').update(identity.profileId).digest('hex'))
+export const localDirectory = (userData: string, identity: LocalIdentity): string => join(realpathSync.native(userData), 'profiles', createHash('sha256').update(identity.profileId).digest('hex'))
 
 const archiveProfile = (directory: string): void => {
   const stamp = new Date().toISOString().replace(/[:.]/gu, '-')

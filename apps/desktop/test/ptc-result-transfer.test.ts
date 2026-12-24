@@ -53,7 +53,8 @@ const createFixture = (
       guard?.()
       const child = spawn(process.execPath, [fileURLToPath(new URL('../src/execution/ptc/ptc-worker.ts', import.meta.url)), String(settings.maxMessageBytes)], {
         cwd: options.cwd,
-        stdio: ['ignore', 'ignore', 'pipe', 'ignore', 'ignore', 'ignore', 'ignore', 'pipe'],
+        // Windows requires FILE_FLAG_OVERLAPPED for the full-duplex control pipe wrapped by the worker's net.Socket.
+        stdio: ['ignore', 'ignore', 'pipe', 'ignore', 'ignore', 'ignore', 'ignore', 'overlapped'],
       })
       const channel = child.stdio.at(7)
       assert.ok(channel instanceof Duplex)
@@ -182,7 +183,7 @@ test('PTC revocation during transfer prevents further delivery and releases the 
 })
 
 test('default PTC mode consumes complete grep values above the blob limit while replay stays bounded', { timeout: 30000 }, async (context): Promise<void> => {
-  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'TwilightHarness-ptc-search-')))
+  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), 'TwilightHarness-ptc-search-')))
   context.after(() => rmSync(directory, { recursive: true, force: true }))
   const content = `needle ${'💡'.repeat(2_750_000)} final-marker`
   assert.ok(Buffer.byteLength(content) > 11_000_000)

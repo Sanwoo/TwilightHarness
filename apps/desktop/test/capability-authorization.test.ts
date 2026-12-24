@@ -22,6 +22,7 @@ import {
   requiresModelProviderConfirmation,
   requiresModelSwitchConfirmation,
 } from '../src/kernel/policy/index.ts'
+import { escapedText, jsonText } from '../src/kernel/policy/shared.ts'
 import {
   actForgeGuarded,
   chooseDirectoryGuarded,
@@ -355,7 +356,7 @@ test('compromised renderer cannot self-escalate execution settings or local perm
     const selectedDirectory = join(directory, 'selected-dir')
     await mkdir(selectedDirectory)
     const selectedInput = `${selectedDirectory}/../selected-dir`
-    const canonicalSelectedDirectory = realpathSync(selectedDirectory)
+    const canonicalSelectedDirectory = realpathSync.native(selectedDirectory)
     requests.length = 0
     allow = false
     await assert.rejects(
@@ -366,7 +367,7 @@ test('compromised renderer cannot self-escalate execution settings or local perm
     assert.equal(directoryPrompt?.kind, 'directory-grant')
     assert.match(directoryPrompt?.detail ?? '', /Deputy target/)
     assert.match(directoryPrompt?.detail ?? '', new RegExp(projectId))
-    assert.ok(directoryPrompt?.detail.includes(canonicalSelectedDirectory))
+    assert.ok(directoryPrompt?.detail.includes(escapedText(canonicalSelectedDirectory)))
     assert.equal(directoryPrompt?.detail.includes(selectedInput), false, 'confirmation must show the canonical grant target')
     assert.match(directoryPrompt?.detail ?? '', /文件访问：false → true/)
     const grantsBefore = resources.projectSnapshot(projectId)!.grants.length
@@ -607,7 +608,7 @@ test('MCP server additions, enabled-config changes, secret writes and actual inj
   const cwdRoot = await mkdtemp(join(tmpdir(), 'TwilightHarness-mcp-cwd-confirm-'))
   try {
     const rawCwd = `${cwdRoot}/.`
-    const canonicalCwd = realpathSync(cwdRoot)
+    const canonicalCwd = realpathSync.native(cwdRoot)
     requests.length = 0
     allow = false
     await assert.rejects(
@@ -620,7 +621,7 @@ test('MCP server additions, enabled-config changes, secret writes and actual inj
       /操作已取消/,
     )
     const cwdDetail = requests.at(-1)?.detail ?? ''
-    assert.ok(cwdDetail.includes(canonicalCwd), 'MCP confirmation must show the canonical cwd')
+    assert.ok(cwdDetail.includes(jsonText(canonicalCwd)), 'MCP confirmation must show the canonical cwd')
     assert.equal(cwdDetail.includes(rawCwd), false)
   } finally {
     await rm(cwdRoot, { recursive: true, force: true })

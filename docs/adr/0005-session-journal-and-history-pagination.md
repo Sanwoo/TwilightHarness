@@ -10,6 +10,7 @@
 ## 决策
 
 - `session-journal.ts` 追加事实事件，支持尾帧恢复，是唯一事实来源。
+- journal 条目与可重建索引的 `session` location 固定为相对 root 的 POSIX 分隔路径；Windows 旧反斜杠索引视为 stale 并从日志重建。
 - `conversation-history-index.ts` 维护可重建索引；`conversation-history.ts` 负责游标、分页、范围与搜索。
 - 游标携带 scope 与顺序语义；陈旧或越界游标返回拒绝/resync，不静默跳页。
 - fork 复制截点历史并保留身份与继承边界，读取时重验成员与授权。
@@ -23,4 +24,4 @@
 
 ## 验证
 
-`session-journal.test.ts`、`conversation-history.test.ts`、`session-history-search.test.ts`、Renderer `conversation-history-controller.test.ts` / `conversation-history-reader.test.ts`。
+`session-journal.test.ts`、`conversation-history.test.ts`、`session-history-search.test.ts`、`session-journal-format.ts`、Renderer `conversation-history-controller.test.ts` / `conversation-history-reader.test.ts`。

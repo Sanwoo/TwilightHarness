@@ -10,7 +10,8 @@ import electron from 'electron'
 
 const desktop = fileURLToPath(new URL('../', import.meta.url))
 const sourceRoot = join(desktop, 'src') + sep
-const entry = join(desktop, '.runtime/storage-smoke/main.mjs')
+const outdir = join(desktop, '.runtime/storage-smoke')
+const entry = join(outdir, 'main.mjs')
 await build({
   entryPoints: [join(desktop, 'test/storage-smoke/main.ts')],
   outfile: entry,
@@ -26,7 +27,8 @@ await build({
         builder.onResolve({ filter: /^\./ }, (args) => {
           const source = resolve(args.resolveDir, args.path)
           if (!source.startsWith(sourceRoot)) return
-          return { path: join(desktop, 'dist', relative(sourceRoot, source)).replace(/\.ts$/u, '.js'), external: true }
+          const target = join(desktop, 'dist', relative(sourceRoot, source)).replace(/\.ts$/u, '.js')
+          return { path: relative(outdir, target).split(sep).join('/'), external: true }
         })
       },
     },

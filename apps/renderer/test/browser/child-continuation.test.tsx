@@ -3,7 +3,6 @@ import { type DesktopBridge } from '@workspace/shared/shell'
 import { type TaskInput, type TaskReceipt, type TaskView } from '@workspace/shared/tasks'
 import { act } from 'react'
 import { expect, test } from 'vitest'
-import { page } from 'vitest/browser'
 import { clearLocalView, useLocalView } from '../../src/app/local-state.ts'
 import { SubagentConversation } from '../../src/workbench/conversation/subagent-conversation.tsx'
 import { loadResourceSession, openResource, resourceViewKey, saveResourceView } from '../../src/workbench/resources/resource-state.ts'
@@ -88,9 +87,7 @@ test('an uncertain continuation survives remount and retries its original comman
     await settleBrowserTest(() => fixture.root.render(null))
     available = false
     await settleBrowserTest(() => fixture.root.render(<SubagentConversation scope={scope} resource={resource} />))
-    await act(async (): Promise<void> => {
-      await page.getByRole('button', { name: '重试同一续接命令' }).click()
-    })
+    await settleBrowserTest(() => [...fixture.container.querySelectorAll('button')].find((button) => button.textContent === '重试同一续接命令')!.click())
     await settleBrowserTest()
     expect(sent).toHaveLength(2)
     expect(sent[1]).toEqual(sent[0])

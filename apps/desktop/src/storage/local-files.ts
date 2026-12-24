@@ -13,13 +13,13 @@ const sensitive = /(^|[._ -])(secrets?|credentials?|passwords?|tokens?|api[-_]?k
 export const checkedPath = (root: string, part: string): string => {
   if (isAbsolute(part) || part.split(/[\\/]/).some((segment: string): boolean => segment === '..' || segment === '.')) throw new Error('Path traversal rejected')
   const candidate = join(root, part)
-  if (!containsPath(root, candidate) || realpathSync(root) !== root || lstatSync(root).isSymbolicLink()) throw new Error('Directory boundary changed')
+  if (!containsPath(root, candidate) || realpathSync.native(root) !== root || lstatSync(root).isSymbolicLink()) throw new Error('Directory boundary changed')
   let cursor = root
   for (const segment of part.split(sep).filter(Boolean)) {
     cursor = join(cursor, segment)
     if (lstatSync(cursor).isSymbolicLink()) throw new Error('Symbolic links and junctions are forbidden')
   }
-  if (!containsPath(root, realpathSync(candidate))) throw new Error('Path escapes directory authorization')
+  if (!containsPath(root, realpathSync.native(candidate))) throw new Error('Path escapes directory authorization')
   return candidate
 }
 export interface DirectoryGrantTarget {
@@ -29,8 +29,8 @@ export interface DirectoryGrantTarget {
 }
 /** Resolve the canonical directory identity before showing it in a trusted confirmation. */
 export const resolveDirectoryGrant = (selected: string): DirectoryGrantTarget => {
-  const root = realpathSync(selected)
-  if (lstatSync(selected).isSymbolicLink() || !lstatSync(root).isDirectory() || root === parse(root).root || root === realpathSync(homedir()))
+  const root = realpathSync.native(selected)
+  if (lstatSync(selected).isSymbolicLink() || !lstatSync(root).isDirectory() || root === parse(root).root || root === realpathSync.native(homedir()))
     throw new Error('Select a project folder, not a disk or home directory')
   const stat = lstatSync(root, { bigint: true })
   return { root, device: String(stat.dev), inode: String(stat.ino) }
@@ -108,7 +108,7 @@ export const readBounded = (root: string, part: string, limit: number): Buffer =
 export const writeBlob = (directory: string, bytes: Buffer): BlobRef => {
   if (bytes.length > importLimits.file) throw new Error('Artifact exceeds file limit')
   mkdirSync(directory, { recursive: true, mode: 0o700 })
-  if (lstatSync(directory).isSymbolicLink() || realpathSync(directory) !== directory) throw new Error('Invalid private artifact directory')
+  if (lstatSync(directory).isSymbolicLink() || realpathSync.native(directory) !== directory) throw new Error('Invalid private artifact directory')
   const id = randomUUID()
   const temporary = join(directory, `${id}.partial`)
   const target = join(directory, id)
@@ -140,7 +140,7 @@ export const writeBlob = (directory: string, bytes: Buffer): BlobRef => {
 export const deleteBlob = (directory: string, id: string): boolean => {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw new Error('Invalid artifact id')
   if (!existsSync(directory)) return false
-  if (lstatSync(directory).isSymbolicLink() || realpathSync(directory) !== directory) throw new Error('Invalid private artifact directory')
+  if (lstatSync(directory).isSymbolicLink() || realpathSync.native(directory) !== directory) throw new Error('Invalid private artifact directory')
   const path = join(directory, id)
   if (dirname(path) !== directory || !existsSync(path)) return false
   const info = lstatSync(path)
@@ -203,14 +203,14 @@ export const importGrant = (grant: DirectoryGrant, directory: string, existing: 
 
 /** Snapshot one user-selected file within an existing grant; selection never grants a parent directory. */
 export const readSelectedFile = (selected: string, grants: DirectoryGrant[], limit: number): { bytes: Buffer; grant: DirectoryGrant; part: string } => {
-  const canonical = realpathSync(selected)
+  const canonical = realpathSync.native(selected)
   const grant = grants.find((item): boolean => item.active && item.kind === undefined && containsPath(item.root, canonical))
   if (!grant) throw new Error('请先在项目设置授权此文件所在目录。选择附件不会扩大目录权限。')
   checkGrant(grant)
   // Resolve OS aliases above the grant (e.g. /var), then check every component below its original boundary.
   let prefix = dirname(selected)
-  while (realpathSync(prefix) !== grant.root && dirname(prefix) !== prefix) prefix = dirname(prefix)
-  if (realpathSync(prefix) !== grant.root || lstatSync(prefix).isSymbolicLink()) throw new Error('Symbolic source boundary rejected')
+  while (realpathSync.native(prefix) !== grant.root && dirname(prefix) !== prefix) prefix = dirname(prefix)
+  if (realpathSync.native(prefix) !== grant.root || lstatSync(prefix).isSymbolicLink()) throw new Error('Symbolic source boundary rejected')
   const part = relative(prefix, selected)
   if (part.split(sep).some((name): boolean => name.startsWith('.') || sensitive.test(name))) throw new Error('隐藏或敏感命名的附件已拒绝。')
   return { bytes: readBounded(grant.root, part, limit), grant, part }

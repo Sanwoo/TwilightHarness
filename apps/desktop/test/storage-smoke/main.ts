@@ -8,7 +8,8 @@ import { join, sep } from 'node:path'
 import { piStorageSmoke } from './pi-storage-smoke.ts'
 
 const profile = process.argv.find((arg): boolean => arg.startsWith('--profile='))?.slice(10)
-if (!profile || !realpathSync(profile).startsWith(realpathSync(tmpdir()) + sep) || !profile.split(sep).at(-1)?.startsWith('TwilightHarness-')) throw new Error('Isolated storage test profile required')
+if (!profile || !realpathSync.native(profile).startsWith(realpathSync.native(tmpdir()) + sep) || !profile.split(sep).at(-1)?.startsWith('TwilightHarness-'))
+  throw new Error('Isolated storage test profile required')
 app.setPath('userData', profile)
 app.setPath('sessionData', join(profile, 'session'))
 app.setPath('crashDumps', join(profile, 'crashes'))

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { packagingPlatform } from '../scripts/packaging-platforms.ts'
 
@@ -16,9 +17,9 @@ test('packaging platform table matches electron-builder artifact and unpacked di
 })
 
 test('packaging platform resources follow the unpacked or app bundle layout', (): void => {
-  assert.equal(packagingPlatform('linux', 'x64').resourcesPath('/repo', 'x64'), '/repo/release/linux-unpacked/resources')
-  assert.equal(packagingPlatform('linux', 'arm64').resourcesPath('/repo', 'arm64'), '/repo/release/linux-arm64-unpacked/resources')
-  assert.equal(packagingPlatform('win32', 'x64').resourcesPath('/repo', 'x64'), '/repo/release/win-unpacked/resources')
-  assert.equal(packagingPlatform('darwin', 'arm64').resourcesPath('/repo', 'arm64'), '/repo/release/mac-arm64/Twilight Harness.app/Contents/Resources')
+  assert.equal(packagingPlatform('linux', 'x64').resourcesPath('/repo', 'x64'), join('/repo', 'release/linux-unpacked/resources'))
+  assert.equal(packagingPlatform('linux', 'arm64').resourcesPath('/repo', 'arm64'), join('/repo', 'release/linux-arm64-unpacked/resources'))
+  assert.equal(packagingPlatform('win32', 'x64').resourcesPath('/repo', 'x64'), join('/repo', 'release/win-unpacked/resources'))
+  assert.equal(packagingPlatform('darwin', 'arm64').resourcesPath('/repo', 'arm64'), join('/repo', 'release/mac-arm64/Twilight Harness.app/Contents/Resources'))
   assert.throws(() => packagingPlatform('aix', 'ppc64'), /Unsupported installer platform/)
 })

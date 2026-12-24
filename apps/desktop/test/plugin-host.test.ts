@@ -8,7 +8,7 @@ import { createPluginHost } from '../src/extensions/plugins/plugin-host.ts'
 import { createToolRegistry } from '../src/execution/tools/tool-registry.ts'
 
 test('installed plugin client entries are never advertised into the privileged renderer', async (context): Promise<void> => {
-  const directory = realpathSync(await mkdtemp(join(tmpdir(), 'TwilightHarness-plugin-host-')))
+  const directory = realpathSync.native(await mkdtemp(join(tmpdir(), 'TwilightHarness-plugin-host-')))
   context.after(() => rm(directory, { recursive: true, force: true }))
   await mkdir(join(directory, 'installed'))
   await writeFile(join(directory, 'installed', 'client.js'), 'export const activate = () => ({ dispose() {} })')

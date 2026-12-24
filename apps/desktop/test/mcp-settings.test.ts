@@ -105,7 +105,7 @@ test('MCP stdio cwd is canonicalized before saving and missing directories are r
   try {
     await store.save({ scopeId: 'scope', generation: 'generation', expectedRevision: 0, servers: [server], secrets: {}, persistence: 'memory' })
     const saved = store.view().servers.find((row) => row.serverName === 'cwd')!
-    assert.equal(saved.transport === 'stdio' ? saved.cwd : undefined, realpathSync(work))
+    assert.equal(saved.transport === 'stdio' ? saved.cwd : undefined, realpathSync.native(work))
     assert.deepEqual(await store.resolve(saved), {})
     await assert.rejects(
       store.save({

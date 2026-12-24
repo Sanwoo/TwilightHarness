@@ -23,7 +23,7 @@ export const digest = (data: Buffer | string): string => createHash('sha256').up
 /** Sync new directory entries up to a boundary proven by this process. */
 export const prepareDirectory = (directory: string): string => {
   mkdirSync(directory, { recursive: true, mode: 0o700 })
-  const canonical = realpathSync(directory)
+  const canonical = realpathSync.native(directory)
   if (canonical !== directory) throw new ImageAttachmentError('ATTACHMENT_WRITE_FAILED', '图片存储目录不可用。')
   let cursor = directory
   const pending: string[] = []

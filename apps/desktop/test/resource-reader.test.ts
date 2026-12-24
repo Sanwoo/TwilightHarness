@@ -15,7 +15,7 @@ import { createPiFixture } from './fixtures/pi.ts'
 test('HTML packages keep bounded relative assets, isolated CSP and per-access authorization', async (): Promise<void> => {
   const pi = await createPiFixture()
   const task = pi.current()
-  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'TwilightHarness-resource-reader-')))
+  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), 'TwilightHarness-resource-reader-')))
   const files = {
     'page.html': Buffer.from('<!doctype html><link rel="stylesheet" href="style.css"><script src="script.js"></script><h1>Preview</h1>'),
     'style.css': Buffer.from('h1 { color: green }'),

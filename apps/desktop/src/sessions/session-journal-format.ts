@@ -5,6 +5,7 @@
  */
 import { existsSync, lstatSync } from 'node:fs'
 import { constants, zstdCompressSync } from 'node:zlib'
+import { relative, sep } from 'node:path'
 
 /** Maximum uncompressed transfer size of one JSON journal frame. */
 export const frameLimit = 8 * 1024 * 1024
@@ -55,6 +56,9 @@ export const frameEnd = (bytes: Buffer): number | undefined => {
   const end = blocksEnd + (descriptor & 4 ? 4 : 0)
   return end <= bytes.length ? end : undefined
 }
+
+/** Persisted session locations are root-relative and always use POSIX separators for stable lookup keys. */
+export const sessionLocation = (root: string, directory: string): string => relative(root, directory).split(sep).join('/')
 
 /** Encode one session directory segment without path reserved characters. */
 export const segment = (id: string): string => encodeURIComponent(id).replaceAll('.', '%2E')

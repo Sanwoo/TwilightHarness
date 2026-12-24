@@ -166,7 +166,7 @@ export const openDurableStore = async <T extends { revision: number }>(options: 
   const version = options.version ?? DURABLE_STORE_VERSION
   mkdirSync(options.directory, { recursive: true, mode: 0o700 })
   if (lstatSync(options.directory).isSymbolicLink()) throw new Error('Store directory must not be a symlink')
-  const directory = realpathSync(options.directory)
+  const directory = realpathSync.native(options.directory)
   cleanupJsonPartials(directory, name)
   const path = join(directory, `${name}.json`)
   if (opened.has(path)) throw new Error('Store already open')

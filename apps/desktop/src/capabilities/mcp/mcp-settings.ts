@@ -15,7 +15,7 @@ const canonicalMcpCwd = (cwd: string): string => {
   if (!isAbsolute(cwd)) throw new LocalOperationError('MCP 工作目录必须是绝对路径。')
   let root: string
   try {
-    root = realpathSync(cwd)
+    root = realpathSync.native(cwd)
   } catch {
     throw new LocalOperationError('MCP 工作目录不存在或不可访问。')
   }

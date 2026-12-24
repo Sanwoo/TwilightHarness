@@ -5,6 +5,7 @@ import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import { openProjectFolderGuarded } from '../src/app/privileged-actions/index.ts'
 import type { TrustedConfirmation } from '../src/kernel/policy/index.ts'
+import { escapedText } from '../src/kernel/policy/shared.ts'
 import { openInboxProfile } from './fixtures/inbox.ts'
 import { createTrustedRecorder } from './fixtures/authorization.ts'
 import { createTestProject } from './fixtures/projects.ts'
@@ -34,7 +35,7 @@ test('opening a project folder confirms once, creates the project and grant atom
   assert.equal(requests[0]?.kind, 'directory-grant')
   assert.match(requests[0]?.title ?? '', /创建项目并授权文件夹/)
   assert.match(requests[0]?.detail ?? '', /market-research/)
-  assert.ok(requests[0]?.detail.includes(canonical))
+  assert.ok(requests[0]?.detail.includes(escapedText(canonical)))
   assert.equal(declined.snapshot.projects.length, 0)
 
   const noDialog = await openProjectFolderGuarded(controller, trusted, input(), async () => undefined)

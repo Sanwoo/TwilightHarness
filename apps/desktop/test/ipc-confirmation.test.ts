@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { forgeMethods, mcpMethods, modelMethods, pluginMethods, webMethods } from '@workspace/shared/capabilities'
 import { taskMethods } from '@workspace/shared/tasks'
 import { type TrustedConfirmation, type TrustedConfirmationRequest } from '../src/kernel/policy/index.ts'
+import { escapedText } from '../src/kernel/policy/shared.ts'
 import { loadMainIpcBundle, createFakeIpcMain, createFakeWindow, createTrustedRecorder, emptyModelCatalog } from './fixtures/authorization.ts'
 
 test('actual main IPC handlers enforce trusted confirmation and reject route drift during the prompt', async (): Promise<void> => {
@@ -187,7 +188,7 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
   const repoRoot = fileURLToPath(new URL('../../../', import.meta.url))
   const existingSkillPath = join(repoRoot, 'apps')
   const newSkillPath = join(repoRoot, 'packages')
-  const canonicalNewSkillPath = realpathSync(newSkillPath)
+  const canonicalNewSkillPath = realpathSync.native(newSkillPath)
   const existingSkillRoot = { id: 'existing-root', path: existingSkillPath, scope: 'user' as const, enabled: true }
   const skillRoots = [existingSkillRoot]
   const pluginResources = {
@@ -292,9 +293,9 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
     assert.equal(pluginSettingWrites, 3)
     assert.equal(pluginConfirmations.at(-1)?.kind, 'plugin-settings')
     const skillDetail = pluginConfirmations.at(-1)?.detail ?? ''
-    assert.ok(skillDetail.includes(canonicalNewSkillPath))
+    assert.ok(skillDetail.includes(escapedText(canonicalNewSkillPath)))
     assert.equal(skillDetail.includes(`${newSkillPath}/../packages`), false)
-    assert.equal(skillDetail.includes(realpathSync(existingSkillPath)), false)
+    assert.equal(skillDetail.includes(escapedText(realpathSync.native(existingSkillPath))), false)
     pluginAllow = true
     await settingHandler(pluginWindow.event, skillWrite)
     assert.equal(pluginSettingWrites, 4)
@@ -325,7 +326,7 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
       await assert.rejects(settingHandler(pluginWindow.event, skillSetting([...skillRoots])), /操作已取消/)
       assert.equal(pluginSettingWrites, 4, 'retargeted skill root must be confirmed before writing')
       assert.equal(pluginConfirmations.at(-1)?.kind, 'plugin-settings')
-      assert.ok((pluginConfirmations.at(-1)?.detail ?? '').includes(realpathSync(join(repoRoot, 'packages'))))
+      assert.ok((pluginConfirmations.at(-1)?.detail ?? '').includes(escapedText(realpathSync.native(join(repoRoot, 'packages')))))
     } finally {
       await rm(retargetDirectory, { recursive: true, force: true })
     }

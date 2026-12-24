@@ -69,7 +69,7 @@ const stageInstallPackage = async (state: PluginManagerState, context: PluginAct
   context.installation = installation
   context.packageOperation = true
   await runPluginPackageProcess(state, ['add', inspected.source, '--save-exact', '--ignore-scripts', '--config.confirm-modules-purge=false'], authority, receipt, installation.directory)
-  const stagedRoot = realpathSync(join(installation.directory, 'node_modules', inspected.packageName))
+  const stagedRoot = realpathSync.native(join(installation.directory, 'node_modules', inspected.packageName))
   if (localFiles) {
     await authority.guard()
     authority.signal.throwIfAborted()
