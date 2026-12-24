@@ -5,6 +5,7 @@ const sharpPackage = createRequire(sharpEntry)('../package.json') as { version: 
 export const sharpVersion: string = sharpPackage.version
 interface PackagedTarget {
   target: string
+  xa11yTarget: string
   ripgrepPackage: string
   ripgrepBinaryFile: string
   speechPackage: string
@@ -17,6 +18,7 @@ interface PackagedTarget {
 /** Packaging and auditing use the same target names; each still checks the actual staged files. */
 export const packagedTarget = (platform: NodeJS.Platform, arch: string): PackagedTarget => {
   const target = `${platform}-${arch}`
+  const xa11yTarget = `${target}${platform === 'linux' ? '-gnu' : platform === 'win32' ? '-msvc' : ''}`
   const ripgrepPackage = `@vscode/ripgrep-${target}`
   const speechPackage = `sherpa-onnx-${platform === 'win32' ? 'win' : platform}-${arch}`
   const imageNativeFile = `node_modules/@img/sharp-${target}/lib/sharp-${target}-${sharpVersion}.node`
@@ -33,6 +35,7 @@ export const packagedTarget = (platform: NodeJS.Platform, arch: string): Package
   }
   return {
     target,
+    xa11yTarget,
     ripgrepPackage,
     ripgrepBinaryFile: `node_modules/${ripgrepPackage}/bin/${platform === 'win32' ? 'rg.exe' : 'rg'}`,
     speechPackage,
@@ -46,7 +49,7 @@ export const packagedTarget = (platform: NodeJS.Platform, arch: string): Package
         : new RegExp(`^node_modules/@deepseek-ai/node-addon-system-${target}/[^/]+/[^/]+\\.node$`),
       new RegExp(`^${RegExp.escape(imageNativeFile)}$`),
       new RegExp(`^node_modules/${speechPackage}/sherpa-onnx\\.node$`),
-      new RegExp(`^node_modules/@crowecawcaw/xa11y-${target}/[^/]+\\.node$`),
+      new RegExp(`^node_modules/@crowecawcaw/xa11y-${xa11yTarget}/[^/]+\\.node$`),
     ],
     runtimeAddons: [
       new RegExp(`^dependencies/office/node_modules/@koromix/koffi-${target}/[^/]+/koffi\\.node$`),

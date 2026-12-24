@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { packagedTarget } from '../scripts/packaged-dependencies.ts'
 import { packagingPlatform } from '../scripts/packaging-platforms.ts'
 
 test('packaging platform table matches electron-builder artifact and unpacked directories', (): void => {
@@ -22,4 +23,20 @@ test('packaging platform resources follow the unpacked or app bundle layout', ()
   assert.equal(packagingPlatform('win32', 'x64').resourcesPath('/repo', 'x64'), join('/repo', 'release/win-unpacked/resources'))
   assert.equal(packagingPlatform('darwin', 'arm64').resourcesPath('/repo', 'arm64'), join('/repo', 'release/mac-arm64/Twilight Harness.app/Contents/Resources'))
   assert.throws(() => packagingPlatform('aix', 'ppc64'), /Unsupported installer platform/)
+})
+
+test('packaging target keeps the target-specific xa11y native addon name', (): void => {
+  for (const [platform, arch, expected] of [
+    ['darwin', 'arm64', 'darwin-arm64'],
+    ['linux', 'x64', 'linux-x64-gnu'],
+    ['win32', 'x64', 'win32-x64-msvc'],
+  ] as const) {
+    const target = packagedTarget(platform, arch)
+    assert.equal(target.xa11yTarget, expected)
+    const addon = `node_modules/@crowecawcaw/xa11y-${expected}/xa11y.${expected}.node`
+    assert.ok(
+      target.allowedAddons.some((pattern) => pattern.test(addon)),
+      `missing allowed addon pattern for ${platform}-${arch}`,
+    )
+  }
 })

@@ -102,12 +102,12 @@ export const auditPackage = async (root: string): Promise<void> => {
   )
   await access(join(unpacked, native.ripgrepBinaryFile), process.platform === 'win32' ? constants.F_OK : constants.X_OK)
   await runPackagedAudit(resources, packagedAudits.search)
+  assert.ok(
+    files.some((name) => name.startsWith(`node_modules/@crowecawcaw/xa11y-${native.xa11yTarget}/`) && name.endsWith('.node')),
+    'Missing xa11y input native addon',
+  )
   if (process.platform === 'darwin') {
     assert.ok(files.includes('node_modules/agent-desktop/package.json'), 'Missing native CUA CLI package')
-    assert.ok(
-      files.some((name) => name.startsWith(`node_modules/@crowecawcaw/xa11y-darwin-${process.arch}/`) && name.endsWith('.node')),
-      'Missing xa11y input native addon',
-    )
     const binary = join(unpacked, `node_modules/agent-desktop/bin/agent-desktop-darwin-${process.arch === 'arm64' ? 'arm64' : 'x64'}`)
     await access(binary, constants.X_OK)
     for (const asset of ['dist/agent-desktop-helper.cjs', 'dist/codemode-worker.cjs', 'dist/quickjs.wasm']) await access(join(unpacked, asset))

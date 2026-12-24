@@ -24,7 +24,7 @@ for (const name of await readdir(join(stage, 'node_modules'))) {
 }
 const xa11yRoot = join(stage, 'node_modules/@crowecawcaw')
 for (const name of await readdir(xa11yRoot).catch(() => [])) {
-  if (name === 'xa11y' || name === `xa11y-${native.target}`) continue
+  if (name === 'xa11y' || name === `xa11y-${native.xa11yTarget}`) continue
   await rm(join(xa11yRoot, name), { recursive: true, force: true })
 }
 if (process.platform === 'darwin') {
