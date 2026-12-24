@@ -48,7 +48,8 @@ const createFixture = (
         ],
         {
           cwd: options.cwd,
-          stdio: ['ignore', 'ignore', 'pipe', 'ignore', 'ignore', 'ignore', 'ignore', 'pipe'],
+          // Windows requires FILE_FLAG_OVERLAPPED for a full-duplex fd 7 pipe wrapped by the child's net.Socket.
+          stdio: ['ignore', 'ignore', 'pipe', 'ignore', 'ignore', 'ignore', 'ignore', process.platform === 'win32' ? 'overlapped' : 'pipe'],
         },
       )
       const channel = child.stdio.at(7)
