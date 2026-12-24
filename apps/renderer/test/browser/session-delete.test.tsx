@@ -5,6 +5,7 @@ import { page } from 'vitest/browser'
 import type { SessionDirectory, SessionEntry } from '@workspace/shared/sessions'
 import type { DesktopBridge } from '@workspace/shared/shell'
 import { SidebarProvider } from '@workspace/ui/components/sidebar'
+import { Toaster } from '@workspace/ui/components/sonner'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { useWorkbench } from '../../src/workbench/workbench-state.ts'
 import { useWorkspaceShell } from '../../src/workbench/workspace-shell.ts'
@@ -99,6 +100,7 @@ test('deleting a session hides it immediately, offers eight-second undo and only
           <SidebarProvider>
             <WorkspaceSidebar />
           </SidebarProvider>
+          <Toaster />
         </MemoryRouter>,
       )
     })
@@ -170,6 +172,7 @@ test('a rejected session delete restores the row and exposes the failure', async
           <SidebarProvider>
             <WorkspaceSidebar />
           </SidebarProvider>
+          <Toaster />
         </MemoryRouter>,
       )
     })
@@ -285,6 +288,47 @@ test('quit flushing also waits for an in-flight session deletion', async (): Pro
     expect(secondSettled).toBe(true)
     expect(calls).toBe(1)
     expect(usePendingSessionDeletes.getState().pending).toEqual([])
+  } finally {
+    usePendingSessionDeletes.setState({ pending: [], offers: [], error: '' })
+    await fixture.dispose()
+  }
+})
+
+test('multiple pending deletes keep independent Sonner undo toasts', async (): Promise<void> => {
+  const fixture = mountBrowserTest({ searchSessions })
+  try {
+    await page.viewport(1280, 900)
+    await settleBrowserTest(() => {
+      usePendingSessionDeletes.setState({ pending: [], offers: [], error: '' })
+      useLocalView.setState({ snapshot: local })
+      useWorkspaceShell.setState({ creating: false, sessionId: undefined, draft: '' })
+      useWorkbench.setState({ snapshot: snapshot(), projectId: scope.projectId, taskId: scope.taskId })
+      fixture.root.render(
+        <MemoryRouter>
+          <SidebarProvider>
+            <WorkspaceSidebar />
+          </SidebarProvider>
+          <Toaster />
+        </MemoryRouter>,
+      )
+    })
+    await settleBrowserTest(() => {
+      scheduleSessionDelete(entries[0]!)
+      scheduleSessionDelete(entries[1]!)
+    })
+    await settleBrowserTest()
+    expect(usePendingSessionDeletes.getState().offers.map((row) => row.id)).toEqual([entries[0]!.id, entries[1]!.id])
+    const cards = [...fixture.container.ownerDocument.querySelectorAll<HTMLElement>('[role="status"].session-delete-toast')]
+    expect(cards).toHaveLength(2)
+    expect(cards.some((card) => card.textContent?.includes('第一个会话'))).toBe(true)
+    expect(cards.some((card) => card.textContent?.includes('第二个会话'))).toBe(true)
+    const firstCard = cards.find((card) => card.textContent?.includes('第一个会话'))!
+    await act(async () => {
+      firstCard.querySelector('button')!.click()
+    })
+    await settleBrowserTest()
+    expect(usePendingSessionDeletes.getState().offers.map((row) => row.id)).toEqual([entries[1]!.id])
+    await expect.poll(() => fixture.container.ownerDocument.querySelectorAll<HTMLElement>('[role="status"].session-delete-toast').length).toBe(1)
   } finally {
     usePendingSessionDeletes.setState({ pending: [], offers: [], error: '' })
     await fixture.dispose()

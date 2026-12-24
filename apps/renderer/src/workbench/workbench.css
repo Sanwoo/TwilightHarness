@@ -514,16 +514,6 @@
   width: 15px;
   height: 15px;
 }
-.session-delete-toasts {
-  position: fixed;
-  right: 16px;
-  bottom: 16px;
-  z-index: 40;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-width: min(420px, calc(100vw - 32px));
-}
 .session-delete-toast {
   display: flex;
   align-items: center;

@@ -8,16 +8,18 @@ import { openWorkspaceSession } from '../workbench/workspace-shell.ts'
 import { changeResourceLayout, resourceSessionKey } from '../workbench/resources/resource-state.ts'
 import { Outlet, useNavigate } from 'react-router'
 import { SidebarProvider, SidebarInset } from '@workspace/ui/components/sidebar'
+import { Toaster } from '@workspace/ui/components/sonner'
 import { WorkspaceSidebar } from '../workbench/workspace-sidebar.tsx'
 import { useSessionObserver } from '../workbench/sessions/session-observer.ts'
 import { useTheme } from './theme.ts'
 import { useQuitPreparation } from './quit-preparation.ts'
-import { usePreferencesReady } from '../settings/preferences.ts'
+import { usePreferencesReady, usePreferenceView } from '../settings/preferences.ts'
 
 /** Share navigation and profile observation while routes own their independent content surfaces. */
 export const AppLayout = (): ReactElement => {
   useSessionObserver()
   useTheme()
+  const theme = usePreferenceView((state) => state.preferences.theme ?? 'system')
   const profileError = useProfileView((state) => state.error)
   const preparing = useQuitPreparation()
   const localReady = useLocalView((state) => state.snapshot !== null)
@@ -47,6 +49,7 @@ export const AppLayout = (): ReactElement => {
         ) : null}
         <Outlet />
       </SidebarInset>
+      <Toaster theme={theme} />
     </SidebarProvider>
   )
 }
