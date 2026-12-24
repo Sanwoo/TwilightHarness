@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { defaultPtcSettings, defaultPtcUserSettings } from '@workspace/shared/capabilities'
+import { openInboxProfile } from './fixtures/inbox.ts'
+
+test('builtin PTC settings slot stores user controls and canonicalizes legacy full input', async (context): Promise<void> => {
+  const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-builtin-ptc-'))
+  context.after(() => rm(directory, { recursive: true, force: true }))
+  const opened = await openInboxProfile(directory)
+  try {
+    const { resources } = opened
+    assert.deepEqual(resources.pluginHost.read(resources, 'general', 'settings', 'ptc'), { revision: 0, value: defaultPtcUserSettings() })
+    const legacy = { ...defaultPtcSettings(), executionMode: 'vm-script' as const, scriptPersistence: true, timeoutMs: 1000 }
+    const saved = await resources.pluginHost.write(resources, 'general', 'ptc', 0, legacy)
+    assert.deepEqual(saved, { revision: 1, value: { executionMode: 'vm-script', scriptPersistence: true } })
+    assert.deepEqual(resources.executionSettings().settings.ptc, { executionMode: 'vm-script', scriptPersistence: true })
+    const reset = await resources.pluginHost.write(resources, 'general', 'ptc', 1, defaultPtcUserSettings())
+    assert.deepEqual(reset, { revision: 2, value: defaultPtcUserSettings() })
+  } finally {
+    await opened.close()
+  }
+})

@@ -26,11 +26,7 @@ const buildModelOptions = (models: LocalSnapshot['models'] | undefined): ModelPi
     })),
   ) ?? []
 
-const refreshableProviderIds = (models: LocalSnapshot['models'] | undefined): string =>
-  models?.providers
-    .filter((provider) => provider.listing !== false)
-    .map((provider) => provider.id)
-    .join('\n') ?? ''
+const refreshableProviderIds = (models: LocalSnapshot['models'] | undefined): string => models?.providers.map((provider) => provider.id).join('\n') ?? ''
 
 const ModelPickerNotices = ({ selected, unavailable, error }: { selected: ModelSelection | null; unavailable: boolean; error: string }): ReactElement => (
   <>

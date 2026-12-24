@@ -1,4 +1,14 @@
-import { defaultPtcSettings, jobToolSchemas, PtcSettingsSchema, shellToolSchemas, SkillRootsSchema, validatePtcSettings, webToolSchemas, type PluginManifest } from '@workspace/shared/capabilities'
+import {
+  jobToolSchemas,
+  ptcUserSettings,
+  PtcSettingsInputSchema,
+  resolvePtcSettings,
+  shellToolSchemas,
+  SkillRootsSchema,
+  validatePtcSettings,
+  webToolSchemas,
+  type PluginManifest,
+} from '@workspace/shared/capabilities'
 import { parseDto } from '@workspace/shared/common'
 
 import { workspaceToolSchemas } from '@workspace/shared/resources'
@@ -56,7 +66,7 @@ export const manifest: PluginManifest = {
     'inspect_project',
   ],
   skills: ['tool-usage', 'office-xlsx', 'office-pptx', 'office-export-pdf'],
-  settings: ['parallel', 'skills', 'ptc', 'browser'],
+  settings: ['skills', 'ptc', 'browser'],
   resources: ['skills'],
 }
 
@@ -142,22 +152,14 @@ const registerBuiltinSettings = (context: HostPluginContext): (() => void)[] => 
       return { revision: saved.revision, value: saved.settings.browserEnabled ?? false }
     },
   }),
-  context.settings.register('parallel', {
-    schema: Type.Integer({ minimum: 1, maximum: 32 }),
-    read: (resources) => ({ revision: resources.executionSettings().revision, value: resources.executionSettings().settings.maxParallelToolCalls ?? 4 }),
-    write: async (resources, expectedRevision, value) => {
-      const saved = await resources.saveExecutionSettings({ ...resources.scope, expectedRevision, settings: { ...resources.executionSettings().settings, maxParallelToolCalls: value as number } })
-      return { revision: saved.revision, value: saved.settings.maxParallelToolCalls ?? 4 }
-    },
-  }),
   context.settings.register('ptc', {
-    schema: PtcSettingsSchema,
-    read: (resources) => ({ revision: resources.executionSettings().revision, value: resources.executionSettings().settings.ptc ?? defaultPtcSettings() }),
+    schema: PtcSettingsInputSchema,
+    read: (resources) => ({ revision: resources.executionSettings().revision, value: ptcUserSettings(resources.executionSettings().settings.ptc) }),
     write: async (resources, expectedRevision, value) => {
-      const config = parseDto(PtcSettingsSchema, value)
-      validatePtcSettings(config)
-      const saved = await resources.saveExecutionSettings({ ...resources.scope, expectedRevision, settings: { ...resources.executionSettings().settings, ptc: config } })
-      return { revision: saved.revision, value: saved.settings.ptc ?? defaultPtcSettings() }
+      const config = parseDto(PtcSettingsInputSchema, value)
+      validatePtcSettings(resolvePtcSettings(config))
+      const saved = await resources.saveExecutionSettings({ ...resources.scope, expectedRevision, settings: { ...resources.executionSettings().settings, ptc: ptcUserSettings(config) } })
+      return { revision: saved.revision, value: ptcUserSettings(saved.settings.ptc) }
     },
   }),
 ]

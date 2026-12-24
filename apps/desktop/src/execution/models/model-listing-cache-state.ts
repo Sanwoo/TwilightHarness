@@ -4,7 +4,7 @@
  * Boundary: one provider owns its timer and all admitted loads, including invalidated generations.
  */
 import { createHash } from 'node:crypto'
-import type { CatalogModel, ModelCatalog } from '@workspace/shared/capabilities'
+import { defaultModelCatalogMaxAgeMs, type CatalogModel, type ModelCatalog } from '@workspace/shared/capabilities'
 import { localErrorMessage } from '../../storage/local-error.ts'
 import { loadModelListing, type ListingSettings } from './model-listing.ts'
 
@@ -48,7 +48,7 @@ export const createListingCacheState = (options: ListingCacheOptions): ListingCa
   request: undefined,
   inflight: undefined,
   reading: undefined,
-  maxAgeMs: 600000,
+  maxAgeMs: defaultModelCatalogMaxAgeMs,
   pending: new Set(),
 })
 

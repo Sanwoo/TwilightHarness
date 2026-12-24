@@ -3,7 +3,7 @@
  * Responsibility: foreground question validation, durable opening, timeout and cleanup lifecycle.
  * Boundary: only foreground waits are ephemeral; durable pending results remain answerable in Inbox.
  */
-import { type TaskState, type UserQuestionItem, type UserQuestionResult, type UserQuestionState, UserQuestionItemSchema } from '@workspace/shared/tasks'
+import { defaultUserQuestionTimeoutSeconds, type TaskState, type UserQuestionItem, type UserQuestionResult, type UserQuestionState, UserQuestionItemSchema } from '@workspace/shared/tasks'
 import { parseDto } from '@workspace/shared/common'
 import { randomUUID } from 'node:crypto'
 import { ToolExecutionError } from '../tools/tool-registry.ts'
@@ -91,7 +91,7 @@ const validateQuestionRequest = (request: QuestionRequest): { questions: UserQue
     )
   )
     throw new ToolExecutionError('BAD_INTENT', 'Review detail and distinct offered decision labels are required.')
-  const timeout = config.mode === 'timed' ? (request.timeout ?? config.timeout ?? 120) : -1
+  const timeout = config.mode === 'timed' ? (request.timeout ?? config.timeout ?? defaultUserQuestionTimeoutSeconds) : -1
   if (timeout !== -1 && (!Number.isInteger(timeout) || timeout < 1 || timeout > 2_147_483))
     throw new ToolExecutionError('BAD_TIMEOUT', 'Timeout must be -1 or a positive integer up to 2147483 seconds.')
   return { questions, timeout }

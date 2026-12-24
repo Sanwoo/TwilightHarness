@@ -10,6 +10,7 @@ import { McpResourcePanel } from './mcp-resource-panel.tsx'
 import { McpConnectionSection } from './mcp-server-list.tsx'
 import { McpSettingsForm } from './mcp-settings-form.tsx'
 import { useMcpSettingsController } from './mcp-settings-state.ts'
+import { SettingsStatusLine } from './settings-feedback.tsx'
 
 type McpSettingsController = ReturnType<typeof useMcpSettingsController>
 
@@ -37,16 +38,8 @@ const McpDangerZone = ({ server, busy, onRemove }: { server: McpServer; busy: bo
 
 const McpDetailMessages = ({ notice, error }: { notice: string; error: string }): ReactElement => (
   <>
-    {notice ? (
-      <p role="status" className="settings-status-line">
-        {notice}
-      </p>
-    ) : null}
-    {error ? (
-      <p role="alert" className="settings-status-line is-error">
-        {error}
-      </p>
-    ) : null}
+    {notice ? <SettingsStatusLine>{notice}</SettingsStatusLine> : null}
+    {error ? <SettingsStatusLine error>{error}</SettingsStatusLine> : null}
   </>
 )
 
@@ -60,11 +53,7 @@ const McpDetailHeading = ({ title, subtitle, readError, onBack }: { title: strin
       <h2 className="settings-page-title">{title}</h2>
       <p className="settings-page-subtitle">{subtitle}</p>
     </header>
-    {readError ? (
-      <p role="alert" className="settings-status-line is-error">
-        {readError}
-      </p>
-    ) : null}
+    {readError ? <SettingsStatusLine error>{readError}</SettingsStatusLine> : null}
   </>
 )
 

@@ -5,9 +5,11 @@ import { Button } from '@workspace/ui/components/button'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
 import type { PluginAction, PluginInspection, PluginManagerView, PluginReceipt, PluginRecord } from '@workspace/shared/capabilities'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { pluginRestartRequired, pluginStatusLabel } from './plugin-manager-state.ts'
 import { PluginActivationError } from './plugin-runtime.tsx'
+import { SettingsDetails } from '../settings/settings-details.tsx'
+import { SettingsStatusLine, SettingsTextButton, SettingsQuietButton } from '../settings/settings-feedback.tsx'
 
 const application = { unchanged: '尚未应用', applied: '已生效', 'restart-required': '需重启应用', failed: '失败', unknown: '结果未知，请核对磁盘' } as const
 
@@ -44,17 +46,14 @@ export const PluginInstallSection = ({
       >
         安装插件
       </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        className="settings-quiet-action"
+      <SettingsQuietButton
         disabled={disabled || !source.trim()}
         onClick={() => {
           void onAction({ action: 'inspect', source: source.trim() })
         }}
       >
         {inspection ? '重新检查' : '检查来源'}
-      </Button>
+      </SettingsQuietButton>
     </div>
   </section>
 )
@@ -81,9 +80,7 @@ export const PluginOperationStatus = ({ operationId, onCancel }: { operationId: 
         正在处理插件操作…
       </span>
     </span>
-    <Button type="button" variant="ghost" size="sm" className="settings-text-action" onClick={() => onCancel(operationId)}>
-      取消操作
-    </Button>
+    <SettingsTextButton onClick={() => onCancel(operationId)}>取消操作</SettingsTextButton>
   </div>
 )
 
@@ -136,21 +133,17 @@ export const PluginRecordActions = ({
   onUpdate: (record: PluginRecord) => void
 }): ReactElement => (
   <span className="settings-row-actions">
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      className="settings-text-action"
+    <SettingsTextButton
       disabled={disabled}
       onClick={() => {
         void onAction({ action: record.enabled ? 'disable' : 'enable', pluginId: record.manifest.id })
       }}
     >
       {record.enabled ? '停用' : '启用'}
-    </Button>
-    <Button type="button" variant="ghost" size="sm" className="settings-text-action" disabled={disabled} onClick={() => onUpdate(record)}>
+    </SettingsTextButton>
+    <SettingsTextButton disabled={disabled} onClick={() => onUpdate(record)}>
       更新
-    </Button>
+    </SettingsTextButton>
   </span>
 )
 
@@ -162,21 +155,17 @@ export const PluginPendingBuilds = ({ record, disabled, onAction }: { record: Pl
       <p className="settings-status-line">等待安装脚本许可：{record.pendingBuilds.join(', ')}</p>
       <div className="settings-inline-actions">
         {record.pendingBuilds.map((build) => (
-          <Button
+          <SettingsTextButton
             key={build}
             aria-label={`批准构建 ${build}`}
             title={build}
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="settings-text-action"
             disabled={disabled}
             onClick={() => {
               void onAction({ action: 'approve-builds', pluginId: record.manifest.id, builds: [build] })
             }}
           >
             批准构建 {build.match(/^(@[^/]+\/[^@]+|[^@]+)@/)?.[1] ?? build}
-          </Button>
+          </SettingsTextButton>
         ))}
       </div>
     </section>
@@ -198,21 +187,15 @@ export const PluginOperationLogs = ({
   disabled: boolean
   onRetry: (receipt: PluginReceipt) => void
 }): ReactElement => (
-  <details className="settings-details" onToggle={(event) => setLogsOpen(event.currentTarget.open)}>
-    <summary>
-      <span>操作记录与日志</span>
-      <ChevronDown aria-hidden="true" className="settings-details-chevron" />
-    </summary>
-    <div className="settings-details-body">
-      {logsOpen && source ? <p className="settings-status-line">来源：{source}</p> : null}
-      {logsOpen &&
-        operations
-          .slice()
-          .reverse()
-          .map((receipt) => <PluginReceiptItem key={receipt.operationId} receipt={receipt} disabled={disabled} onRetry={onRetry} />)}
-      {logsOpen && !operations.length ? <p className="settings-status-line">尚无插件操作记录。</p> : null}
-    </div>
-  </details>
+  <SettingsDetails summary="操作记录与日志" onToggle={(event) => setLogsOpen(event.currentTarget.open)}>
+    {logsOpen && source ? <p className="settings-status-line">来源：{source}</p> : null}
+    {logsOpen &&
+      operations
+        .slice()
+        .reverse()
+        .map((receipt) => <PluginReceiptItem key={receipt.operationId} receipt={receipt} disabled={disabled} onRetry={onRetry} />)}
+    {logsOpen && !operations.length ? <p className="settings-status-line">尚无插件操作记录。</p> : null}
+  </SettingsDetails>
 )
 
 /** One plugin operation receipt with package output and retry action. */
@@ -223,9 +206,9 @@ const PluginReceiptItem = ({ receipt, disabled, onRetry }: { receipt: PluginRece
     </p>
     <p className="settings-receipt-meta break-all">{receipt.operationId}</p>
     {receipt.error ? (
-      <p role="alert" className="settings-status-line is-error">
+      <SettingsStatusLine error>
         {receipt.error.code}: {receipt.error.message}
-      </p>
+      </SettingsStatusLine>
     ) : null}
     {receipt.packageResult ? (
       <pre className="settings-code-block">
@@ -235,9 +218,9 @@ const PluginReceiptItem = ({ receipt, disabled, onRetry }: { receipt: PluginRece
     ) : null}
     {receipt.phase === 'settled' && receipt.error ? (
       <div className="settings-inline-actions">
-        <Button type="button" variant="ghost" size="sm" className="settings-text-action" disabled={disabled} onClick={() => onRetry(receipt)}>
+        <SettingsTextButton disabled={disabled} onClick={() => onRetry(receipt)}>
           重试
-        </Button>
+        </SettingsTextButton>
       </div>
     ) : null}
   </article>

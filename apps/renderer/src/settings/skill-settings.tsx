@@ -7,6 +7,7 @@ import { SkillCatalogSection } from './skill-catalog-section.tsx'
 import { SkillPreviewSection } from './skill-preview-section.tsx'
 import { useSkillSettingsController } from './skill-settings-state.ts'
 import { SkillRootForm, SkillRootList, SkillSettingsHeader, SkillWorkspaceSelect } from './skill-settings-parts.tsx'
+import { SettingsStatusLine } from './settings-feedback.tsx'
 
 /** Coordinate Skills roots, catalog browsing and file preview state. */
 export const SkillSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }): ReactElement => {
@@ -59,11 +60,7 @@ export const SkillSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }):
           void read(name, target)
         }}
       />
-      {error || readError ? (
-        <p role="alert" className="settings-status-line is-error">
-          {error || readError}
-        </p>
-      ) : null}
+      {error || readError ? <SettingsStatusLine error>{error || readError}</SettingsStatusLine> : null}
     </section>
   )
 }

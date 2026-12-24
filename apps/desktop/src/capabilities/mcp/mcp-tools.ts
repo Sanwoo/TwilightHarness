@@ -40,8 +40,15 @@ const project = (result: CallToolResult, images?: ToolContent[number][]): ToolCo
   })
 }
 
+/** Opt into concurrent batches only for explicitly read-only or non-destructive idempotent local tools. */
+const mcpConcurrencySafe = (tool: Tool): boolean => {
+  const annotations = tool.annotations
+  return annotations?.readOnlyHint === true || (annotations?.idempotentHint === true && annotations?.destructiveHint === false && annotations?.openWorldHint === false)
+}
+
 export const createMcpTool = (server: string, tool: Tool, call: (args: Record<string, unknown>, context: ToolContext) => Promise<CallToolResult>): ToolDefinition => ({
   name: mcpToolName(server, tool.name),
+  isConcurrencySafe: (): boolean => mcpConcurrencySafe(tool),
   version: createHash('sha256').update(canonicalJson(tool)).digest('hex').slice(0, 16),
   description: (tool.description ?? `MCP ${server}: ${tool.name}`).slice(0, 500),
   parameters: admitMcpSchema(tool.inputSchema),

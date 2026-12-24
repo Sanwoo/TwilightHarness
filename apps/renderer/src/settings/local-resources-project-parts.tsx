@@ -8,13 +8,13 @@ import type { UseQueryResult } from '@tanstack/react-query'
 import type { Draft } from '../app/session-draft.ts'
 import { type LocalOutput, type LocalProject, type LocalSnapshot } from '@workspace/shared/shell'
 import { Button } from '@workspace/ui/components/button'
-import { Checkbox } from '@workspace/ui/components/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@workspace/ui/components/field'
 import { Textarea } from '@workspace/ui/components/textarea'
 import { ChevronRight } from 'lucide-react'
 import { runLocal } from '../app/local-state.ts'
 import { desktopClient } from '../app/clients/settings.ts'
 import type { ProjectCommitContext } from './local-resources-project-state.ts'
+import { SettingsSwitchRow, SettingsTextButton, SettingsQuietButton } from './settings-feedback.tsx'
 
 const permissionFields = [
   ['fileAccess', '文件访问', '允许读取授权目录中的项目文件'],
@@ -27,25 +27,17 @@ export const ProjectPermissionSection = ({ project, busy, context }: { project: 
   <section aria-label="项目权限" className="settings-section">
     <h3 className="settings-section-title">权限</h3>
     {permissionFields.map(([permission, label, description]): ReactElement => (
-      <div key={permission} className="settings-item-row">
-        <span className="settings-item-copy">
-          <label className="settings-row-name" htmlFor={`project-${project.id}-${permission}`}>
-            {label}
-          </label>
-          <span className="settings-item-desc">{description}</span>
-        </span>
-        <Checkbox
-          id={`project-${project.id}-${permission}`}
-          aria-label={label}
-          className="settings-switch"
-          checked={project.permissions[permission]}
-          disabled={busy}
-          onCheckedChange={(checked): void => {
-            const allowed = checked === true
-            void runLocal(async (): Promise<LocalSnapshot> => desktopClient.setLocalPermissions({ ...context, permissions: { ...project.permissions, [permission]: allowed } }))
-          }}
-        />
-      </div>
+      <SettingsSwitchRow
+        key={permission}
+        id={`project-${project.id}-${permission}`}
+        label={label}
+        description={description}
+        checked={project.permissions[permission]}
+        disabled={busy}
+        onChange={(checked): void => {
+          void runLocal(async (): Promise<LocalSnapshot> => desktopClient.setLocalPermissions({ ...context, permissions: { ...project.permissions, [permission]: checked } }))
+        }}
+      />
     ))}
     <p className="settings-status-line">各项授权独立。模型执行需在任务中明确选择；浏览器开启并获得浏览器与文件授权后可访问真实网站，登录和验证码由本机用户接管。</p>
   </section>
@@ -56,18 +48,14 @@ export const ProjectGrantSection = ({ project, busy, context }: { project: Local
   <section aria-label="目录授权" className="settings-section">
     <div className="settings-section-head">
       <h3 className="settings-section-title">目录授权</h3>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="settings-text-action"
+      <SettingsTextButton
         disabled={busy}
         onClick={(): void => {
           void runLocal(async (): Promise<LocalSnapshot> => desktopClient.chooseDirectory(context))
         }}
       >
         {project.folder ? '添加授权目录' : '选择项目文件夹'}
-      </Button>
+      </SettingsTextButton>
     </div>
     {!project.folder ? <p className="settings-status-line">尚未关联项目文件夹。</p> : null}
     {project.grants.length ? (
@@ -78,30 +66,23 @@ export const ProjectGrantSection = ({ project, busy, context }: { project: Local
             <span className="settings-row-meta">{grant.active ? '已授权' : '已撤销'}</span>
           </span>
           <span className="settings-row-actions">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="settings-text-action"
+            <SettingsTextButton
               disabled={busy || !grant.active || !project.permissions.fileAccess || project.files.some((file): boolean => file.grantId === grant.id && file.source === 'chat-image')}
               onClick={(): void => {
                 void runLocal(async (): Promise<LocalSnapshot> => desktopClient.importDirectory({ ...context, grantId: grant.id }))
               }}
             >
               导入快照
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="settings-text-action is-danger"
+            </SettingsTextButton>
+            <SettingsTextButton
               disabled={busy || !grant.active}
               onClick={(): void => {
                 void runLocal(async (): Promise<LocalSnapshot> => desktopClient.revokeDirectory({ ...context, grantId: grant.id }))
               }}
+              danger
             >
               撤销授权
-            </Button>
+            </SettingsTextButton>
           </span>
         </div>
       ))
@@ -188,12 +169,12 @@ export const ProjectDraftControls = ({
       <div role="status">
         <p>已保存版本发生变化，当前修改已保留。</p>
         <div className="settings-inline-actions">
-          <Button type="button" variant="ghost" size="sm" className="settings-text-action" disabled={!reading.data || busy} onClick={() => draft.reset()}>
+          <SettingsTextButton disabled={!reading.data || busy} onClick={() => draft.reset()}>
             载入最新内容
-          </Button>
-          <Button type="button" variant="ghost" size="sm" className="settings-text-action" disabled={!reading.data || busy} onClick={() => draft.change({ draftId: project.draftId })}>
+          </SettingsTextButton>
+          <SettingsTextButton disabled={!reading.data || busy} onClick={() => draft.change({ draftId: project.draftId })}>
             保留修改并采用最新版本
-          </Button>
+          </SettingsTextButton>
         </div>
       </div>
     ) : null}
@@ -202,17 +183,14 @@ export const ProjectDraftControls = ({
         保存草稿
       </Button>
       {reading.isError ? (
-        <Button
-          type="button"
-          variant="ghost"
-          className="settings-quiet-action"
+        <SettingsQuietButton
           disabled={reading.isFetching}
           onClick={() => {
             void reading.refetch()
           }}
         >
           {reading.isFetching ? '正在读取…' : '重新读取草稿'}
-        </Button>
+        </SettingsQuietButton>
       ) : null}
     </div>
   </>

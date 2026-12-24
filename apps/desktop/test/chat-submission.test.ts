@@ -166,7 +166,6 @@ test('chat confirmation and model context use Host-normalized reference and atta
       name: 'Local',
       baseURL: 'https://local.invalid/v1',
       api: 'openai-completions',
-      listing: false,
       models: [{ id: 'm1', name: 'M1', contextWindow: 100000, maxTokens: 1024, input: ['text', 'image'], reasoning: false }],
     },
     key: 'local-key',

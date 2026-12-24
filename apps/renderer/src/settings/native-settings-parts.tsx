@@ -6,9 +6,10 @@
 import type { ReactElement } from 'react'
 import type { NativeSelection, NativeStatus } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
-import { ChevronDown } from 'lucide-react'
 import { desktopClient, getDesktopBridge } from '../app/clients/settings.ts'
 import type { RunNativeOperation } from './native-discovery-section.tsx'
+import { SettingsDetails } from './settings-details.tsx'
+import { SettingsTextButton, SettingsQuietButton } from './settings-feedback.tsx'
 
 type SetNativeStatus = (status: NativeStatus) => void
 type SetNativeSelection = (selection: NativeSelection | null) => void
@@ -68,11 +69,7 @@ const NativePermissionActions = ({
 }): ReactElement => (
   <span className="settings-row-actions">
     {hasStatus && !granted ? (
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="settings-text-action"
+      <SettingsTextButton
         disabled={!ready || busy}
         onClick={() =>
           void run(async () => {
@@ -81,13 +78,9 @@ const NativePermissionActions = ({
         }
       >
         请求权限
-      </Button>
+      </SettingsTextButton>
     ) : null}
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      className="settings-text-action"
+    <SettingsTextButton
       disabled={!ready || busy}
       onClick={() =>
         void run(async () => {
@@ -96,7 +89,7 @@ const NativePermissionActions = ({
       }
     >
       系统设置
-    </Button>
+    </SettingsTextButton>
   </span>
 )
 
@@ -119,9 +112,9 @@ export const NativePermissionsSection = ({
   <section aria-label="系统权限" className="settings-section">
     <div className="settings-section-head">
       <h3 className="settings-section-title">系统权限</h3>
-      <Button type="button" variant="ghost" size="sm" className="settings-text-action" disabled={busy || !getDesktopBridge()} onClick={onRefresh}>
+      <SettingsTextButton disabled={busy || !getDesktopBridge()} onClick={onRefresh}>
         刷新
-      </Button>
+      </SettingsTextButton>
     </div>
     {permissionRows.map(({ permission, label, purpose }) => (
       <NativePermissionRow key={permission} permission={permission} label={label} purpose={purpose} status={status} ready={ready} busy={busy} run={run} setStatus={setStatus} />
@@ -139,20 +132,14 @@ export const NativeTroubleshooting = ({ details }: { details: NativeStatus['os']
   const launch = details && typeof details === 'object' && !Array.isArray(details) ? details.launchApplication : undefined
   const launchApp = launch && typeof launch === 'object' && !Array.isArray(launch) ? launch : undefined
   return (
-    <details className="settings-details">
-      <summary>
-        <span>权限排查</span>
-        <ChevronDown aria-hidden="true" className="settings-details-chevron" />
-      </summary>
-      <div className="settings-details-body">
-        <p className="settings-status-line">系统可能将权限归于启动应用（例如 Terminal）。更改系统权限后刷新，再重新观察。</p>
-        {launchApp ? (
-          <p className="settings-status-line">
-            系统报告的启动应用：{typeof launchApp.name === 'string' ? launchApp.name : ''} · {typeof launchApp.path === 'string' ? launchApp.path : ''}
-          </p>
-        ) : null}
-      </div>
-    </details>
+    <SettingsDetails summary="权限排查">
+      <p className="settings-status-line">系统可能将权限归于启动应用（例如 Terminal）。更改系统权限后刷新，再重新观察。</p>
+      {launchApp ? (
+        <p className="settings-status-line">
+          系统报告的启动应用：{typeof launchApp.name === 'string' ? launchApp.name : ''} · {typeof launchApp.path === 'string' ? launchApp.path : ''}
+        </p>
+      ) : null}
+    </SettingsDetails>
   )
 }
 
@@ -180,11 +167,7 @@ export const NativeApplicationList = ({
             </span>
           </span>
           <span className="settings-row-actions">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="settings-text-action is-danger"
+            <SettingsTextButton
               title="撤销全部副本"
               disabled={busy}
               onClick={() =>
@@ -192,9 +175,10 @@ export const NativeApplicationList = ({
                   setStatus(await desktopClient.revokeNativeConsent({ id: app.identity.id }))
                 })
               }
+              danger
             >
               撤销
-            </Button>
+            </SettingsTextButton>
           </span>
         </div>
       ))
@@ -245,10 +229,7 @@ export const NativeSelectionDetail = ({
       >
         始终允许此应用
       </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        className="settings-quiet-action"
+      <SettingsQuietButton
         disabled={busy}
         onClick={() =>
           void run(async () => {
@@ -258,7 +239,7 @@ export const NativeSelectionDetail = ({
         }
       >
         拒绝
-      </Button>
+      </SettingsQuietButton>
     </div>
   </section>
 )

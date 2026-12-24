@@ -62,7 +62,9 @@ const activateNewClients = async (
     if (!isActive()) break
     try {
       if ('error' in loaded) throw loaded.error
-      const dispose = activateClient(module, loaded.client, scope, (pluginId, id, settingScope) => () => <DeclarativeSetting pluginId={pluginId} id={id} scope={settingScope} />)
+      const dispose = activateClient(module, loaded.client, scope, (pluginId, id, settingScope, schema) => () => (
+        <DeclarativeSetting pluginId={pluginId} id={id} scope={settingScope} schema={schema} />
+      ))
       if (!isActive()) dispose()
       else installed.set(module.id, { key: JSON.stringify(module), dispose })
     } catch (error: unknown) {

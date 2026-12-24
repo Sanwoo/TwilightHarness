@@ -3,23 +3,18 @@ import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
 import { page } from 'vitest/browser'
 import type { SessionDirectory, SessionEntry } from '@workspace/shared/sessions'
-import type { DesktopBridge, LocalSnapshot } from '@workspace/shared/shell'
+import type { DesktopBridge } from '@workspace/shared/shell'
 import { SidebarProvider } from '@workspace/ui/components/sidebar'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { useWorkbench } from '../../src/workbench/workbench-state.ts'
 import { useWorkspaceShell } from '../../src/workbench/workspace-shell.ts'
 import { WorkspaceSidebar } from '../../src/workbench/workspace-sidebar.tsx'
 import { flushPendingSessionDeletes, scheduleSessionDelete, sessionDeleteUndoMs, usePendingSessionDeletes } from '../../src/workbench/sessions/pending-session-deletes.ts'
-import { workbenchSnapshot, mountBrowserTest, settleBrowserTest } from './fixture.tsx'
+import { workbenchSnapshot, mountBrowserTest, settleBrowserTest, localSnapshot } from './fixture.tsx'
 import '../../src/styles/globals.css'
 
 const scope = { scopeId: 'delete-scope', generation: 'one', projectId: 'project', conversationId: 'session-one', taskId: 'task-one' }
-const local: LocalSnapshot = {
-  scopeId: scope.scopeId,
-  generation: scope.generation,
-  version: 1,
-  revision: 1,
-  sequence: 0,
+const local = localSnapshot(scope, {
   projects: [
     {
       id: scope.projectId,
@@ -31,10 +26,7 @@ const local: LocalSnapshot = {
       draftId: null,
     },
   ],
-  protectedStorage: false,
-  models: { providers: [], selection: null },
-  executionSettings: { revision: 1, settings: { maxActiveSubagents: 8, maxDepth: 1 } },
-}
+})
 const session = (id: string, taskId: string, title: string): SessionEntry => ({
   id,
   projectId: scope.projectId,

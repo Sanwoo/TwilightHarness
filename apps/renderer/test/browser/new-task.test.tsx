@@ -3,26 +3,16 @@ import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
 import { page } from 'vitest/browser'
 import { chatDocument, type ChatDocument, type SessionEntry } from '@workspace/shared/sessions'
-import { type DesktopBridge, type LocalSnapshot } from '@workspace/shared/shell'
+import { type DesktopBridge } from '@workspace/shared/shell'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { NewTask } from '../../src/workbench/conversation/new-task.tsx'
 import { currentStructuredDraft } from '../../src/workbench/conversation/editor/structured-drafts.ts'
 import { useWorkbench } from '../../src/workbench/workbench-state.ts'
 import { useWorkspaceShell } from '../../src/workbench/workspace-shell.ts'
-import { mountBrowserTest, settleBrowserTest, workbenchSnapshot } from './fixture.tsx'
+import { mountBrowserTest, settleBrowserTest, workbenchSnapshot, localSnapshot } from './fixture.tsx'
 import '../../src/styles/globals.css'
 
-const local: LocalSnapshot = {
-  scopeId: 'improvements',
-  generation: 'one',
-  version: 1,
-  revision: 1,
-  sequence: 0,
-  projects: [],
-  protectedStorage: false,
-  models: { providers: [], selection: null },
-  executionSettings: { revision: 1, settings: { maxActiveSubagents: 8, maxDepth: 1 } },
-}
+const local = localSnapshot({ scopeId: 'improvements', generation: 'one' })
 const scope = { scopeId: local.scopeId, generation: local.generation, projectId: 'project', conversationId: 'session', taskId: 'task' }
 
 const readyModelSnapshot = {
@@ -35,7 +25,6 @@ const readyModelSnapshot = {
         name: 'Local',
         baseURL: 'https://local.invalid/v1',
         api: 'openai-completions' as const,
-        listing: false,
         hasKey: true,
         persistence: 'memory' as const,
         models: [],
@@ -59,6 +48,9 @@ const fill = async (name: string, value: string): Promise<void> => {
 
 test('worktree configuration survives leaving the new-task page and stays isolated by session', async () => {
   const fixture = mountBrowserTest({
+    getModelCatalog: async (): Promise<never> => {
+      throw new Error('not used')
+    },
     loadChatDraft: async () => ({ revision: 1, document: chatDocument(), issues: [] }),
     saveChatDraft: async ({ document }) => ({ revision: 2, document, issues: [] }),
     getSpeechStatus: async () => ({
@@ -117,6 +109,9 @@ test('missing usable model guides configuration and blocks creation while legacy
   const created: Parameters<DesktopBridge['createLocalTask']>[0][] = []
   const saved: ChatDocument[] = []
   const fixture = mountBrowserTest({
+    getModelCatalog: async (): Promise<never> => {
+      throw new Error('not used')
+    },
     loadChatDraft: async () => ({ revision: 1, document: { ...chatDocument('保留的输入'), mode: 'fake' }, issues: [] }),
     saveChatDraft: async ({ document, expectedRevision }) => {
       saved.push(document)

@@ -8,7 +8,7 @@ import type { ForgeView, McpSettings, NativeSessionView } from '@workspace/share
 import { type SessionEntry, chatDocument, chatText } from '@workspace/shared/sessions'
 import { Dialog, DialogContent, DialogTitle } from '@workspace/ui/components/dialog'
 import { SidebarProvider } from '@workspace/ui/components/sidebar'
-import { mountBrowserTest, settleBrowserTest, workbenchSnapshot } from './fixture.tsx'
+import { mountBrowserTest, settleBrowserTest, workbenchSnapshot, localSnapshot } from './fixture.tsx'
 import { refreshLocalView, useLocalView } from '../../src/app/local-state.ts'
 import { useWorkbench } from '../../src/workbench/workbench-state.ts'
 import { useWorkspaceShell, newConversation, openProjectFolder } from '../../src/workbench/workspace-shell.ts'
@@ -38,12 +38,7 @@ import { FileBatchesContext, HistoryRequestContext, presentedFileBatches } from 
 import '../../src/styles/globals.css'
 
 const scope = { scopeId: 'ownership', generation: 'one', projectId: 'project', conversationId: 'session', taskId: 'task' }
-const local: LocalSnapshot = {
-  ...scope,
-  version: 1,
-  revision: 1,
-  sequence: 0,
-  protectedStorage: false,
+const local = localSnapshot(scope, {
   projects: [
     {
       id: scope.projectId,
@@ -55,9 +50,7 @@ const local: LocalSnapshot = {
       draftId: null,
     },
   ],
-  models: { providers: [], selection: null },
-  executionSettings: { revision: 1, settings: { maxActiveSubagents: 8, maxDepth: 1 } },
-}
+})
 const readyLocal: LocalSnapshot = {
   ...local,
   models: {
@@ -68,7 +61,6 @@ const readyLocal: LocalSnapshot = {
         name: 'Local',
         baseURL: 'https://local.invalid/v1',
         api: 'openai-completions',
-        listing: false,
         hasKey: true,
         persistence: 'memory',
         models: [],

@@ -2,11 +2,11 @@ import { act, type ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { defaultPreferences, type DesktopBridge, type LocalSnapshot } from '@workspace/shared/shell'
-import { defaultPtcSettings } from '@workspace/shared/capabilities'
+import { defaultPreferences, type DesktopBridge } from '@workspace/shared/shell'
+import { defaultPtcUserSettings } from '@workspace/shared/capabilities'
 import type { TaskCommand, TaskViewRow, UserQuestionState } from '@workspace/shared/tasks'
 import { chatDocument } from '@workspace/shared/sessions'
-import { clickButton, mountBrowserTest, settleBrowserTest, workbenchSnapshot } from './fixture.tsx'
+import { clickButton, mountBrowserTest, settleBrowserTest, workbenchSnapshot, localSnapshot } from './fixture.tsx'
 import { TaskConversation } from '../../src/workbench/conversation/task-conversation.tsx'
 import { useWorkbench } from '../../src/workbench/workbench-state.ts'
 import { createSessionDraft, clearSessionDrafts } from '../../src/app/session-draft.ts'
@@ -18,17 +18,7 @@ import type { BuiltinPluginBridge, BuiltinSettingResults } from '../../src/plugi
 import { ParameterAnswer } from '../../src/workbench/execution/task-forms.tsx'
 import '../../src/styles/globals.css'
 
-const local: LocalSnapshot = {
-  scopeId: 'draft-test',
-  generation: 'one',
-  version: 1,
-  revision: 1,
-  sequence: 0,
-  projects: [],
-  protectedStorage: false,
-  models: { providers: [], selection: null },
-  executionSettings: { revision: 1, settings: { maxActiveSubagents: 8, maxDepth: 1 } },
-}
+const local = localSnapshot({ scopeId: 'draft-test', generation: 'one' })
 
 test('drafts follow pristine reads, retain edits across unmounts and reject old scope callbacks', async () => {
   const drafts = createSessionDraft<{ text: string }>()
@@ -355,6 +345,9 @@ test('provider form identifies required and integer fields and keeps a failed ke
     await act(async () => {
       await page.getByRole('textbox', { name: '模型 ID', exact: true }).fill('model')
     })
+    await act(async () => {
+      fixture.container.querySelector<HTMLDetailsElement>('details.model-entry-details details.model-advanced')!.open = true
+    })
     const context = fixture.container.querySelector<HTMLInputElement>('#model-context-0')!
     await act(async () => {
       await page.getByRole('spinbutton', { name: '上下文容量', exact: true }).fill('1.5')
@@ -457,8 +450,7 @@ test('project drafts load before editing and allow explicit empty saves without 
 test('skill root edits stay with each entity and survive fresh server revisions', async () => {
   const settings: BuiltinSettingResults = {
     browser: { revision: 1, value: false },
-    parallel: { revision: 1, value: 1 },
-    ptc: { revision: 1, value: defaultPtcSettings() },
+    ptc: { revision: 1, value: defaultPtcUserSettings() },
     skills: {
       revision: 1,
       roots: [

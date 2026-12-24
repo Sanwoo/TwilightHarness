@@ -8,6 +8,7 @@ import { PluginSettings } from './plugin-runtime.tsx'
 import { PluginOperationLogs, PluginPendingBuilds, PluginRecordActions } from './plugin-manager-parts.tsx'
 import { pluginReceiptBelongsTo, pluginStatusLabel } from './plugin-manager-state.ts'
 import { ResourcePreview } from './plugin-resource-preview.tsx'
+import { SettingsStatusLine } from '../settings/settings-feedback.tsx'
 
 interface PluginDetailProps {
   record: PluginRecord
@@ -76,11 +77,7 @@ const PluginDetailHeading = ({ record, subtitle, onBack }: { record: PluginRecor
       <h2 className="settings-page-title">{record.manifest.id}</h2>
       <p className="settings-page-subtitle">{subtitle}</p>
     </header>
-    {record.reason ? (
-      <p role="alert" className="settings-status-line is-error">
-        {record.reason}
-      </p>
-    ) : null}
+    {record.reason ? <SettingsStatusLine error>{record.reason}</SettingsStatusLine> : null}
   </>
 )
 

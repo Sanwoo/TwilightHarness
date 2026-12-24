@@ -79,13 +79,23 @@ const availableStore = <T extends { revision: number }>(runtime: DurableRuntime<
 
 const assertDiskUnchanged = <T extends { revision: number }>(runtime: DurableRuntime<T>): void => {
   const { confirmed, firstWrite } = runtime.state
+  let actual: StorageValue<T> | null
   try {
-    const actual = readRuntimeDisk(runtime)
-    if ((!actual && !firstWrite) || (actual && (actual.version !== runtime.version || JSON.stringify(actual.state) !== JSON.stringify(confirmed))))
-      throw new Error('Disk changed outside the commit queue')
+    actual = readRuntimeDisk(runtime)
   } catch {
-    freezeStore(runtime, '本地保存失败；磁盘内容已变化，需核对恢复。')
+    return freezeStore(runtime, '本地保存失败；磁盘内容已变化，需核对恢复。')
   }
+  if (!actual && !firstWrite) freezeStore(runtime, '本地保存失败；磁盘内容已变化，需核对恢复。')
+  if (!actual) return
+  if (actual.version !== runtime.version) freezeStore(runtime, '本地保存失败；磁盘内容已变化，需核对恢复。')
+  let validated: T
+  try {
+    validated = runtime.validate(actual.state)
+  } catch {
+    return freezeStore(runtime, '本地保存失败；磁盘内容校验失败，需核对恢复。')
+  }
+  // Compare normalized state so legacy profiles can drop retired fields on their first confirmed write.
+  if (JSON.stringify(validated) !== JSON.stringify(confirmed)) freezeStore(runtime, '本地保存失败；磁盘内容已变化，需核对恢复。')
 }
 
 /** Compare revision inside the queue and acknowledge only the verified write. */

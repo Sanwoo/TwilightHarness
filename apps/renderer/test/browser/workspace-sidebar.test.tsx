@@ -2,14 +2,14 @@ import { act, type ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import type { DesktopBridge, LocalSnapshot } from '@workspace/shared/shell'
+import type { DesktopBridge } from '@workspace/shared/shell'
 import type { SessionEntry } from '@workspace/shared/sessions'
 import { SidebarProvider } from '@workspace/ui/components/sidebar'
 import { WorkspaceSidebar } from '../../src/workbench/workspace-sidebar.tsx'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { useWorkbench } from '../../src/workbench/workbench-state.ts'
 import { useWorkspaceShell } from '../../src/workbench/workspace-shell.ts'
-import { mountBrowserTest, settleBrowserTest, workbenchSnapshot } from './fixture.tsx'
+import { mountBrowserTest, settleBrowserTest, workbenchSnapshot, localSnapshot } from './fixture.tsx'
 import '../../src/styles/globals.css'
 
 const scope = { scopeId: 'sidebar-commands', generation: 'one', projectId: 'project-a', conversationId: 'session-a', taskId: 'task-a' }
@@ -29,16 +29,7 @@ const projectB = {
   folder: { ...projectA.folder, grantId: 'grant-b', name: '项目二', path: '/workspace/项目二' },
   grants: [{ id: 'grant-b', name: '项目二', active: true }],
 }
-const local: LocalSnapshot = {
-  ...scope,
-  version: 1,
-  revision: 1,
-  sequence: 0,
-  protectedStorage: false,
-  projects: [projectA, projectB],
-  models: { providers: [], selection: null },
-  executionSettings: { revision: 1, settings: { maxActiveSubagents: 8, maxDepth: 1 } },
-}
+const local = localSnapshot(scope, { projects: [projectA, projectB] })
 const session = (id: string, projectId: string, title: string): SessionEntry => ({
   id,
   projectId,

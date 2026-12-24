@@ -6,10 +6,11 @@ import { Button } from '@workspace/ui/components/button'
 import { Checkbox } from '@workspace/ui/components/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/components/select'
 import { Textarea } from '@workspace/ui/components/textarea'
-import { ChevronDown } from 'lucide-react'
 import { DraftConflict } from '../app/draft-conflict.tsx'
+import { SettingsDetails } from './settings-details.tsx'
+import { SettingsTextButton, SettingsQuietButton, SettingsSwitchRow } from './settings-feedback.tsx'
 
 interface McpFormState {
   editing: string | null
@@ -137,9 +138,9 @@ const McpCredentialFields = ({
     </div>
     <p className="settings-status-line">已保存引用：{saved?.secretRefs.join('、') || '无'}。留空保留；秘密值不会回传到界面。</p>
     <div className="settings-inline-actions">
-      <Button type="button" variant="ghost" size="sm" className="settings-text-action is-danger" disabled={busy || !saved?.secretRefs.includes(secretRef)} onClick={() => onRevoke(secretRef)}>
+      <SettingsTextButton disabled={busy || !saved?.secretRefs.includes(secretRef)} onClick={() => onRevoke(secretRef)} danger>
         撤销所选秘密
-      </Button>
+      </SettingsTextButton>
     </div>
   </>
 )
@@ -157,9 +158,14 @@ const McpTransportField = ({
 }): ReactElement => (
   <Field className="settings-field">
     <FieldLabel htmlFor="mcp-transport">传输方式</FieldLabel>
-    <Select
+    <SelectControl
+      id="mcp-transport"
       value={config.transport}
       disabled={busy}
+      options={[
+        { value: 'stdio', label: 'stdio' },
+        { value: 'streamable-http', label: 'Streamable HTTP' },
+      ]}
       onValueChange={(value) => {
         setConfig(
           value === 'stdio'
@@ -168,17 +174,7 @@ const McpTransportField = ({
         )
         setBindings('{}')
       }}
-    >
-      <SelectTrigger id="mcp-transport">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectGroup>
-          <SelectItem value="stdio">stdio</SelectItem>
-          <SelectItem value="streamable-http">Streamable HTTP</SelectItem>
-        </SelectGroup>
-      </SelectContent>
-    </Select>
+    />
   </Field>
 )
 
@@ -198,34 +194,14 @@ const McpAdvancedFields = ({ config, bindings, busy, setConfig, setBindings }: M
       <Textarea id="mcp-bindings" value={bindings} disabled={busy} style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }} onChange={(event) => setBindings(event.target.value)} />
       <FieldDescription>{'值使用 {"value":"普通值"} 或 {"secretRef":"引用名称"}；凭据必须使用引用。'}</FieldDescription>
     </Field>
-    <div className="settings-item-row">
-      <span className="settings-item-copy">
-        <label className="settings-row-name" htmlFor="mcp-enabled">
-          保存后启用服务
-        </label>
-      </span>
-      <Checkbox
-        id="mcp-enabled"
-        aria-label="保存后启用服务"
-        className="settings-switch"
-        checked={config.enabled}
-        disabled={busy}
-        onCheckedChange={(checked) => setConfig({ ...config, enabled: checked === true })}
-      />
-    </div>
+    <SettingsSwitchRow id="mcp-enabled" label="保存后启用服务" checked={config.enabled} disabled={busy} onChange={(checked) => setConfig({ ...config, enabled: checked })} />
   </>
 )
 
 const McpAdvancedOptions = ({ config, bindings, busy, setConfig, setBindings }: McpAdvancedProps): ReactElement => (
-  <details className="settings-details">
-    <summary>
-      <span>高级选项</span>
-      <ChevronDown aria-hidden="true" className="settings-details-chevron" />
-    </summary>
-    <div className="settings-details-body">
-      <McpAdvancedFields config={config} bindings={bindings} busy={busy} setConfig={setConfig} setBindings={setBindings} />
-    </div>
-  </details>
+  <SettingsDetails summary="高级选项">
+    <McpAdvancedFields config={config} bindings={bindings} busy={busy} setConfig={setConfig} setBindings={setBindings} />
+  </SettingsDetails>
 )
 
 /** Controlled MCP server form preserving draft inputs and confirmed save state. */
@@ -273,9 +249,9 @@ export const McpSettingsForm = ({ state, actions, children }: { state: McpFormSt
         <Button type="submit" disabled={busy || !saved || conflict}>
           {busy ? '正在保存并关闭旧连接…' : '保存服务'}
         </Button>
-        <Button type="button" variant="ghost" className="settings-quiet-action" disabled={busy} onClick={onCancel}>
+        <SettingsQuietButton disabled={busy} onClick={onCancel}>
           取消
-        </Button>
+        </SettingsQuietButton>
       </div>
     </form>
   )

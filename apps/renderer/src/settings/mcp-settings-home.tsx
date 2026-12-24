@@ -1,10 +1,10 @@
 /** Server inventory view for the MCP settings panel. */
 
 import type { McpServer, McpSettings } from '@workspace/shared/capabilities'
-import { Button } from '@workspace/ui/components/button'
 import { Plus } from 'lucide-react'
 import type { ReactElement } from 'react'
 import { McpServerList } from './mcp-server-list.tsx'
+import { SettingsStatusLine, SettingsTextButton } from './settings-feedback.tsx'
 
 interface McpHomeViewProps {
   servers: McpServer[]
@@ -23,27 +23,15 @@ export const McpHomeView = ({ servers, connections, readError, notice, error, on
       <section aria-label="MCP 服务" className="settings-section">
         <div className="settings-section-head">
           <h2 className="settings-section-title">MCP 服务</h2>
-          <Button type="button" variant="ghost" size="sm" className="settings-text-action" onClick={onAdd}>
+          <SettingsTextButton onClick={onAdd}>
             <Plus aria-hidden="true" />
             添加服务
-          </Button>
+          </SettingsTextButton>
         </div>
-        {readError ? (
-          <p role="alert" className="settings-status-line is-error">
-            {readError}
-          </p>
-        ) : null}
+        {readError ? <SettingsStatusLine error>{readError}</SettingsStatusLine> : null}
         <McpServerList servers={servers} connections={connections} onOpen={onOpen} />
-        {notice ? (
-          <p role="status" className="settings-status-line">
-            {notice}
-          </p>
-        ) : null}
-        {error ? (
-          <p role="alert" className="settings-status-line is-error">
-            {error}
-          </p>
-        ) : null}
+        {notice ? <SettingsStatusLine>{notice}</SettingsStatusLine> : null}
+        {error ? <SettingsStatusLine error>{error}</SettingsStatusLine> : null}
       </section>
     </section>
   </div>

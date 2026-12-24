@@ -59,7 +59,7 @@ const ModelCapabilityFields = ({ index, model, onUpdate }: Pick<ModelEntryFields
   </>
 )
 
-/** One manually configured model entry; native details keeps inputs mounted for validation while collapsed. */
+/** One manually configured model entry; limits and compaction overrides stay in collapsed advanced details. */
 export const ModelEntryFields = ({ index, model, onUpdate, onRemove }: ModelEntryFieldsProps): ReactElement => {
   const initialized = useRef(false)
   const setInitialOpen = (node: HTMLDetailsElement | null): void => {
@@ -68,9 +68,7 @@ export const ModelEntryFields = ({ index, model, onUpdate, onRemove }: ModelEntr
     node.open = model.id === ''
   }
   const displayName = model.name || model.id || `未命名模型 ${index + 1}`
-  const summary = [`${model.contextWindow} 上下文`, `${model.maxTokens} 输出`, model.input.includes('image') ? '图片' : null, model.reasoning ? '推理' : null]
-    .filter((label): label is string => label !== null)
-    .join(' · ')
+  const summary = [model.input.includes('image') ? '图片' : null, model.reasoning ? '推理' : null].filter((label): label is string => label !== null).join(' · ')
   return (
     <div className="model-entry">
       <details className="model-entry-details" ref={setInitialOpen}>
@@ -81,9 +79,17 @@ export const ModelEntryFields = ({ index, model, onUpdate, onRemove }: ModelEntr
         </summary>
         <FieldGroup className="model-entry-body">
           <ModelIdentityFields index={index} model={model} onUpdate={onUpdate} />
-          <ModelLimitFields index={index} model={model} onUpdate={onUpdate} />
           <ModelCapabilityFields index={index} model={model} onUpdate={onUpdate} />
-          <CompactionSettings id={`model-compaction-${index}`} policy={model.compaction} change={(compaction): void => onUpdate(index, { compaction })} />
+          <details className="model-advanced col-span-full min-w-0">
+            <summary>
+              <span>高级选项</span>
+              <ChevronDown aria-hidden="true" className="model-advanced-chevron" />
+            </summary>
+            <FieldGroup className="model-advanced-grid">
+              <ModelLimitFields index={index} model={model} onUpdate={onUpdate} />
+            </FieldGroup>
+            <CompactionSettings id={`model-compaction-${index}`} policy={model.compaction} change={(compaction): void => onUpdate(index, { compaction })} />
+          </details>
           <div className="model-entry-footer">
             <Button type="button" variant="ghost" size="sm" className="model-entry-remove" aria-label={`移除模型 ${displayName}`} onClick={onRemove}>
               <Trash2 aria-hidden="true" />

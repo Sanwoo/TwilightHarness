@@ -1,12 +1,12 @@
 import type { ReactElement } from 'react'
 import type { BuiltinPluginBridge } from '../plugins/builtin-plugin-types.ts'
 import { usePtcSettingsController } from './ptc-settings-state.ts'
-import { PtcLimitsFields, PtcModeField, PtcSettingsActions } from './ptc-settings-parts.tsx'
+import { PtcModeField, PtcSettingsActions } from './ptc-settings-parts.tsx'
 
-/** Editable PTC syntax, persistence and resource limit settings backed by the builtin plugin bridge. */
+/** User-editable PTC syntax and persistence backed by the builtin plugin bridge; runtime limits stay deployment-owned. */
 export const PtcSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }): ReactElement => {
   const controller = usePtcSettingsController(bridge)
-  const { state, config, setConfig, saving, limitsOpen, setLimitsOpen, errors } = controller
+  const { state, config, setConfig, saving, errors } = controller
   const disabled = !state || saving
   return (
     <>
@@ -16,7 +16,6 @@ export const PtcSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }): R
           <PtcModeField config={config} errors={errors} disabled={disabled} setConfig={setConfig} />
         </div>
       </section>
-      <PtcLimitsFields config={config} errors={errors} disabled={disabled} limitsOpen={limitsOpen} setLimitsOpen={setLimitsOpen} setConfig={setConfig} />
       <PtcSettingsActions controller={controller} />
     </>
   )

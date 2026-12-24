@@ -299,21 +299,25 @@ test('invalid nested compaction fields reopen every collapsed ancestor', async (
     })
     await settleBrowserTest()
     const entry = fixture.container.querySelector<HTMLDetailsElement>('details.model-entry-details')!
+    const advanced = entry.querySelector<HTMLDetailsElement>('details.model-advanced')!
     await act(async () => {
       await page.getByText('Claude', { exact: true }).click()
+      advanced.querySelector<HTMLElement>('summary')!.click()
       await page.getByText('上下文压缩 · 模型策略覆盖', { exact: true }).click()
     })
     await act(async () => {
       await page.getByRole('spinbutton', { name: '触发比例', exact: true }).fill('1.5')
     })
-    const compaction = entry.querySelector<HTMLDetailsElement>('details')!
+    const compaction = advanced.querySelector<HTMLDetailsElement>('details')!
     compaction.open = false
+    advanced.open = false
     entry.open = false
     await act(async () => {
       await page.getByRole('button', { name: '保存更改', exact: true }).click()
     })
     await settleBrowserTest()
     expect(entry.open).toBe(true)
+    expect(advanced.open).toBe(true)
     expect(compaction.open).toBe(true)
     const threshold = fixture.container.querySelector<HTMLInputElement>('#model-compaction-0-thresholdRatio')!
     expect(threshold.getAttribute('aria-invalid')).toBe('true')
@@ -526,7 +530,7 @@ test('catalog refresh error clears when the same provider recovers', async (): P
   }
 })
 
-test('saved persistence and fractional refresh intervals round-trip without invalid form state', async (): Promise<void> => {
+test('saved persistence round-trips without legacy catalog interval controls', async (): Promise<void> => {
   const base = local.models.providers[0]!
   const snapshot: LocalSnapshot = {
     ...local,
@@ -535,7 +539,7 @@ test('saved persistence and fractional refresh intervals round-trip without inva
     models: {
       selection: { provider: 'memory-provider', model: 'claude' },
       providers: [
-        { ...base, id: 'memory-provider', name: 'Memory Provider', persistence: 'memory', modelsMaxAgeMs: 1500, catalog: { ...base.catalog, revision: 1 } },
+        { ...base, id: 'memory-provider', name: 'Memory Provider', persistence: 'memory', catalog: { ...base.catalog, revision: 1 } },
         { ...base, id: 'protected-provider', name: 'Protected Provider', persistence: 'protected', catalog: { ...base.catalog, revision: 1 } },
       ],
     },
@@ -555,10 +559,9 @@ test('saved persistence and fractional refresh intervals round-trip without inva
     })
     await settleBrowserTest()
     expect(fixture.container.querySelector('[role="checkbox"]#provider-memory')!.getAttribute('aria-checked')).toBe('true')
-    const interval = fixture.container.querySelector<HTMLInputElement>('#provider-refresh')!
-    expect(interval.value).toBe('1.5')
-    expect(interval.validity.stepMismatch).toBe(false)
-    expect(interval.validity.valid).toBe(true)
+    expect(fixture.container.querySelector('#provider-refresh')).toBeNull()
+    expect(fixture.container.querySelector('#provider-listing')).toBeNull()
+    expect(fixture.container.querySelector('#provider-id')).not.toBeVisible()
 
     await act(async () => {
       await page.getByRole('button', { name: '模型服务', exact: true }).click()

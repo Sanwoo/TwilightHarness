@@ -6,7 +6,8 @@
 import type { ClientModule } from './plugin-client-module'
 import type { PluginCatalog } from '@workspace/shared/capabilities'
 import type { LocalScopeInput } from '@workspace/shared/shell'
-import { type JsonValue, createChangeNotifier } from '@workspace/shared/common'
+import type { JsonValue } from '@workspace/shared/common'
+import { createChangeNotifier } from '@workspace/shared/common'
 import { createElement, useEffect, useState, type ReactElement } from 'react'
 import { desktopClient } from '../app/clients/plugins.ts'
 import { refreshLocalView } from '../app/local-state.ts'
@@ -90,7 +91,7 @@ export const activateClient = (
   module: PluginCatalog[number],
   client: ClientModule,
   scope: LocalScopeInput,
-  declarativeSetting: (pluginId: string, id: string, scope: LocalScopeInput) => Renderer,
+  declarativeSetting: (pluginId: string, id: string, scope: LocalScopeInput, schema: JsonValue) => Renderer,
 ): (() => void) => {
   if (typeof client.activate !== 'function') throw new Error('Client plugin must export activate')
   let active = true
@@ -108,8 +109,8 @@ export const activateClient = (
       bridge: createPluginBridge(module, scope, () => active, check),
     })
     if (!instance || typeof instance.dispose !== 'function') throw new Error('Client activate must return dispose')
-    module.settingSchemas?.forEach(({ id }) => {
-      if (!entries.has(`settings:${module.id}:${id}`)) register('settings', id, declarativeSetting(module.id, id, scope))
+    module.settingSchemas?.forEach(({ id, schema }) => {
+      if (!entries.has(`settings:${module.id}:${id}`)) register('settings', id, declarativeSetting(module.id, id, scope, schema))
     })
   } catch (error: unknown) {
     active = false

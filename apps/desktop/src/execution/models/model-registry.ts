@@ -2,7 +2,17 @@ import { type ModelCatalogChange, type ModelInput, type ModelRoute, type ModelSe
 import { parseDto } from '@workspace/shared/common'
 import { createCredentials, type SecretCrypto } from '../../storage/credential-storage.ts'
 import { openDurableStore } from '../../storage/durable-store.ts'
-import { StateSchema, planRegistrySelection, prepareModelRegistry, readRegistryKey, registryCatalog, registryView, resolveModelRegistry, type ModelRegistryContext } from './model-registry-state.ts'
+import {
+  StateSchema,
+  normalizeModelRegistryState,
+  planRegistrySelection,
+  prepareModelRegistry,
+  readRegistryKey,
+  registryCatalog,
+  registryView,
+  resolveModelRegistry,
+  type ModelRegistryContext,
+} from './model-registry-state.ts'
 import {
   closeModelRegistry,
   discoverRegistryModels,
@@ -50,7 +60,7 @@ export const openModelRegistry = async (
     name: 'models',
     limit: 2 * 1024 * 1024,
     initial: { revision: 0, selection: null, providers: [] },
-    validate: (value) => parseDto(StateSchema, value),
+    validate: (value) => parseDto(StateSchema, normalizeModelRegistryState(value)),
     onWriteFailure: freeze,
   })
   const context: ModelRegistryContext = {

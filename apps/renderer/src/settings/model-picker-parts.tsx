@@ -7,7 +7,7 @@ import type { ReactElement } from 'react'
 import { useId } from 'react'
 import type { ModelSelection } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/components/select'
 import { Settings2 } from 'lucide-react'
 import { Link } from 'react-router'
 import { ModelPickerMenu, type ModelPickerOption } from './model-picker-menu.tsx'
@@ -73,26 +73,18 @@ export const ModelPickerControls = ({
 const ModelPickerReasoningField = ({ selected, pending, onSelect }: { selected: ModelSelection; pending: boolean; onSelect: (selection: ModelSelection) => void }): ReactElement => {
   const id = useId()
   return (
-    <Select
+    <SelectControl
+      id={`${id}-reasoning`}
+      ariaLabel="推理强度"
+      triggerSize="sm"
+      triggerClassName="model-picker-reasoning-chip"
       value={selected.reasoningEffort ?? 'off'}
       disabled={pending}
       onValueChange={(value): void => {
         const effort = reasoningEfforts.find((effort) => effort === value)
         onSelect(effort && effort !== 'off' ? { ...selected, reasoningEffort: effort } : { provider: selected.provider, model: selected.model })
       }}
-    >
-      <SelectTrigger id={`${id}-reasoning`} aria-label="推理强度" size="sm" className="model-picker-reasoning-chip">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectGroup>
-          {reasoningEfforts.map((effort) => (
-            <SelectItem key={effort} value={effort}>
-              {effort === 'off' ? '推理：默认' : `推理：${effort}`}
-            </SelectItem>
-          ))}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
+      options={reasoningEfforts.map((effort) => ({ value: effort, label: effort === 'off' ? '推理：默认' : `推理：${effort}` }))}
+    />
   )
 }

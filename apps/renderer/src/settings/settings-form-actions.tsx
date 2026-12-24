@@ -1,6 +1,7 @@
 import { Button } from '@workspace/ui/components/button'
 import type { ReactElement } from 'react'
 import { DraftConflict } from '../app/draft-conflict.tsx'
+import { SettingsStatusLine, SettingsQuietButton } from './settings-feedback.tsx'
 
 export interface SettingsFeedback {
   message: string
@@ -9,11 +10,7 @@ export interface SettingsFeedback {
 
 const SettingsFormMessages = ({ error, feedback }: { error: string; feedback: SettingsFeedback | null }): ReactElement => (
   <>
-    {error ? (
-      <p role="alert" className="settings-status-line is-error">
-        {error}
-      </p>
-    ) : null}
+    {error ? <SettingsStatusLine error>{error}</SettingsStatusLine> : null}
     {feedback ? (
       <p role={feedback.error ? 'alert' : 'status'} className={feedback.error ? 'settings-status-line is-error' : 'settings-status-line'}>
         {feedback.message}
@@ -64,10 +61,7 @@ export const SettingsFormActions = ({
       >
         {label}
       </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        className="settings-quiet-action"
+      <SettingsQuietButton
         disabled={saving || loading}
         onClick={(): void => {
           setFeedback(null)
@@ -75,7 +69,7 @@ export const SettingsFormActions = ({
         }}
       >
         {loading ? '正在读取…' : '重新读取设置'}
-      </Button>
+      </SettingsQuietButton>
     </div>
     <SettingsFormMessages error={error} feedback={feedback} />
   </>

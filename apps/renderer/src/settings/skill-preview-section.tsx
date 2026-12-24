@@ -3,6 +3,7 @@ import { Input } from '@workspace/ui/components/input'
 import type { ReactElement } from 'react'
 import { SkillCard } from '../plugins/skill-results.tsx'
 import type { Loaded } from './skill-settings-types.ts'
+import { SettingsTextButton } from './settings-feedback.tsx'
 
 /** Loaded skill body and explicitly addressed references. */
 export const SkillPreviewSection = ({
@@ -22,19 +23,16 @@ export const SkillPreviewSection = ({
     <div className="settings-fields" aria-label="Skill 正文预览">
       <SkillCard value={loaded} />
       {loaded.references.map((reference) => (
-        <Button
+        <SettingsTextButton
           key={reference}
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="settings-text-action h-auto max-w-full justify-start self-start py-2 text-left wrap-anywhere whitespace-normal"
           disabled={busy}
           onClick={(): void => {
             onRead(loaded.summary.name, reference)
           }}
+          className="h-auto max-w-full justify-start self-start py-2 text-left wrap-anywhere whitespace-normal"
         >
           {reference}
-        </Button>
+        </SettingsTextButton>
       ))}
       <form
         className="settings-inline-form"

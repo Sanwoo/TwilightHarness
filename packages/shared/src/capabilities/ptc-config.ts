@@ -1,12 +1,34 @@
 import { Type, type Static } from 'typebox'
 import { Value } from 'typebox/value'
+import { exact } from '../common/identity.js'
 
-const exact = { additionalProperties: false }
 const integer = (minimum: number, maximum: number): ReturnType<typeof Type.Integer> & { minimum: number; maximum: number } => Object.assign(Type.Integer(), { minimum, maximum })
+const executionMode = Type.Enum(['per-call', 'persistent-in-memory', 'vm-script'])
+const scriptPersistence = Type.Boolean()
+/** Deployment-owned PTC runtime limits; host/eval/broker always receive these resolved values. */
+export const ptcDeploymentLimits = {
+  timeoutMs: 120000,
+  maxTimeoutMs: 600000,
+  maxOutputBytes: 131072,
+  maxMessageBytes: 1048576,
+  maxPendingCalls: 128,
+  maxOldGenerationSizeMb: 512,
+} as const satisfies Pick<PtcSettingsBase, 'timeoutMs' | 'maxTimeoutMs' | 'maxOutputBytes' | 'maxMessageBytes' | 'maxPendingCalls' | 'maxOldGenerationSizeMb'>
+
+type PtcSettingsBase = {
+  executionMode: 'per-call' | 'persistent-in-memory' | 'vm-script'
+  scriptPersistence: boolean
+  timeoutMs: number
+  maxTimeoutMs: number
+  maxOutputBytes: number
+  maxMessageBytes: number
+  maxPendingCalls: number
+  maxOldGenerationSizeMb: number
+}
 export const PtcSettingsSchema = Type.Object(
   {
-    executionMode: Type.Enum(['per-call', 'persistent-in-memory', 'vm-script']),
-    scriptPersistence: Type.Boolean(),
+    executionMode,
+    scriptPersistence,
     timeoutMs: integer(1, 2_147_483_647),
     maxTimeoutMs: integer(1, 2_147_483_647),
     // B07's bounded result and the B12 control transport impose lower deployment caps than DSH's standalone defaults.
@@ -18,16 +40,23 @@ export const PtcSettingsSchema = Type.Object(
   exact,
 )
 export type PtcSettings = Static<typeof PtcSettingsSchema>
+/** User-facing PTC controls; all other limits are deployment-owned. */
+export const PtcUserSettingsSchema = Type.Object({ executionMode, scriptPersistence }, exact)
+export type PtcUserSettings = Static<typeof PtcUserSettingsSchema>
+/** Canonical schema and legacy full objects stay readable across persisted profiles and plugin slots. */
+export const PtcSettingsInputSchema = Type.Union([PtcUserSettingsSchema, PtcSettingsSchema])
+export type PtcSettingsInput = Static<typeof PtcSettingsInputSchema>
 export const defaultPtcSettings = (): PtcSettings => ({
   executionMode: 'per-call',
   scriptPersistence: false,
-  timeoutMs: 120000,
-  maxTimeoutMs: 600000,
-  maxOutputBytes: 131072,
-  maxMessageBytes: 1048576,
-  maxPendingCalls: 128,
-  maxOldGenerationSizeMb: 512,
+  ...ptcDeploymentLimits,
 })
+export const defaultPtcUserSettings = (): PtcUserSettings => ({ executionMode: 'per-call', scriptPersistence: false })
+export const ptcUserSettings = (settings: PtcSettingsInput | undefined): PtcUserSettings =>
+  settings ? { executionMode: settings.executionMode, scriptPersistence: settings.scriptPersistence } : defaultPtcUserSettings()
+/** Resolve user controls with deployment-owned limits; legacy limit values stay readable but never override the deployment. */
+export const resolvePtcSettings = (settings: PtcSettingsInput | undefined): PtcSettings => ({ ...defaultPtcSettings(), ...ptcUserSettings(settings) })
+export const isValidPtcSettingsInput = (value: unknown): value is PtcSettingsInput => Value.Check(PtcSettingsInputSchema, value)
 export const validatePtcSettings = (settings: PtcSettings): void => {
   const issue = ptcSettingsIssues(settings)[0]
   if (issue) throw new Error(ptcIssueMessages[issue.code])
@@ -50,29 +79,24 @@ export const ptcSettingsIssues = (settings: PtcSettings): PtcSettingsIssue[] => 
   if (settings.maxOutputBytes + 16384 > settings.maxMessageBytes) issues.push({ field: 'maxMessageBytes', code: 'message-envelope' })
   return issues
 }
-export const ptcMode = (settings: PtcSettings): { programFormat: 'function-body' | 'repl' | 'script'; retainsState: boolean } => ({
+export const ptcMode = (settings: Pick<PtcSettingsBase, 'executionMode' | 'scriptPersistence'>): { programFormat: 'function-body' | 'repl' | 'script'; retainsState: boolean } => ({
   programFormat: settings.executionMode === 'per-call' ? 'function-body' : settings.executionMode === 'vm-script' ? 'script' : 'repl',
   retainsState: settings.executionMode === 'persistent-in-memory' || (settings.executionMode === 'vm-script' && settings.scriptPersistence),
 })
 export const ptcInstructions = (settings: PtcSettings): string => {
   const mode = ptcMode(settings)
   return [
-    `programFormat=${mode.programFormat}; retainsState=${mode.retainsState}. Erasable TypeScript only; enum and namespaces are unsupported.`,
+    `programFormat=${mode.programFormat}; retainsState=${mode.retainsState}. Runs TypeScript in an isolated QuickJS code-mode VM; erasable TypeScript only, enum and namespaces are unsupported.`,
     mode.programFormat === 'function-body'
-      ? 'Write the body of a strict async function. Top-level await and return work. The final expression is not returned automatically.'
-      : `Write ${mode.programFormat === 'repl' ? 'Node REPL' : 'VM Script'} statements. Top-level await works; top-level return is invalid. The final expression is awaited and becomes the result. Parenthesize object expressions. Redeclaring let/const/class fails.`,
-    'Static import/export are invalid; use await import(...). Call only the supplied snapshot with await tools.name(args). Tool failures throw ToolCallError with code and toolName. Print with console.log or return a lossless JSON value; other intermediate values are hidden. Image content references from inner tools are attached automatically.',
-    'Await all tool calls and subprocess work. Completed evaluations cannot call tools from background callbacks. Each evaluation resets cwd. process.env starts empty. Native file/network/process access follows the actual B12 sandbox: host files may be readable and network is not isolated.',
+      ? 'Write the body of an async function. Top-level await and return work. The final expression is not returned automatically.'
+      : `Write ${mode.programFormat === 'repl' ? 'REPL' : 'Script'} statements. Top-level await works; top-level return is invalid. The final expression is awaited and becomes the result. Parenthesize object expressions.`,
+    'Static import/export, require, process, timers and modules are unavailable. Call only the supplied snapshot with await tools.name(args); arguments and results are JSON. Tool failures throw Error with the host message. Use inspect(...values) or text(...) to append output, console.log also contributes logs, and return a lossless JSON value for the result; image content references from inner tools are attached automatically.',
+    'Store JSON state synchronously with store(key, value) and read copies with load(key); return value undefined or call store(key, undefined) to delete a key. Each value is limited to 256 KiB of JSON and the total store to 1 MiB; exceeding either throws RangeError.',
     mode.retainsState
-      ? 'Variables live only in this actor process. Restart, restore, disposal, cancellation, timeout, overflow and permission/configuration changes clear them. Recreate missing variables. Exceptions can preserve earlier mutations. One-time escalation uses an isolated temporary environment.'
-      : 'Every call uses a fresh process and retains no variables.',
-    mode.programFormat === 'script'
-      ? 'Await lowering hoists top-level declarations: lowered const/let/class are mutable and lose temporal dead zones. Native lexical initializer failures can reserve a name. Imported and binding values may belong to another realm; use Array.isArray. Uncaught asynchronous exceptions terminate the process.'
-      : '',
+      ? 'JSON state lives only in this actor process. Live JS variables, objects, functions, closures, promises and timers never persist between calls. Restart, restore, disposal, cancellation, timeout, output overflow and permission or configuration changes clear stored JSON state; failed evaluations do not commit store writes. Recreate missing keys. One-time escalation uses an isolated temporary environment.'
+      : 'Every call uses a fresh VM and retains no JSON state or variables.',
     `The elapsed deadline includes setup, nested tools and approval waits: default ${settings.timeoutMs}ms, maximum ${settings.maxTimeoutMs}ms. Earlier external effects are never rolled back or automatically replayed.`,
-  ]
-    .filter(Boolean)
-    .join(' ')
+  ].join(' ')
 }
 export const RunCodeInputSchema = Type.Object(
   {
