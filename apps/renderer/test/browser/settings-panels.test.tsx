@@ -94,6 +94,93 @@ test('PTC settings show read failures after saving and recover', async () => {
   }
 })
 
+test('PTC mode choices explain behavior and only Script exposes JSON persistence', async () => {
+  const writes: unknown[] = []
+  const settings: BuiltinSettingResults = {
+    browser: { revision: 1, value: false },
+    ptc: { revision: 1, value: defaultPtcUserSettings() },
+    skills: { revision: 1, roots: [] },
+  }
+  const bridge: BuiltinPluginBridge = {
+    readSetting: async (key) => settings[key],
+    writeSetting: async (key, _revision, value) => {
+      writes.push(value)
+      if (key === 'ptc') settings.ptc = { revision: settings.ptc.revision + 1, value: value as BuiltinSettingResults['ptc']['value'] }
+      return settings[key]
+    },
+    readResource: async () => [],
+  }
+  const fixture = mountBrowserTest({})
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      fixture.root.render(<PtcSettingsPanel bridge={bridge} />)
+    })
+    await expect.element(page.getByRole('radio', { name: /^每次独立/u })).toBeChecked()
+    expect(fixture.container.querySelector('#ptc-persistence')).toBeNull()
+    expect(fixture.container.textContent).toContain('不保留变量或 JSON 状态')
+
+    await act(async () => {
+      await page.getByRole('radio', { name: /^保留 JSON 状态/u }).click()
+    })
+    expect(fixture.container.querySelector('#ptc-persistence')).toBeNull()
+    expect(fixture.container.textContent).toContain('REPL 语句')
+
+    await act(async () => {
+      await page.getByRole('radio', { name: /^Script/u }).click()
+    })
+    await settleBrowserTest()
+    await act(async () => {
+      await page.getByRole('switch', { name: '保留 Script JSON 状态', exact: true }).click()
+    })
+    await act(async () => {
+      await page.getByRole('radio', { name: /^保留 JSON 状态/u }).click()
+    })
+    expect(fixture.container.querySelector('#ptc-persistence')).toBeNull()
+    await act(async () => {
+      await page.getByRole('radio', { name: /^Script/u }).click()
+    })
+    await settleBrowserTest()
+    expect(fixture.container.querySelector('#ptc-persistence')?.getAttribute('aria-checked')).toBe('false')
+    await act(async () => {
+      await page.getByRole('switch', { name: '保留 Script JSON 状态', exact: true }).click()
+    })
+    await clickButton('保存 Node 程序设置')
+    expect(writes[0]).toEqual({ executionMode: 'vm-script', scriptPersistence: true })
+    expect(fixture.container.textContent).toContain('已保存')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('PTC validation errors stay associated with the radio group', async () => {
+  const settings: BuiltinSettingResults = {
+    browser: { revision: 1, value: false },
+    ptc: { revision: 1, value: { executionMode: 'per-call', scriptPersistence: true } },
+    skills: { revision: 1, roots: [] },
+  }
+  const unavailable = async (): Promise<never> => {
+    throw new Error('not used')
+  }
+  const bridge: BuiltinPluginBridge = { readSetting: async (key) => settings[key], readResource: async () => [], writeSetting: unavailable }
+  const fixture = mountBrowserTest({})
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      fixture.root.render(<PtcSettingsPanel bridge={bridge} />)
+    })
+    const group = fixture.container.querySelector('[role="radiogroup"]')!
+    expect(group.getAttribute('aria-describedby')).toBe('ptc-mode-error')
+    expect(fixture.container.querySelector('#ptc-mode-error')?.textContent).toContain('保留 Script 变量')
+    const radios = [...fixture.container.querySelectorAll<HTMLElement>('[role="radio"]')]
+    expect(radios).toHaveLength(3)
+    expect(radios.every((radio) => radio.getAttribute('aria-invalid') === 'true' && radio.getAttribute('aria-describedby') === 'ptc-mode-error')).toBe(true)
+    expect([...fixture.container.querySelectorAll('button')].find((button) => button.textContent === '保存 Node 程序设置')?.disabled).toBe(true)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 test('MCP polling clears recovered read errors while retaining independent operation failures', async () => {
   let reads = 0
   const fixture = mountBrowserTest({
@@ -211,6 +298,9 @@ test('MCP detail cancel discards drafts and reopening add starts clean', async (
   try {
     await settleBrowserTest(() => fixture.root.render(<McpSettingsPanel {...scope} />))
     await openRow(/^First/u)
+    expect(fixture.container.querySelector('#mcp-transport')).toBeNull()
+    expect(fixture.container.textContent).toContain('共享资源')
+    expect(fixture.container.querySelector('#mcp-memory')?.getAttribute('aria-describedby')).toBe('mcp-memory-description')
     await fill('服务名称', 'Renamed')
     await clickButton('MCP 服务')
     await openRow(/^First/u)

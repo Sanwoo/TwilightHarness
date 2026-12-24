@@ -29,6 +29,7 @@ export const BrowserSettings = ({ bridge }: { bridge: BuiltinPluginBridge }): Re
         id={id}
         label="开启浏览器操作"
         description="每个会话使用独立 Chromium。登录和验证码由本机用户接管处理。"
+        descriptionId={`${id}-description`}
         checked={setting?.value ?? false}
         disabled={!setting || saving}
         onChange={(value): void => {

@@ -5,10 +5,10 @@
  */
 import type { ReactElement } from 'react'
 import type { ModelProvider } from '@workspace/shared/capabilities'
-import { Checkbox } from '@workspace/ui/components/checkbox'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
-import { SelectControl } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/composites/select-control'
+import { SettingsSwitchRow } from './settings-feedback.tsx'
 
 interface ProviderFieldProps {
   provider: ModelProvider
@@ -28,11 +28,11 @@ const apiOptions = [
 
 const ProviderIdentityFields = ({ provider, editing, onProvider }: Pick<ProviderFieldProps, 'provider' | 'editing' | 'onProvider'>): ReactElement => (
   <>
-    <Field>
+    <Field className="settings-field">
       <FieldLabel htmlFor="provider-id">Provider ID</FieldLabel>
       <Input id="provider-id" required readOnly={editing} value={provider.id} onChange={(event) => onProvider({ ...provider, id: event.target.value })} />
     </Field>
-    <Field>
+    <Field className="settings-field">
       <FieldLabel htmlFor="provider-name">接口名称</FieldLabel>
       <Input id="provider-name" required value={provider.name} onChange={(event) => onProvider({ ...provider, name: event.target.value })} />
     </Field>
@@ -41,12 +41,12 @@ const ProviderIdentityFields = ({ provider, editing, onProvider }: Pick<Provider
 
 const ProviderEndpointFields = ({ provider, onProvider, showHelp }: Pick<ProviderFieldProps, 'provider' | 'onProvider'> & { showHelp: boolean }): ReactElement => (
   <>
-    <Field>
+    <Field className="settings-field">
       <FieldLabel htmlFor="provider-url">Base URL</FieldLabel>
       <Input id="provider-url" required type="url" placeholder="https://api.example.com/v1" value={provider.baseURL} onChange={(event) => onProvider({ ...provider, baseURL: event.target.value })} />
       {showHelp ? <FieldDescription>兼容接口请填写对应的 OpenAI 或 Anthropic 路径。</FieldDescription> : null}
     </Field>
-    <Field>
+    <Field className="settings-field">
       <FieldLabel htmlFor="provider-api">API 协议</FieldLabel>
       <SelectControl
         id="provider-api"
@@ -63,21 +63,18 @@ const ProviderEndpointFields = ({ provider, onProvider, showHelp }: Pick<Provide
 
 const ProviderKeyFields = ({ editing, apiKey, memory, onKey, onMemory }: Pick<ProviderFieldProps, 'editing' | 'apiKey' | 'memory' | 'onKey' | 'onMemory'>): ReactElement => (
   <>
-    <Field>
+    <Field className="settings-field">
       <FieldLabel htmlFor="provider-key">API Key</FieldLabel>
       <Input id="provider-key" type="password" autoComplete="off" value={apiKey} placeholder={editing ? '留空保留已保存的 Key' : '输入 API Key'} onChange={(event) => onKey(event.target.value)} />
       <FieldDescription>API Key 只保存在本机。</FieldDescription>
     </Field>
-    <Field orientation="horizontal">
-      <Checkbox id="provider-memory" checked={memory} onCheckedChange={(checked): void => onMemory(checked === true)} />
-      <FieldLabel htmlFor="provider-memory">仅本次会话使用</FieldLabel>
-    </Field>
+    <SettingsSwitchRow id="provider-memory" label="仅本次会话使用" description="不保存到本机，仅当前会话有效。" descriptionId="provider-memory-description" checked={memory} onChange={onMemory} />
   </>
 )
 
 /** Primary connection path: credentials first, with endpoint fields only when the service is not a known preset. */
 export const ModelProviderConnectionFields = ({ showEndpoint, ...props }: ProviderFieldProps & { showEndpoint: boolean }): ReactElement => (
-  <FieldGroup className="model-connection-fields">
+  <FieldGroup className="settings-fields">
     {showEndpoint ? <ProviderEndpointFields provider={props.provider} onProvider={props.onProvider} showHelp /> : null}
     <ProviderKeyFields editing={props.editing} apiKey={props.apiKey} memory={props.memory} onKey={props.onKey} onMemory={props.onMemory} />
   </FieldGroup>
@@ -90,7 +87,7 @@ export const ModelProviderAdvancedFields = ({
   onProvider,
   showEndpoint,
 }: Pick<ProviderFieldProps, 'provider' | 'editing' | 'onProvider'> & { showEndpoint: boolean }): ReactElement => (
-  <FieldGroup className="model-advanced-grid">
+  <FieldGroup className="settings-field-grid">
     {showEndpoint ? null : <ProviderEndpointFields provider={provider} onProvider={onProvider} showHelp={false} />}
     <ProviderIdentityFields provider={provider} editing={editing} onProvider={onProvider} />
   </FieldGroup>

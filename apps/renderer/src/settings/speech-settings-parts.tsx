@@ -6,23 +6,29 @@
 import type { ReactElement } from 'react'
 import type { SpeechConfig, SpeechStatus } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
-import { Field, FieldDescription, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
-import { SelectControl } from '@workspace/ui/components/select'
+import { Progress } from '@workspace/ui/components/progress'
+import { SelectControl } from '@workspace/ui/composites/select-control'
 import { desktopClient } from '../app/clients/settings.ts'
 import { useSpeechView } from '../workbench/conversation/speech/speech-state.ts'
 import type { SpeechSettingsController } from './speech-settings-state.ts'
-import { SettingsQuietButton } from './settings-feedback.tsx'
+import { SettingsQuietButton, SettingsTextButton } from './settings-feedback.tsx'
 
 const labels = { auto: '自动', zh: '普通话', en: '英语', ja: '日语', ko: '韩语', yue: '粤语' } as const
 
-/** Speech resource source selector with network and offline options. */
+/** Speech resource source row with network and offline options. */
 export const SpeechSourceField = ({ config, disabled, setConfig }: { config: SpeechConfig; disabled: boolean; setConfig: (config: SpeechConfig) => void }): ReactElement => (
-  <Field className="settings-field" data-disabled={disabled}>
-    <FieldLabel htmlFor="speech-source">识别来源</FieldLabel>
+  <div className="settings-item-row">
+    <span className="settings-item-copy">
+      <span className="settings-row-name" id="speech-source-label">
+        识别来源
+      </span>
+      <span className="settings-item-desc">识别结果只写入当前草稿，由你确认后发送。</span>
+    </span>
     <SelectControl
       id="speech-source"
       ariaLabel="语音资源来源"
+      triggerClassName="settings-row-select"
       disabled={disabled}
       value={config.source}
       options={[
@@ -32,11 +38,10 @@ export const SpeechSourceField = ({ config, disabled, setConfig }: { config: Spe
       ]}
       onValueChange={(source): void => setConfig({ ...config, source: source as SpeechConfig['source'] })}
     />
-    <FieldDescription>识别结果只写入当前草稿，由你确认后发送。</FieldDescription>
-  </Field>
+  </div>
 )
 
-/** Offline model directory input and native directory chooser action. */
+/** Offline model directory row with a native directory chooser action. */
 export const SpeechOfflineDirectoryField = ({
   config,
   preparing,
@@ -48,9 +53,14 @@ export const SpeechOfflineDirectoryField = ({
   setConfig: (config: SpeechConfig) => void
   run: (action: () => Promise<unknown>) => void
 }): ReactElement => (
-  <Field className="settings-field" data-disabled={preparing}>
-    <FieldLabel htmlFor="speech-offline-directory">离线资源目录</FieldLabel>
-    <div className="settings-inline-form">
+  <div className="settings-item-row">
+    <span className="settings-item-copy">
+      <label className="settings-row-name" htmlFor="speech-offline-directory">
+        离线资源目录
+      </label>
+      <span className="settings-item-desc">不访问网络，从该目录读取模型资源。</span>
+    </span>
+    <span className="settings-path-control">
       <Input id="speech-offline-directory" value={config.offlineDirectory} disabled={preparing} onChange={(event): void => setConfig({ ...config, offlineDirectory: event.target.value })} />
       <Button
         type="button"
@@ -65,31 +75,35 @@ export const SpeechOfflineDirectoryField = ({
       >
         选择目录
       </Button>
-    </div>
-  </Field>
+    </span>
+  </div>
 )
 
-/** Recognition language selector for speech transcription. */
+/** Recognition language row for speech transcription. */
 export const SpeechLanguageField = ({ config, disabled, setConfig }: { config: SpeechConfig; disabled: boolean; setConfig: (config: SpeechConfig) => void }): ReactElement => (
-  <Field className="settings-field" data-disabled={disabled}>
-    <FieldLabel htmlFor="speech-language">识别语言</FieldLabel>
+  <div className="settings-item-row">
+    <span className="settings-item-copy">
+      <label className="settings-row-name" htmlFor="speech-language">
+        识别语言
+      </label>
+      <span className="settings-item-desc">自动识别或指定转写语言。</span>
+    </span>
     <SelectControl
       id="speech-language"
       ariaLabel="语音识别语言"
+      triggerClassName="settings-row-select"
       value={config.language}
       disabled={disabled}
       options={Object.entries(labels).map(([value, label]) => ({ value, label }))}
       onValueChange={(language): void => setConfig({ ...config, language: language as SpeechConfig['language'] })}
     />
-  </Field>
+  </div>
 )
 
 /** SenseVoice runtime and model asset diagnostics shown in the advanced disclosure. */
 export const SpeechTechnicalDetails = ({ status }: { status: SpeechStatus | null }): ReactElement => (
   <div className="flex flex-col gap-2">
-    <p className="settings-status-line" style={{ marginTop: 0 }}>
-      SenseVoice · CPU · INT8{status ? ` · ${status.platform}` : ''}
-    </p>
+    <p className="settings-status-line">SenseVoice · CPU · INT8{status ? ` · ${status.platform}` : ''}</p>
     <ul className="settings-status-line flex flex-col gap-1" style={{ listStyle: 'none', padding: 0 }}>
       {status?.assets.map((asset) => (
         <li key={asset.name}>
@@ -104,9 +118,10 @@ export const SpeechTechnicalDetails = ({ status }: { status: SpeechStatus | null
 /** Download progress bar shown while speech model preparation is active. */
 export const SpeechDownloadProgress = ({ status }: { status: SpeechStatus | null }): ReactElement | null => {
   if (!status || status.phase !== 'downloading') return null
+  const percent = status.totalBytes > 0 ? Math.min(100, Math.max(0, (status.completedBytes / status.totalBytes) * 100)) : 0
   return (
-    <div className="settings-section" aria-label="语音模型下载进度">
-      <progress className="w-full" aria-label="语音模型下载进度" value={status.completedBytes} max={status.totalBytes} />
+    <div className="settings-speech-progress">
+      <Progress value={percent} aria-label="语音模型下载进度" />
       <p className="settings-status-line">
         {(status.completedBytes / 1024 / 1024).toFixed(1)} / {(status.totalBytes / 1024 / 1024).toFixed(1)} MiB
       </p>
@@ -114,9 +129,26 @@ export const SpeechDownloadProgress = ({ status }: { status: SpeechStatus | null
   )
 }
 
-/** Prepare, save, cancel and refresh actions for speech resources. */
+/** Header refresh action that rereads speech resource state without saving configuration. */
+export const SpeechRefreshAction = ({ controller }: { controller: SpeechSettingsController }): ReactElement => {
+  const { busy, run } = controller
+  return (
+    <SettingsTextButton
+      disabled={busy}
+      onClick={(): void => {
+        void run(async (): Promise<void> => {
+          useSpeechView.setState({ status: await desktopClient.inspectSpeech() })
+        })
+      }}
+    >
+      刷新资源状态
+    </SettingsTextButton>
+  )
+}
+
+/** Prepare, save, cancel actions for speech resources; preparation records the current configuration first. */
 export const SpeechActions = ({ controller }: { controller: SpeechSettingsController }): ReactElement => {
-  const { status, config, conflict, preparing, busy, cancelledRef, run, save, setMessage } = controller
+  const { status, config, conflict, preparing, cancelledRef, run, save, setMessage } = controller
   const unavailable = conflict || preparing || !status || status.phase === 'unsupported'
   const prepareLabel = config.source === 'offline' ? '校验离线资源' : status?.phase === 'standby' ? '重新校验模型' : '下载并准备模型'
   return (
@@ -134,14 +166,6 @@ export const SpeechActions = ({ controller }: { controller: SpeechSettingsContro
       >
         {prepareLabel}
       </Button>
-      <SettingsQuietButton
-        disabled={unavailable}
-        onClick={(): void => {
-          void run(save)
-        }}
-      >
-        保存语音设置
-      </SettingsQuietButton>
       {preparing ? (
         <SettingsQuietButton
           onClick={(): void => {
@@ -152,16 +176,6 @@ export const SpeechActions = ({ controller }: { controller: SpeechSettingsContro
           取消准备
         </SettingsQuietButton>
       ) : null}
-      <SettingsQuietButton
-        disabled={busy}
-        onClick={(): void => {
-          void run(async (): Promise<void> => {
-            useSpeechView.setState({ status: await desktopClient.inspectSpeech() })
-          })
-        }}
-      >
-        刷新资源状态
-      </SettingsQuietButton>
     </div>
   )
 }

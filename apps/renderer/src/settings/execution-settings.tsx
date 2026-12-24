@@ -3,7 +3,7 @@ import { Button } from '@workspace/ui/components/button'
 import type { ReactElement } from 'react'
 import { DraftConflict } from '../app/draft-conflict.tsx'
 import { useExecutionSettingsController } from './execution-settings-state.ts'
-import { ExecutionAdvancedFields, ExecutionPolicyFields, ExecutionQuestionFields } from './execution-settings-parts.tsx'
+import { ExecutionAdvancedFields, ExecutionPermissionField, ExecutionQuestionFields } from './execution-settings-parts.tsx'
 import { SettingsStatusLine } from './settings-feedback.tsx'
 
 const ExecutionSettingsActions = ({ disabled, conflict, valid, message, save }: { disabled: boolean; conflict: boolean; valid: boolean; message: string; save: () => Promise<void> }): ReactElement => (
@@ -28,17 +28,12 @@ export const ExecutionSettings = ({ snapshot, busy }: { snapshot: LocalSnapshot;
           <DraftConflict disabled={disabled} reload={() => draft.reset()} rebase={() => draft.change({ revision: snapshot.executionSettings.revision })} />
         </div>
       ) : null}
-      <section aria-label="审批" className="settings-section">
-        <h3 className="settings-section-title">审批</h3>
+      <section aria-label="权限" className="settings-section">
+        <h3 className="settings-section-title">权限</h3>
         <div className="settings-fields">
-          <ExecutionPolicyFields
-            permissionPreset={draft.value.permissionPreset}
-            approvalPolicy={draft.value.approvalPolicy}
-            disabled={disabled}
-            onPermissionPresetChange={setPermissionPreset}
-            onApprovalPolicyChange={setApprovalPolicy}
-          />
+          <ExecutionPermissionField permissionPreset={draft.value.permissionPreset} disabled={disabled} onPermissionPresetChange={setPermissionPreset} onApprovalPolicyChange={setApprovalPolicy} />
         </div>
+        <p className="settings-status-line">权限预设只决定默认权限与审批方式，不会扩大项目已授权的目录范围；独立覆盖可在高级选项中调整，提高权限级别的保存操作仍由系统原生确认。</p>
       </section>
       <section aria-label="提问等待" className="settings-section">
         <h3 className="settings-section-title">提问等待</h3>
@@ -56,9 +51,12 @@ export const ExecutionSettings = ({ snapshot, busy }: { snapshot: LocalSnapshot;
         values={draft.value.values}
         settings={settings}
         allowParallelInProgress={draft.value.allowParallelInProgress}
+        approvalPolicy={draft.value.approvalPolicy}
+        permissionPreset={draft.value.permissionPreset}
         disabled={disabled}
         onValuesChange={setValues}
         onAllowParallelChange={setAllowParallelInProgress}
+        onApprovalPolicyChange={setApprovalPolicy}
       />
       <ExecutionSettingsActions disabled={disabled} conflict={conflict} valid={valid} message={message} save={save} />
     </>

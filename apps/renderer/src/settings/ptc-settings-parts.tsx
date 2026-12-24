@@ -1,69 +1,117 @@
 /**
  * Module: renderer/settings/ptc-settings-parts
- * Responsibility: PTC syntax and persistence controls with save/reload actions.
+ * Responsibility: PTC program-mode choices and persistence guidance with save/reload actions.
  * Boundary: presentational controls bound to the PTC settings controller state.
  */
 import type { ReactElement } from 'react'
 import { ptcMode, type PtcUserSettings } from '@workspace/shared/capabilities'
-import { Checkbox } from '@workspace/ui/components/checkbox'
-import { Field, FieldDescription, FieldError, FieldLabel } from '@workspace/ui/components/field'
-import { SelectControl } from '@workspace/ui/components/select'
+import { FieldError } from '@workspace/ui/components/field'
+import { RadioGroup, RadioGroupItem } from '@workspace/ui/components/radio-group'
 import { SettingsFormActions } from './settings-form-actions.tsx'
+import { SettingsSwitchRow } from './settings-feedback.tsx'
 import type { PtcSettingsController } from './ptc-settings-state.ts'
 
-/** Program syntax selector, Script persistence toggle and syntax guidance. */
-export const PtcModeField = ({
-  config,
-  errors,
-  disabled,
-  setConfig,
-}: {
+const modeOptions = [
+  {
+    value: 'per-call',
+    label: '每次独立',
+    description: 'async 函数体，使用 return 返回结果；每次调用使用全新环境，不保留变量或 JSON 状态。',
+  },
+  {
+    value: 'persistent-in-memory',
+    label: '保留 JSON 状态',
+    description: 'REPL 语句，最后表达式即结果；store/load 的 JSON 状态在当前代理内保留。',
+  },
+  {
+    value: 'vm-script',
+    label: 'Script',
+    description: 'Script 语句，最后表达式即结果；可额外选择跨次调用保留 JSON 状态。',
+  },
+] satisfies { value: PtcUserSettings['executionMode']; label: string; description: string }[]
+
+interface PtcModeFieldProps {
   config: PtcUserSettings
   errors: Map<keyof PtcUserSettings, string>
   disabled: boolean
   setConfig: (update: PtcUserSettings | ((config: PtcUserSettings) => PtcUserSettings)) => void
-}): ReactElement => (
-  <Field className="settings-field">
-    <FieldLabel htmlFor="ptc-mode">程序语法</FieldLabel>
-    <SelectControl
-      id="ptc-mode"
+}
+
+const PtcModeOptions = ({ config, disabled, invalid, setConfig }: Pick<PtcModeFieldProps, 'config' | 'disabled' | 'setConfig'> & { invalid: boolean }): ReactElement => {
+  const applyMode = (mode: PtcUserSettings['executionMode']): void => {
+    setConfig((current) => ({ ...current, executionMode: mode, scriptPersistence: mode === 'vm-script' && current.scriptPersistence }))
+  }
+  return (
+    <RadioGroup
+      className="settings-option-list"
+      aria-label="调用模式"
+      aria-invalid={invalid}
+      aria-describedby={invalid ? 'ptc-mode-error' : undefined}
       value={config.executionMode}
       disabled={disabled}
-      ariaInvalid={errors.has('scriptPersistence')}
-      ariaDescribedBy={errors.has('scriptPersistence') ? 'ptc-mode-error' : undefined}
-      options={[
-        { value: 'per-call', label: 'async 函数体 · 每次独立' },
-        { value: 'persistent-in-memory', label: 'REPL · 保留 JSON 状态' },
-        { value: 'vm-script', label: 'Script · 最后表达式' },
-      ]}
-      onValueChange={(mode): void => {
-        if (mode === 'per-call' || mode === 'persistent-in-memory' || mode === 'vm-script')
-          setConfig((current) => ({ ...current, executionMode: mode, scriptPersistence: mode === 'vm-script' && current.scriptPersistence }))
+      onValueChange={(value): void => {
+        const option = modeOptions.find((entry) => entry.value === value)
+        if (option) applyMode(option.value)
       }}
-    />
-    {errors.has('scriptPersistence') ? <FieldError id="ptc-mode-error">{errors.get('scriptPersistence')}</FieldError> : null}
-    <FieldDescription>
-      {config.executionMode === 'per-call' ? '隔离 QuickJS；支持顶层 await 和 return，结果需显式 return。' : '隔离 QuickJS；支持顶层 await，最后表达式作为结果，不支持顶层 return。'} 无
-      require、模块加载或宿主进程访问。
-    </FieldDescription>
-    {config.executionMode === 'vm-script' ? (
-      <div className="settings-checkline">
-        <Checkbox
+    >
+      {modeOptions.map((option) => {
+        const checked = config.executionMode === option.value
+        return (
+          <div
+            key={option.value}
+            className="settings-option-row"
+            data-state={checked ? 'checked' : 'unchecked'}
+            onClick={(): void => {
+              if (!disabled && !checked) applyMode(option.value)
+            }}
+          >
+            <span className="settings-option-copy">
+              <span className="settings-option-title">{option.label}</span>
+              <span className="settings-option-desc">{option.description}</span>
+            </span>
+            <RadioGroupItem
+              value={option.value}
+              aria-label={option.label}
+              className="settings-option-indicator"
+              aria-invalid={invalid}
+              aria-describedby={invalid ? 'ptc-mode-error' : undefined}
+              onClick={(event): void => event.stopPropagation()}
+            />
+          </div>
+        )
+      })}
+    </RadioGroup>
+  )
+}
+
+/** Program mode options, Script persistence toggle and syntax guidance. */
+export const PtcModeField = ({ config, errors, disabled, setConfig }: PtcModeFieldProps): ReactElement => {
+  const persistenceInvalid = errors.has('scriptPersistence')
+  return (
+    <>
+      <PtcModeOptions config={config} disabled={disabled} invalid={persistenceInvalid} setConfig={setConfig} />
+      {persistenceInvalid ? (
+        <FieldError id="ptc-mode-error" className="settings-row-error">
+          {errors.get('scriptPersistence')}
+        </FieldError>
+      ) : null}
+      {config.executionMode === 'vm-script' ? (
+        <SettingsSwitchRow
           id="ptc-persistence"
-          aria-label="保留 Script JSON 状态"
+          label="保留 Script JSON 状态"
+          description="状态仅属于当前代理；取消、重启、恢复或权限变化后清空。"
+          descriptionId="ptc-persistence-description"
           checked={config.scriptPersistence}
           disabled={disabled}
-          onCheckedChange={(checked): void => setConfig((current) => ({ ...current, scriptPersistence: checked === true }))}
+          onChange={(checked): void => setConfig((current) => ({ ...current, scriptPersistence: checked }))}
         />
-        <label htmlFor="ptc-persistence">保留 Script JSON 状态</label>
-      </div>
-    ) : null}
-    <p className="settings-status-line">
-      {ptcMode(config).retainsState ? 'store/load 的 JSON 状态仅属于当前代理；取消、重启、恢复或权限变化后清空。' : '每次调用使用全新环境，不保留变量或 JSON 状态。'}{' '}
-      执行时限、输出与资源限额由当前部署统一配置。
-    </p>
-  </Field>
-)
+      ) : null}
+      <p className="settings-status-line">
+        {ptcMode(config).retainsState ? 'store/load 的 JSON 状态仅属于当前代理；取消、重启、恢复或权限变化后清空。' : '每次调用使用全新环境，不保留变量或 JSON 状态。'}{' '}
+        执行时限、输出与资源限额由当前部署统一配置。
+      </p>
+    </>
+  )
+}
 
 /** Save, conflict resolution, reload and feedback controls for the PTC settings form. */
 export const PtcSettingsActions = ({ controller }: { controller: PtcSettingsController }): ReactElement => {

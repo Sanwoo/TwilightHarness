@@ -260,7 +260,10 @@ test('plugin operation logs stay reachable for uninstalled failures and remain s
       )
     })
     await act(async () => {
-      fixture.container.querySelector<HTMLDetailsElement>('details.settings-details')!.querySelector('summary')!.click()
+      const details = [...fixture.container.querySelectorAll<HTMLElement>('.settings-details')].find((node) =>
+        node.querySelector('[data-slot="collapsible-trigger"]')?.textContent?.startsWith('操作记录与日志'),
+      )!
+      details.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')!.click()
     })
     await settleBrowserTest()
     expect(fixture.container.textContent).toContain('安装失败')
@@ -272,7 +275,10 @@ test('plugin operation logs stay reachable for uninstalled failures and remain s
     })
     await settleBrowserTest()
     await act(async () => {
-      fixture.container.querySelector<HTMLDetailsElement>('details.settings-details')!.querySelector('summary')!.click()
+      const details = [...fixture.container.querySelectorAll<HTMLElement>('.settings-details')].find((node) =>
+        node.querySelector('[data-slot="collapsible-trigger"]')?.textContent?.startsWith('操作记录与日志'),
+      )!
+      details.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')!.click()
     })
     await settleBrowserTest()
     expect(fixture.container.textContent).toContain('enable · settled')

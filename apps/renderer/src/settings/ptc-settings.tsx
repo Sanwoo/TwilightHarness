@@ -12,9 +12,7 @@ export const PtcSettingsPanel = ({ bridge }: { bridge: BuiltinPluginBridge }): R
     <>
       <section aria-label="调用模式" className="settings-section">
         <h3 className="settings-section-title">调用模式</h3>
-        <div className="settings-fields">
-          <PtcModeField config={config} errors={errors} disabled={disabled} setConfig={setConfig} />
-        </div>
+        <PtcModeField config={config} errors={errors} disabled={disabled} setConfig={setConfig} />
       </section>
       <PtcSettingsActions controller={controller} />
     </>

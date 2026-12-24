@@ -6,11 +6,11 @@
 import type { ReactElement } from 'react'
 import type { WebSearchConfig, WebSettings } from '@workspace/shared/capabilities'
 import { webSearchConfigCredentialBinding } from '@workspace/shared/capabilities'
-import { Checkbox } from '@workspace/ui/components/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
-import { SelectControl } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/composites/select-control'
 import { isCustomHttpNoAuth } from './web-service-catalog.ts'
+import { SettingsSwitchRow } from './settings-feedback.tsx'
 
 const WebEndpointField = ({
   config,
@@ -103,10 +103,15 @@ const WebCredentialFields = ({
         />
         <FieldDescription>{credentialStatus(sameSaved, hasSavedKey)} API Key 只保存在本机。</FieldDescription>
       </Field>
-      <div className="settings-checkline">
-        <Checkbox id="web-memory" aria-label="仅本次会话使用" checked={memory} disabled={busy || !saved?.protectedStorage} onCheckedChange={(checked) => setMemory(checked === true)} />
-        <label htmlFor="web-memory">仅本次会话使用</label>
-      </div>
+      <SettingsSwitchRow
+        id="web-memory"
+        label="仅本次会话使用"
+        description="不保存到本机，仅当前会话有效。"
+        descriptionId="web-memory-description"
+        checked={memory}
+        disabled={busy || !saved?.protectedStorage}
+        onChange={setMemory}
+      />
     </>
   )
 }
@@ -142,6 +147,7 @@ export const WebConnectionFields = ({
         </>
       ) : null}
       {credentialHidden ? null : <WebCredentialFields config={config} apiKey={apiKey} memory={memory} saved={saved} busy={busy} setKey={setKey} setMemory={setMemory} />}
+      {config.kind === 'anthropic-messages' || config.kind === 'openai-responses' ? <p className="settings-status-line">默认使用官方端点；可在高级选项中覆盖 Base URL、辅助模型与限额。</p> : null}
     </>
   )
 }

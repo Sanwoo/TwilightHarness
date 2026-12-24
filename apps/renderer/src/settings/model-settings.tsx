@@ -2,19 +2,22 @@ import type { ModelProviderView } from '@workspace/shared/capabilities'
 import type { LocalSnapshot } from '@workspace/shared/shell'
 import { Button } from '@workspace/ui/components/button'
 import { FieldLegend, FieldSet } from '@workspace/ui/components/field'
-import { ChevronDown, ChevronLeft, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { useEffect, useRef, type ReactElement, type RefObject } from 'react'
 import { ProviderCatalogStatus } from './model-catalog-status.tsx'
 import { ModelEntryFields } from './model-entry-fields.tsx'
 import { ModelPicker } from './model-picker.tsx'
 import { ModelProviderAdvancedFields, ModelProviderConnectionFields } from './model-provider-fields.tsx'
-import { ModelDetailHeader, ModelProviderList, ModelProviderPresets, ModelSettingsActions, ModelSettingsNotices, RemoveProviderDialog } from './model-settings-parts.tsx'
+import { ModelProviderList, ModelProviderPresets, ModelSettingsActions, ModelSettingsNotices, RemoveProviderDialog } from './model-settings-parts.tsx'
+import { SettingsDetails } from './settings-details.tsx'
+import { SettingsTextButton } from './settings-feedback.tsx'
+import { SettingsDetailBreadcrumb } from './settings-detail-breadcrumb.tsx'
 import { useModelProviderActions, useModelSettingsController, useModelSettingsFormHandlers, type ModelProviderActions, type ModelSettingsController } from './model-settings-state.ts'
 import { modelApiLabel, providerCatalogKey, providerStatusSummary } from './model-status.ts'
 
 const ModelDefaultRow = (): ReactElement => (
   <section className="model-default-row" aria-label="默认模型">
-    <h2>默认模型</h2>
+    <h2 className="settings-section-title">默认模型</h2>
     <ModelPicker showSettingsLink={false} />
   </section>
 )
@@ -42,32 +45,46 @@ const ModelProviderModelsSection = ({
   updateModel: ModelSettingsController['updateModel']
   removeModel: ModelSettingsController['removeModel']
 }): ReactElement => (
-  <section className="model-detail-section" aria-label="模型列表">
-    <h3 className="model-section-title">模型</h3>
-    {selectedProvider ? <ProviderCatalogStatus key={providerCatalogKey(selectedProvider)} provider={selectedProvider} /> : null}
-    {provider.models.length ? (
-      <div className="model-entry-list">
-        {provider.models.map((model, index) => (
-          <ModelEntryFields key={modelKeys[index] ?? index} index={index} model={model} onUpdate={updateModel} onRemove={(): void => removeModel(index)} />
-        ))}
+  <>
+    <section className="settings-section" aria-label="模型目录">
+      <div className="settings-section-head">
+        <h3 className="settings-section-title">模型目录</h3>
+        {selectedProvider ? null : (
+          <SettingsTextButton disabled={!provider.baseURL || !provider.id} onClick={actions.discoverModels}>
+            获取模型列表
+          </SettingsTextButton>
+        )}
       </div>
-    ) : null}
-    <div className="model-model-actions">
-      <Button type="button" variant="ghost" size="sm" className="model-text-action" onClick={actions.addModel}>
-        <Plus aria-hidden="true" />
-        添加模型
-      </Button>
-      <Button type="button" variant="ghost" size="sm" className="model-text-action" disabled={!provider.baseURL || !provider.id} onClick={actions.discoverModels}>
-        获取模型列表
-      </Button>
-    </div>
-    {discovered ? (
-      <p role="status" className="model-discovery-note">
-        已发现 {discovered.length} 个模型
-        {discovered.length ? `：${discovered.slice(0, 4).join('、')}${discovered.length > 4 ? '…' : ''}` : ''}。保存服务后自动同步目录。
-      </p>
-    ) : null}
-  </section>
+      {selectedProvider ? (
+        <ProviderCatalogStatus key={providerCatalogKey(selectedProvider)} provider={selectedProvider} />
+      ) : (
+        <p className="settings-status-line">保存服务后自动同步模型目录，也可先获取模型列表。</p>
+      )}
+      {discovered ? (
+        <p role="status" className="settings-status-line">
+          已发现 {discovered.length} 个模型
+          {discovered.length ? `：${discovered.slice(0, 4).join('、')}${discovered.length > 4 ? '…' : ''}` : ''}。保存服务后自动同步目录。
+        </p>
+      ) : null}
+    </section>
+    <section className="settings-section" aria-label="模型参数">
+      <div className="settings-section-head">
+        <h3 className="settings-section-title">模型参数</h3>
+        <SettingsTextButton onClick={actions.addModel}>
+          <Plus aria-hidden="true" />
+          添加模型
+        </SettingsTextButton>
+      </div>
+      <p className="settings-status-line">上下文、输出与压缩设置会覆盖目录默认值；留空的压缩项沿用默认策略。</p>
+      {provider.models.length ? (
+        <div className="model-entry-list">
+          {provider.models.map((model, index) => (
+            <ModelEntryFields key={modelKeys[index] ?? index} index={index} model={model} onUpdate={updateModel} onRemove={(): void => removeModel(index)} />
+          ))}
+        </div>
+      ) : null}
+    </section>
+  </>
 )
 
 const ModelProviderDetail = ({ snapshot, controller, actions, selectedProvider, headingRef }: ModelDetailProps): ReactElement => {
@@ -82,15 +99,24 @@ const ModelProviderDetail = ({ snapshot, controller, actions, selectedProvider, 
   }
 
   return (
-    <section className="model-detail" aria-label="模型服务详情">
-      <button type="button" className="model-back-link" onClick={(): void => setView(hasSavedProviders ? 'list' : 'choose')}>
-        <ChevronLeft aria-hidden="true" />
-        {hasSavedProviders ? '模型服务' : '选择服务'}
-      </button>
-      <ModelDetailHeader title={title} subtitle={subtitle} headingRef={headingRef} />
+    <section className="settings-view" aria-label="模型服务详情">
+      <SettingsDetailBreadcrumb
+        items={[
+          { label: '本机设置' },
+          { label: '模型' },
+          { label: hasSavedProviders ? '模型服务' : '选择服务', onClick: (): void => setView(hasSavedProviders ? 'list' : 'choose') },
+          { label: title },
+        ]}
+      />
+      <header className="settings-view-head">
+        <h2 ref={headingRef} tabIndex={-1} className="settings-page-title">
+          {title}
+        </h2>
+        <p className="settings-page-subtitle">{subtitle}</p>
+      </header>
 
-      <section className="model-detail-section" aria-label="连接配置">
-        <h3 className="model-section-title">连接</h3>
+      <section className="settings-section" aria-label="连接配置">
+        <h3 className="settings-section-title">连接</h3>
         <ModelProviderConnectionFields provider={provider} editing={editing} apiKey={key} memory={memory} showEndpoint={showEndpoint} onProvider={setProvider} onKey={setKey} onMemory={setMemory} />
       </section>
 
@@ -104,21 +130,15 @@ const ModelProviderDetail = ({ snapshot, controller, actions, selectedProvider, 
         removeModel={removeModel}
       />
 
-      <div className="model-advanced-zone">
-        <details className="model-advanced">
-          <summary>
-            <span>高级选项</span>
-            <ChevronDown aria-hidden="true" className="model-advanced-chevron" />
-          </summary>
-          <ModelProviderAdvancedFields provider={provider} editing={editing} onProvider={setProvider} showEndpoint={showEndpoint} />
-        </details>
-      </div>
+      <SettingsDetails summary="高级选项" className="model-advanced">
+        <ModelProviderAdvancedFields provider={provider} editing={editing} onProvider={setProvider} showEndpoint={showEndpoint} />
+      </SettingsDetails>
 
-      <ModelSettingsActions editing={editing} onCancel={cancel} />
       <ModelSettingsNotices message={message} />
+      <ModelSettingsActions editing={editing} onCancel={cancel} />
       {editing ? (
-        <div className="model-remove-zone">
-          <Button type="button" variant="ghost" size="sm" className="model-remove-button" onClick={(): void => actions.removeProvider({ id: provider.id, name: provider.name })}>
+        <div className="settings-danger-zone">
+          <Button type="button" variant="ghost" className="settings-danger-link" onClick={(): void => actions.removeProvider({ id: provider.id, name: provider.name })}>
             移除服务…
           </Button>
         </div>
@@ -144,7 +164,7 @@ export const ModelSettings = ({ snapshot, busy }: { snapshot: LocalSnapshot; bus
     viewHeading.current?.focus({ preventScroll: true })
   }, [controller.view])
   return (
-    <div className="model-settings-page">
+    <div className="settings-column">
       {controller.view === 'list' && hasSavedProviders ? <ModelDefaultRow /> : null}
       <form aria-label="模型接口配置" onInvalidCapture={handlers.onInvalidCapture} onChange={handlers.onChange} onSubmit={handlers.onSubmit}>
         <RemoveProviderDialog removing={controller.removing} onCancel={(): void => controller.setRemoving(null)} onConfirm={actions.confirmRemove} />

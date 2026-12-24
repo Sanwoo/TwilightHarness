@@ -117,10 +117,15 @@ export const useModelSettingsFormHandlers = (controller: ModelSettingsController
   const { draft, selection, scope, provider, key, memory, editing, setView, run, setDiscovered, setValidationError } = controller
   const onInvalidCapture = (event: FormEvent<HTMLFormElement>): void => {
     if (!(event.target instanceof HTMLInputElement)) return
-    event.target.setAttribute('aria-invalid', 'true')
-    event.target.closest('[data-slot="field"]')?.setAttribute('data-invalid', 'true')
-    for (let ancestor = event.target.parentElement; ancestor; ancestor = ancestor.parentElement) if (ancestor instanceof HTMLDetailsElement) ancestor.open = true
-    setValidationError(`${event.target.labels?.[0]?.textContent ?? '配置字段'}：${event.target.validationMessage}`)
+    const target = event.target
+    target.setAttribute('aria-invalid', 'true')
+    target.closest('[data-slot="field"]')?.setAttribute('data-invalid', 'true')
+    for (let ancestor = target.parentElement; ancestor; ancestor = ancestor.parentElement) {
+      const trigger = ancestor.querySelector<HTMLElement>(':scope > [data-slot="collapsible-trigger"]')
+      if (trigger?.getAttribute('data-state') === 'closed') trigger.click()
+    }
+    queueMicrotask((): void => target.focus())
+    setValidationError(`${target.labels?.[0]?.textContent ?? '配置字段'}：${target.validationMessage}`)
   }
   const onChange = (event: FormEvent<HTMLFormElement>): void => {
     if (!(event.target instanceof HTMLInputElement)) return

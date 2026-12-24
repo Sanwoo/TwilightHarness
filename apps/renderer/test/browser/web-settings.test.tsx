@@ -83,6 +83,7 @@ test('web settings show custom HTTP auth fields and allow switching back to keyl
     await settleBrowserTest()
     await expect.element(page.getByLabelText('搜索服务 URL', { exact: true })).toBeVisible()
     await expect.element(page.getByLabelText('认证方式', { exact: true })).toBeVisible()
+    expect(fixture.container.querySelector('#web-memory')?.getAttribute('aria-describedby')).toBe('web-memory-description')
     await page.getByRole('button', { name: '网页检索', exact: true }).click()
     await page.getByRole('button', { name: /^免费搜索（默认）/u }).click()
     await settleBrowserTest()

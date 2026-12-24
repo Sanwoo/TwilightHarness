@@ -1,12 +1,10 @@
 /** Presentational fields for editing one MCP server configuration. */
 
-import type { ReactElement, ReactNode } from 'react'
+import type { ReactElement } from 'react'
 import type { McpServer, McpSettings } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
-import { Checkbox } from '@workspace/ui/components/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
-import { SelectControl } from '@workspace/ui/components/select'
 import { Textarea } from '@workspace/ui/components/textarea'
 import { DraftConflict } from '../app/draft-conflict.tsx'
 import { SettingsDetails } from './settings-details.tsx'
@@ -126,56 +124,23 @@ const McpCredentialFields = ({
         <Input id="mcp-secret" type="password" autoComplete="off" placeholder="留空保留已保存的秘密" value={secret} disabled={busy} onChange={(event) => setSecret(event.target.value)} />
       </Field>
     </div>
-    <div className="settings-checkline">
-      <Checkbox
-        id="mcp-memory"
-        aria-label="仅本次会话使用"
-        checked={memory || !saved?.protectedStorage}
-        disabled={!saved?.protectedStorage || busy}
-        onCheckedChange={(checked) => setMemory(checked === true)}
-      />
-      <label htmlFor="mcp-memory">仅本次会话使用</label>
-    </div>
-    <p className="settings-status-line">已保存引用：{saved?.secretRefs.join('、') || '无'}。留空保留；秘密值不会回传到界面。</p>
+    <SettingsSwitchRow
+      id="mcp-memory"
+      label="仅本次会话使用"
+      description="不保存到本机，仅当前会话有效。"
+      descriptionId="mcp-memory-description"
+      checked={memory || !saved?.protectedStorage}
+      disabled={!saved?.protectedStorage || busy}
+      onChange={setMemory}
+    />
+    <p className="settings-status-line">已保存引用：{saved?.secretRefs.join('、') || '无'}。留空保留已保存的秘密值，秘密值不会回传到界面。</p>
+    <p className="settings-status-line">在高级选项 Env/Headers 中以 {'{"secretRef":"引用名称"}'} 引用该名称。</p>
     <div className="settings-inline-actions">
       <SettingsTextButton disabled={busy || !saved?.secretRefs.includes(secretRef)} onClick={() => onRevoke(secretRef)} danger>
         撤销所选秘密
       </SettingsTextButton>
     </div>
   </>
-)
-
-const McpTransportField = ({
-  config,
-  busy,
-  setConfig,
-  setBindings,
-}: {
-  config: McpServer
-  busy: boolean
-  setConfig: (config: McpServer) => void
-  setBindings: (bindings: string) => void
-}): ReactElement => (
-  <Field className="settings-field">
-    <FieldLabel htmlFor="mcp-transport">传输方式</FieldLabel>
-    <SelectControl
-      id="mcp-transport"
-      value={config.transport}
-      disabled={busy}
-      options={[
-        { value: 'stdio', label: 'stdio' },
-        { value: 'streamable-http', label: 'Streamable HTTP' },
-      ]}
-      onValueChange={(value) => {
-        setConfig(
-          value === 'stdio'
-            ? { serverName: config.serverName, enabled: config.enabled, transport: 'stdio', command: '', args: [], env: {} }
-            : { serverName: config.serverName, enabled: config.enabled, transport: 'streamable-http', url: '', headers: {} },
-        )
-        setBindings('{}')
-      }}
-    />
-  </Field>
 )
 
 interface McpAdvancedProps {
@@ -188,10 +153,9 @@ interface McpAdvancedProps {
 
 const McpAdvancedFields = ({ config, bindings, busy, setConfig, setBindings }: McpAdvancedProps): ReactElement => (
   <>
-    <McpTransportField config={config} busy={busy} setConfig={setConfig} setBindings={setBindings} />
     <Field className="settings-field">
       <FieldLabel htmlFor="mcp-bindings">{config.transport === 'stdio' ? 'Env' : 'Headers'}（JSON）</FieldLabel>
-      <Textarea id="mcp-bindings" value={bindings} disabled={busy} style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }} onChange={(event) => setBindings(event.target.value)} />
+      <Textarea id="mcp-bindings" className="settings-mono-textarea" value={bindings} disabled={busy} onChange={(event) => setBindings(event.target.value)} />
       <FieldDescription>{'值使用 {"value":"普通值"} 或 {"secretRef":"引用名称"}；凭据必须使用引用。'}</FieldDescription>
     </Field>
     <SettingsSwitchRow id="mcp-enabled" label="保存后启用服务" checked={config.enabled} disabled={busy} onChange={(checked) => setConfig({ ...config, enabled: checked })} />
@@ -205,7 +169,7 @@ const McpAdvancedOptions = ({ config, bindings, busy, setConfig, setBindings }: 
 )
 
 /** Controlled MCP server form preserving draft inputs and confirmed save state. */
-export const McpSettingsForm = ({ state, actions, children }: { state: McpFormState; actions: McpFormActions; children?: ReactNode }): ReactElement => {
+export const McpSettingsForm = ({ state, actions }: { state: McpFormState; actions: McpFormActions }): ReactElement => {
   const { busy, conflict, saved, config, args, bindings, secretRef, secret, memory } = state
   const { setConfig, setArgs, setBindings, setSecretRef, setSecret, setMemory, onSubmit, onRevoke, onCancel, onReloadDraft, onRebaseDraft } = actions
   return (
@@ -238,7 +202,6 @@ export const McpSettingsForm = ({ state, actions, children }: { state: McpFormSt
           />
         </div>
       </section>
-      {children}
       <McpAdvancedOptions config={config} bindings={bindings} busy={busy} setConfig={setConfig} setBindings={setBindings} />
       {conflict ? (
         <div className="settings-notice">

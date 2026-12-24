@@ -1,4 +1,5 @@
 import type { RuntimeResources } from '@workspace/shared/capabilities'
+import type { RuntimeStatus } from '@workspace/shared/shell'
 import { Button } from '@workspace/ui/components/button'
 import { useEffect, useState, type ReactElement } from 'react'
 import { useMergeState } from '../../hooks/use-merge-state.ts'
@@ -55,45 +56,70 @@ const RuntimeHeader = ({ loading, onReload }: { loading: boolean; onReload: () =
   </div>
 )
 
-const RuntimeStatusDetails = ({ status }: { status: RuntimeResources | null }): ReactElement | null => {
-  if (!status) return null
-  return (
-    <>
-      <div className="settings-kv-list">
-        {Object.entries(status.versions).map(([name, version]): ReactElement => (
-          <div key={name} className="settings-kv-row">
-            <span className="settings-kv-key">{name === 'office' ? 'LibreOffice Kit' : name === 'node' ? 'Node' : name === 'python' ? 'Python' : name}</span>
-            <span className="settings-kv-value">{version}</span>
-          </div>
-        ))}
+const RuntimeVersionsDetails = ({ status, runtimeStatus }: { status: RuntimeResources; runtimeStatus: RuntimeStatus | null }): ReactElement => (
+  <SettingsDetails summary="组件版本">
+    <div className="settings-kv-list">
+      {runtimeStatus?.versions ? (
         <div className="settings-kv-row">
-          <span className="settings-kv-key">平台</span>
+          <span className="settings-kv-key">应用 Runtime</span>
           <span className="settings-kv-value is-muted">
-            {status.platform} / {status.arch} · Office {status.officeEngine === 'wasm' ? 'WASM' : '原生引擎'}
+            Electron {runtimeStatus.versions.electron} · Node {runtimeStatus.versions.node} · Pi {runtimeStatus.versions.pi}
           </span>
         </div>
-      </div>
-      <SettingsDetails summary={`Python 文档依赖（${Object.keys(status.pythonPackages).length}）`}>
-        <ul className="settings-status-line flex flex-col gap-1" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
-          {Object.entries(status.pythonPackages).map(([name, version]): ReactElement => (
-            <li key={name}>
-              {name} {version}
-            </li>
-          ))}
-        </ul>
-      </SettingsDetails>
-      {status.progress ? <SettingsStatusLine>{status.progress}</SettingsStatusLine> : null}
-      {status.diagnostic ? (
-        <p role={status.phase === 'failed' ? 'alert' : 'status'} className={status.phase === 'failed' ? 'settings-status-line is-error' : 'settings-status-line'}>
-          {status.diagnostic.message}
-        </p>
       ) : null}
-    </>
-  )
-}
+      {Object.entries(status.versions).map(([name, version]): ReactElement => (
+        <div key={name} className="settings-kv-row">
+          <span className="settings-kv-key">{name === 'office' ? 'LibreOffice Kit' : name === 'node' ? 'Node' : name === 'python' ? 'Python' : name}</span>
+          <span className="settings-kv-value">{version}</span>
+        </div>
+      ))}
+      <div className="settings-kv-row">
+        <span className="settings-kv-key">平台</span>
+        <span className="settings-kv-value is-muted">
+          {status.platform} / {status.arch} · Office {status.officeEngine === 'wasm' ? 'WASM' : '原生引擎'}
+        </span>
+      </div>
+    </div>
+  </SettingsDetails>
+)
+
+const RuntimePackageDetails = ({ status }: { status: RuntimeResources }): ReactElement => (
+  <SettingsDetails summary={`Python 文档依赖（${Object.keys(status.pythonPackages).length}）`}>
+    <ul className="settings-status-line flex flex-col gap-1" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+      {Object.entries(status.pythonPackages).map(([name, version]): ReactElement => (
+        <li key={name}>
+          {name} {version}
+        </li>
+      ))}
+    </ul>
+  </SettingsDetails>
+)
+
+const RuntimeStatusDetails = ({ status, runtimeStatus }: { status: RuntimeResources; runtimeStatus: RuntimeStatus | null }): ReactElement => (
+  <>
+    <div className="settings-kv-list">
+      <div className="settings-kv-row">
+        <span className="settings-kv-key">资源状态</span>
+        <span className="settings-kv-value">{labels[status.phase]}</span>
+      </div>
+      <div className="settings-kv-row">
+        <span className="settings-kv-key">Office 引擎</span>
+        <span className="settings-kv-value">{status.officeEngine === 'wasm' ? 'WASM' : '原生引擎'}</span>
+      </div>
+    </div>
+    <RuntimeVersionsDetails status={status} runtimeStatus={runtimeStatus} />
+    <RuntimePackageDetails status={status} />
+    {status.progress ? <SettingsStatusLine>{status.progress}</SettingsStatusLine> : null}
+    {status.diagnostic ? (
+      <p role={status.phase === 'failed' ? 'alert' : 'status'} className={status.phase === 'failed' ? 'settings-status-line is-error' : 'settings-status-line'}>
+        {status.diagnostic.message}
+      </p>
+    ) : null}
+  </>
+)
 
 const RuntimeActions = ({ status, cancelling, onPrepare, onCancel }: { status: RuntimeResources | null; cancelling: boolean; onPrepare: () => void; onCancel: () => void }): ReactElement => (
-  <div className="settings-form-actions">
+  <div className="settings-form-actions is-tight">
     <Button type="button" variant="outline" disabled={!status || status.phase === 'preparing' || status.phase === 'unsupported' || cancelling} onClick={onPrepare}>
       {status?.phase === 'ready' ? '修复运行环境' : '准备 / 修复运行环境'}
     </Button>
@@ -106,7 +132,7 @@ const RuntimeActions = ({ status, cancelling, onPrepare, onCancel }: { status: R
 )
 
 /** Display main-owned dependency health; no executable or installation path is accepted from the page. */
-export const RuntimeResourcesPanel = (): ReactElement => {
+export const RuntimeResourcesPanel = ({ runtimeStatus = null }: { runtimeStatus?: RuntimeStatus | null } = {}): ReactElement => {
   const [attempt, setAttempt] = useState(0)
   const [loaded, setLoaded] = useState(-1)
   const loading = !!getDesktopBridge() && loaded !== attempt
@@ -137,14 +163,23 @@ export const RuntimeResourcesPanel = (): ReactElement => {
   return (
     <section aria-label="内置运行环境" className="settings-section">
       <RuntimeHeader loading={loading} onReload={(): void => setAttempt((value) => value + 1)} />
-      {error ? null : (
+      {error && !status ? (
+        <SettingsStatusLine error>{error}</SettingsStatusLine>
+      ) : loading ? (
         <p role="status" className="settings-status-line">
-          {loading ? '正在读取…' : status ? labels[status.phase] : getDesktopBridge() ? '尚未读取状态' : '桌面应用中可用'}
+          正在读取…
+        </p>
+      ) : status ? (
+        <>
+          <RuntimeStatusDetails status={status} runtimeStatus={runtimeStatus} />
+          <RuntimeActions status={status} cancelling={cancelling} onPrepare={(): void => void prepare()} onCancel={(): void => void cancel()} />
+        </>
+      ) : (
+        <p role="status" className="settings-status-line">
+          {getDesktopBridge() ? '尚未读取状态' : '桌面应用中可用'}
         </p>
       )}
-      <RuntimeStatusDetails status={status} />
-      <RuntimeActions status={status} cancelling={cancelling} onPrepare={(): void => void prepare()} onCancel={(): void => void cancel()} />
-      {error ? <SettingsStatusLine error>{error}</SettingsStatusLine> : null}
+      {error && status ? <SettingsStatusLine error>{error}</SettingsStatusLine> : null}
     </section>
   )
 }

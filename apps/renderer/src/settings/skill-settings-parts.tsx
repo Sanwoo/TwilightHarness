@@ -4,10 +4,11 @@ import type { ReactElement } from 'react'
 import type { LocalSnapshot } from '@workspace/shared/shell'
 import type { SkillRoot, SkillSettings } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
-import { Checkbox } from '@workspace/ui/components/checkbox'
+import { Switch } from '@workspace/ui/components/switch'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
-import { SelectControl, SelectItem } from '@workspace/ui/components/select'
+import { SelectItem } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/composites/select-control'
 import { SettingsTextButton, SettingsQuietButton } from './settings-feedback.tsx'
 
 interface SkillRootFormProps {
@@ -119,7 +120,7 @@ export const SkillRootForm = ({ settings, busy, conflict, editing, path, scope, 
 )
 
 /** One configured Skills root with enable, edit and remove controls. */
-const SkillRootItem = ({
+export const SkillRootItem = ({
   root,
   local,
   busy,
@@ -140,7 +141,7 @@ const SkillRootItem = ({
       <span className="settings-item-desc">{root.scope === 'user' ? '用户级' : (local?.projects.find((project) => project.id === root.projectId)?.name ?? '工作区不可用')}</span>
     </span>
     <span className="settings-row-actions">
-      <Checkbox aria-label={`启用 ${root.path}`} className="settings-switch" checked={root.enabled} disabled={busy} onCheckedChange={(checked): void => onToggle(root.id, checked === true)} />
+      <Switch aria-label={`启用 ${root.path}`} checked={root.enabled} disabled={busy} onCheckedChange={(checked): void => onToggle(root.id, checked)} />
       <SettingsTextButton disabled={busy} onClick={(): void => onEdit(root)}>
         编辑
       </SettingsTextButton>

@@ -6,6 +6,7 @@
 import type { ReactElement } from 'react'
 import type { NativeSelection, NativeStatus } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
+import { TooltipHint } from '@workspace/ui/composites/tooltip-hint'
 import { desktopClient, getDesktopBridge } from '../app/clients/settings.ts'
 import type { RunNativeOperation } from './native-discovery-section.tsx'
 import { SettingsDetails } from './settings-details.tsx'
@@ -167,18 +168,19 @@ export const NativeApplicationList = ({
             </span>
           </span>
           <span className="settings-row-actions">
-            <SettingsTextButton
-              title="撤销全部副本"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  setStatus(await desktopClient.revokeNativeConsent({ id: app.identity.id }))
-                })
-              }
-              danger
-            >
-              撤销
-            </SettingsTextButton>
+            <TooltipHint content="撤销全部副本">
+              <SettingsTextButton
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    setStatus(await desktopClient.revokeNativeConsent({ id: app.identity.id }))
+                  })
+                }
+                danger
+              >
+                撤销
+              </SettingsTextButton>
+            </TooltipHint>
           </span>
         </div>
       ))
@@ -203,6 +205,7 @@ export const NativeSelectionDetail = ({
   setSelection: SetNativeSelection
 }): ReactElement => (
   <section aria-label="应用授权" className="settings-section">
+    <h3 className="settings-section-title">授权范围</h3>
     <div className="settings-kv-list">
       <div className="settings-kv-row">
         <span className="settings-kv-key">Bundle ID</span>
@@ -213,9 +216,7 @@ export const NativeSelectionDetail = ({
         <span className="settings-kv-value is-muted break-all">{selection.identity.executablePath ?? selection.identity.id}</span>
       </div>
     </div>
-    <p className="settings-status-line" style={{ marginTop: 14 }}>
-      允许在本机此 Profile 中启动、观察、截图和控制应用。相同 Bundle ID 的全部副本共享许可；无 Bundle ID 时按可执行路径。此身份不认证发布者。
-    </p>
+    <p className="settings-status-line">允许在本机此 Profile 中启动、观察、截图和控制应用。相同 Bundle ID 的全部副本共享许可；无 Bundle ID 时按可执行路径。此身份不认证发布者。</p>
     <div className="settings-form-actions">
       <Button
         type="button"

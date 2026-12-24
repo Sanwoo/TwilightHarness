@@ -53,9 +53,9 @@ export const WebSettingsActions = ({
   </>
 )
 
-/** Draft conflict resolution, save notice and read-failure retry alert. */
-export const WebSettingsFeedback = ({ controller }: { controller: WebSettingsController }): ReactElement => {
-  const { draft, saved, conflict, busy, message, error, reading } = controller
+/** Draft conflict and read failures placed above the form they block. */
+export const WebSettingsProblems = ({ controller }: { controller: WebSettingsController }): ReactElement => {
+  const { draft, saved, conflict, busy, error, reading } = controller
   const savedRevision = saved?.revision
   return (
     <>
@@ -70,7 +70,6 @@ export const WebSettingsFeedback = ({ controller }: { controller: WebSettingsCon
           />
         </div>
       ) : null}
-      {message ? <SettingsStatusLine>{message}</SettingsStatusLine> : null}
       {error || reading.isError ? (
         <Alert variant="destructive" className="settings-notice">
           <AlertDescription>
@@ -91,4 +90,10 @@ export const WebSettingsFeedback = ({ controller }: { controller: WebSettingsCon
       ) : null}
     </>
   )
+}
+
+/** Save confirmation placed near the form actions. */
+export const WebSettingsFeedback = ({ controller }: { controller: WebSettingsController }): ReactElement => {
+  const { message } = controller
+  return <>{message ? <SettingsStatusLine>{message}</SettingsStatusLine> : null}</>
 }

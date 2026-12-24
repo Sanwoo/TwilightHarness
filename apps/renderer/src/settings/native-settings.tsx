@@ -4,12 +4,12 @@ import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { useMutation } from '@tanstack/react-query'
 import type { NativeApps, NativeSelection, NativeStatus } from '@workspace/shared/capabilities'
 import { Alert, AlertDescription } from '@workspace/ui/components/alert'
-import { ChevronLeft } from 'lucide-react'
 import { useEffect, useId, useState, type ReactElement } from 'react'
 import { localQueries } from '../app/query-client.ts'
 import { desktopClient, getDesktopBridge } from '../app/clients/settings.ts'
 import { NativeApplicationList, NativePermissionsSection, NativeSelectionDetail, NativeTroubleshooting } from './native-settings-parts.tsx'
 import { NativeDiscoverySection } from './native-discovery-section.tsx'
+import { SettingsDetailBreadcrumb } from './settings-detail-breadcrumb.tsx'
 
 const platformLabel = (platform: string | undefined): string => (platform === 'darwin' ? 'macOS' : platform === 'win32' ? 'Windows' : platform === 'linux' ? 'Linux' : platform || '本机')
 
@@ -96,10 +96,7 @@ export const NativeSettings = (): ReactElement => {
     <div className="settings-column">
       {selection ? (
         <section aria-label="原生应用权限" className="settings-view">
-          <button type="button" className="settings-back" onClick={(): void => setSelection(null)}>
-            <ChevronLeft aria-hidden="true" />
-            <span>应用权限</span>
-          </button>
+          <SettingsDetailBreadcrumb items={[{ label: '本机设置' }, { label: '应用权限', onClick: (): void => setSelection(null) }, { label: selection.identity.name }]} />
           <header className="settings-view-head">
             <h2 className="settings-page-title">{selection.identity.name}</h2>
             <p className="settings-page-subtitle">原生应用 · {platformLabel(status?.platform)}</p>

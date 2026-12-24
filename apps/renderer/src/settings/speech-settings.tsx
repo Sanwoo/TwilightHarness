@@ -1,9 +1,18 @@
-import { ChevronLeft } from 'lucide-react'
 import type { ReactElement } from 'react'
 import { DraftConflict } from '../app/draft-conflict.tsx'
 import { speechStatusSummary, useSpeechSettingsController } from './speech-settings-state.ts'
 import { SettingsDetails } from './settings-details.tsx'
-import { SpeechActions, SpeechDownloadProgress, SpeechErrorNotice, SpeechLanguageField, SpeechOfflineDirectoryField, SpeechSourceField, SpeechTechnicalDetails } from './speech-settings-parts.tsx'
+import { SettingsDetailBreadcrumb } from './settings-detail-breadcrumb.tsx'
+import {
+  SpeechActions,
+  SpeechDownloadProgress,
+  SpeechErrorNotice,
+  SpeechLanguageField,
+  SpeechOfflineDirectoryField,
+  SpeechRefreshAction,
+  SpeechSourceField,
+  SpeechTechnicalDetails,
+} from './speech-settings-parts.tsx'
 
 const rebaseDraft =
   (draft: ReturnType<typeof useSpeechSettingsController>['draft'], revision: number | undefined): (() => void) =>
@@ -19,12 +28,7 @@ export const SpeechSettings = ({ onBack }: { onBack?: () => void }): ReactElemen
   const rebase = rebaseDraft(draft, status?.revision)
   return (
     <section aria-label="本地语音输入" className="settings-view" data-slot="speech-settings">
-      {onBack ? (
-        <button type="button" className="settings-back" onClick={onBack}>
-          <ChevronLeft aria-hidden="true" />
-          <span>本地资源</span>
-        </button>
-      ) : null}
+      {onBack ? <SettingsDetailBreadcrumb items={[{ label: '本机设置' }, { label: '本地资源', onClick: onBack }, { label: '本地语音输入' }]} /> : null}
       <header className={onBack ? 'settings-view-head' : 'settings-view-head is-top'}>
         <h2 className="settings-page-title">本地语音输入</h2>
         <p className="settings-page-subtitle">{speechStatusSummary(status)} · 每次最多 60 秒，仅在本机处理</p>
@@ -39,19 +43,14 @@ export const SpeechSettings = ({ onBack }: { onBack?: () => void }): ReactElemen
         </div>
       </section>
       <section aria-label="模型文件" className="settings-section">
-        <h3 className="settings-section-title">模型文件</h3>
+        <div className="settings-section-head">
+          <h3 className="settings-section-title">模型文件</h3>
+          <SpeechRefreshAction controller={controller} />
+        </div>
         <div className="settings-kv-list">
-          <div className="settings-kv-row">
-            <span className="settings-kv-key">状态</span>
-            <span className="settings-kv-value is-muted">{speechStatusSummary(status)}</span>
-          </div>
           <div className="settings-kv-row">
             <span className="settings-kv-key">目标位置</span>
             <span className="settings-kv-value is-muted break-all">{config.source === 'offline' ? config.offlineDirectory || '请选择目录' : status?.cacheDirectory || '默认使用应用缓存目录'}</span>
-          </div>
-          <div className="settings-kv-row">
-            <span className="settings-kv-key">首次下载</span>
-            <span className="settings-kv-value is-muted">约 230 MiB，完整缓存可复用</span>
           </div>
         </div>
         <SpeechDownloadProgress status={status} />

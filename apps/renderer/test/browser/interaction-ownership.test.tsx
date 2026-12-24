@@ -415,10 +415,16 @@ test.each(['success', 'failure'])('MCP switching retires old %s without resettin
   try {
     await settleBrowserTest(() => fixture.root.render(<McpSettingsPanel {...scope} />))
     await openServer('First')
+    await act(async () => {
+      await page.getByText('共享资源', { exact: true }).click()
+    })
     await click('发现资源')
     await click('MCP 服务')
     await openServer('Second')
     expect(cancelled).toContain(reads[0]!.id)
+    await act(async () => {
+      await page.getByText('共享资源', { exact: true }).click()
+    })
     await click('发现资源')
     await settleBrowserTest(() => {
       if (outcome === 'success') reads[0]!.response.resolve({ result: 'old server' })

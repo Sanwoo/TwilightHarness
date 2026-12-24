@@ -49,6 +49,7 @@ test('native identity inspection locks selectors and background reads preserve o
     await expect.element(page.getByRole('textbox')).toBeDisabled()
     await expect.element(page.getByRole('button', { name: 'Sample · 已安装' })).toBeDisabled()
     await settleBrowserTest(() => inspected.resolve({ selectionId: 'selection', identity: { id: 'a'.repeat(64), name: 'Sample', persistable: true }, pid: null }))
+    expect(fixture.container.textContent).toContain('授权范围')
     await clickButton('始终允许此应用')
     await settleBrowserTest(changed)
     await expect.element(page.getByRole('alert')).toHaveTextContent('授权保存失败')
