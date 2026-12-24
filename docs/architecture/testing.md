@@ -13,15 +13,17 @@
 | 打包审计          | `pnpm package:installer` / `audit-package`                                       | 资源清单、哈希、原生依赖、冗余入口                                                                                                  |
 | 架构/门禁         | `pnpm check:*`、`pnpm test:scripts`                                              | 依赖方向与全仓边界、循环、重复度、注释、文档、未使用导出、许可证、补丁覆盖率、bundle 预算                                           |
 
-`apps/desktop/test/legacy-fake-readonly.test.ts` 覆盖正式打开/重连/唤醒/退出不修改旧 fake 任务、问题、审批与对话状态，以及 Job 取消（含 orphan 来源）守卫。工作台场景可用 `node apps/desktop/scripts/workbench.ts --scenario B02` 单独调试；默认无参数运行全部场景。脚本会先构建独立的 `apps/desktop/.harness` 测试入口；B01/B02/B04 等依赖 fake 流的场景启动 Harness 装配，B03/B05 与性能冒烟启动正式产品入口。Harness 与 `.harness/` 不进入 `dist`、安装包或 ASAR，详细边界见 [ADR-0014](../adr/0014-formal-model-only-and-test-harness.md)。确定性单元测试继续通过内部控制器与测试夹具使用 fake 模型流（需显式 `allowFakeModel`）。PR 跑全部快速门禁与场景；性能与变异任务放 Nightly（见 `docs/architecture/performance.md` 与 `.github/workflows/nightly.yml`），安全扫描定时任务见 `.github/workflows/security.yml`。
+`apps/desktop/test/legacy-fake-readonly.test.ts` 覆盖正式打开/重连/唤醒/退出不修改旧 fake 任务、问题、审批与对话状态，以及 Job 取消（含 orphan 来源）守卫。工作台场景可用 `node apps/desktop/scripts/workbench.ts --scenario B02` 单独调试；默认无参数运行全部场景。脚本会先构建独立的 `apps/desktop/.harness` 测试入口；B01/B02/B04 等依赖 fake 流的场景启动 Harness 装配，B03/B05 与性能冒烟启动正式产品入口。Harness 与 `.harness/` 不进入 `dist`、安装包或 ASAR，详细边界见 [ADR-0014](../adr/0014-formal-model-only-and-test-harness.md)。确定性单元测试继续通过内部控制器与测试夹具使用 fake 模型流（需显式 `allowFakeModel`）。PR 跑核心质量门禁、三平台功能场景与覆盖率/补丁覆盖率；文档、脚本与依赖清单检查按变更路径触发（`.github/workflows/docs-check.yml` 与 `.github/workflows/script-tests.yml`、`.github/workflows/dependency-policy.yml`），仓库健康巡检（未使用导出、注释、维护性、重复度）与性能/变异任务放在 Nightly（见 `.github/workflows/nightly.yml` 与 `docs/architecture/performance.md`），安全扫描定时任务见 `.github/workflows/security.yml`。
 
 ## CI 分层
 
-`.github/workflows/delivery.yml` 按三段串联，见 [ADR-0021](../adr/0021-three-platform-ci-test-matrix.md)：
+`.github/workflows/delivery.yml` 按三段串联，见 [ADR-0021](../adr/0021-three-platform-ci-test-matrix.md) 与 [ADR-0024](../adr/0024-ci-gate-layering.md)：
 
-- `quality`（仅 Ubuntu）：`lint`、`typecheck`、`check:unused`、`check:architecture`、`check:comments`、`check:docs`、`check:licenses`、`check:audit`、`check:maintainability`、`check:duplication`、`test:scripts`、`build`、`check:bundle-budget`。
-- `test`（`macos-15`、`windows-2022`、`ubuntu-24.04` 矩阵）：每个平台安装 Playwright Chromium 后执行 `pnpm test`、`pnpm test:storage`、`pnpm test:workbench`；Linux 的存储与工作台冒烟使用 `xvfb-run -a`，macOS/Windows 直接运行。`fail-fast: false` 同时暴露三平台失败原因。仅 Ubuntu 运行 `pnpm test:coverage` 与 `pnpm check:patch-coverage` 并上传覆盖率报告（含 `bundle-report.json`）。
+- `quality`（仅 Ubuntu）：`lint`、`check:architecture`、`typecheck`、`build`、`check:bundle-budget`，并上传 `bundle-report.json`。
+- `test`（`macos-15`、`windows-2022`、`ubuntu-24.04` 矩阵）：每个平台安装 Playwright Chromium 后执行 `pnpm test`、`pnpm test:storage`、`pnpm test:workbench`；Linux 的存储与工作台冒烟使用 `xvfb-run -a`，macOS/Windows 直接运行。`fail-fast: false` 同时暴露三平台失败原因。仅 Ubuntu 以 `pnpm test:coverage` 同时完成测试与覆盖率收集（不再重复执行 plain `pnpm test`），随后运行 `pnpm check:patch-coverage` 并上传覆盖率报告。
 - `package`（三平台矩阵）：仅在 `push` 到 `master` 或 `workflow_dispatch` 且三平台 `test` 全部通过后运行，执行 SBOM、`pnpm package:installer`、`auditPackage` 与制品上传；PR 跳过。
+- 按路径触发的仓库检查：`.github/workflows/docs-check.yml` 在 `docs/**`、`README.md`、`AGENTS.md` 变化时运行 `check:docs`；`.github/workflows/script-tests.yml` 在 `scripts/**` 变化时运行 `test:scripts`；`.github/workflows/dependency-policy.yml` 在依赖清单或 `pnpm-lock.yaml`/`pnpm-workspace.yaml` 变化时运行 `check:licenses` 与 `check:audit`。
+- `security.yml`：PR 运行 `dependency-review` 与 `gitleaks`；CodeQL 与 `audit` 在 push `master`、每周定时与手动触发时运行，避免与交付/依赖工作流重复。`nightly.yml`：`hygiene` job 运行 `check:unused`、`check:comments`、`check:maintainability`、`check:duplication`；`performance` 运行 `test:perf:shared` 与 `test:perf:desktop`；`mutation` 运行 `test:mutation`。
 
 Windows 沙箱测试由 `apps/desktop/test/windows-sandbox.test.ts` 在 `pnpm test` 中自然执行，不再依赖打包阶段的单独步骤。
 
@@ -62,8 +64,8 @@ Renderer 浏览器测试使用 `axe-core` 对主工作台导航壳执行 WCAG A/
 
 ## 门禁命令
 
-根目录执行顺序：`pnpm lint` → `pnpm typecheck` → `pnpm test` → `pnpm build`；CI `quality` 执行 `pnpm lint`、`pnpm typecheck`、`pnpm check:unused`、`pnpm check:architecture`、`pnpm check:comments`、`pnpm check:docs`、`pnpm check:licenses`、`pnpm check:audit`、`pnpm check:maintainability`、`pnpm check:duplication`、`pnpm test:scripts`、`pnpm build`、`pnpm check:bundle-budget`。三平台 `test` 矩阵执行 `pnpm test`、`pnpm test:storage`、`pnpm test:workbench`（Linux 冒烟使用 `xvfb-run -a`），仅 Ubuntu 追加 `pnpm test:coverage` 与 `pnpm check:patch-coverage`。Nightly 追加 `pnpm test:perf`、`pnpm test:mutation`；安全 workflow（PR/push/定时）执行 `pnpm check:audit`、依赖审查、CodeQL、gitleaks；发布流水线在三平台 `test` 通过后执行 `pnpm package:installer`、平台打包审计与源码/锁文件 SBOM。
+根目录执行顺序：`pnpm lint` → `pnpm typecheck` → `pnpm test` → `pnpm build`；PR `quality` 执行 `pnpm lint`、`pnpm check:architecture`、`pnpm typecheck`、`pnpm build`、`pnpm check:bundle-budget`。三平台 `test` 矩阵执行 `pnpm test`、`pnpm test:storage`、`pnpm test:workbench`（Linux 冒烟使用 `xvfb-run -a`），Linux 以 `pnpm test:coverage` 替代 plain `pnpm test` 并执行 `pnpm check:patch-coverage`。按路径触发的 `docs-check` 在文档变化时执行 `check:docs`，`script-tests` 在脚本变化时执行 `test:scripts`，`dependency-policy` 在依赖清单/锁文件变化时执行 `check:licenses` 与 `check:audit`。Nightly 执行 `check:unused`、`check:comments`、`check:maintainability`、`check:duplication`、`test:perf`、`test:mutation`；安全 workflow 在 PR 执行依赖审查与 gitleaks，在 push master/定时/手动触发执行 `check:audit` 与 CodeQL；发布流水线在三平台 `test` 通过后执行 `pnpm package:installer`、平台打包审计与源码/锁文件 SBOM。
 
 `pnpm check:docs` 校验必需文档、本地链接、本地锚点、`§x.y` 章节引用与 Mermaid 围栏；`pnpm check:comments` 校验模块头/公开 JSDoc/禁用注释/TODO 登记；`pnpm check:maintainability` 以文件 300 行、函数 60 行、近似复杂度 15 为门槛并登记可移除豁免（当前 0 文件 / 0 函数豁免）；`pnpm check:duplication` 预算 3%（当前 0 候选块）。
 
-ADR：[ADR-0009](../adr/0009-testing-strategy-and-quality-gates.md)、[ADR-0011](../adr/0011-workspace-boundary-gate.md)、[ADR-0021](../adr/0021-three-platform-ci-test-matrix.md)。
+ADR：[ADR-0009](../adr/0009-testing-strategy-and-quality-gates.md)、[ADR-0011](../adr/0011-workspace-boundary-gate.md)、[ADR-0021](../adr/0021-three-platform-ci-test-matrix.md)、[ADR-0024](../adr/0024-ci-gate-layering.md)。
