@@ -1,5 +1,5 @@
 /** Undo and failure notices for deferred session deletion delivered through Sonner. */
-import { useEffect, useRef, type ReactElement } from 'react'
+import { useEffect, useRef, type ReactElement, type RefObject } from 'react'
 import { toast } from 'sonner'
 import type { SessionEntry } from '@workspace/shared/sessions'
 import { Button } from '@workspace/ui/components/button'
@@ -26,23 +26,18 @@ const DeleteErrorToast = ({ error, onClose }: { error: string; onClose: () => vo
   </div>
 )
 
-/** Keep Sonner toasts synchronized with the eight-second undo store without owning deletion state. */
-export const PendingDeleteToasts = (): ReactElement | null => {
-  const offers = usePendingSessionDeletes((state) => state.offers)
-  const error = usePendingSessionDeletes((state) => state.error)
-  const visibleOffers = useRef(new Set<string>())
-  const errorVisible = useRef(false)
-
+const useOfferToasts = (offers: readonly SessionEntry[], visibleRef: RefObject<Set<string>>): void => {
   useEffect(() => {
+    const visible = visibleRef.current
     const current = new Set(offers.map((entry) => entry.id))
-    for (const id of [...visibleOffers.current]) {
+    for (const id of [...visible]) {
       if (current.has(id)) continue
-      visibleOffers.current.delete(id)
+      visible.delete(id)
       toast.dismiss(offerToastId(id))
     }
     for (const entry of offers) {
-      if (visibleOffers.current.has(entry.id)) continue
-      visibleOffers.current.add(entry.id)
+      if (visible.has(entry.id)) continue
+      visible.add(entry.id)
       toast.custom(
         (toastId) => (
           <DeleteOfferToast
@@ -59,16 +54,18 @@ export const PendingDeleteToasts = (): ReactElement | null => {
         },
       )
     }
-  }, [offers])
+  }, [offers, visibleRef])
+}
 
+const useErrorToast = (error: string, errorVisibleRef: RefObject<boolean>): void => {
   useEffect(() => {
     if (!error) {
-      if (!errorVisible.current) return
-      errorVisible.current = false
+      if (!errorVisibleRef.current) return
+      errorVisibleRef.current = false
       toast.dismiss(errorToastId)
       return
     }
-    errorVisible.current = true
+    errorVisibleRef.current = true
     toast.custom(
       (toastId) => (
         <DeleteErrorToast
@@ -81,19 +78,32 @@ export const PendingDeleteToasts = (): ReactElement | null => {
       ),
       { id: errorToastId, duration: Infinity },
     )
-  }, [error])
+  }, [error, errorVisibleRef])
+}
 
+const useToastCleanup = (visibleOffersRef: RefObject<Set<string>>, errorVisibleRef: RefObject<boolean>): void => {
   useEffect(
     () => (): void => {
-      for (const id of visibleOffers.current) toast.dismiss(offerToastId(id))
-      visibleOffers.current.clear()
-      if (errorVisible.current) {
-        errorVisible.current = false
+      const visibleOffers = visibleOffersRef.current
+      for (const id of visibleOffers) toast.dismiss(offerToastId(id))
+      visibleOffers.clear()
+      if (errorVisibleRef.current) {
+        errorVisibleRef.current = false
         toast.dismiss(errorToastId)
       }
     },
-    [],
+    [visibleOffersRef, errorVisibleRef],
   )
+}
 
+/** Keep Sonner toasts synchronized with the eight-second undo store without owning deletion state. */
+export const PendingDeleteToasts = (): ReactElement | null => {
+  const offers = usePendingSessionDeletes((state) => state.offers)
+  const error = usePendingSessionDeletes((state) => state.error)
+  const visibleOffersRef = useRef(new Set<string>())
+  const errorVisibleRef = useRef(false)
+  useOfferToasts(offers, visibleOffersRef)
+  useErrorToast(error, errorVisibleRef)
+  useToastCleanup(visibleOffersRef, errorVisibleRef)
   return null
 }
