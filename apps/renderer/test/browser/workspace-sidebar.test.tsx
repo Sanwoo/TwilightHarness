@@ -58,10 +58,11 @@ const View = (): ReactElement => (
     <SidebarProvider>
       <WorkspaceSidebar />
     </SidebarProvider>
+    <div id="workspace-main" tabIndex={-1} />
   </MemoryRouter>
 )
 
-test('sidebar commands expand search in place and move session range into more', async (): Promise<void> => {
+test('sidebar commands open the search palette and move session range into more', async (): Promise<void> => {
   const ranges: (string | undefined)[] = []
   const fixture = mountBrowserTest({
     searchSessions: async (input) => {
@@ -88,7 +89,7 @@ test('sidebar commands expand search in place and move session range into more',
     await act(async () => {
       await page.getByRole('button', { name: '搜索', exact: true }).click()
     })
-    const search = page.getByRole('textbox', { name: '搜索会话', exact: true })
+    const search = page.getByRole('combobox', { name: '搜索会话', exact: true })
     await expect.element(search).toBeVisible()
     expect(document.activeElement?.getAttribute('aria-label')).toBe('搜索会话')
     await act(async () => {
@@ -104,7 +105,7 @@ test('sidebar commands expand search in place and move session range into more',
       await userEvent.keyboard('{Escape}')
     })
     await settleBrowserTest()
-    expect(fixture.container.querySelector('[aria-label="搜索会话"]')).toBeNull()
+    expect(document.querySelector('[aria-label="搜索会话"]')).toBeNull()
     const searchTrigger = page.getByRole('button', { name: '搜索', exact: true })
     await expect.element(searchTrigger).toBeVisible()
     expect(document.activeElement).toBe(fixture.container.querySelector('.sidebar-commands button:nth-child(2)'))
@@ -124,11 +125,12 @@ test('sidebar commands expand search in place and move session range into more',
 
     await act(async () => {
       await page.getByRole('button', { name: '搜索', exact: true }).click()
-      await page.getByRole('textbox', { name: '搜索会话', exact: true }).fill('已完成')
+      await page.getByRole('combobox', { name: '搜索会话', exact: true }).fill('已完成')
+      await userEvent.keyboard('{Escape}')
       await page.getByRole('link', { name: '插件', exact: true }).click()
     })
     await settleBrowserTest()
-    expect(fixture.container.querySelector('[aria-label="搜索会话"]')).toBeNull()
+    expect(document.querySelector('[aria-label="搜索会话"]')).toBeNull()
     await expect.element(page.getByRole('link', { name: '插件', exact: true })).toHaveAttribute('aria-current', 'page')
   } finally {
     await fixture.dispose()
@@ -183,6 +185,7 @@ test('project rows expose hover actions and sort only the selected project', asy
     })
     await settleBrowserTest()
     expect(getComputedStyle(actions()).opacity).toBe('1')
+    expect([...actions().querySelectorAll('button')].map((button) => button.getAttribute('aria-label'))).toEqual(['排序 项目一 的会话', '在 项目一 中新建会话'])
     await act(async () => {
       plus.blur()
       await firstProject.hover()
@@ -213,6 +216,254 @@ test('project rows expose hover actions and sort only the selected project', asy
       await page.getByRole('button', { name: '排序 项目二 的会话', exact: true }).click()
     })
     await expect.element(page.getByRole('menuitemradio', { name: '最近更新', exact: true })).toBeChecked()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('search palette filters grouped sessions and projects, supports scopes and keyboard activation, and returns focus', async (): Promise<void> => {
+  const fixture = mountBrowserTest({
+    searchSessions: async (input) => ({ ...input, results: [], hasMore: false, unavailable: 0 }),
+  })
+  const optionTexts = (): string[] => [...document.querySelectorAll<HTMLElement>('.search-palette-results [role="option"]')].map((node) => node.textContent ?? '')
+  const activeOption = (): Element | null => document.querySelector('.search-palette-results [aria-selected="true"]')
+  try {
+    await page.viewport(1280, 900)
+    const entries = [session('session-a', 'project-a', '设计搜索面板'), session('session-b', 'project-b', '响应式布局')]
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      useWorkbench.setState({
+        snapshot: {
+          ...workbenchSnapshot(scope, 1),
+          projects: [
+            { id: 'project-a', name: '项目一' },
+            { id: 'project-b', name: '项目二' },
+          ],
+          sessions: { revision: 1, sort: 'recent', projectSorts: { 'project-a': 'recent' }, entries },
+        },
+      })
+      useWorkspaceShell.setState({ creating: false, sessionId: undefined })
+      fixture.root.render(<View />)
+    })
+    await act(async () => {
+      await page.getByRole('button', { name: '搜索', exact: true }).click()
+    })
+    const search = page.getByRole('combobox', { name: '搜索会话', exact: true })
+    await expect.element(search).toBeVisible()
+    expect(document.activeElement).toBe(document.querySelector('[aria-label="搜索会话"]'))
+    const dialogRect = document.querySelector<HTMLElement>('.session-search-dialog')!.getBoundingClientRect()
+    expect(dialogRect.width).toBeCloseTo(640, 0)
+    expect(dialogRect.left).toBeCloseTo(320, 0)
+    expect(dialogRect.top).toBeCloseTo(99, 0)
+    expect([...document.querySelectorAll('.search-palette-group-label')].map((node) => node.textContent)).toEqual(['最近会话', '项目'])
+    expect(optionTexts()).toHaveLength(4)
+    expect(document.querySelector('.search-palette-results mark')).toBeNull()
+    await act(async () => {
+      page.getByRole('button', { name: '项目', exact: true }).element().focus()
+      await userEvent.keyboard('{Enter}')
+    })
+    await settleBrowserTest()
+    expect(document.querySelector('.search-palette-scope[aria-pressed="true"]')?.textContent).toBe('项目')
+    expect(document.activeElement).toBe(document.querySelector('[aria-label="搜索会话"]'))
+    await act(async () => {
+      await page.getByRole('button', { name: '全部', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await act(async () => {
+      await search.fill('设计')
+    })
+    await settleBrowserTest()
+    expect(optionTexts().every((text) => !text.includes('项目二'))).toBe(true)
+    expect(optionTexts()).toHaveLength(2)
+    expect([...document.querySelectorAll('.search-palette-results mark')].map((node) => node.textContent)).toContain('设计')
+    await act(async () => {
+      await page.getByRole('button', { name: '项目', exact: true }).click()
+      await page.getByRole('button', { name: '会话', exact: true }).click()
+    })
+    await settleBrowserTest()
+    expect(optionTexts()).toHaveLength(1)
+    expect(optionTexts()[0]).toContain('设计搜索面板')
+    expect(document.activeElement).toBe(document.querySelector('[aria-label="搜索会话"]'))
+    await act(async () => {
+      await page.getByRole('button', { name: '清空搜索', exact: true }).click()
+      await page.getByRole('button', { name: '全部', exact: true }).click()
+    })
+    await settleBrowserTest()
+    expect(optionTexts()).toHaveLength(4)
+    expect(document.activeElement).toBe(document.querySelector('[aria-label="搜索会话"]'))
+    await act(async () => {
+      await userEvent.keyboard('{Escape}')
+    })
+    await settleBrowserTest()
+    expect(document.querySelector('[aria-label="搜索会话"]')).toBeNull()
+    const trigger = fixture.container.querySelector<HTMLButtonElement>('[data-sidebar-search-trigger]')!
+    expect(document.activeElement).toBe(trigger)
+    await act(async () => {
+      await userEvent.keyboard('{Control>}k{/Control}')
+    })
+    await expect.element(page.getByRole('combobox', { name: '搜索会话', exact: true })).toBeVisible()
+    await act(async () => {
+      await page.getByRole('combobox', { name: '搜索会话', exact: true }).fill('响应式')
+      await userEvent.keyboard('{ArrowDown}')
+    })
+    await settleBrowserTest()
+    expect(activeOption()?.textContent).toContain('项目二')
+    expect(activeOption()?.getAttribute('aria-selected')).toBe('true')
+    expect(document.querySelector('[role="combobox"]')?.getAttribute('aria-activedescendant')).toBe(activeOption()?.id)
+    await act(async () => {
+      await userEvent.keyboard('{ArrowDown}{Enter}')
+    })
+    await settleBrowserTest()
+    await expect.poll(() => document.querySelector('[aria-label="搜索会话"]')).toBeNull()
+    expect(useWorkbench.getState().projectId).toBe('project-b')
+    expect(useWorkbench.getState().taskId).toBe('task-session-b')
+    expect(document.activeElement).toBe(trigger)
+    await act(async () => {
+      trigger.blur()
+      await userEvent.keyboard('{Control>}k{/Control}')
+    })
+    await expect.element(page.getByRole('combobox', { name: '搜索会话', exact: true })).toBeVisible()
+    await act(async () => {
+      await userEvent.keyboard('{Escape}')
+    })
+    await settleBrowserTest()
+    expect(document.activeElement).toBe(fixture.container.querySelector('#workspace-main'))
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('search palette project results expand the project and close the palette', async (): Promise<void> => {
+  const fixture = mountBrowserTest({
+    searchSessions: async (input) => ({ ...input, results: [], hasMore: false, unavailable: 0 }),
+  })
+  try {
+    await page.viewport(1280, 900)
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      useWorkbench.setState({
+        snapshot: {
+          ...workbenchSnapshot(scope, 1),
+          projects: [
+            { id: 'project-a', name: '项目一' },
+            { id: 'project-b', name: '项目二' },
+          ],
+          sessions: { revision: 1, sort: 'recent', projectSorts: { 'project-a': 'recent' }, entries: [] },
+        },
+      })
+      useWorkspaceShell.setState({ creating: false, sessionId: undefined })
+      fixture.root.render(<View />)
+    })
+    const projectToggle = fixture.container.querySelector<HTMLButtonElement>('[data-project-id="project-b"] .project-nav-button')!
+    expect(projectToggle.getAttribute('aria-expanded')).toBe('false')
+    await act(async () => {
+      await page.getByRole('button', { name: '搜索', exact: true }).click()
+      await page.getByRole('button', { name: '项目', exact: true }).click()
+      await page.getByRole('option', { name: /项目二/u }).click()
+    })
+    await settleBrowserTest()
+    expect(document.querySelector('[aria-label="搜索会话"]')).toBeNull()
+    expect(fixture.container.querySelector('[data-project-id="project-b"] .project-nav-button')?.getAttribute('aria-expanded')).toBe('true')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('search palette ignores Enter and arrows while IME composition is active', async (): Promise<void> => {
+  const fixture = mountBrowserTest({
+    searchSessions: async (input) => ({ ...input, results: [], hasMore: false, unavailable: 0 }),
+  })
+  try {
+    await page.viewport(1280, 900)
+    const entries = [session('session-a', 'project-a', '设计搜索面板')]
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      useWorkbench.setState({
+        snapshot: {
+          ...workbenchSnapshot(scope, 1),
+          projects: [{ id: 'project-a', name: '项目一' }],
+          sessions: { revision: 1, sort: 'recent', projectSorts: { 'project-a': 'recent' }, entries },
+        },
+      })
+      useWorkspaceShell.setState({ creating: false, sessionId: undefined })
+      fixture.root.render(<View />)
+    })
+    const taskIdBefore = useWorkbench.getState().taskId
+    await act(async () => {
+      await page.getByRole('button', { name: '搜索', exact: true }).click()
+      const input = page.getByRole('combobox', { name: '搜索会话', exact: true })
+      await input.fill('设计')
+      const composing = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, isComposing: true })
+      input.element().dispatchEvent(composing)
+      expect(composing.defaultPrevented).toBe(false)
+    })
+    await settleBrowserTest()
+    await expect.element(page.getByRole('combobox', { name: '搜索会话', exact: true })).toBeVisible()
+    expect(useWorkbench.getState().taskId).toBe(taskIdBefore)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('search palette shows body-search progress, snippets, limited and unavailable status, and errors', async (): Promise<void> => {
+  const reply = Promise.withResolvers<Awaited<ReturnType<DesktopBridge['searchSessions']>>>()
+  const fixture = mountBrowserTest({
+    searchSessions: async (input) => {
+      if (input.query === '正文') return reply.promise
+      if (input.query === '失败') throw new Error('search failed')
+      return { ...input, results: [], hasMore: false, unavailable: 0 }
+    },
+  })
+  try {
+    await page.viewport(1280, 900)
+    const entries = [session('session-a', 'project-a', '设计搜索面板'), session('session-b', 'project-b', '普通会话')]
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      useWorkbench.setState({
+        snapshot: {
+          ...workbenchSnapshot(scope, 1),
+          projects: [
+            { id: 'project-a', name: '项目一' },
+            { id: 'project-b', name: '项目二' },
+          ],
+          sessions: { revision: 1, sort: 'recent', projectSorts: { 'project-a': 'recent' }, entries },
+        },
+      })
+      useWorkspaceShell.setState({ creating: false, sessionId: undefined })
+      fixture.root.render(<View />)
+    })
+    await act(async () => {
+      await page.getByRole('button', { name: '搜索', exact: true }).click()
+      await page.getByRole('combobox', { name: '搜索会话', exact: true }).fill('正文')
+    })
+    await settleBrowserTest()
+    expect(document.body.textContent).toContain('正在检索正文…')
+    expect(document.body.textContent).not.toContain('没有找到匹配结果')
+    expect(document.querySelector('[role="combobox"]')?.getAttribute('aria-expanded')).toBe('false')
+    expect(document.querySelector('[role="combobox"]')?.hasAttribute('aria-controls')).toBe(false)
+    await act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 300))
+    })
+    await act(async () => {
+      reply.resolve({
+        ...scope,
+        query: '正文',
+        results: [{ id: 'session-b', projectId: 'project-b', taskId: 'task-session-b', snippet: '这里有正文匹配的片段' }],
+        hasMore: true,
+        unavailable: 1,
+      })
+    })
+    await settleBrowserTest()
+    await expect.element(page.getByText('这里有正文匹配的片段', { exact: true })).toBeVisible()
+    expect(document.querySelector('[role="combobox"]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(document.querySelector('[role="combobox"]')?.getAttribute('aria-controls')).toBe(document.querySelector('.search-palette-results')?.id)
+    expect([...document.querySelectorAll('.search-palette-results [role="option"] mark')].map((node) => node.textContent)).toContain('正文')
+    expect(document.querySelector('.search-palette-status')?.textContent).toBe('2 个结果 · 正文匹配 1 项 · 1 项正文不可访问 · 请缩小查询')
+    await act(async () => {
+      await page.getByRole('combobox', { name: '搜索会话', exact: true }).fill('失败')
+    })
+    await expect.element(page.getByRole('alert')).toHaveTextContent('正文搜索未完成，请修改查询重试。')
+    await expect.element(page.getByText('没有找到匹配结果', { exact: true })).toBeVisible()
   } finally {
     await fixture.dispose()
   }
