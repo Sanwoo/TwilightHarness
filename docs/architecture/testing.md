@@ -48,7 +48,7 @@ Windows 沙箱测试由 `apps/desktop/test/windows-sandbox.test.ts` 在 `pnpm te
 - `apps/desktop/test/properties.test.ts`：路径 containment 防逃逸、任务 version/attempt 陈旧写入拒绝、暂停转移幂等。
 - `packages/shared/test/team-task-rules.test.ts`、`schedule-cron-reminders.test.ts`：团队任务状态矩阵、cron 规范化、时区/DST、提醒 framing。
 
-Renderer 浏览器测试使用 `axe-core` 对主工作台导航壳执行 WCAG A/AA 自动检查（`test/browser/accessibility.test.tsx`），并对侧栏焦点陷阱、inert、键盘快捷键做浏览器断言。
+Renderer 浏览器测试使用 `axe-core` 对主工作台导航壳执行 WCAG A/AA 自动检查（`test/browser/accessibility.test.tsx`），并对侧栏焦点陷阱、inert、键盘快捷键做浏览器断言。 Vitest 浏览器 provider 通过 `pnpm` patch 固定 `@vitest/browser-playwright@5.1.2` 的测试 iframe 查找：从当前 `iframe[data-vitest="true"]` 元素获取 `Frame`，避免上游竞态（vitest#11928）在复用测试页时命中上一文件已卸载的 frame；升级到包含修复的版本后删除 `patches/@vitest__browser-playwright@5.1.2.patch` 与 `patchedDependencies`。
 
 ## 变异测试
 
