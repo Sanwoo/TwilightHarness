@@ -1,11 +1,10 @@
 import { Type, type Static } from 'typebox'
 import { Sha256Schema } from '../common/hash.js'
 import { type IpcMethod, type IpcMethodsBridge, ScopeInput } from '../common/ipc-contract.js'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, Revision } from '../common/identity.js'
 
 import { ImageAttachmentRefSchema } from './tools.js'
 
-const exact = { additionalProperties: false }
 const identity = { page: LocalId, observation: Revision }
 const target = { ...identity, element_ref: LocalId }
 const url = Type.String({ minLength: 1, maxLength: 4096 })

@@ -1,7 +1,8 @@
-import { ChevronDown, ChevronLeft } from 'lucide-react'
+import { ChevronLeft } from 'lucide-react'
 import type { ReactElement } from 'react'
 import { DraftConflict } from '../app/draft-conflict.tsx'
 import { speechStatusSummary, useSpeechSettingsController } from './speech-settings-state.ts'
+import { SettingsDetails } from './settings-details.tsx'
 import { SpeechActions, SpeechDownloadProgress, SpeechErrorNotice, SpeechLanguageField, SpeechOfflineDirectoryField, SpeechSourceField, SpeechTechnicalDetails } from './speech-settings-parts.tsx'
 
 const rebaseDraft =
@@ -55,15 +56,9 @@ export const SpeechSettings = ({ onBack }: { onBack?: () => void }): ReactElemen
         </div>
         <SpeechDownloadProgress status={status} />
       </section>
-      <details className="settings-details">
-        <summary>
-          <span>高级选项</span>
-          <ChevronDown aria-hidden="true" className="settings-details-chevron" />
-        </summary>
-        <div className="settings-details-body">
-          <SpeechTechnicalDetails status={status} />
-        </div>
-      </details>
+      <SettingsDetails summary="高级选项">
+        <SpeechTechnicalDetails status={status} />
+      </SettingsDetails>
       <SpeechActions controller={controller} />
       <SpeechErrorNotice error={error} message={message} statusError={status?.error} />
     </section>

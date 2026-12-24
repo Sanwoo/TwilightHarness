@@ -1,12 +1,11 @@
 import { teamMessageLimit } from '../tasks/team-message.js'
 import { Type, type Static } from 'typebox'
 import { ChatReferenceSchema, chatInputItemLimit } from './chat.js'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, Revision } from '../common/identity.js'
 import { SubagentSettlementSchema } from '../tasks/delegation.js'
 
 import { GoalSourceSchema } from '../tasks/goal.js'
 
-const exact = { additionalProperties: false }
 export const InboxSourceSchema = Type.Union([
   Type.Object({ kind: Type.Literal('user') }, exact),
   Type.Object({ kind: Type.Literal('team'), id: LocalId }, exact),

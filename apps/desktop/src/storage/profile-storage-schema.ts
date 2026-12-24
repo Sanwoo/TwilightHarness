@@ -1,8 +1,7 @@
-import { BlobRefSchema, LocalId, LocalName, Revision } from '@workspace/shared/common'
+import { exact, BlobRefSchema, LocalId, LocalName, Revision } from '@workspace/shared/common'
 import { LocalFileSchema, PermissionsSchema, UiPreferencesSchema } from '@workspace/shared/shell'
 import { Type, type Static } from 'typebox'
 
-const exact = { additionalProperties: false }
 const GrantSchema = Type.Object(
   {
     id: LocalId,

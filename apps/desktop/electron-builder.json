@@ -16,7 +16,10 @@
     "node_modules/sharp/**",
     "node_modules/@img/sharp-*/**",
     "node_modules/sherpa-onnx-node/**",
-    "node_modules/sherpa-onnx-*/**"
+    "node_modules/sherpa-onnx-*/**",
+    "node_modules/agent-desktop/**",
+    "node_modules/@deepseek-ai/dsh-sandbox-windows-acl/**",
+    "node_modules/@crowecawcaw/**"
   ],
   "npmRebuild": false,
   "extraResources": [
@@ -42,9 +45,9 @@
     "hardenedRuntime": false,
     "category": "public.app-category.developer-tools",
     "extendInfo": {
-      "NSMicrophoneUsageDescription": "录制语音并在此电脑上转写到草稿。录音不会上传。",
-      "NSAccessibilityUsageDescription": "仅在应用许可下读取原生窗口与控件，并派发用户授权的操作。",
-      "NSScreenCaptureUsageDescription": "仅在应用许可下截取所选原生窗口，作为会话观察结果。"
+      "NSMicrophoneUsageDescription": "\u5f55\u5236\u8bed\u97f3\u5e76\u5728\u6b64\u7535\u8111\u4e0a\u8f6c\u5199\u5230\u8349\u7a3f\u3002\u5f55\u97f3\u4e0d\u4f1a\u4e0a\u4f20\u3002",
+      "NSAccessibilityUsageDescription": "\u4ec5\u5728\u5e94\u7528\u8bb8\u53ef\u4e0b\u8bfb\u53d6\u539f\u751f\u7a97\u53e3\u4e0e\u63a7\u4ef6\uff0c\u5e76\u6d3e\u53d1\u7528\u6237\u6388\u6743\u7684\u64cd\u4f5c\u3002",
+      "NSScreenCaptureUsageDescription": "\u4ec5\u5728\u5e94\u7528\u8bb8\u53ef\u4e0b\u622a\u53d6\u6240\u9009\u539f\u751f\u7a97\u53e3\uff0c\u4f5c\u4e3a\u4f1a\u8bdd\u89c2\u5bdf\u7ed3\u679c\u3002"
     }
   },
   "win": {

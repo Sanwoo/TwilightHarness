@@ -46,9 +46,6 @@ const providerFingerprint = (provider: ModelProviderView | undefined): string =>
           baseURL: provider.baseURL,
           api: provider.api,
           models: provider.models,
-          listing: provider.listing ?? null,
-          retryPolicy: provider.retryPolicy ?? null,
-          modelsMaxAgeMs: provider.modelsMaxAgeMs ?? null,
           hasKey: provider.hasKey,
           persistence: provider.persistence,
         }

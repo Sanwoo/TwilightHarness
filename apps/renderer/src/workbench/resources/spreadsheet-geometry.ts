@@ -37,25 +37,6 @@ export const axisBoundary = <T>(values: readonly T[], matches: (value: T) => boo
   return low
 }
 
-export const visibleAxis = (values: Axis[], freeze: number, start: number, size: number): Axis[] => {
-  const frozen = axisBoundary(values, (value) => value.index >= freeze)
-  const from = Math.max(
-    frozen,
-    axisBoundary(values, (value) => value.start + value.size >= start - 100),
-  )
-  const to = axisBoundary(values, (value) => value.start > start + size + 100)
-  return [
-    ...values.slice(
-      0,
-      Math.min(
-        frozen,
-        axisBoundary(values, (value) => value.start >= size),
-      ),
-    ),
-    ...values.slice(from, to),
-  ]
-}
-
 export const axisOffsets = (dimensions: Sheet['rows']): number[] => {
   const result = [0]
   dimensions.forEach((value) => result.push(result[result.length - 1]! + (value.hidden ? 0 : value.size)))

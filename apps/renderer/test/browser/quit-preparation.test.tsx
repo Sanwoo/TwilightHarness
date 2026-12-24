@@ -1,25 +1,16 @@
 import { act, type ReactElement } from 'react'
 import { expect, test } from 'vitest'
 import { type ChatAttachment, type ChatDraft, chatDocument, chatText } from '@workspace/shared/sessions'
-import type { LocalSnapshot, QuitPreparation, QuitPreparationResult } from '@workspace/shared/shell'
+import type { QuitPreparation, QuitPreparationResult } from '@workspace/shared/shell'
 import { useQuitPreparation } from '../../src/app/quit-preparation.ts'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { useSpeechView } from '../../src/workbench/conversation/speech/speech-state.ts'
 import { changeStructuredDraft, currentStructuredDraft, flushAllStructuredDrafts, loadStructuredDraft } from '../../src/workbench/conversation/editor/structured-drafts.ts'
 import { useChatAttachments } from '../../src/workbench/conversation/editor/chat-attachment-state.ts'
-import { mountBrowserTest, settleBrowserTest } from './fixture.tsx'
+import { mountBrowserTest, settleBrowserTest, localSnapshot } from './fixture.tsx'
 
 const scope = { scopeId: 'quit-test', generation: 'one', projectId: 'project', conversationId: 'session' }
-const local: LocalSnapshot = {
-  ...scope,
-  version: 1,
-  revision: 1,
-  sequence: 0,
-  projects: [],
-  protectedStorage: false,
-  models: { providers: [], selection: null },
-  executionSettings: { revision: 1, settings: { maxActiveSubagents: 8, maxDepth: 1 } },
-}
+const local = localSnapshot(scope)
 const View = (): ReactElement => {
   const preparing = useQuitPreparation()
   const attachments = useChatAttachments(scope, preparing)

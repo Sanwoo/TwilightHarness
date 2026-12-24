@@ -3,7 +3,7 @@
  * Responsibility: profile-owned service creation/teardown declarations and quiesce ordering.
  * Boundary: operates on the controller context and profile resources; services own their own internals.
  */
-import { defaultPtcSettings } from '@workspace/shared/capabilities'
+import { resolvePtcSettings } from '@workspace/shared/capabilities'
 import type { TaskState } from '@workspace/shared/tasks'
 import { createTaskController, type TurnControl } from '../execution/control/task-controller.ts'
 import { runPiScheduler } from '../execution/agent/pi-scheduler.ts'
@@ -97,7 +97,7 @@ const createWorkflowService = (context: ProfileServiceContext): ProfileServiceDe
 
 const createPtcService = (context: ProfileServiceContext): ProfileServiceDefinition => ({
   create: (resources): void => {
-    resources.ptc = createPtcHost(context.options.processHost!, resources.workspace, () => resources.executionSettings().settings.ptc ?? defaultPtcSettings())
+    resources.ptc = createPtcHost(context.options.processHost!, resources.workspace, () => resolvePtcSettings(resources.executionSettings().settings.ptc))
     context.stopped.delete('ptc')
   },
   stop: (resources): Promise<void> | undefined => resources.ptc?.close(),

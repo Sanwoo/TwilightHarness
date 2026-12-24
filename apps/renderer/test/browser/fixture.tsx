@@ -1,4 +1,4 @@
-import type { DesktopBridge } from '@workspace/shared/shell'
+import type { DesktopBridge, LocalSnapshot } from '@workspace/shared/shell'
 import type { SpeechStatus } from '@workspace/shared/capabilities'
 import type { ResourceScope, WorkbenchSnapshot } from '@workspace/shared/resources'
 import { act } from 'react'
@@ -62,6 +62,19 @@ export const mountBrowserTest = (
     },
   }
 }
+
+export const localSnapshot = (scope: Pick<LocalSnapshot, 'scopeId' | 'generation'>, overrides: Partial<LocalSnapshot> = {}): LocalSnapshot => ({
+  scopeId: scope.scopeId,
+  generation: scope.generation,
+  version: 1,
+  revision: 1,
+  sequence: 0,
+  projects: [],
+  protectedStorage: false,
+  models: { providers: [], selection: null },
+  executionSettings: { revision: 1, settings: { maxActiveSubagents: 8, maxDepth: 1 } },
+  ...overrides,
+})
 
 export const workbenchSnapshot = (scope: ResourceScope, revision: number): WorkbenchSnapshot => ({
   scopeId: scope.scopeId,

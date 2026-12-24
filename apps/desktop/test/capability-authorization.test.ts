@@ -50,7 +50,9 @@ test('authority expansion rules are monotonic and fail closed', (): void => {
     { label: 'restores approvalPolicy to ask', previous: { ...baseSettings, approvalPolicy: 'never' }, next: { ...baseSettings, approvalPolicy: 'ask' }, expected: false },
     { label: 'enables browser', previous: baseSettings, next: { ...baseSettings, browserEnabled: true }, expected: true },
     { label: 'disables browser', previous: { ...baseSettings, browserEnabled: true }, next: { ...baseSettings, browserEnabled: false }, expected: false },
-    { label: 'adds ptc settings', previous: baseSettings, next: { ...baseSettings, ptc: defaultPtcSettings() }, expected: true },
+    { label: 'adds default ptc settings', previous: baseSettings, next: { ...baseSettings, ptc: defaultPtcSettings() }, expected: false },
+    { label: 'adds vm-script ptc', previous: baseSettings, next: { ...baseSettings, ptc: { ...defaultPtcSettings(), executionMode: 'vm-script' } }, expected: true },
+    { label: 'ignores legacy ptc limits', previous: { ...baseSettings, ptc: defaultPtcSettings() }, next: { ...baseSettings, ptc: { ...defaultPtcSettings(), timeoutMs: 1000 } }, expected: false },
     { label: 'keeps ptc settings', previous: { ...baseSettings, ptc: defaultPtcSettings() }, next: { ...baseSettings, ptc: defaultPtcSettings() }, expected: false },
   ]
   for (const { label, previous, next, expected } of executionCases) assert.equal(requiresExecutionSettingsConfirmation(previous, next), expected, label)
@@ -155,6 +157,19 @@ test('authority expansion rules are monotonic and fail closed', (): void => {
   assert.equal(browserChange?.kind, 'plugin-settings')
   assert.match(browserChange?.detail ?? '', /浏览器/)
   assert.equal(builtinPluginSettingChange({ pluginId: 'general', id: 'browser' }, { revision: 1, value: false }, false), null)
+  const roots = [{ id: 'one', path: '/skills/one', scope: 'user' as const, enabled: true }]
+  assert.equal(builtinPluginSettingChange({ pluginId: 'general', id: 'skills' }, { revision: 1, roots }, roots), null)
+  const addedRoots = builtinPluginSettingChange({ pluginId: 'general', id: 'skills' }, { revision: 1, roots }, [
+    ...roots,
+    { id: 'two', path: '/skills/two', scope: 'workspace' as const, projectId: 'project-1', enabled: true },
+  ])
+  assert.equal(addedRoots?.kind, 'plugin-settings')
+  assert.match(addedRoots?.detail ?? '', /workspace（项目 project-1）：\/skills\/two/)
+  assert.equal(builtinPluginSettingChange({ pluginId: 'general', id: 'skills' }, { revision: 1, roots }, 'invalid'), null)
+  const missingPrevious = builtinPluginSettingChange({ pluginId: 'general', id: 'skills' }, { revision: 1 }, roots)
+  assert.equal(missingPrevious?.kind, 'plugin-settings', 'missing previous roots must be treated as empty')
+  const unknownChange = builtinPluginSettingChange({ pluginId: 'general', id: 'unknown' }, { revision: 1, value: true }, true)
+  assert.equal(unknownChange, null)
   const vmPtc = { ...defaultPtcSettings(), executionMode: 'vm-script' as const, scriptPersistence: true }
   const ptcChange = builtinPluginSettingChange({ pluginId: 'general', id: 'ptc' }, { revision: 1, value: defaultPtcSettings() }, vmPtc)
   assert.equal(ptcChange?.kind, 'plugin-settings')

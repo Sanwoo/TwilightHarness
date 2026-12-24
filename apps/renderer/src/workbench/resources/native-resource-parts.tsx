@@ -6,7 +6,7 @@ import { Button } from '@workspace/ui/components/button'
 import { Input } from '@workspace/ui/components/input'
 import { Textarea } from '@workspace/ui/components/textarea'
 import { Field, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/components/select'
 import { Alert, AlertDescription } from '@workspace/ui/components/alert'
 import { desktopClient } from '../../app/clients/resources.ts'
 import { nativeActions, type NativeAction, type NativeResourceController } from './native-resource-state.ts'
@@ -91,20 +91,16 @@ export const NativeObservationPanel = ({ controller }: { controller: NativeResou
       <FieldGroup>
         <Field>
           <FieldLabel htmlFor={`${id}-window`}>窗口</FieldLabel>
-          <Select value={selectedWindow ? String(selectedWindow) : ''} onValueChange={setWindowId}>
-            <SelectTrigger id={`${id}-window`}>
-              <SelectValue placeholder="选择观察到的窗口" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {observed.windows.map((row) => (
-                  <SelectItem key={row.windowId} value={String(row.windowId)}>
-                    {row.title || row.appName} · {row.windowId} · {row.bounds.width} × {row.bounds.height}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+          <SelectControl
+            id={`${id}-window`}
+            placeholder="选择观察到的窗口"
+            value={selectedWindow ? String(selectedWindow) : ''}
+            onValueChange={setWindowId}
+            options={observed.windows.map((row) => ({
+              value: String(row.windowId),
+              label: `${row.title || row.appName} · ${row.windowId} · ${row.bounds.width} × ${row.bounds.height}`,
+            }))}
+          />
         </Field>
       </FieldGroup>
       <pre className="max-h-96 overflow-auto rounded-md border p-3 text-xs whitespace-pre-wrap">{observed.tree || '该窗口未公开 AX 控件。'}</pre>
@@ -141,20 +137,12 @@ export const NativeScreenshotPanel = ({ controller }: { controller: NativeResour
 const NativeActionSelect = ({ controller }: { controller: NativeResourceController }): ReactElement => (
   <Field>
     <FieldLabel htmlFor={`${controller.id}-action`}>操作</FieldLabel>
-    <Select value={controller.action} onValueChange={(value) => controller.setAction(value as NativeAction)}>
-      <SelectTrigger id={`${controller.id}-action`}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectGroup>
-          {Object.entries(nativeActions).map(([key, label]) => (
-            <SelectItem key={key} value={key}>
-              {label}
-            </SelectItem>
-          ))}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
+    <SelectControl
+      id={`${controller.id}-action`}
+      value={controller.action}
+      onValueChange={(value) => controller.setAction(value as NativeAction)}
+      options={Object.entries(nativeActions).map(([value, label]) => ({ value, label }))}
+    />
   </Field>
 )
 

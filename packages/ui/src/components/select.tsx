@@ -109,4 +109,61 @@ function SelectScrollDownButton({ className, ...props }: React.ComponentProps<ty
   )
 }
 
-export { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectScrollDownButton, SelectScrollUpButton, SelectSeparator, SelectTrigger, SelectValue }
+interface SelectControlOption {
+  readonly value: string
+  readonly label: React.ReactNode
+  readonly disabled?: boolean
+}
+
+interface SelectControlProps extends Omit<React.ComponentProps<typeof SelectPrimitive.Root>, 'children'> {
+  id?: string | undefined
+  ariaLabel?: string | undefined
+  ariaInvalid?: boolean | undefined
+  ariaDescribedBy?: string | undefined
+  placeholder?: string | undefined
+  triggerClassName?: string | undefined
+  triggerSize?: 'sm' | 'default'
+  contentClassName?: string | undefined
+  contentPosition?: React.ComponentProps<typeof SelectPrimitive.Content>['position'] | undefined
+  contentAlign?: React.ComponentProps<typeof SelectPrimitive.Content>['align'] | undefined
+  contentProps?: Omit<React.ComponentProps<typeof SelectPrimitive.Content>, 'children' | 'className' | 'position' | 'align'> | undefined
+  options?: readonly SelectControlOption[] | undefined
+  children?: React.ReactNode
+}
+
+function SelectControl({
+  id,
+  ariaLabel,
+  ariaInvalid,
+  ariaDescribedBy,
+  placeholder,
+  triggerClassName,
+  triggerSize = 'default',
+  contentClassName,
+  contentPosition,
+  contentAlign,
+  contentProps,
+  options,
+  children,
+  ...props
+}: SelectControlProps): React.JSX.Element {
+  return (
+    <Select {...props}>
+      <SelectTrigger id={id} aria-label={ariaLabel} aria-invalid={ariaInvalid} aria-describedby={ariaDescribedBy} className={triggerClassName} size={triggerSize}>
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent className={contentClassName} position={contentPosition} align={contentAlign} {...contentProps}>
+        <SelectGroup>
+          {children ??
+            options?.map((option) => (
+              <SelectItem key={option.value} value={option.value} disabled={option.disabled}>
+                {option.label}
+              </SelectItem>
+            ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  )
+}
+
+export { Select, SelectContent, SelectControl, SelectGroup, SelectItem, SelectLabel, SelectScrollDownButton, SelectScrollUpButton, SelectSeparator, SelectTrigger, SelectValue }

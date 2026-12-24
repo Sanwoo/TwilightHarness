@@ -11,7 +11,7 @@ import { createTrustedSkills } from '../src/extensions/skills/trusted-skills.ts'
 import { fileDigest } from '../src/storage/file-digest.ts'
 import { execa } from 'execa'
 import { runtimeVersions, supply } from '../src/platform/primary-runtime/runtime-definition.ts'
-import { executionFiles, executionUnpackedFiles, nativeAssets, redundantExecutionFiles } from './execution-manifest.ts'
+import { executionFiles, executionUnpackedFiles, redundantExecutionFiles } from './execution-manifest.ts'
 import { packagedTarget, sharpVersion } from './packaged-dependencies.ts'
 import { packagingPlatform } from './packaging-platforms.ts'
 
@@ -39,6 +39,10 @@ export const auditPackage = async (root: string): Promise<void> => {
     'node_modules/sharp/package.json',
     'node_modules/sherpa-onnx-node/package.json',
     'node_modules/@deepseek-ai/node-addon-system/package.json',
+    'node_modules/@deepseek-ai/dsh-sandbox-windows-acl/package.json',
+    'node_modules/@earendil-works/pi-codemode/package.json',
+    'node_modules/agent-desktop/package.json',
+    'node_modules/@crowecawcaw/xa11y/package.json',
   ])
     assert.ok(files.includes(required), `Missing production resource: ${required}`)
   for (const name of await readdir(join(root, 'apps/desktop/public')))
@@ -99,40 +103,15 @@ export const auditPackage = async (root: string): Promise<void> => {
   await access(join(unpacked, native.ripgrepBinaryFile), process.platform === 'win32' ? constants.F_OK : constants.X_OK)
   await runPackagedAudit(resources, packagedAudits.search)
   if (process.platform === 'darwin') {
-    assert.ok(files.includes('dist/native.sha256'), 'Native resource pin must be inside ASAR')
-    for (const asset of nativeAssets) await access(join(unpacked, asset))
-    const binary = join(unpacked, 'dist/native/twilight-cua-native')
-    const manifest = JSON.parse(await readFile(join(unpacked, 'dist/native/manifest.json'), 'utf8')) as {
-      protocol: number
-      arch: string
-      minimumOs: number
-      upstream: string
-      signing: string
-      sha256: string
-    }
-    assert.equal(
-      createHash('sha256')
-        .update(await readFile(join(unpacked, 'dist/native/manifest.json')))
-        .digest('hex'),
-      archive('dist/native.sha256').toString().trim(),
+    assert.ok(files.includes('node_modules/agent-desktop/package.json'), 'Missing native CUA CLI package')
+    assert.ok(
+      files.some((name) => name.startsWith(`node_modules/@crowecawcaw/xa11y-darwin-${process.arch}/`) && name.endsWith('.node')),
+      'Missing xa11y input native addon',
     )
+    const binary = join(unpacked, `node_modules/agent-desktop/bin/agent-desktop-darwin-${process.arch === 'arm64' ? 'arm64' : 'x64'}`)
     await access(binary, constants.X_OK)
-    assert.equal(manifest.protocol, 1)
-    assert.equal(manifest.arch, process.arch)
-    assert.equal(manifest.minimumOs, 14)
-    assert.equal(manifest.upstream, 'f3803c96974ad4a94195fb97e5c637e9c2a3afe3')
-    assert.equal(manifest.signing, 'development-adhoc')
-    assert.equal(
-      createHash('sha256')
-        .update(await readFile(binary))
-        .digest('hex'),
-      manifest.sha256,
-      'Native helper integrity changed during packaging',
-    )
-    await execa('/usr/bin/codesign', ['--verify', '--strict', binary])
-    const architecture = await execa('/usr/bin/lipo', ['-archs', binary])
-    assert.equal(architecture.stdout.trim(), process.arch === 'x64' ? 'x86_64' : 'arm64')
-  } else assert.ok(!nativeAssets.some((asset) => files.includes(asset)), 'Native macOS helper packaged on unsupported platform')
+    for (const asset of ['dist/agent-desktop-helper.cjs', 'dist/codemode-worker.cjs', 'dist/quickjs.wasm']) await access(join(unpacked, asset))
+  }
   const speechNative = native.speechPackage
   for (const name of ['sherpa-onnx-node', speechNative]) {
     const pkg = JSON.parse(archive(`node_modules/${name}/package.json`).toString()) as { version: string }

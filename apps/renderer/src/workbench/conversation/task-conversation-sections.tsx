@@ -4,7 +4,7 @@ import type { ReactElement } from 'react'
 import type { TaskConversationController } from './task-conversation-state.ts'
 import { Button } from '@workspace/ui/components/button'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/components/select'
 import { CompactionStatus } from '../execution/compaction-status.tsx'
 import { GoalControls } from '../execution/goal-controls.tsx'
 import { JobsPanel } from '../../automation/jobs-panel.tsx'
@@ -23,33 +23,26 @@ const ConversationTurnNavigation = ({ controller }: { controller: TaskConversati
     <nav aria-label="轮次导航" className="conversation-navigation">
       <Field orientation="horizontal" className="w-fit max-w-full flex-wrap">
         <FieldLabel htmlFor="history-turn">定位轮次</FieldLabel>
-        <Select
+        <SelectControl
+          id="history-turn"
+          triggerClassName="max-w-[min(60vw,32rem)] min-w-0"
+          triggerSize="sm"
+          placeholder="选择轮次…"
           value=""
           disabled={reading.busy}
           onValueChange={(taskId): void => {
             navigationTargetRef.current = taskId
           }}
-        >
-          <SelectTrigger id="history-turn" className="max-w-[min(60vw,32rem)] min-w-0" size="sm">
-            <SelectValue placeholder="选择轮次…" />
-          </SelectTrigger>
-          <SelectContent
-            onCloseAutoFocus={(): void => {
+          options={outline.map((turn) => ({ value: turn.taskId, label: `第 ${turn.order + 1} 轮 · ${turn.preview || '用户输入'}` }))}
+          contentProps={{
+            onCloseAutoFocus: (): void => {
               // Begin after menu closure so its trigger focus cannot overwrite the message landing.
               const target = navigationTargetRef.current
               navigationTargetRef.current = null
               if (target) reading.navigate(target)
-            }}
-          >
-            <SelectGroup>
-              {outline.map((turn): ReactElement => (
-                <SelectItem key={turn.id} value={turn.taskId}>
-                  第 {turn.order + 1} 轮 · {turn.preview || '用户输入'}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          </SelectContent>
-        </Select>
+            },
+          }}
+        />
       </Field>
     </nav>
   )

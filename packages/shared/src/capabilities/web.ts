@@ -1,11 +1,12 @@
 import { type IpcMethod, type IpcMethodsBridge, ScopeInput } from '../common/ipc-contract.js'
 import { Type, type Static } from 'typebox'
 
-import { Revision } from '../common/identity.js'
+import { exact, Revision } from '../common/identity.js'
 import { ToolErrorSchema } from './tools.js'
 
-const exact = { additionalProperties: false }
 const url = Type.String({ minLength: 1, maxLength: 2048 })
+/** Optional nullable text field used by provider wire schemas. */
+export const WebOptionalTextSchema = Type.Optional(Type.Union([Type.String(), Type.Null()]))
 const credentialRef = Type.String({ pattern: '^[A-Za-z][A-Za-z0-9_]{0,79}$' })
 const model = Type.String({ minLength: 1, maxLength: 160, pattern: '\\S' })
 export const webDefaults = {

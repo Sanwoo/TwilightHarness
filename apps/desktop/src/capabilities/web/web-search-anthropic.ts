@@ -4,23 +4,22 @@
  * Boundary: main-process HTTP adapter for user-configured endpoint; never reuses chat credentials.
  */
 import { Type } from 'typebox'
-import { type WebSearchResult, type WebSource, webDefaults } from '@workspace/shared/capabilities'
+import { type WebSearchResult, type WebSource, WebOptionalTextSchema, webDefaults } from '@workspace/shared/capabilities'
 import { parseDto } from '@workspace/shared/common'
 import { webLinkUrl } from '@workspace/shared/resources'
-import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
-import { readWebBody, withWebDeadline } from './web-http.ts'
-import { combineSearchValues } from './web-search-results.ts'
+import { readWebBody } from './web-http.ts'
+import { runOwnSearchBatch } from './web-search-batch.ts'
+import { addSource } from './web-search-results.ts'
 import type { ResolvedOwnSearch } from './web-search-own-types.ts'
-import { WebSearchError } from './web-search-error.ts'
+import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
 
-const optionalText = Type.Optional(Type.Union([Type.String(), Type.Null()]))
 const usageCount = Type.Optional(Type.Integer({ minimum: 0 }))
 const ResponseSchema = Type.Object({
   content: Type.Array(
     Type.Object({
       type: Type.String(),
       content: Type.Optional(Type.Unknown()),
-      citations: Type.Optional(Type.Array(Type.Object({ url: optionalText, cited_text: optionalText }))),
+      citations: Type.Optional(Type.Array(Type.Object({ url: WebOptionalTextSchema, cited_text: WebOptionalTextSchema }))),
     }),
   ),
   usage: Type.Optional(
@@ -34,7 +33,7 @@ const ResponseSchema = Type.Object({
   ),
 })
 type WireUsage = import('typebox').Static<typeof ResponseSchema>['usage']
-const SearchItemsSchema = Type.Array(Type.Object({ type: Type.String(), url: Type.String(), title: optionalText, page_age: optionalText }))
+const SearchItemsSchema = Type.Array(Type.Object({ type: Type.String(), url: Type.String(), title: WebOptionalTextSchema, page_age: WebOptionalTextSchema }))
 
 /** Validate at the wire boundary. Reply prose is deliberately absent from the accepted source projection. */
 const mapAnthropicSearch = (payload: unknown, reportUsage?: (usage: WireUsage) => void): Pick<WebSearchResult, 'sources' | 'truncated'> => {
@@ -57,15 +56,11 @@ const mapAnthropicSearch = (payload: unknown, reportUsage?: (usage: WireUsage) =
     parseDto(SearchItemsSchema, block.content)
       .filter((item) => item.type === 'web_search_result')
       .forEach((item) => {
-        const url = webLinkUrl(item.url)
-        if (!url || url.length > 2048 || sources.has(url)) return
-        const snippet = [...new Set(snippets.get(url) ?? [])].join('\n').slice(0, 10000)
-        const summary = snippet.replace(/\s+/gu, ' ').trim()
-        sources.set(url, {
-          url,
-          title: (item.title?.trim() || new URL(url).hostname).slice(0, 1000),
-          ...(item.page_age?.trim() ? { publishedAt: item.page_age.trim().slice(0, 200) } : {}),
-          ...(snippet ? { snippet, summary: summary.length > webDefaults.summaryMaxChars ? `${summary.slice(0, webDefaults.summaryMaxChars - 1).replace(/[\uD800-\uDBFF]$/, '')}…` : summary } : {}),
+        addSource(sources, {
+          url: item.url,
+          ...(item.title ? { title: item.title } : {}),
+          content: [...new Set(snippets.get(webLinkUrl(item.url) ?? item.url) ?? [])].join('\n').slice(0, 10000),
+          ...(item.page_age ? { publishedAt: item.page_age } : {}),
         })
       })
   })
@@ -112,16 +107,15 @@ const requestAnthropicQuery = async (
   options: ResolvedOwnSearch,
   query: string,
   endpoint: string,
-  deadlineSignal: AbortSignal,
-  batchSignal: AbortSignal,
+  signal: AbortSignal,
   usage: WebSearchResult['usage'],
-): Promise<{ sources: WebSource[]; truncated: boolean }> => {
-  deadlineSignal.throwIfAborted()
+): Promise<Pick<WebSearchResult, 'sources' | 'truncated'>> => {
+  signal.throwIfAborted()
   const { fetch } = await import('undici')
-  deadlineSignal.throwIfAborted()
+  signal.throwIfAborted()
   const attempt = createAnthropicAttempt(query, endpoint, options)
   usage.push(attempt)
-  const response = await fetch(endpoint, anthropicFetchOptions(options, query, AbortSignal.any([deadlineSignal, batchSignal])))
+  const response = await fetch(endpoint, anthropicFetchOptions(options, query, signal))
   if (!response.ok) {
     await response.body?.cancel()
     throw new ToolExecutionError('WEB_PROVIDER_ERROR', `搜索 HTTP ${response.status}；请检查本机设置 → 网页检索中的端点和凭据。`)
@@ -141,34 +135,5 @@ export const searchAnthropicMessages = async (options: ResolvedOwnSearch, querie
   const providerID = options.config.kind
   const endpoint = `${options.config.baseURL}/messages`
   const usage: WebSearchResult['usage'] = []
-  const controller = new AbortController()
-  const batchSignal = AbortSignal.any([signal, controller.signal])
-  let failure: unknown
-  try {
-    return await withWebDeadline(signal, webDefaults.timeoutMs, 'SEARCH', async (deadlineSignal) => {
-      const unique = [...new Set(queries)]
-      const attempts = await Promise.allSettled(
-        unique.map(async (query): Promise<{ sources: WebSource[]; truncated: boolean }> => {
-          try {
-            return await requestAnthropicQuery(options, query, endpoint, deadlineSignal, batchSignal, usage)
-          } catch (error: unknown) {
-            if (!controller.signal.aborted) {
-              failure = error
-              controller.abort()
-            }
-            throw error
-          }
-        }),
-      )
-      if (failure !== undefined) throw failure
-      return combineSearchValues(
-        attempts.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : [])),
-        unique,
-        providerID,
-        usage,
-      )
-    })
-  } catch (error: unknown) {
-    throw new WebSearchError(error, usage, providerID)
-  }
+  return runOwnSearchBatch(queries, providerID, signal, usage, (query, batchSignal) => requestAnthropicQuery(options, query, endpoint, batchSignal, usage))
 }

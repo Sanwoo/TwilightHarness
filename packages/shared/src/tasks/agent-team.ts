@@ -1,13 +1,12 @@
 import { Type, type Static } from 'typebox'
 import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, Revision } from '../common/identity.js'
 import { ScopeInput } from '../common/ipc-contract.js'
 import { TeamError, applyTeamTaskUpdate, required, teamTaskReady, writeScopes } from './team-task-rules.js'
 import { teamMessageLimit } from './team-message.js'
 /** Re-exported as the shared team task rule contract consumed by shared rule tests and desktop TeamError consumers. */
 export { TeamError, applyTeamTaskUpdate, required, teamTaskReady, writeScopes }
 
-const exact = { additionalProperties: false }
 const text = (maxLength: number): ReturnType<typeof Type.String> => Type.String({ minLength: 1, maxLength })
 export const TeamNameSchema = Type.String({ minLength: 1, maxLength: 64, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$' })
 export const TeamMemberSchema = Type.Object(

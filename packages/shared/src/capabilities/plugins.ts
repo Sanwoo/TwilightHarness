@@ -1,11 +1,10 @@
 import { Type, type Static } from 'typebox'
-import { Revision } from '../common/identity.js'
+import { exact, Revision } from '../common/identity.js'
 import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
 import { ScopeInput } from '../common/ipc-contract.js'
 import { JsonValueSchema } from '../common/json.js'
 import { CapabilityPinSchema, ToolCapabilityPinSchema } from './capability-state.js'
 
-const exact = { additionalProperties: false }
 const id = Type.String({ pattern: '^[a-z][a-z0-9_-]{0,63}$' })
 const entries = Type.Array(id, { maxItems: 24, uniqueItems: true })
 const entry = Type.String({ pattern: '^[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*\\.m?js$', maxLength: 256 })

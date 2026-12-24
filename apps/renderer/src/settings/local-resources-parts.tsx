@@ -4,10 +4,11 @@
  * Boundary: presentational home view; workspace state and actions stay in LocalResourcesSettings.
  */
 import type { LocalProject, LocalSnapshot } from '@workspace/shared/shell'
-import { Button } from '@workspace/ui/components/button'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import type { ReactElement } from 'react'
 import { getDesktopBridge } from '../app/clients/settings.ts'
+import { SettingsDetails } from './settings-details.tsx'
+import { SettingsStatusLine, SettingsTextButton } from './settings-feedback.tsx'
 
 const ProjectInventorySection = ({
   snapshot,
@@ -27,15 +28,11 @@ const ProjectInventorySection = ({
   <section aria-label="项目" className="settings-section">
     <div className="settings-section-head">
       <h2 className="settings-section-title">项目</h2>
-      <Button type="button" variant="ghost" size="sm" className="settings-text-action" disabled={!getDesktopBridge() || busy} onClick={onOpenProjectFolder}>
+      <SettingsTextButton disabled={!getDesktopBridge() || busy} onClick={onOpenProjectFolder}>
         打开项目文件夹
-      </Button>
+      </SettingsTextButton>
     </div>
-    {notice ? (
-      <p role="status" className="settings-status-line">
-        {notice}
-      </p>
-    ) : null}
+    {notice ? <SettingsStatusLine>{notice}</SettingsStatusLine> : null}
     {snapshot ? (
       snapshot.projects.length ? (
         <div className="settings-list">
@@ -57,11 +54,7 @@ const ProjectInventorySection = ({
     ) : (
       <p className="settings-status-line">{!getDesktopBridge() ? '在桌面应用中管理本地资源。' : '正在读取本机工作区。'}</p>
     )}
-    {error ? (
-      <p role="alert" className="settings-status-line is-error">
-        {error}
-      </p>
-    ) : null}
+    {error ? <SettingsStatusLine error>{error}</SettingsStatusLine> : null}
   </section>
 )
 
@@ -81,28 +74,18 @@ const LocalFeatureSection = ({ speechSummary, onOpenSpeech }: { speechSummary: s
 )
 
 const LocalStorageDetails = ({ snapshot, busy, onRefresh, onRecover }: { snapshot: LocalSnapshot | null; busy: boolean; onRefresh: () => void; onRecover: () => void }): ReactElement => (
-  <details className="settings-details">
-    <summary>
-      <span>本机存储与恢复</span>
-      <ChevronDown aria-hidden="true" className="settings-details-chevron" />
-    </summary>
-    <div className="settings-details-body">
-      <p className="settings-status-line">原始输入、目录授权与模型 Key 保存在当前电脑；真实模型发送须经确认授权。</p>
-      <div className="settings-inline-actions">
-        <Button type="button" variant="ghost" size="sm" className="settings-text-action" disabled={!getDesktopBridge() || busy} onClick={onRefresh}>
-          读取本地工作区
-        </Button>
-        <Button type="button" variant="ghost" size="sm" className="settings-text-action" disabled={!snapshot || busy} onClick={onRecover}>
-          核对磁盘并恢复
-        </Button>
-      </div>
-      {busy ? (
-        <p role="status" className="settings-status-line">
-          正在核对与保存…
-        </p>
-      ) : null}
+  <SettingsDetails summary="本机存储与恢复">
+    <p className="settings-status-line">原始输入、目录授权与模型 Key 保存在当前电脑；真实模型发送须经确认授权。</p>
+    <div className="settings-inline-actions">
+      <SettingsTextButton disabled={!getDesktopBridge() || busy} onClick={onRefresh}>
+        读取本地工作区
+      </SettingsTextButton>
+      <SettingsTextButton disabled={!snapshot || busy} onClick={onRecover}>
+        核对磁盘并恢复
+      </SettingsTextButton>
     </div>
-  </details>
+    {busy ? <SettingsStatusLine>正在核对与保存…</SettingsStatusLine> : null}
+  </SettingsDetails>
 )
 
 interface LocalResourcesHomeProps {

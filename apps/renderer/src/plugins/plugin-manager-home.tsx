@@ -2,11 +2,11 @@
 
 import type { LocalSnapshot } from '@workspace/shared/shell'
 import type { PluginRecord } from '@workspace/shared/capabilities'
-import { Button } from '@workspace/ui/components/button'
 import type { ReactElement } from 'react'
 import { PluginActivationError, PluginCatalogStatus, PluginSettings } from './plugin-runtime.tsx'
 import { PluginActivationErrors, PluginCatalogList, PluginInstallSection, PluginOperationLogs, PluginOperationStatus } from './plugin-manager-parts.tsx'
 import { pluginReceiptBelongsTo, type usePluginManagerActions, type usePluginManagerCatalog } from './plugin-manager-state.ts'
+import { SettingsStatusLine, SettingsTextButton } from '../settings/settings-feedback.tsx'
 
 type PluginCatalogController = ReturnType<typeof usePluginManagerCatalog>
 type PluginActionController = ReturnType<typeof usePluginManagerActions>
@@ -21,9 +21,6 @@ const PluginBuiltinSection = (): ReactElement => (
       </div>
       <div>
         <PluginSettings pluginId="general" settingId="skills" />
-      </div>
-      <div>
-        <PluginSettings pluginId="general" settingId="parallel" />
       </div>
     </div>
   </section>
@@ -46,9 +43,9 @@ const PluginInstalledSection = ({
     <div className="settings-section-head">
       <h3 className="settings-section-title">已安装插件</h3>
       {showRefresh ? (
-        <Button type="button" variant="ghost" size="sm" className="settings-text-action" disabled={disabled} onClick={onRefresh}>
+        <SettingsTextButton disabled={disabled} onClick={onRefresh}>
           刷新插件
-        </Button>
+        </SettingsTextButton>
       ) : null}
     </div>
     <PluginCatalogList view={view} onOpen={onOpen} />
@@ -99,11 +96,7 @@ export const PluginManagerHome = ({
         />
         <PluginCatalogStatus />
         <PluginActivationErrors activationErrors={clients.activationErrors} view={view} />
-        {error || readError ? (
-          <p role="alert" className="settings-status-line is-error">
-            {error || readError}
-          </p>
-        ) : null}
+        {error || readError ? <SettingsStatusLine error>{error || readError}</SettingsStatusLine> : null}
         <PluginInstalledSection view={view} disabled={disabled || !snapshot || clients.loading} showRefresh={showRefresh} onRefresh={refreshCatalog} onOpen={onOpen} />
         <PluginBuiltinSection />
         {orphanOperations.length ? <PluginOperationLogs operations={orphanOperations} logsOpen={logsOpen} setLogsOpen={setLogsOpen} disabled={disabled} onRetry={retry} /> : null}

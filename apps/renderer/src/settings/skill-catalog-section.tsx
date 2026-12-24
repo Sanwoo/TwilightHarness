@@ -1,6 +1,6 @@
-import { Button } from '@workspace/ui/components/button'
 import type { ReactElement } from 'react'
 import type { Catalog } from './skill-settings-types.ts'
+import { SettingsTextButton } from './settings-feedback.tsx'
 
 /** Authoritative skill catalog with diagnostics; loading bodies stays in the settings container. */
 export const SkillCatalogSection = ({ catalog, busy, onRead }: { catalog: Catalog | null; busy: boolean; onRead: (name: string) => void }): ReactElement =>
@@ -25,18 +25,14 @@ export const SkillCatalogSection = ({ catalog, busy, onRead }: { catalog: Catalo
             </span>
           </span>
           <span className="settings-row-actions">
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="settings-text-action"
+            <SettingsTextButton
               disabled={busy || !skill.available || skill.invocation?.userInvocable === false}
               onClick={(): void => {
                 onRead(skill.name)
               }}
             >
               加载正文
-            </Button>
+            </SettingsTextButton>
           </span>
         </div>
       ))}

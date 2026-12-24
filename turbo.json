@@ -85,6 +85,10 @@
     "PATH",
     "GH_CONFIG_DIR",
     "APPDATA",
-    "XDG_CONFIG_HOME"
+    "XDG_CONFIG_HOME",
+    "TWILIGHT_PROCESS_CONTROL",
+    "TWILIGHT_PROCESS_CONTROL_PIPE",
+    "TMP",
+    "TEMP"
   ]
 }

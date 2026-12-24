@@ -1,26 +1,15 @@
 import { act } from 'react'
 import { expect, test } from 'vitest'
 import { page } from 'vitest/browser'
-import type { LocalSnapshot } from '@workspace/shared/shell'
 import type { PluginCatalog, PluginRecord } from '@workspace/shared/capabilities'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { PluginProvider } from '../../src/plugins/plugin-runtime.tsx'
 import { loadPluginClient } from '../../src/plugins/plugin-client-module.ts'
 import { PluginManagerPanel } from '../../src/plugins/plugin-manager.tsx'
-import { clickButton, mountBrowserTest, settleBrowserTest } from './fixture.tsx'
+import { clickButton, mountBrowserTest, settleBrowserTest, localSnapshot } from './fixture.tsx'
 import '../../src/styles/globals.css'
 
-const local: LocalSnapshot = {
-  scopeId: 'plugin-clients',
-  generation: 'one',
-  version: 1,
-  revision: 1,
-  sequence: 0,
-  projects: [],
-  protectedStorage: false,
-  models: { providers: [], selection: null },
-  executionSettings: { revision: 1, settings: { maxActiveSubagents: 8, maxDepth: 1 } },
-}
+const local = localSnapshot({ scopeId: 'plugin-clients', generation: 'one' })
 const record = (id: string): PluginRecord => ({
   packageName: id,
   source: `/plugins/${id}`,

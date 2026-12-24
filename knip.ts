@@ -13,16 +13,18 @@ const config: KnipConfig = {
     },
     'apps/desktop': {
       // Packaging invokes this CLI through the shared process runner.
-      ignoreDependencies: ['electron-builder'],
+      ignoreDependencies: ['electron-builder', 'agent-desktop'],
       entry: [
         'src/preload.ts',
         'src/execution/runtime/runtime-worker.ts',
         'src/app/builtin-plugin.ts',
         'src/platform/process/process-worker.ts',
         'src/execution/ptc/ptc-worker.ts',
+        'src/execution/ptc/codemode-worker.ts',
         'src/automation/workflows/workflow-worker.ts',
+        'src/capabilities/native/agent-desktop-helper.ts',
         'src/capabilities/speech/speech-worker.ts',
-        'src/platform/sandbox/windows/runner.ts',
+        'src/platform/sandbox/windows-acl-runner.ts',
         'src/resources/preview/csv-preview-worker.ts',
         'scripts/*.ts',
         'test/*.ts',

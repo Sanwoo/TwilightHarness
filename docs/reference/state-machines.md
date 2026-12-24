@@ -6,7 +6,7 @@
 | Profile               | `profile/profile-state-machine.ts`                                      | `closed/open...` + connection/quitting/retiringRuntime/taskCloseStarted | `profile-state-machine.test.ts`                                        |
 | Quit 顺序             | `app/lifecycle/registry.ts`                                             | order + dependencies 拓扑；幂等重试与 finalizer                         | `lifecycle-registry.test.ts`                                           |
 | Task 持久阶段         | `packages/shared/tasks` + `execution/control/task-state-transitions.ts` | version + attempt 守卫的纯转移函数                                      | `packages/shared/test/task-domain.test.ts`、`execution-guards.test.ts` |
-| Usage/模型重试        | `execution/models/pi-request-retry.ts`、`pi-provider-failure.ts`        | 退避、失败分类、取消                                                    | `pi-agent-runtime.test.ts`                                             |
+| Usage/模型重试        | `execution/models/pi-request-retry.ts`、`pi-provider-failure.ts`        | 有界退避（最多 5 次）、失败分类、鉴权/4xx 不重试、取消                  | `pi-agent-runtime.test.ts`、`model-request-retry.test.ts`              |
 | Conversation 历史读取 | Renderer `conversation-history-controller.ts`                           | 首页/尾页/锚点/合并/陈旧响应拒绝                                        | `conversation-history-controller.test.ts`                              |
 
 ## 图示

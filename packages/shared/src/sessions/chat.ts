@@ -2,13 +2,12 @@ import { Type, type Static } from 'typebox'
 import { Value } from 'typebox/value'
 import { Sha256Schema } from '../common/hash.js'
 import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
-import { LocalId, LocalName, Revision } from '../common/identity.js'
+import { exact, LocalId, LocalName, PositiveRevision, Revision } from '../common/identity.js'
 import { ScopeInput } from '../common/ipc-contract.js'
 import { ImageAttachmentRefSchema } from '../capabilities/tools.js'
 import { ImageMediaTypeSchema, imageAdmissionLimits } from '../resources/images.js'
 
-const exact = { additionalProperties: false }
-export const ChatImageSourceSchema = Type.Object({ id: LocalId, hash: Sha256Schema, bytes: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }) }, exact)
+export const ChatImageSourceSchema = Type.Object({ id: LocalId, hash: Sha256Schema, bytes: PositiveRevision }, exact)
 export type ChatImageSource = Static<typeof ChatImageSourceSchema>
 export const ChatFileSchema = Type.Object(
   {

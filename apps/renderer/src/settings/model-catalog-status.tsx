@@ -17,7 +17,7 @@ const catalogLabel = (provider: ModelProviderView, error: string): string => {
   if (error) return '刷新未完成'
   if (catalog.status === 'loading') return '正在刷新目录…'
   if (catalog.status === 'error') return '目录刷新失败'
-  if (catalog.status === 'idle') return '尚未读取模型目录'
+  if (catalog.status === 'idle' || catalog.status === 'disabled') return '尚未读取模型目录'
   if (catalog.updatedAt !== null) return `已同步 ${provider.catalog.models.length} 个模型`
   return '目录已更新'
 }
@@ -26,7 +26,6 @@ const catalogLabel = (provider: ModelProviderView, error: string): string => {
 export const ProviderCatalogStatus = ({ provider }: { provider: ModelProviderView }): ReactElement | null => {
   const [error, setError] = useState('')
   const catalog = provider.catalog
-  if (catalog.status === 'disabled') return null
   const refresh = (): void => {
     const snapshot = useLocalView.getState().snapshot
     if (!snapshot) return

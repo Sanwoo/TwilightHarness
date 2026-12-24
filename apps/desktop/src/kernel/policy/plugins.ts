@@ -3,7 +3,7 @@
  * Responsibility: confirmations and change predicates for plugin lifecycle, builds and built-in settings.
  * Boundary: pure functions over shared plugin DTOs.
  */
-import { SkillRootsSchema, type PluginAction, type PluginInspection, type PluginRecord } from '@workspace/shared/capabilities'
+import { isValidPtcSettingsInput, ptcUserSettings, resolvePtcSettings, SkillRootsSchema, type PluginAction, type PluginInspection, type PluginRecord } from '@workspace/shared/capabilities'
 import { canonicalJson, parseDto } from '@workspace/shared/common'
 import type { Static } from 'typebox'
 import { escapedText, jsonText, type TrustedConfirmationRequest } from './shared.ts'
@@ -111,62 +111,69 @@ const builtinSettingPrevious = (input: { pluginId: string; id: string }, previou
   return key in previous ? (previous as Record<string, unknown>)[key] : previous
 }
 
+const builtinBrowserChange = (previousValue: unknown, next: unknown): TrustedConfirmationRequest | null => {
+  if (next !== true || previousValue === true) return null
+  return {
+    kind: 'plugin-settings',
+    title: '启用内置浏览器能力',
+    message: '允许启用内置浏览器工具吗？',
+    detail: '启用后，已获得项目和文件授权的会话可驱动真实浏览器访问网站，并读取页面内容、截图和下载。请确认这是你的真实操作。',
+    confirmLabel: '确认启用浏览器',
+    cancelLabel: '取消',
+  }
+}
+
+const builtinPtcChange = (previousValue: unknown, next: unknown): TrustedConfirmationRequest | null => {
+  const canonicalPtc = (value: unknown): unknown => (isValidPtcSettingsInput(value) ? resolvePtcSettings(value) : value)
+  if (canonicalJson(canonicalPtc(previousValue)) === canonicalJson(canonicalPtc(next))) return null
+  const displayPtc = (value: unknown): unknown => (isValidPtcSettingsInput(value) ? ptcUserSettings(value) : value)
+  return {
+    kind: 'plugin-settings',
+    title: '修改 PTC 脚本工具设置',
+    message: '允许修改 PTC 设置吗？',
+    detail: `将修改 PTC 脚本工具配置：\n旧：${jsonText(displayPtc(previousValue), 2)}\n新：${jsonText(displayPtc(next), 2)}\n\nPTC 允许模型生成并运行脚本调用已授权工具；请核对配置变化后确认。`,
+    confirmLabel: '确认修改 PTC',
+    cancelLabel: '取消',
+  }
+}
+
+const parseSkillRoots = (value: unknown): Static<typeof SkillRootsSchema> | null => {
+  try {
+    return parseDto(SkillRootsSchema, value)
+  } catch {
+    return null
+  }
+}
+
+const builtinSkillsChange = (previousValue: unknown, next: unknown): TrustedConfirmationRequest | null => {
+  const nextRoots = parseSkillRoots(next)
+  const previousRoots = parseSkillRoots(previousValue) ?? []
+  if (!nextRoots) return null
+  /** Only enabled path/scope/project authority counts; disabling or removing roots lowers access. */
+  const authorityKey = (root: Static<typeof SkillRootsSchema>[number]): string => canonicalJson([root.path, root.scope, root.scope === 'workspace' ? (root.projectId ?? null) : null])
+  const known = new Set(previousRoots.filter((root) => root.enabled).map(authorityKey))
+  const added = nextRoots.filter((root) => root.enabled && !known.has(authorityKey(root)))
+  if (!added.length) return null
+  return {
+    kind: 'plugin-settings',
+    title: '添加技能根目录',
+    message: '允许添加新的技能根目录吗？',
+    detail: [
+      ...added.map((root) => `- ${escapedText(root.scope)}${root.scope === 'workspace' && root.projectId ? `（项目 ${escapedText(root.projectId)}）` : ''}：${escapedText(root.path)}`),
+      '',
+      '新增根目录由 Host 直接读取本地文件并暴露给模型/用户；请核对完整绝对路径与作用域后确认。',
+    ].join('\n'),
+    confirmLabel: '确认添加根目录',
+    cancelLabel: '取消',
+  }
+}
+
 /** Built-in plugin settings can expand host/agent capabilities; sensitive changes require main confirmation. */
 export const builtinPluginSettingChange = (input: { pluginId: string; id: string }, previous: unknown, next: unknown): TrustedConfirmationRequest | null => {
   if (input.pluginId !== 'general') return null
   const previousValue = builtinSettingPrevious(input, previous)
-  if (input.id === 'browser') {
-    if (next !== true || previousValue === true) return null
-    return {
-      kind: 'plugin-settings',
-      title: '启用内置浏览器能力',
-      message: '允许启用内置浏览器工具吗？',
-      detail: '启用后，已获得项目和文件授权的会话可驱动真实浏览器访问网站，并读取页面内容、截图和下载。请确认这是你的真实操作。',
-      confirmLabel: '确认启用浏览器',
-      cancelLabel: '取消',
-    }
-  }
-  if (input.id === 'ptc') {
-    if (canonicalJson(previousValue) === canonicalJson(next)) return null
-    return {
-      kind: 'plugin-settings',
-      title: '修改 PTC 脚本工具设置',
-      message: '允许修改 PTC 设置吗？',
-      detail: `将修改 PTC 脚本工具配置：\n${jsonText(next, 2)}\n\nPTC 允许模型生成并运行脚本调用已授权工具；请核对配置变化后确认。`,
-      confirmLabel: '确认修改 PTC',
-      cancelLabel: '取消',
-    }
-  }
-  if (input.id === 'skills') {
-    let nextRoots: Static<typeof SkillRootsSchema>
-    let previousRoots: Static<typeof SkillRootsSchema>
-    try {
-      nextRoots = parseDto(SkillRootsSchema, next)
-    } catch {
-      return null
-    }
-    try {
-      previousRoots = parseDto(SkillRootsSchema, previousValue)
-    } catch {
-      previousRoots = []
-    }
-    /** Only enabled path/scope/project authority counts; disabling or removing roots lowers access. */
-    const authorityKey = (root: Static<typeof SkillRootsSchema>[number]): string => canonicalJson([root.path, root.scope, root.scope === 'workspace' ? (root.projectId ?? null) : null])
-    const known = new Set(previousRoots.filter((root) => root.enabled).map(authorityKey))
-    const added = nextRoots.filter((root) => root.enabled && !known.has(authorityKey(root)))
-    if (!added.length) return null
-    return {
-      kind: 'plugin-settings',
-      title: '添加技能根目录',
-      message: '允许添加新的技能根目录吗？',
-      detail: [
-        ...added.map((root) => `- ${escapedText(root.scope)}${root.scope === 'workspace' && root.projectId ? `（项目 ${escapedText(root.projectId)}）` : ''}：${escapedText(root.path)}`),
-        '',
-        '新增根目录由 Host 直接读取本地文件并暴露给模型/用户；请核对完整绝对路径与作用域后确认。',
-      ].join('\n'),
-      confirmLabel: '确认添加根目录',
-      cancelLabel: '取消',
-    }
-  }
+  if (input.id === 'browser') return builtinBrowserChange(previousValue, next)
+  if (input.id === 'ptc') return builtinPtcChange(previousValue, next)
+  if (input.id === 'skills') return builtinSkillsChange(previousValue, next)
   return null
 }

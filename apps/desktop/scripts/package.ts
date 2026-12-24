@@ -22,6 +22,20 @@ const native = packagedTarget(process.platform, process.arch)
 for (const name of await readdir(join(stage, 'node_modules'))) {
   if (name.startsWith('sherpa-onnx-') && name !== 'sherpa-onnx-node' && name !== native.speechPackage) await rm(join(stage, 'node_modules', name), { recursive: true })
 }
+const xa11yRoot = join(stage, 'node_modules/@crowecawcaw')
+for (const name of await readdir(xa11yRoot).catch(() => [])) {
+  if (name === 'xa11y' || name === `xa11y-${native.target}`) continue
+  await rm(join(xa11yRoot, name), { recursive: true, force: true })
+}
+if (process.platform === 'darwin') {
+  const agentBin = join(stage, 'node_modules/agent-desktop/bin')
+  const targetPrefix = `agent-desktop-darwin-${process.arch}`
+  const helperPrefix = `agent-desktop-macos-helper-darwin-${process.arch}`
+  for (const name of await readdir(agentBin).catch(() => [])) {
+    if (name === 'agent-desktop' || name.startsWith(targetPrefix) || name.startsWith(helperPrefix)) continue
+    await rm(join(agentBin, name), { force: true })
+  }
+}
 const stagedRipgrep = createRequire(createRequire(join(stage, 'package.json')).resolve('@vscode/ripgrep'))
 await access(stagedRipgrep.resolve(native.ripgrepBinaryFile.slice('node_modules/'.length)), process.platform === 'win32' ? constants.F_OK : constants.X_OK)
 for (const target of await readdir(ptyPrebuilds)) if (target !== native.target) await rm(join(ptyPrebuilds, target), { recursive: true })

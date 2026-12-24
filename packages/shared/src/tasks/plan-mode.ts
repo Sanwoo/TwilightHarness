@@ -1,7 +1,7 @@
 import { Type, type Static } from 'typebox'
 import type { ChatDocument } from '../sessions/chat.js'
+import { exact } from '../common/identity.js'
 
-const exact = { additionalProperties: false }
 export const PlanProjectionSchema = Type.Object({ active: Type.Boolean(), pending: Type.Boolean() }, exact)
 export const PlanStateSchema = Type.Object({ ...PlanProjectionSchema.properties, entered: Type.Boolean() }, exact)
 export const PlanModeEventSchema = Type.Object({ namespace: Type.Literal('harness.plan'), type: Type.Literal('plan/mode'), active: Type.Boolean() }, exact)

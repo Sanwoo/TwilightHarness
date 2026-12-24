@@ -1,10 +1,9 @@
 import { Type, type Static } from 'typebox'
 import { ImageAttachmentRefSchema } from '../capabilities/tools.js'
 import { BlobRefSchema } from '../common/blob.js'
-import { LocalId } from '../common/identity.js'
+import { exact, LocalId } from '../common/identity.js'
 import { Sha256Schema } from '../common/hash.js'
 
-const exact = { additionalProperties: false }
 const path = Type.String({ minLength: 1, maxLength: 32768 })
 const version = Type.String({ minLength: 1, maxLength: 256 })
 const count = Type.Integer({ minimum: 0 })

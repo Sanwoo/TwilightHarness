@@ -1,25 +1,15 @@
 import { expect, test } from 'vitest'
 import { page } from 'vitest/browser'
-import type { LocalSnapshot } from '@workspace/shared/shell'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { ChatFilePreview } from '../../src/workbench/conversation/editor/chat-attachments.tsx'
-import { clickButton, mountBrowserTest, settleBrowserTest } from './fixture.tsx'
+import { clickButton, mountBrowserTest, settleBrowserTest, localSnapshot } from './fixture.tsx'
 import '../../src/styles/globals.css'
 
 const scope = { scopeId: 'audit-fixes', generation: 'one', projectId: 'project', conversationId: 'session', taskId: 'task' }
 
 test('file preview ignores unrelated snapshot revisions and retires changed authority', async () => {
   let reads = 0
-  const local: LocalSnapshot = {
-    ...scope,
-    version: 1,
-    revision: 1,
-    sequence: 0,
-    projects: [],
-    protectedStorage: false,
-    models: { providers: [], selection: null },
-    executionSettings: { revision: 1, settings: { maxActiveSubagents: 8, maxDepth: 1 } },
-  }
+  const local = localSnapshot(scope)
   const fixture = mountBrowserTest({
     readResource: async () => {
       reads++

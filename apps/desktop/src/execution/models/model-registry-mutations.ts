@@ -21,14 +21,13 @@ type RegistryProvider = ModelInput<'saveModelProvider'>['provider']
 type SavedProvider = ModelRegistrySnapshot['providers'][number]
 
 const assertValidProviderInput = (provider: RegistryProvider, key: string | undefined, persistence: 'protected' | 'memory', protectedStorage: boolean): void => {
-  if (provider.listing === false && !provider.models.length) throw new LocalOperationError('请至少配置一个手工模型。')
   modelEndpoint(provider.baseURL)
   if (new Set(provider.models.map((model) => model.id)).size !== provider.models.length) throw new LocalOperationError('模型 ID 不能重复。')
   if (key && persistence === 'protected' && !protectedStorage) throw new LocalOperationError('系统安全存储不可用，请选择仅本次会话。')
 }
 
 const providerRouteChanged = (previous: SavedProvider | undefined, provider: RegistryProvider, key: string | undefined): boolean =>
-  previous?.api !== provider.api || previous?.baseURL !== provider.baseURL || previous?.listing !== provider.listing || previous?.modelsMaxAgeMs !== provider.modelsMaxAgeMs || !!key
+  previous?.api !== provider.api || previous?.baseURL !== provider.baseURL || !!key
 
 /** Persist one provider update, remember its session credential and invalidate affected catalog state. */
 export const saveRegistryProvider = async (context: ModelRegistryContext, input: ModelInput<'saveModelProvider'>): Promise<ModelSettings> => {
@@ -112,7 +111,7 @@ export const selectPreparedRegistryModel = async (
 
 /** Probe a provider's model catalog before saving, reusing only a matching saved credential. */
 export const discoverRegistryModels = async (context: ModelRegistryContext, input: ModelInput<'discoverModels'>): Promise<string[]> => {
-  if (context.closed || input.provider.listing === false) throw new LocalOperationError('此接口使用手工模型配置。')
+  if (context.closed) throw new LocalOperationError('模型目录已关闭。')
   const saved = savedProvider(context, input.provider.id)
   const credential = input.key || (saved?.baseURL === input.provider.baseURL && saved.api === input.provider.api ? await readRegistryKey(context, saved.id) : '')
   if (context.closed) throw new LocalOperationError('模型目录已关闭。')

@@ -13,7 +13,6 @@ import type { ClientPluginContext } from './plugin-runtime.tsx'
 const BrowserSettings = lazyContent(async () => ({ default: (await import('../settings/browser-settings.tsx')).BrowserSettings }), '浏览器设置')
 const PtcSettingsPanel = lazyContent(async () => ({ default: (await import('../settings/ptc-settings.tsx')).PtcSettingsPanel }), 'PTC 设置')
 const SkillSettingsPanel = lazyContent(async () => ({ default: (await import('../settings/skill-settings.tsx')).SkillSettingsPanel }), '技能设置')
-const ParallelSetting = lazyContent(async () => ({ default: (await import('../settings/tool-settings.tsx')).ParallelSetting }), '并行设置')
 const SkillCard = lazyContent(async () => ({ default: (await import('./skill-results.tsx')).SkillCard }), '技能结果')
 const SkillsView = lazyContent(async () => ({ default: (await import('./skill-results.tsx')).SkillsView }), '技能资源')
 
@@ -26,7 +25,6 @@ export const activate = (context: ClientPluginContext): { dispose: () => void } 
     context.registerSettings('browser', () => <BrowserSettings bridge={bridge} />),
     registerResult('browser', (value) => <BrowserResultCard value={value} />),
     context.registerSettings('skills', () => <SkillSettingsPanel bridge={bridge} />),
-    context.registerSettings('parallel', () => <ParallelSetting bridge={bridge} />),
     context.registerSettings('ptc', () => <PtcSettingsPanel bridge={bridge} />),
     context.registerResource('skills', (value) => <SkillsView value={value as BuiltinResourceResults['skills']} />),
     registerResult('web', (value) => <WebResultCard value={value} />),

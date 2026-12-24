@@ -13,6 +13,7 @@ import { executeToolBatch } from '../tools/tool-scheduler.ts'
 import { ensureToolIntent } from './pi-tool-batch-intents.ts'
 import { completePreparedTool, dispatchPreparedTool, prepareToolCall } from './pi-tool-batch-prepare.ts'
 import type { ToolBatchState } from './pi-tool-batch-state.ts'
+import { automaticToolBatchLimit } from '@workspace/shared/tasks'
 import { samePiArguments } from './pi-recovery.ts'
 
 /** Pin the allowed enabled tools for this batch and return their ordered definitions. */
@@ -81,7 +82,7 @@ export const runToolBatch = (state: ToolBatchState): Promise<void> => {
   const prepared = new Map<string, PreparedTool>()
   state.batch = executeToolBatch(state.calls, {
     signal: state.options.signal,
-    limit: state.options.resources.executionSettings?.().settings.maxParallelToolCalls ?? 4,
+    limit: automaticToolBatchLimit,
     stopped: () => state.stoppedBatch,
     parallel: (call) => concurrencySafe(state.stepTools?.get(call.name), call.arguments),
     prepare: async (call) => {

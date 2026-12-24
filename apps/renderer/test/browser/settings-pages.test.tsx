@@ -5,6 +5,7 @@ import type { RuntimeResources, SandboxSupport, SpeechStatus } from '@workspace/
 import { defaultPreferences, type DesktopBridge, type LocalSnapshot, type RuntimeStatus } from '@workspace/shared/shell'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { ExecutionRuntimeSettings } from '../../src/settings/execution-runtime-settings.tsx'
+import { ExecutionSettings } from '../../src/settings/execution-settings.tsx'
 import { LocalResourcesSettings } from '../../src/settings/local-resources.tsx'
 import { PluginProvider } from '../../src/plugins/plugin-runtime.tsx'
 import { RuntimeResourcesPanel } from '../../src/workbench/resources/runtime-resources.tsx'
@@ -228,10 +229,22 @@ test('execution settings save and execution runtime views report status and plug
     })
     await settleBrowserTest()
     await act(async () => {
+      await page.getByText('高级选项', { exact: true }).click()
+    })
+    await act(async () => {
       await page.getByLabelText('最大活跃子代理', { exact: true }).fill('9')
+      await page.getByRole('checkbox', { name: '允许多项待办同时进行', exact: true }).click()
+    })
+    await act(async () => {
+      await page.getByRole('checkbox', { name: '超时后继续独立工作', exact: true }).click()
+    })
+    await act(async () => {
+      await page.getByLabelText('默认等待秒数', { exact: true }).fill('60')
     })
     await clickButton('保存执行设置')
     expect(saves[0]?.settings.maxActiveSubagents).toBe(9)
+    expect(saves[0]?.settings.allowParallelInProgress).toBe(false)
+    expect(saves[0]?.settings.userQuestions).toEqual({ mode: 'timed', timeout: 60 })
     expect(fixture.container.textContent).toContain('已保存')
     await clickButton('执行与运行')
 
@@ -291,6 +304,37 @@ test('runtime resources read failure shows only the single error state and can r
     expect(fixture.container.textContent).not.toContain('无法读取内置运行环境')
     expect(fixture.container.textContent).toContain('已就绪')
     expect(fixture.container.textContent).toContain('Python 文档依赖')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('legacy timed questions with timeout -1 stay on default indefinite waiting', async () => {
+  const saves: Parameters<DesktopBridge['saveExecutionSettings']>[0][] = []
+  const snapshot: LocalSnapshot = {
+    ...base,
+    scopeId: 'legacy-question-wait',
+    executionSettings: { revision: 1, settings: { maxActiveSubagents: 8, maxDepth: 1, userQuestions: { mode: 'timed', timeout: -1 } } },
+  }
+  const fixture = mountBrowserTest({
+    saveExecutionSettings: async (input) => {
+      saves.push(input)
+      return { revision: input.expectedRevision + 1, settings: input.settings }
+    },
+    getLocalSnapshot: async () => snapshot,
+    checkLocalSequence: async () => ({ ...snapshot, resyncRequired: false }),
+    loadUiPreferences: async () => ({ ...snapshot, preferences: defaultPreferences() }),
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot })
+      fixture.root.render(<ExecutionSettings snapshot={snapshot} busy={false} />)
+    })
+    const timed = fixture.container.querySelector<HTMLButtonElement>('#question-timed')!
+    expect(timed.getAttribute('aria-checked')).toBe('false')
+    expect(fixture.container.querySelector('#question-timeout')).toBeNull()
+    await clickButton('保存执行设置')
+    expect(saves[0]?.settings.userQuestions).toEqual({ mode: 'legacy' })
   } finally {
     await fixture.dispose()
   }

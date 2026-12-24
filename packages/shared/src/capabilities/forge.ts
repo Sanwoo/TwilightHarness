@@ -1,9 +1,8 @@
 import { Type, type Static } from 'typebox'
 import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, Revision } from '../common/identity.js'
 import { ScopeInput } from '../common/ipc-contract.js'
 
-const exact = { additionalProperties: false }
 export const ForgeRepositorySchema = Type.Object(
   {
     host: Type.String({ pattern: '^[a-z0-9.-]+(?::[0-9]+)?$', maxLength: 253 }),

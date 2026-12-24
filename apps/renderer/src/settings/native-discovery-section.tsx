@@ -9,6 +9,7 @@ import { Button } from '@workspace/ui/components/button'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
 import { desktopClient } from '../app/clients/settings.ts'
+import { SettingsQuietButton } from './settings-feedback.tsx'
 
 export type RunNativeOperation = (operation: () => Promise<void>) => void
 
@@ -61,10 +62,7 @@ const NativeDiscoveryActions = ({
     >
       核对身份
     </Button>
-    <Button
-      type="button"
-      variant="ghost"
-      className="settings-quiet-action"
+    <SettingsQuietButton
       disabled={!ready || busy}
       onClick={() =>
         void run(async () => {
@@ -73,11 +71,8 @@ const NativeDiscoveryActions = ({
       }
     >
       运行中的应用
-    </Button>
-    <Button
-      type="button"
-      variant="ghost"
-      className="settings-quiet-action"
+    </SettingsQuietButton>
+    <SettingsQuietButton
       disabled={!ready || busy || !selector.trim()}
       onClick={() =>
         void run(async () => {
@@ -86,7 +81,7 @@ const NativeDiscoveryActions = ({
       }
     >
       搜索已安装应用
-    </Button>
+    </SettingsQuietButton>
   </div>
 )
 

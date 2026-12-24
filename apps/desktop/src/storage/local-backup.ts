@@ -1,4 +1,4 @@
-import { Sha256Schema, Revision, parseDto } from '@workspace/shared/common'
+import { exact, Sha256Schema, Revision, parseDto } from '@workspace/shared/common'
 import { type LocalIdentity } from '../profile/directory.ts'
 
 import { randomUUID } from 'node:crypto'
@@ -10,7 +10,6 @@ import { readBounded } from './local-files.ts'
 import { collectBackup, type BackupFiles } from './local-backup-collect.ts'
 import { BACKUP_FORMAT } from './storage-format.ts'
 
-const exact = { additionalProperties: false }
 const ManifestSchema = Type.Object(
   {
     format: Type.Literal(BACKUP_FORMAT),

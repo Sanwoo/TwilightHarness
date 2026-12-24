@@ -1,6 +1,6 @@
 import { Type, type Static } from 'typebox'
 import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
-import { LocalId, LocalName } from '../common/identity.js'
+import { exact, LocalId, LocalName } from '../common/identity.js'
 import { ScopeInput } from '../common/ipc-contract.js'
 import { JsonValueSchema } from '../common/json.js'
 import { ChildAddressSchema } from '../tasks/delegation.js'
@@ -10,7 +10,6 @@ import { ResourceLayoutSchema, ResourceSchema } from './resource-layout.js'
 import { WorkspaceChangesSummarySchema, WorkspaceFileDiffSchema } from './workspace-changes.js'
 import { WorkspaceReadResultSchema } from './workspace-files.js'
 
-const exact = { additionalProperties: false }
 export const ResourceScopeSchema = Type.Object({ ...ScopeInput.properties, projectId: LocalId, conversationId: LocalId, taskId: LocalId }, exact)
 export type ResourceScope = Static<typeof ResourceScopeSchema>
 export const OpenWebLinkInput = Type.Object({ ...ResourceScopeSchema.properties, url: Type.String({ minLength: 1, maxLength: 4096 }) }, exact)

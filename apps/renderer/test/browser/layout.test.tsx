@@ -1,23 +1,12 @@
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { expect, test } from 'vitest'
-import type { LocalSnapshot } from '@workspace/shared/shell'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { AppLayout } from '../../src/app/layout.tsx'
 import { usePreferenceView } from '../../src/settings/preferences.ts'
-import { mountBrowserTest, settleBrowserTest } from './fixture.tsx'
+import { mountBrowserTest, settleBrowserTest, localSnapshot } from './fixture.tsx'
 import '../../src/styles/globals.css'
 
-const local: LocalSnapshot = {
-  scopeId: 'layout-scope',
-  generation: 'one',
-  version: 1,
-  revision: 1,
-  sequence: 0,
-  projects: [],
-  protectedStorage: false,
-  models: { providers: [], selection: null },
-  executionSettings: { revision: 1, settings: { maxActiveSubagents: 8, maxDepth: 1 } },
-}
+const local = localSnapshot({ scopeId: 'layout-scope', generation: 'one' })
 
 test('app shell publishes the stable interactive marker only after local state and preferences are ready', async () => {
   const fixture = mountBrowserTest()

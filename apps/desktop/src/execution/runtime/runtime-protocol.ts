@@ -2,10 +2,9 @@ import { AgentRoleSchema, ModelFailureSchema, PiModeSchema, SubagentOutputSchema
 import { CapabilityStateSchema, ImageAttachmentRefSchema, ModelRouteSchema, ModelSelectionSchema, ToolDeclarationsSchema, ToolNameSchema, ToolResultSchema } from '@workspace/shared/capabilities'
 import { CheckpointSchema, RuntimeStatusSchema } from '@workspace/shared/shell'
 import { ImageMediaTypeSchema } from '@workspace/shared/resources'
-import { LocalId, Revision, matchesSchema } from '@workspace/shared/common'
+import { exact, LocalId, PositiveRevision, Revision, matchesSchema } from '@workspace/shared/common'
 import { Type, type Static } from 'typebox'
 
-const exact = { additionalProperties: false }
 const text = Type.String({ maxLength: 16000000 })
 export const PiLoadSchema = Type.Object(
   {
@@ -95,25 +94,24 @@ export type PiResponse = Static<typeof PiResponseSchema>
 export type PiRun = Static<typeof PiRunSchema>
 
 // These messages belong to the private main/utility port, never the public bridge.
-const idSchema = Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })
 const RuntimeCommandSchema = Type.Union([
-  Type.Object({ type: Type.Literal('pi-run'), run: PiRunSchema }, { additionalProperties: false }),
-  Type.Object({ type: Type.Literal('pi-cancel'), runId: Type.String() }, { additionalProperties: false }),
+  Type.Object({ type: Type.Literal('pi-run'), run: PiRunSchema }, exact),
+  Type.Object({ type: Type.Literal('pi-cancel'), runId: Type.String() }, exact),
   Type.Object({ type: Type.Literal('pi-release'), sessionId: LocalId }, exact),
-  Type.Object({ type: Type.Literal('pi-reply'), runId: Type.String(), id: idSchema, reply: Type.Union([PiResponseSchema, Type.Null()]) }, { additionalProperties: false }),
-  Type.Object({ type: Type.Literal('initialize'), checkpoint: CheckpointSchema }, { additionalProperties: false }),
-  Type.Object({ type: Type.Literal('probe') }, { additionalProperties: false }),
-  Type.Object({ type: Type.Literal('shutdown') }, { additionalProperties: false }),
-  Type.Object({ type: Type.Literal('committed'), id: idSchema, checkpoint: CheckpointSchema }, { additionalProperties: false }),
-  Type.Object({ type: Type.Literal('rejected'), id: idSchema }, { additionalProperties: false }),
+  Type.Object({ type: Type.Literal('pi-reply'), runId: Type.String(), id: PositiveRevision, reply: Type.Union([PiResponseSchema, Type.Null()]) }, exact),
+  Type.Object({ type: Type.Literal('initialize'), checkpoint: CheckpointSchema }, exact),
+  Type.Object({ type: Type.Literal('probe') }, exact),
+  Type.Object({ type: Type.Literal('shutdown') }, exact),
+  Type.Object({ type: Type.Literal('committed'), id: PositiveRevision, checkpoint: CheckpointSchema }, exact),
+  Type.Object({ type: Type.Literal('rejected'), id: PositiveRevision }, exact),
 ])
 const RuntimeEventSchema = Type.Union([
-  Type.Object({ type: Type.Literal('pi-request'), runId: Type.String(), id: idSchema, operation: PiOperationSchema }, { additionalProperties: false }),
-  Type.Object({ type: Type.Literal('pi-done'), runId: Type.String(), failed: Type.Boolean() }, { additionalProperties: false }),
-  Type.Object({ type: Type.Literal('pi-partial'), runId: LocalId, requestId: LocalId, sequence: Type.Optional(Revision), text: Type.String({ maxLength: 2000 }) }, { additionalProperties: false }),
-  Type.Object({ type: Type.Literal('status'), status: RuntimeStatusSchema }, { additionalProperties: false }),
-  Type.Object({ type: Type.Literal('commit'), id: idSchema, checkpoint: CheckpointSchema }, { additionalProperties: false }),
-  Type.Object({ type: Type.Literal('stopped') }, { additionalProperties: false }),
+  Type.Object({ type: Type.Literal('pi-request'), runId: Type.String(), id: PositiveRevision, operation: PiOperationSchema }, exact),
+  Type.Object({ type: Type.Literal('pi-done'), runId: Type.String(), failed: Type.Boolean() }, exact),
+  Type.Object({ type: Type.Literal('pi-partial'), runId: LocalId, requestId: LocalId, sequence: Type.Optional(Revision), text: Type.String({ maxLength: 2000 }) }, exact),
+  Type.Object({ type: Type.Literal('status'), status: RuntimeStatusSchema }, exact),
+  Type.Object({ type: Type.Literal('commit'), id: PositiveRevision, checkpoint: CheckpointSchema }, exact),
+  Type.Object({ type: Type.Literal('stopped') }, exact),
 ])
 export type RuntimeCommand = Static<typeof RuntimeCommandSchema>
 export type RuntimeEvent = Static<typeof RuntimeEventSchema>

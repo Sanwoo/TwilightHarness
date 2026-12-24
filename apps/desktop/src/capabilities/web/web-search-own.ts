@@ -4,13 +4,14 @@
  * Boundary: independent main-process adapter using the configured remote search endpoint; never reuses chat provider credentials.
  */
 import { Type } from 'typebox'
-import { type WebSearchResult, type WebSource, webDefaults } from '@workspace/shared/capabilities'
+import { type WebSearchResult, type WebSource, WebOptionalTextSchema, webDefaults } from '@workspace/shared/capabilities'
 import { matchesSchema } from '@workspace/shared/common'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
-import { readWebBody, withWebDeadline } from './web-http.ts'
+import { readWebBody } from './web-http.ts'
 import { createOpenCodeSearchEngine, OpenCodeRequestError } from './opencode/engine.ts'
 import { mcpHttp } from './opencode/http.ts'
 import { openCodeSearchProviders, type OpenCodeCredential } from './opencode/providers.ts'
+import { runOwnSearchBatch } from './web-search-batch.ts'
 import { combineSearchValues, openCodeHitToSource, addSource } from './web-search-results.ts'
 import { searchAnthropicMessages } from './web-search-anthropic.ts'
 import type { ResolvedOwnSearch, WebSearchOwnFn } from './web-search-own-types.ts'
@@ -39,19 +40,19 @@ const requestOpenAiQuery = async (
   options: ResolvedOwnSearch,
   endpoint: string,
   query: string,
-  deadlineSignal: AbortSignal,
+  signal: AbortSignal,
   usage: WebSearchResult['usage'],
-): Promise<{ sources: WebSource[]; truncated: boolean }> => {
+): Promise<Pick<WebSearchResult, 'sources' | 'truncated'>> => {
   const config = options.config
   if (config.kind !== 'openai-responses' || !options.key) throw new ToolExecutionError('WEB_PROVIDER_CREDENTIAL_MISSING', '未配置搜索凭据。')
-  deadlineSignal.throwIfAborted()
+  signal.throwIfAborted()
   const { fetch } = await import('undici')
   const attempt = { query, endpoint, model: config.model, inputTokens: null as number | null, outputTokens: null as number | null, cacheReadTokens: null, cacheWriteTokens: null, searches: null }
   usage.push(attempt)
   const response = await fetch(endpoint, {
     method: 'POST',
     redirect: 'error',
-    signal: deadlineSignal,
+    signal,
     headers: {
       authorization: `Bearer ${options.key}`,
       'content-type': 'application/json',
@@ -85,48 +86,18 @@ const openAiResponses = async (options: ResolvedOwnSearch, queries: string[], si
   const providerID = config.kind
   const endpoint = `${config.baseURL}/responses`
   const usage: WebSearchResult['usage'] = []
-  const controller = new AbortController()
-  try {
-    return await withWebDeadline(signal, webDefaults.timeoutMs, 'SEARCH', async (deadlineSignal) => {
-      const unique = [...new Set(queries)]
-      const batchSignal = AbortSignal.any([deadlineSignal, controller.signal])
-      let failure: unknown
-      const attempts = await Promise.allSettled(
-        unique.map(async (query) => {
-          try {
-            return await requestOpenAiQuery(options, endpoint, query, batchSignal, usage)
-          } catch (error: unknown) {
-            if (!controller.signal.aborted) {
-              failure = error
-              controller.abort()
-            }
-            throw error
-          }
-        }),
-      )
-      if (failure !== undefined) throw failure
-      return combineSearchValues(
-        attempts.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : [])),
-        unique,
-        providerID,
-        usage,
-      )
-    })
-  } catch (error: unknown) {
-    throw new WebSearchError(error, usage, providerID)
-  }
+  return runOwnSearchBatch(queries, providerID, signal, usage, (query, batchSignal) => requestOpenAiQuery(options, endpoint, query, batchSignal, usage))
 }
 
-const optionalCustomText = Type.Optional(Type.Union([Type.String(), Type.Null()]))
 const CustomSearchResponseSchema = Type.Object({
   results: Type.Array(
     Type.Object({
       url: Type.String({ minLength: 1 }),
-      title: optionalCustomText,
-      snippet: optionalCustomText,
-      content: optionalCustomText,
-      publishedAt: optionalCustomText,
-      date: optionalCustomText,
+      title: WebOptionalTextSchema,
+      snippet: WebOptionalTextSchema,
+      content: WebOptionalTextSchema,
+      publishedAt: WebOptionalTextSchema,
+      date: WebOptionalTextSchema,
     }),
   ),
 })
@@ -147,16 +118,16 @@ const mapCustomSearch = (payload: unknown): { sources: WebSource[]; truncated: b
   return { sources: [...sources.values()].slice(0, webDefaults.maxResults), truncated: sources.size > webDefaults.maxResults }
 }
 
-const requestCustomQuery = async (options: ResolvedOwnSearch, query: string, deadlineSignal: AbortSignal): Promise<{ sources: WebSource[]; truncated: boolean }> => {
+const requestCustomQuery = async (options: ResolvedOwnSearch, query: string, signal: AbortSignal): Promise<Pick<WebSearchResult, 'sources' | 'truncated'>> => {
   const config = options.config
   if (config.kind !== 'custom-http') throw new ToolExecutionError('WEB_PROVIDER_ERROR', '搜索配置不是自定义 HTTP 服务。')
-  deadlineSignal.throwIfAborted()
+  signal.throwIfAborted()
   if ((config.auth === 'bearer' || config.auth === 'x-api-key') && !options.key) throw new ToolExecutionError('WEB_PROVIDER_CREDENTIAL_MISSING', '未配置搜索凭据。')
   const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json', 'user-agent': 'TwilightHarness/0.0.1' }
   if (config.auth === 'bearer' && options.key) headers.authorization = `Bearer ${options.key}`
   if (config.auth === 'x-api-key' && options.key) headers['x-api-key'] = options.key
   const { fetch } = await import('undici')
-  const response = await fetch(config.baseURL, { method: 'POST', redirect: 'error', signal: deadlineSignal, headers, body: JSON.stringify({ query }) })
+  const response = await fetch(config.baseURL, { method: 'POST', redirect: 'error', signal, headers, body: JSON.stringify({ query }) })
   if (!response.ok) {
     await response.body?.cancel()
     throw new ToolExecutionError('WEB_PROVIDER_ERROR', `自定义搜索 HTTP ${response.status}。`)
@@ -169,36 +140,7 @@ const customHttp = async (options: ResolvedOwnSearch, queries: string[], signal:
   if (config.kind !== 'custom-http') throw new ToolExecutionError('WEB_PROVIDER_ERROR', '搜索配置不是自定义 HTTP 服务。')
   const providerID = config.kind
   const usage: WebSearchResult['usage'] = []
-  const controller = new AbortController()
-  try {
-    return await withWebDeadline(signal, webDefaults.timeoutMs, 'SEARCH', async (deadlineSignal) => {
-      const unique = [...new Set(queries)]
-      const batchSignal = AbortSignal.any([deadlineSignal, controller.signal])
-      let failure: unknown
-      const attempts = await Promise.allSettled(
-        unique.map(async (query) => {
-          try {
-            return await requestCustomQuery(options, query, batchSignal)
-          } catch (error: unknown) {
-            if (!controller.signal.aborted) {
-              failure = error
-              controller.abort()
-            }
-            throw error
-          }
-        }),
-      )
-      if (failure !== undefined) throw failure
-      return combineSearchValues(
-        attempts.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : [])),
-        unique,
-        providerID,
-        usage,
-      )
-    })
-  } catch (error: unknown) {
-    throw new WebSearchError(error, usage, providerID)
-  }
+  return runOwnSearchBatch(queries, providerID, signal, usage, (query, batchSignal) => requestCustomQuery(options, query, batchSignal))
 }
 
 const searchVendorKeyed = async (options: ResolvedOwnSearch, queries: string[], signal: AbortSignal): Promise<WebSearchResult> => {

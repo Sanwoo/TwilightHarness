@@ -57,11 +57,10 @@ const ModelProviderModelsSection = ({
         <Plus aria-hidden="true" />
         添加模型
       </Button>
-      <Button type="button" variant="ghost" size="sm" className="model-text-action" disabled={!provider.baseURL || !provider.id || provider.listing === false} onClick={actions.discoverModels}>
+      <Button type="button" variant="ghost" size="sm" className="model-text-action" disabled={!provider.baseURL || !provider.id} onClick={actions.discoverModels}>
         获取模型列表
       </Button>
     </div>
-    {provider.listing === false && !provider.models.length ? <p className="model-discovery-note">未使用远端目录时，请先手动添加一个模型。</p> : null}
     {discovered ? (
       <p role="status" className="model-discovery-note">
         已发现 {discovered.length} 个模型
@@ -115,7 +114,7 @@ const ModelProviderDetail = ({ snapshot, controller, actions, selectedProvider, 
         </details>
       </div>
 
-      <ModelSettingsActions provider={provider} editing={editing} onCancel={cancel} />
+      <ModelSettingsActions editing={editing} onCancel={cancel} />
       <ModelSettingsNotices message={message} />
       {editing ? (
         <div className="model-remove-zone">

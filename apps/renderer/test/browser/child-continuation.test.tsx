@@ -1,5 +1,5 @@
 import { emptyResourceLayout, type Resource, type SubagentDirectory } from '@workspace/shared/resources'
-import { type DesktopBridge, type LocalSnapshot } from '@workspace/shared/shell'
+import { type DesktopBridge } from '@workspace/shared/shell'
 import { type TaskInput, type TaskReceipt, type TaskView } from '@workspace/shared/tasks'
 import { act } from 'react'
 import { expect, test } from 'vitest'
@@ -7,20 +7,11 @@ import { clearLocalView, useLocalView } from '../../src/app/local-state.ts'
 import { SubagentConversation } from '../../src/workbench/conversation/subagent-conversation.tsx'
 import { loadResourceSession, openResource, resourceViewKey, saveResourceView } from '../../src/workbench/resources/resource-state.ts'
 import { useWorkbench } from '../../src/workbench/workbench-state.ts'
-import { mountBrowserTest, settleBrowserTest, workbenchSnapshot } from './fixture.tsx'
+import { mountBrowserTest, settleBrowserTest, workbenchSnapshot, localSnapshot } from './fixture.tsx'
 
 const scope = { scopeId: 'child-scope', generation: 'generation-a', projectId: 'project', conversationId: 'conversation', taskId: 'parent' }
 const resource = { kind: 'subagent', taskId: 'parent', taskVersion: 1, id: 'child', attempt: 1 } satisfies Resource
-const local: LocalSnapshot = {
-  ...scope,
-  version: 1,
-  revision: 1,
-  sequence: 0,
-  projects: [],
-  protectedStorage: false,
-  models: { providers: [], selection: null },
-  executionSettings: { revision: 1, settings: { maxActiveSubagents: 8, maxDepth: 1 } },
-}
+const local = localSnapshot(scope)
 const parent: TaskView = {
   tasks: [
     {

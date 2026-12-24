@@ -4,7 +4,7 @@
  * Boundary: composition happens only in app/; individual facets retain narrow domain contracts.
  */
 import { canonicalJson } from '@workspace/shared/common'
-import { validatePtcSettings } from '@workspace/shared/capabilities'
+import { resolvePtcSettings, validatePtcSettings } from '@workspace/shared/capabilities'
 import type { LocalCommitInput, LocalInput, LocalProject, LocalSequence, LocalSnapshot } from '@workspace/shared/shell'
 import type { createSerialQueue } from '@workspace/shared/common'
 import type { DurableStore } from '../storage/durable-store.ts'
@@ -14,6 +14,7 @@ import { createAttachmentOperations } from '../resources/attachments/attachment-
 import { createBrowserImporter } from '../capabilities/browser/browser-import.ts'
 import { buildChatContext, readChatSubmission, verifyChatInput } from '../sessions/chat-service.ts'
 import { LocalOperationError } from '../storage/local-error.ts'
+import { normalizeExecutionSettings } from '@workspace/shared/tasks'
 import type { ProjectsState, ProjectState } from '../storage/profile-storage-schema.ts'
 import type { PluginRuntime } from './plugin-runtime.ts'
 import { createProfileWorkspaceBundle, type ProfileWorkspaceBundle } from './profile-resources-workspace.ts'
@@ -118,14 +119,15 @@ const createProfileSettingsFacet = (
     return input.execution.read()
   },
   saveExecutionSettings: async (settingsInput) => {
-    if (settingsInput.settings.ptc) validatePtcSettings(settingsInput.settings.ptc)
-    const previous = input.execution.read().settings.ptc
+    if (settingsInput.settings.ptc) validatePtcSettings(resolvePtcSettings(settingsInput.settings.ptc))
+    const nextSettings = normalizeExecutionSettings(settingsInput.settings)
+    const previous = resolvePtcSettings(input.execution.read().settings.ptc)
     const saved = await input.execution.commit(
       settingsInput.expectedRevision,
       () => input.guard(settingsInput),
-      (state) => ({ revision: state.revision + 1, settings: settingsInput.settings }),
+      (state) => ({ revision: state.revision + 1, settings: nextSettings }),
     )
-    if (canonicalJson(previous ?? null) !== canonicalJson(saved.settings.ptc ?? null)) await getResources().ptc?.invalidate()
+    if (canonicalJson(previous) !== canonicalJson(resolvePtcSettings(saved.settings.ptc))) await getResources().ptc?.invalidate()
     return saved
   },
   verifyChatInput: (projectId, id): void => verifyChatInput(getResources(), projectId, id),

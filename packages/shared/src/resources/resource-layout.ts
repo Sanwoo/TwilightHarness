@@ -1,20 +1,18 @@
 import { Type, type Static } from 'typebox'
 
-import { LocalId } from '../common/identity.js'
+import { exact, LocalId, PositiveRevision } from '../common/identity.js'
 
-const exact = { additionalProperties: false }
-const version = Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })
 /** Only implemented resource kinds are admitted; identity contains no path, body or executable options. */
 export const ResourceSchema = Type.Union([
   Type.Object({ kind: Type.Literal('native'), id: Type.Literal('applications') }, exact),
   Type.Object({ kind: Type.Literal('browser'), id: LocalId }, exact),
   Type.Object({ kind: Type.Literal('forge'), id: Type.Literal('pr') }, exact),
-  Type.Object({ kind: Type.Literal('file'), id: LocalId, version }, exact),
+  Type.Object({ kind: Type.Literal('file'), id: LocalId, version: PositiveRevision }, exact),
   Type.Object({ kind: Type.Literal('workspace-file'), id: LocalId }, exact),
   Type.Object({ kind: Type.Literal('presented-file'), sessionId: LocalId, id: LocalId }, exact),
-  Type.Object({ kind: Type.Literal('file-change'), taskId: LocalId, taskVersion: version, id: LocalId }, exact),
+  Type.Object({ kind: Type.Literal('file-change'), taskId: LocalId, taskVersion: PositiveRevision, id: LocalId }, exact),
   Type.Object({ kind: Type.Literal('turn-changes'), sessionId: LocalId, id: LocalId, file: Type.Optional(Type.Integer({ minimum: 0, maximum: 499 })) }, exact),
-  Type.Object({ kind: Type.Literal('subagent'), taskId: LocalId, taskVersion: version, id: LocalId, attempt: version }, exact),
+  Type.Object({ kind: Type.Literal('subagent'), taskId: LocalId, taskVersion: PositiveRevision, id: LocalId, attempt: PositiveRevision }, exact),
   Type.Object({ kind: Type.Literal('plugin'), pluginId: LocalId, id: LocalId }, exact),
 ])
 export type Resource = Static<typeof ResourceSchema>

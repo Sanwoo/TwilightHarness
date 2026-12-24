@@ -1,10 +1,9 @@
 import { type IpcMethod, type IpcMethodsBridge, ScopeInput } from '../common/ipc-contract.js'
 import { Type, type Static } from 'typebox'
 
-import { Revision } from '../common/identity.js'
+import { exact, Revision } from '../common/identity.js'
 import { JsonValueSchema } from '../common/json.js'
 
-const exact = { additionalProperties: false }
 const serverName = Type.String({ minLength: 1, maxLength: 80, pattern: '\\S' })
 export const McpSecretRefSchema = Type.String({ pattern: '^[A-Za-z][A-Za-z0-9_-]{0,79}$' })
 const binding = Type.Union([Type.Object({ value: Type.String({ maxLength: 8192 }) }, exact), Type.Object({ secretRef: McpSecretRefSchema }, exact)])

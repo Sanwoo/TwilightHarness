@@ -4,8 +4,9 @@ import { type IpcMethod, type IpcMethodsBridge } from '../common/ipc-contract.js
 import { ImagePolicySchema } from '../resources/images.js'
 import { CompactionPolicySchema } from '../tasks/compaction.js'
 import { RetryPolicySchema } from '../tasks/model-retry.js'
+import { exact } from '../common/identity.js'
 
-const exact = { additionalProperties: false }
+export const defaultModelCatalogMaxAgeMs = 600000
 const id = Type.String({ minLength: 1, maxLength: 160 })
 const scope = { scopeId: id, generation: id }
 export const ModelSelectionSchema = Type.Object({ provider: id, model: id, reasoningEffort: Type.Optional(Type.Enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'])) }, exact)
@@ -29,12 +30,10 @@ export const ModelProviderSchema = Type.Object(
     baseURL: Type.String({ minLength: 1, maxLength: 2048 }),
     api: Type.Union([Type.Literal('openai-completions'), Type.Literal('openai-responses'), Type.Literal('anthropic-messages')]),
     models: Type.Array(ModelDefinitionSchema, { maxItems: 1000 }),
-    listing: Type.Optional(Type.Boolean()),
-    retryPolicy: Type.Optional(RetryPolicySchema),
-    modelsMaxAgeMs: Type.Optional(Type.Integer({ minimum: 0, maximum: 2_147_483_647 })),
   },
   exact,
 )
+/** Routes keep the legacy retryPolicy field readable for historical journal facts; new routes never emit it. */
 export const ModelRouteSchema = Type.Object(
   { ...ModelDefinitionSchema.properties, provider: id, baseURL: ModelProviderSchema.properties.baseURL, api: ModelProviderSchema.properties.api, retryPolicy: Type.Optional(RetryPolicySchema) },
   exact,

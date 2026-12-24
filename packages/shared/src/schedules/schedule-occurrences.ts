@@ -127,29 +127,40 @@ export const nextWeeklyTarget = (time: PlainTimeValue, timeZone: string, weekday
 
 export const resolveWeeklyOccurrence = (record: WeeklyScheduleRecord, acceptedAt: number): RecurringOccurrence => resolveCalendarOccurrence(record, acceptedAt)
 
-const cronDateMatch = (parsed: ParsedCronExpression): DayMatch => {
+const cronTimes = (parsed: ParsedCronExpression): readonly ClockTime[] => {
+  return parsed.hours.flatMap((hour) => parsed.minutes.map((minute) => ({ hour, minute, second: 0, millisecond: 0 })))
+}
+
+interface CronMetadata {
+  readonly times: readonly ClockTime[]
+  readonly months: Set<number>
+  readonly matches: DayMatch
+}
+
+const cronMetadataCache = new WeakMap<ParsedCronExpression, CronMetadata>()
+
+const cronMetadata = (parsed: ParsedCronExpression): CronMetadata => {
+  const cached = cronMetadataCache.get(parsed)
+  if (cached !== undefined) return cached
   const months = new Set(parsed.months)
   const daysOfMonth = new Set(parsed.daysOfMonth)
   const daysOfWeek = new Set(parsed.daysOfWeek)
   const dayOfMonthRestricted = !parsed.dayOfMonthStar
   const dayOfWeekRestricted = !parsed.dayOfWeekStar
-  return (day, date) => {
+  const matches: DayMatch = (day, date) => {
     if (!months.has(date.month)) return false
     const dayOfMonth = daysOfMonth.has(date.day)
     const dayOfWeek = daysOfWeek.has(weekdayFromDayNumber(day) % 7)
     if (dayOfMonthRestricted && dayOfWeekRestricted) return dayOfMonth || dayOfWeek
     return dayOfMonth && dayOfWeek
   }
-}
-
-const cronTimes = (parsed: ParsedCronExpression): readonly ClockTime[] => {
-  return parsed.hours.flatMap((hour) => parsed.minutes.map((minute) => ({ hour, minute, second: 0, millisecond: 0 })))
+  const metadata = { times: cronTimes(parsed), months, matches }
+  cronMetadataCache.set(parsed, metadata)
+  return metadata
 }
 
 export const nextCronTarget = (parsed: ParsedCronExpression, timeZone: string, floor: number): string | undefined => {
-  const times = cronTimes(parsed)
-  const matches = cronDateMatch(parsed)
-  const months = new Set(parsed.months)
+  const { times, months, matches } = cronMetadata(parsed)
   const first = civilDateAt(timeZone, floor)
   const firstDay = dayOfCivil(first)
   let day = firstDay
@@ -177,9 +188,7 @@ export const nextCronTarget = (parsed: ParsedCronExpression, timeZone: string, f
 }
 
 const latestCronOccurrence = (parsed: ParsedCronExpression, timeZone: string, decision: number, savedTarget: number): number => {
-  const times = cronTimes(parsed)
-  const matches = cronDateMatch(parsed)
-  const months = new Set(parsed.months)
+  const { times, months, matches } = cronMetadata(parsed)
   let day = utcDayNumber(decision) + 1
   const floorDate = civilDateAt(timeZone, MIN_FOUR_DIGIT_YEAR_MS)
   const horizon = addCivilYears(civilFromDays(day), -CRON_SEARCH_HORIZON_YEARS)

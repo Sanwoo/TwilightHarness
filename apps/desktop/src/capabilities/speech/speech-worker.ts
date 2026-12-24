@@ -1,7 +1,7 @@
 import { type JsonValue, parseDto } from '@workspace/shared/common'
 import { type SpeechTranscript, speechFormat, validateSpeechWav } from '@workspace/shared/capabilities'
 import { createRequire } from 'node:module'
-import { Socket } from 'node:net'
+import { connect, Socket } from 'node:net'
 import type { Static } from 'typebox'
 import { readJsonLines } from '../../platform/process/json-lines.ts'
 import { SpeechWorkerConfigSchema, SpeechWorkerRequestSchema } from './speech-protocol.ts'
@@ -120,7 +120,8 @@ const transcribeSpeechRequest = async (native: ReturnType<typeof createSpeechRec
 /** Private control pipe: recordings stay in memory and native work never blocks Electron. */
 const run = async (): Promise<void> => {
   const config = parseDto(SpeechWorkerConfigSchema, JSON.parse(process.argv[2]!))
-  const channel = new Socket({ fd: 7, readable: true, writable: true })
+  const controlPipe = process.env['TWILIGHT_PROCESS_CONTROL_PIPE']
+  const channel = controlPipe ? connect(controlPipe) : new Socket({ fd: 7, readable: true, writable: true })
   const rpc = createWorkerRpc(channel)
   const native = createSpeechRecognizer(config)
   await rpc('speech_ready', null)

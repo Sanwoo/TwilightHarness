@@ -75,6 +75,25 @@ test('snapshotJsonValue preserves own __proto__ keys and rejects sparse or decor
   assert.equal(Object.isFrozen(snapshot['__proto__']), true)
 })
 
+test('snapshotJsonValue does not invoke inherited array helpers and returns plain arrays', (): void => {
+  let invoked = false
+  class CustomArray extends Array<number> {}
+  Object.defineProperty(CustomArray.prototype, 'map', {
+    value: (): never => {
+      invoked = true
+      throw new Error('custom map must not be invoked')
+    },
+    configurable: true,
+    writable: true,
+  })
+  const source = CustomArray.from([1, 2])
+  const snapshot = snapshotJsonValue(source) as unknown[]
+  assert.equal(invoked, false)
+  assert.equal(Object.getPrototypeOf(snapshot), Array.prototype)
+  assert.deepEqual(snapshot, [1, 2])
+  assert.equal(Object.isFrozen(snapshot), true)
+})
+
 test('parseDto returns exact DTOs and rejects extra or invalid fields with ValidationError', (): void => {
   const schema = Type.Object({ id: Type.String(), count: Type.Optional(Type.Integer({ minimum: 1 })) }, { additionalProperties: false })
   assert.deepEqual(parseDto(schema, { id: 'a', count: 2 }), { id: 'a', count: 2 })

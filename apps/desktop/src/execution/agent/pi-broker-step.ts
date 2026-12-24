@@ -1,5 +1,5 @@
 /** Broker Step preparation, capability declarations, message commits and tool intent admission. */
-import { defaultPtcSettings, ptcToolParameters } from '@workspace/shared/capabilities'
+import { resolvePtcSettings, ptcToolParameters } from '@workspace/shared/capabilities'
 import { canonicalJson } from '@workspace/shared/common'
 import { questionParameters, teamToolSchemas } from '@workspace/shared/tasks'
 import { goalHost } from '../../automation/goals/goal-host.ts'
@@ -53,7 +53,7 @@ export const prepareStepCapabilities = async (ctx: PiBrokerContext, commitPlan =
           tool.name === 'ask_user_question'
             ? questionParameters(ctx.questionConfig)
             : tool.name === 'run_code'
-              ? ptcToolParameters(ctx.resources.executionSettings().settings.ptc ?? defaultPtcSettings())
+              ? ptcToolParameters(resolvePtcSettings(ctx.resources.executionSettings().settings.ptc))
               : tool.parameters,
         ),
       ),

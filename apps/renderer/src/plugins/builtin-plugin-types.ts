@@ -1,12 +1,11 @@
-import type { BrowserObservation, PtcRunResult, PtcSettings, SkillSettings, SkillSummary, WebResultView } from '@workspace/shared/capabilities'
+import type { BrowserObservation, PtcRunResult, PtcUserSettings, SkillSettings, SkillSummary, WebResultView } from '@workspace/shared/capabilities'
 import type { JsonValue } from '@workspace/shared/common'
 import type { TodoResult } from '@workspace/shared/tasks'
 import type { WorkspaceToolResult } from '@workspace/shared/resources'
 
 export interface BuiltinSettingResults {
   browser: { revision: number; value: boolean }
-  parallel: { revision: number; value: number }
-  ptc: { revision: number; value: PtcSettings }
+  ptc: { revision: number; value: PtcUserSettings }
   skills: SkillSettings
 }
 /** The statically installed general plugin owns these slots; third-party contexts stay open. */

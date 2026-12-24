@@ -8,7 +8,7 @@ import type { ModelProvider } from '@workspace/shared/capabilities'
 import { Checkbox } from '@workspace/ui/components/checkbox'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/components/select'
 
 interface ProviderFieldProps {
   provider: ModelProvider
@@ -48,25 +48,15 @@ const ProviderEndpointFields = ({ provider, onProvider, showHelp }: Pick<Provide
     </Field>
     <Field>
       <FieldLabel htmlFor="provider-api">API 协议</FieldLabel>
-      <Select
+      <SelectControl
+        id="provider-api"
+        ariaLabel="API 协议"
         value={provider.api}
+        options={apiOptions}
         onValueChange={(api): void => {
           if (api === 'openai-completions' || api === 'openai-responses' || api === 'anthropic-messages') onProvider({ ...provider, api })
         }}
-      >
-        <SelectTrigger id="provider-api" aria-label="API 协议">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectGroup>
-            {apiOptions.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
+      />
     </Field>
   </>
 )
@@ -93,53 +83,7 @@ export const ModelProviderConnectionFields = ({ showEndpoint, ...props }: Provid
   </FieldGroup>
 )
 
-const ProviderRetryField = ({ provider, onProvider }: Pick<ProviderFieldProps, 'provider' | 'onProvider'>): ReactElement => (
-  <Field className="model-field-wide">
-    <FieldLabel htmlFor="provider-retry-policy">模型请求重试</FieldLabel>
-    <Select
-      value={provider.retryPolicy?.mode ?? 'normal'}
-      onValueChange={(mode): void => {
-        if (mode === 'normal' || mode === 'always') onProvider({ ...provider, retryPolicy: { mode } })
-      }}
-    >
-      <SelectTrigger id="provider-retry-policy" aria-label="模型请求重试">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectGroup>
-          <SelectItem value="normal">普通 · 临时错误最多重试 5 次</SelectItem>
-          <SelectItem value="always">持续重试直到成功或停止</SelectItem>
-        </SelectGroup>
-      </SelectContent>
-    </Select>
-    {provider.retryPolicy?.mode === 'always' ? <FieldDescription>每次重试都会重新请求模型并可能计费；鉴权或参数错误也会持续重试，可随时停止。</FieldDescription> : null}
-  </Field>
-)
-
-const ProviderCatalogFields = ({ provider, onProvider }: Pick<ProviderFieldProps, 'provider' | 'onProvider'>): ReactElement => (
-  <>
-    <Field orientation="horizontal" className="model-field-wide">
-      <Checkbox id="provider-listing" checked={provider.listing !== false} onCheckedChange={(checked): void => onProvider({ ...provider, listing: checked === true })} />
-      <FieldLabel htmlFor="provider-listing">使用远端模型目录</FieldLabel>
-    </Field>
-    {provider.listing !== false ? (
-      <Field className="model-field-wide">
-        <FieldLabel htmlFor="provider-refresh">目录刷新间隔（秒，0 为仅访问时刷新）</FieldLabel>
-        <Input
-          id="provider-refresh"
-          type="number"
-          min={0}
-          max={2147483}
-          step="any"
-          value={(provider.modelsMaxAgeMs ?? 600000) / 1000}
-          onChange={(event): void => onProvider({ ...provider, modelsMaxAgeMs: Math.round(Number(event.target.value) * 1000) })}
-        />
-      </Field>
-    ) : null}
-  </>
-)
-
-/** Less frequent identity, endpoint, retry and catalog options kept collapsed by default in the provider detail view. */
+/** Less frequent identity and endpoint options kept collapsed by default in the provider detail view. */
 export const ModelProviderAdvancedFields = ({
   provider,
   editing,
@@ -149,7 +93,5 @@ export const ModelProviderAdvancedFields = ({
   <FieldGroup className="model-advanced-grid">
     {showEndpoint ? null : <ProviderEndpointFields provider={provider} onProvider={onProvider} showHelp={false} />}
     <ProviderIdentityFields provider={provider} editing={editing} onProvider={onProvider} />
-    <ProviderRetryField provider={provider} onProvider={onProvider} />
-    <ProviderCatalogFields provider={provider} onProvider={onProvider} />
   </FieldGroup>
 )

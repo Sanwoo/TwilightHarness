@@ -21,7 +21,7 @@ cache/                         可重建缓存（请求图片、搜索输出等�
 ## 写入不变量
 
 - 格式版本集中在 `storage/storage-format.ts`：`PROFILE_FORMAT`、`BACKUP_FORMAT`、`DURABLE_STORE_VERSION`。
-- `storage/envelope.ts` 单点编解码；`durable-store.ts` 以临时文件 + 原子替换提交，revision 冲突返回 `RevisionConflict`。
+- `storage/envelope.ts` 单点编解码；`durable-store.ts` 以临时文件 + 原子替换提交，revision 冲突返回 `RevisionConflict`。磁盘漂移检查比较领域校验/归一化后的已确认状态，旧 Profile 的已移除字段可在首次写入时清理（见 [ADR-0019](../adr/0019-settings-simplification.md)）。
 - 任一业务文件写入失败触发 `onWriteFailure` 冻结存储：停止准入、标记 `recoveryRequired`，必须经 `recover()` 核对磁盘后才能继续。
 - `sealing`、`closing`、`releaseStage` 使释放可重试：已关闭 store 不重复关闭；失败保留游标。
 - scope/generation 变化后旧请求立即失效。

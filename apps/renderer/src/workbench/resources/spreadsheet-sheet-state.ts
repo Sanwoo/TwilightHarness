@@ -1,10 +1,11 @@
 /**
  * Module: renderer/workbench/resources/spreadsheet-sheet-state
  * Responsibility: own viewport, selection and merged-cell projection state for the virtualized sheet grid.
- * Boundary: pure coordinate model plus DOM scroll observation; never evaluates formulas or follows links.
+ * Boundary: pure coordinate model plus TanStack virtualizers; never evaluates formulas or follows links.
  */
+import { Virtualizer, elementScroll, observeElementOffset, observeElementRect } from '@tanstack/react-virtual'
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import { axis, columnName, visibleAxis, type Axis, type Sheet } from './spreadsheet-geometry'
+import { axis, axisBoundary, columnName, type Axis, type Sheet } from './spreadsheet-geometry'
 import { buildDisplayedCells, buildMergeIndex, groupRenderedRows, handleGridKeyDown, type MergeAnchor, type MergeIndex } from './spreadsheet-sheet-model.ts'
 
 interface SheetViewport {
@@ -16,6 +17,23 @@ interface SheetViewport {
 
 const frozenExtent = (base: number, axes: Axis[], freeze: number): number => base + axes.filter((item) => item.index < freeze).reduce((sum, item) => sum + item.size, 0)
 
+const mergeAxis = (frozen: Axis[], virtual: Axis[], freeze: number): Axis[] => {
+  const seen = new Set<number>()
+  return [...frozen, ...virtual.filter((item) => item.index >= freeze)].filter((item) => {
+    if (seen.has(item.index)) return false
+    seen.add(item.index)
+    return true
+  })
+}
+
+const frozenAxis = (values: Axis[], freeze: number, visibleExtent: number): Axis[] => {
+  const count = Math.min(
+    axisBoundary(values, (value) => value.index >= freeze),
+    axisBoundary(values, (value) => value.start >= visibleExtent),
+  )
+  return values.slice(0, count)
+}
+
 const projectSheet = (
   sheet: Sheet,
   rows: Axis[],
@@ -23,10 +41,9 @@ const projectSheet = (
   cells: Map<string, Sheet['cells'][number]>,
   merged: MergeIndex,
   requested: { row: number; column: number },
-  viewport: SheetViewport,
+  visibleRows: Axis[],
+  visibleColumns: Axis[],
 ) => {
-  const visibleRows = visibleAxis(rows, sheet.freeze.rows, viewport.top, viewport.height)
-  const visibleColumns = visibleAxis(columns, sheet.freeze.columns, viewport.left, viewport.width)
   const selected = merged.covered(requested.row, requested.column) ?? requested
   const active = cells.get(`${selected.row}:${selected.column}`)
   const address = `${columnName(selected.column)}${selected.row + 1}`
@@ -36,8 +53,6 @@ const projectSheet = (
   const activeColumn = activeMerge?.column ?? columns.find((column) => column.index === selected.column)
   if (activeRow && activeColumn) displayed.set(`${selected.row}:${selected.column}`, { row: activeRow, column: activeColumn })
   return {
-    visibleRows,
-    visibleColumns,
     selected,
     active,
     address,
@@ -48,6 +63,31 @@ const projectSheet = (
     frozenHeight: frozenExtent(28, rows, sheet.freeze.rows),
     frozenWidth: frozenExtent(48, columns, sheet.freeze.columns),
   }
+}
+
+const useCellVirtualizer = (axes: Axis[], scrollElement: HTMLDivElement | null, paddingStart: number, horizontal: boolean, overscan: number) => {
+  const [, rerender] = useState(0)
+  const options = {
+    count: axes.length,
+    getScrollElement: () => scrollElement,
+    estimateSize: (index: number) => axes[index]!.size,
+    getItemKey: (index: number) => axes[index]!.index,
+    paddingStart,
+    horizontal,
+    overscan,
+    initialRect: { width: 800, height: 560 },
+    observeElementRect,
+    observeElementOffset,
+    scrollToFn: elementScroll,
+    onChange: () => rerender((value) => value + 1),
+  }
+  const [instance] = useState(() => new Virtualizer<HTMLDivElement, HTMLDivElement, number>(options))
+  instance.setOptions(options)
+  useEffect(() => instance._didMount(), [instance])
+  useEffect(() => {
+    instance._willUpdate()
+  }, [instance, scrollElement, axes, paddingStart, horizontal, overscan])
+  return instance
 }
 
 /** Derived projection and handlers consumed by the read-only sheet grid. */
@@ -71,39 +111,38 @@ export interface SpreadsheetSheetModel {
   renderedRows: Map<number, [string, { row: Axis; column: Axis }][]>
   frozenHeight: number
   frozenWidth: number
-  onScroll: () => void
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
 }
 
 /** Derive the visible viewport, selected cell and keyboard scroll handlers for one worksheet. */
-export const useSpreadsheetSheet = (sheet: Sheet): { model: SpreadsheetSheetModel; scrollRef: RefObject<HTMLDivElement | null> } => {
+export const useSpreadsheetSheet = (sheet: Sheet): { model: SpreadsheetSheetModel; scrollRef: RefObject<HTMLDivElement | null>; attachScroll: (node: HTMLDivElement | null) => void } => {
   const gridId = useId()
   const scrollRef = useRef<HTMLDivElement>(null)
-  const scrollFrame = useRef<number | undefined>(undefined)
-  const [viewport, setViewport] = useState<SheetViewport>({ top: 0, left: 0, height: 560, width: 800 })
+  const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null)
+  const attachScroll = (node: HTMLDivElement | null): void => {
+    scrollRef.current = node
+    setScrollElement(node)
+  }
   const rows = useMemo(() => axis(sheet.rows, 28), [sheet.rows])
   const columns = useMemo(() => axis(sheet.columns, 48), [sheet.columns])
   const [requested, setSelected] = useState({ row: rows[0]?.index ?? 0, column: columns[0]?.index ?? 0 })
   const cells = useMemo(() => new Map(sheet.cells.map((cell) => [`${cell.row}:${cell.column}`, cell])), [sheet.cells])
   const merged = useMemo(() => buildMergeIndex({ merges: sheet.merges, rows: sheet.rows, columns: sheet.columns }, rows, columns), [sheet.merges, sheet.rows, sheet.columns, rows, columns])
-  useEffect((): (() => void) => {
-    const container = scrollRef.current!
-    const observer = new ResizeObserver((): void => setViewport((current) => ({ ...current, width: container.clientWidth, height: container.clientHeight })))
-    observer.observe(container)
-    return (): void => {
-      observer.disconnect()
-      if (scrollFrame.current !== undefined) cancelAnimationFrame(scrollFrame.current)
-    }
-  }, [])
-  const projection = projectSheet(sheet, rows, columns, cells, merged, requested, viewport)
-  const onScroll = (): void => {
-    if (scrollFrame.current !== undefined) return
-    scrollFrame.current = requestAnimationFrame((): void => {
-      scrollFrame.current = undefined
-      const container = scrollRef.current!
-      setViewport((current) => (current.top === container.scrollTop && current.left === container.scrollLeft ? current : { ...current, top: container.scrollTop, left: container.scrollLeft }))
-    })
+  const rowVirtualizer = useCellVirtualizer(rows, scrollElement, 28, false, 6)
+  const columnVirtualizer = useCellVirtualizer(columns, scrollElement, 48, true, 4)
+  const viewport: SheetViewport = {
+    top: rowVirtualizer.scrollOffset ?? 0,
+    left: columnVirtualizer.scrollOffset ?? 0,
+    height: rowVirtualizer.scrollRect?.height ?? 560,
+    width: columnVirtualizer.scrollRect?.width ?? 800,
   }
+  const frozenRows = frozenAxis(rows, sheet.freeze.rows, viewport.height)
+  const frozenColumns = frozenAxis(columns, sheet.freeze.columns, viewport.width)
+  const virtualRows = rowVirtualizer.getVirtualItems().flatMap((item) => (rows[item.index] ? [rows[item.index]!] : []))
+  const virtualColumns = columnVirtualizer.getVirtualItems().flatMap((item) => (columns[item.index] ? [columns[item.index]!] : []))
+  const visibleRows = mergeAxis(frozenRows, virtualRows, sheet.freeze.rows)
+  const visibleColumns = mergeAxis(frozenColumns, virtualColumns, sheet.freeze.columns)
+  const projection = projectSheet(sheet, rows, columns, cells, merged, requested, visibleRows, visibleColumns)
   const focusGrid = (): void => scrollRef.current?.focus()
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void =>
     handleGridKeyDown({
@@ -122,7 +161,8 @@ export const useSpreadsheetSheet = (sheet: Sheet): { model: SpreadsheetSheetMode
       setSelected,
     })
   return {
-    model: { gridId, viewport, rows, columns, cells, merged, ...projection, setSelected, focusGrid, onScroll, onKeyDown },
+    model: { gridId, viewport, rows, columns, cells, merged, visibleRows, visibleColumns, ...projection, setSelected, focusGrid, onKeyDown },
     scrollRef,
+    attachScroll,
   }
 }

@@ -5,7 +5,15 @@
  */
 import { useState } from 'react'
 import type { LocalSnapshot } from '@workspace/shared/shell'
-import { isValidExecutionSettings, permissionPresets, type ApprovalPolicy, type ExecutionSettings, type PermissionPreset } from '@workspace/shared/tasks'
+import {
+  defaultExecutionSettings,
+  defaultUserQuestionTimeoutSeconds,
+  isValidExecutionSettings,
+  permissionPresets,
+  type ApprovalPolicy,
+  type ExecutionSettings,
+  type PermissionPreset,
+} from '@workspace/shared/tasks'
 import { refreshLocalView, useLocalView } from '../app/local-state.ts'
 import { createSessionDraft, type Draft } from '../app/session-draft.ts'
 import { desktopClient } from '../app/clients/settings.ts'
@@ -15,7 +23,7 @@ export interface ExecutionDraft {
   revision: number
   values: { maxActiveSubagents: string; maxDepth: string }
   allowParallelInProgress: boolean
-  questionMode: 'legacy' | 'timed'
+  questionTimed: boolean
   timeout: string
   permissionPreset: PermissionPreset
   approvalPolicy: ApprovalPolicy
@@ -32,7 +40,7 @@ export interface ExecutionSettingsController {
   save: () => Promise<void>
   setValues: (update: (values: ExecutionDraft['values']) => ExecutionDraft['values']) => void
   setAllowParallelInProgress: (value: boolean) => void
-  setQuestionMode: (value: ExecutionDraft['questionMode']) => void
+  setQuestionTimed: (value: boolean) => void
   setTimeoutValue: (value: string) => void
   setPermissionPreset: (value: PermissionPreset) => void
   setApprovalPolicy: (value: ApprovalPolicy) => void
@@ -42,13 +50,15 @@ const executionDrafts = createSessionDraft<ExecutionDraft>()
 
 const initialExecutionDraft = (snapshot: LocalSnapshot): ExecutionDraft => {
   const saved = snapshot.executionSettings.settings
+  const defaults = defaultExecutionSettings()
   const permissionPreset = saved.permissionPreset ?? 'workspace-write'
+  const savedTimeout = saved.userQuestions?.timeout
   return {
     revision: snapshot.executionSettings.revision,
     values: { maxActiveSubagents: String(saved.maxActiveSubagents), maxDepth: String(saved.maxDepth) },
-    allowParallelInProgress: saved.allowParallelInProgress ?? true,
-    questionMode: saved.userQuestions?.mode ?? 'legacy',
-    timeout: String(saved.userQuestions?.timeout ?? 120),
+    allowParallelInProgress: saved.allowParallelInProgress ?? defaults.allowParallelInProgress ?? true,
+    questionTimed: saved.userQuestions?.mode === 'timed' && saved.userQuestions.timeout !== -1,
+    timeout: String(savedTimeout !== undefined && savedTimeout > 0 ? savedTimeout : defaultUserQuestionTimeoutSeconds),
     permissionPreset,
     approvalPolicy: saved.approvalPolicy ?? permissionPresets[permissionPreset].approval,
   }
@@ -57,11 +67,11 @@ const initialExecutionDraft = (snapshot: LocalSnapshot): ExecutionDraft => {
 /** Synchronize execution settings edits with the confirmed snapshot and save them through IPC. */
 export const useExecutionSettingsController = (snapshot: LocalSnapshot): ExecutionSettingsController => {
   const draft = executionDrafts.useDraft(snapshot, 'execution', initialExecutionDraft(snapshot))
-  const { values, allowParallelInProgress, questionMode, timeout, permissionPreset, approvalPolicy } = draft.value
+  const { values, allowParallelInProgress, questionTimed, timeout, permissionPreset, approvalPolicy } = draft.value
   const conflict = draft.edited && draft.value.revision !== snapshot.executionSettings.revision
   const setValues = (update: (values: ExecutionDraft['values']) => ExecutionDraft['values']): void => draft.change((current) => ({ values: update(current.values) }))
   const setAllowParallelInProgress = (value: boolean): void => draft.change({ allowParallelInProgress: value })
-  const setQuestionMode = (value: ExecutionDraft['questionMode']): void => draft.change({ questionMode: value })
+  const setQuestionTimed = (value: boolean): void => draft.change({ questionTimed: value })
   const setTimeoutValue = (value: string): void => draft.change({ timeout: value })
   const setPermissionPreset = (value: PermissionPreset): void => draft.change({ permissionPreset: value })
   const setApprovalPolicy = (value: ApprovalPolicy): void => draft.change({ approvalPolicy: value })
@@ -71,12 +81,12 @@ export const useExecutionSettingsController = (snapshot: LocalSnapshot): Executi
     ...snapshot.executionSettings.settings,
     maxActiveSubagents: Number(values.maxActiveSubagents),
     maxDepth: Number(values.maxDepth),
-    userQuestions: { mode: questionMode, timeout: Number(timeout) },
+    userQuestions: questionTimed ? { mode: 'timed', timeout: Number(timeout) } : { mode: 'legacy' },
     permissionPreset,
     approvalPolicy,
     allowParallelInProgress,
   }
-  const valid = values.maxActiveSubagents.trim() !== '' && values.maxDepth.trim() !== '' && isValidExecutionSettings(settings)
+  const valid = values.maxActiveSubagents.trim() !== '' && values.maxDepth.trim() !== '' && (!questionTimed || timeout.trim() !== '') && isValidExecutionSettings(settings)
   const save = async (): Promise<void> => {
     setSaving(true)
     setMessage('')
@@ -102,7 +112,7 @@ export const useExecutionSettingsController = (snapshot: LocalSnapshot): Executi
     save,
     setValues,
     setAllowParallelInProgress,
-    setQuestionMode,
+    setQuestionTimed,
     setTimeoutValue,
     setPermissionPreset,
     setApprovalPolicy,

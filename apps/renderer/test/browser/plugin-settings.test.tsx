@@ -1,27 +1,17 @@
 import { act } from 'react'
 import { expect, test } from 'vitest'
 import { page } from 'vitest/browser'
-import type { DesktopBridge, LocalSnapshot } from '@workspace/shared/shell'
-import { defaultPtcSettings, type PluginManagerView, type PluginReceipt, type PluginRecord } from '@workspace/shared/capabilities'
+import type { DesktopBridge } from '@workspace/shared/shell'
+import { defaultPtcUserSettings, type PluginManagerView, type PluginReceipt, type PluginRecord } from '@workspace/shared/capabilities'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { PluginProvider, PluginSettings } from '../../src/plugins/plugin-runtime.tsx'
 import { PluginManagerPanel } from '../../src/plugins/plugin-manager.tsx'
 import { SkillSettingsPanel } from '../../src/settings/skill-settings.tsx'
 import type { BuiltinPluginBridge, BuiltinSettingResults } from '../../src/plugins/builtin-plugin-types.ts'
-import { clickButton, mountBrowserTest, settleBrowserTest } from './fixture.tsx'
+import { clickButton, mountBrowserTest, settleBrowserTest, localSnapshot } from './fixture.tsx'
 import '../../src/styles/globals.css'
 
-const local: LocalSnapshot = {
-  scopeId: 'improvements',
-  generation: 'one',
-  version: 1,
-  revision: 1,
-  sequence: 0,
-  projects: [],
-  protectedStorage: false,
-  models: { providers: [], selection: null },
-  executionSettings: { revision: 1, settings: { maxActiveSubagents: 8, maxDepth: 1 } },
-}
+const local = localSnapshot({ scopeId: 'improvements', generation: 'one' })
 
 const fill = async (name: string, value: string): Promise<void> => {
   await act(async () => {
@@ -79,13 +69,116 @@ test('declarative plugin settings recover first reads and resolve revisions with
   }
 })
 
+test('schema-driven declarative settings validate supported fields and submit typed values', async () => {
+  let revision = 1
+  const writes: Parameters<DesktopBridge['writePluginSetting']>[0][] = []
+  const schema = {
+    type: 'object',
+    properties: {
+      enabled: { type: 'boolean' },
+      name: { type: 'string', minLength: 1 },
+      limit: { type: 'integer', minimum: 1, maximum: 5 },
+      mode: {
+        anyOf: [
+          { type: 'string', const: 'a' },
+          { type: 'string', const: 'b' },
+        ],
+      },
+      optionalFlag: { type: 'boolean' },
+    },
+    required: ['enabled', 'name', 'limit', 'mode'],
+  }
+  const fixture = mountBrowserTest({
+    getPlugins: async () => [{ id: 'shape', version: '1', settings: ['config'], resources: [], settingSchemas: [{ id: 'config', schema }] }],
+    onPluginsChanged: () => () => {},
+    readPluginSlot: async () => ({ revision, value: { enabled: false, name: 'start', limit: 2, mode: 'b' } }),
+    writePluginSetting: async (input) => {
+      writes.push(input)
+      revision++
+      return { revision, value: input.value }
+    },
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      fixture.root.render(
+        <PluginProvider>
+          <PluginSettings />
+        </PluginProvider>,
+      )
+    })
+    await expect.poll(() => fixture.container.querySelector<HTMLInputElement>('#shape-config-name')?.value).toBe('start')
+    expect(fixture.container.querySelector('textarea')).toBeNull()
+    await act(async () => {
+      await page.getByRole('checkbox', { name: 'enabled', exact: true }).click()
+      await page.getByLabelText('name', { exact: true }).fill('')
+    })
+    await expect.element(page.getByRole('button', { name: '保存 config', exact: true })).toBeDisabled()
+    expect(fixture.container.querySelector('#shape-config-name')!.getAttribute('aria-invalid')).toBe('true')
+    await act(async () => {
+      await page.getByLabelText('name', { exact: true }).fill('edited')
+      await page.getByLabelText('limit', { exact: true }).fill('6')
+    })
+    await expect.element(page.getByRole('button', { name: '保存 config', exact: true })).toBeDisabled()
+    await act(async () => {
+      await page.getByLabelText('limit', { exact: true }).fill('4')
+      await page.getByRole('combobox', { name: 'mode', exact: true }).click()
+    })
+    await act(async () => {
+      await page.getByRole('option', { name: 'a', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await expect.poll(() => document.querySelector('[data-slot="select-content"]')).toBeNull()
+    await clickButton('保存 config')
+    expect(writes).toHaveLength(1)
+    expect(writes[0]?.value).toEqual({ enabled: true, name: 'edited', limit: 4, mode: 'a' })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('unsupported plugin schemas fall back to raw JSON and reject malformed input', async () => {
+  let revision = 1
+  const writes: Parameters<DesktopBridge['writePluginSetting']>[0][] = []
+  const fixture = mountBrowserTest({
+    getPlugins: async () => [{ id: 'list', version: '1', settings: ['config'], resources: [], settingSchemas: [{ id: 'config', schema: { type: 'array', items: { type: 'string' } } }] }],
+    onPluginsChanged: () => () => {},
+    readPluginSlot: async () => ({ revision, value: ['a'] }),
+    writePluginSetting: async (input) => {
+      writes.push(input)
+      revision++
+      return { revision, value: input.value }
+    },
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      fixture.root.render(
+        <PluginProvider>
+          <PluginSettings />
+        </PluginProvider>,
+      )
+    })
+    await expect.poll(() => fixture.container.querySelector('textarea')?.value).toContain('"a"')
+    await fill('list config', 'not-json')
+    await clickButton('保存 config')
+    expect(fixture.container.querySelector('[role="status"]')?.textContent).toContain('请输入合法的 JSON 设置。')
+    expect(writes).toHaveLength(0)
+    await fill('list config', '["b"]')
+    await clickButton('保存 config')
+    expect(writes).toHaveLength(1)
+    expect(writes[0]?.value).toEqual(['b'])
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 test('plugin manager and Skills retry after their first read fails', async () => {
   let pluginReads = 0
   let skillReads = 0
   const settings: BuiltinSettingResults = {
     browser: { revision: 1, value: false },
-    parallel: { revision: 1, value: 1 },
-    ptc: { revision: 1, value: defaultPtcSettings() },
+    ptc: { revision: 1, value: defaultPtcUserSettings() },
     skills: { revision: 1, roots: [] },
   }
   const unused = async (): Promise<never> => {

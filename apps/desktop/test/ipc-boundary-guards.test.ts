@@ -423,7 +423,6 @@ test('real fork tasks confirm source identity and inherited history and enforce 
       name: 'Local',
       baseURL: 'https://local.invalid/v1',
       api: 'openai-completions' as const,
-      listing: false,
       models: [{ id: 'm', name: 'Model M', contextWindow: 4096, maxTokens: 256, input: ['text' as const], reasoning: false }],
     }
     await opened.resources.models.save({ ...opened.resources.scope, provider, key: 'local-key', persistence: 'memory' })

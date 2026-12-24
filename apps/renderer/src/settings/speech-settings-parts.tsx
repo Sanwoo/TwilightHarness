@@ -8,10 +8,11 @@ import type { SpeechConfig, SpeechStatus } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
 import { Field, FieldDescription, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/components/select'
 import { desktopClient } from '../app/clients/settings.ts'
 import { useSpeechView } from '../workbench/conversation/speech/speech-state.ts'
 import type { SpeechSettingsController } from './speech-settings-state.ts'
+import { SettingsQuietButton } from './settings-feedback.tsx'
 
 const labels = { auto: '自动', zh: '普通话', en: '英语', ja: '日语', ko: '韩语', yue: '粤语' } as const
 
@@ -19,18 +20,18 @@ const labels = { auto: '自动', zh: '普通话', en: '英语', ja: '日语', ko
 export const SpeechSourceField = ({ config, disabled, setConfig }: { config: SpeechConfig; disabled: boolean; setConfig: (config: SpeechConfig) => void }): ReactElement => (
   <Field className="settings-field" data-disabled={disabled}>
     <FieldLabel htmlFor="speech-source">识别来源</FieldLabel>
-    <Select disabled={disabled} value={config.source} onValueChange={(source): void => setConfig({ ...config, source: source as SpeechConfig['source'] })}>
-      <SelectTrigger id="speech-source" aria-label="语音资源来源">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectGroup>
-          <SelectItem value="huggingface">Hugging Face · huggingface.co</SelectItem>
-          <SelectItem value="mirror">镜像 · hf-mirror.com</SelectItem>
-          <SelectItem value="offline">离线目录 · 不访问网络</SelectItem>
-        </SelectGroup>
-      </SelectContent>
-    </Select>
+    <SelectControl
+      id="speech-source"
+      ariaLabel="语音资源来源"
+      disabled={disabled}
+      value={config.source}
+      options={[
+        { value: 'huggingface', label: 'Hugging Face · huggingface.co' },
+        { value: 'mirror', label: '镜像 · hf-mirror.com' },
+        { value: 'offline', label: '离线目录 · 不访问网络' },
+      ]}
+      onValueChange={(source): void => setConfig({ ...config, source: source as SpeechConfig['source'] })}
+    />
     <FieldDescription>识别结果只写入当前草稿，由你确认后发送。</FieldDescription>
   </Field>
 )
@@ -72,20 +73,14 @@ export const SpeechOfflineDirectoryField = ({
 export const SpeechLanguageField = ({ config, disabled, setConfig }: { config: SpeechConfig; disabled: boolean; setConfig: (config: SpeechConfig) => void }): ReactElement => (
   <Field className="settings-field" data-disabled={disabled}>
     <FieldLabel htmlFor="speech-language">识别语言</FieldLabel>
-    <Select value={config.language} disabled={disabled} onValueChange={(language): void => setConfig({ ...config, language: language as SpeechConfig['language'] })}>
-      <SelectTrigger id="speech-language" aria-label="语音识别语言">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectGroup>
-          {Object.entries(labels).map(([value, label]) => (
-            <SelectItem key={value} value={value}>
-              {label}
-            </SelectItem>
-          ))}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
+    <SelectControl
+      id="speech-language"
+      ariaLabel="语音识别语言"
+      value={config.language}
+      disabled={disabled}
+      options={Object.entries(labels).map(([value, label]) => ({ value, label }))}
+      onValueChange={(language): void => setConfig({ ...config, language: language as SpeechConfig['language'] })}
+    />
   </Field>
 )
 
@@ -139,34 +134,25 @@ export const SpeechActions = ({ controller }: { controller: SpeechSettingsContro
       >
         {prepareLabel}
       </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        className="settings-quiet-action"
+      <SettingsQuietButton
         disabled={unavailable}
         onClick={(): void => {
           void run(save)
         }}
       >
         保存语音设置
-      </Button>
+      </SettingsQuietButton>
       {preparing ? (
-        <Button
-          type="button"
-          variant="ghost"
-          className="settings-quiet-action"
+        <SettingsQuietButton
           onClick={(): void => {
             cancelledRef.current = true
             void desktopClient.cancelSpeechPreparation().catch((error: unknown): void => setMessage(error instanceof Error ? error.message : '取消失败'))
           }}
         >
           取消准备
-        </Button>
+        </SettingsQuietButton>
       ) : null}
-      <Button
-        type="button"
-        variant="ghost"
-        className="settings-quiet-action"
+      <SettingsQuietButton
         disabled={busy}
         onClick={(): void => {
           void run(async (): Promise<void> => {
@@ -175,7 +161,7 @@ export const SpeechActions = ({ controller }: { controller: SpeechSettingsContro
         }}
       >
         刷新资源状态
-      </Button>
+      </SettingsQuietButton>
     </div>
   )
 }

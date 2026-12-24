@@ -4,6 +4,7 @@
  * Boundary: pure functions over shared DTOs.
  */
 import { canonicalJson } from '@workspace/shared/common'
+import { resolvePtcSettings } from '@workspace/shared/capabilities'
 import type { ApprovalPolicy, ExecutionSettings, OperationApproval, PermissionPreset } from '@workspace/shared/tasks'
 import { escapedText, existingFileAccessLines, jsonText, type FileAccessReenableContext, type ProjectPermissions, type TrustedConfirmationRequest } from './shared.ts'
 
@@ -25,7 +26,7 @@ export const requiresExecutionSettingsConfirmation = (previous: ExecutionSetting
   if (presetRank[nextPreset] > presetRank[previousPreset]) return true
   if (effectiveApprovalPolicy(next) === 'never' && effectiveApprovalPolicy(previous) !== 'never') return true
   if (next.browserEnabled === true && previous.browserEnabled !== true) return true
-  if (canonicalJson(next.ptc ?? null) !== canonicalJson(previous.ptc ?? null)) return true
+  if (canonicalJson(resolvePtcSettings(next.ptc)) !== canonicalJson(resolvePtcSettings(previous.ptc))) return true
   return false
 }
 
@@ -38,7 +39,9 @@ const describeExecutionSettingsEscalation = (previous: ExecutionSettings, next: 
     `权限预设：${previousPreset} → ${nextPreset}`,
     `审批策略：${previousPolicy} → ${nextPolicy}`,
     `内置浏览器：${previous.browserEnabled === true} → ${next.browserEnabled === true}`,
-    ...(canonicalJson(previous.ptc ?? null) !== canonicalJson(next.ptc ?? null) ? ['PTC 配置变化：', `旧：${jsonText(previous.ptc ?? null, 2)}`, `新：${jsonText(next.ptc ?? null, 2)}`] : []),
+    ...(canonicalJson(resolvePtcSettings(previous.ptc)) !== canonicalJson(resolvePtcSettings(next.ptc))
+      ? ['PTC 配置变化：', `旧：${jsonText(resolvePtcSettings(previous.ptc), 2)}`, `新：${jsonText(resolvePtcSettings(next.ptc), 2)}`]
+      : []),
     '',
     '完整新设置：',
     jsonText(next, 2),

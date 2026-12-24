@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from 'react'
 import type { ApprovalPolicyFact, OperationApproval } from '@workspace/shared/tasks'
 import type { LocalScopeInput } from '@workspace/shared/shell'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/components/select'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
 import { refreshWorkbench } from '../workbench-state.ts'
 import { desktopClient } from '../../app/clients/sessions.ts'
@@ -49,17 +49,18 @@ const ApprovalCard = ({ approval }: { approval: OperationApproval }): ReactEleme
 const ApprovalPolicyField = ({ policy, disabled, busy, onChange }: { policy: ApprovalPolicyFact; disabled: boolean; busy: boolean; onChange: (value: string) => void }): ReactElement => (
   <Field orientation="horizontal" className="flex-wrap">
     <FieldLabel htmlFor="session-approval-policy">会话审批策略</FieldLabel>
-    <Select value={policy.policy} disabled={disabled || busy} onValueChange={(value): void => onChange(value)}>
-      <SelectTrigger id="session-approval-policy" className="w-auto" size="sm">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectGroup>
-          <SelectItem value="ask">需要时询问</SelectItem>
-          <SelectItem value="never">不询问，拒绝审批请求</SelectItem>
-        </SelectGroup>
-      </SelectContent>
-    </Select>
+    <SelectControl
+      id="session-approval-policy"
+      triggerClassName="w-auto"
+      triggerSize="sm"
+      value={policy.policy}
+      disabled={disabled || busy}
+      options={[
+        { value: 'ask', label: '需要时询问' },
+        { value: 'never', label: '不询问，拒绝审批请求' },
+      ]}
+      onValueChange={(value): void => onChange(value)}
+    />
   </Field>
 )
 

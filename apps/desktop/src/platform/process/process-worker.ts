@@ -21,7 +21,7 @@ let rootPid: number | undefined
 let rootExit: { exitCode: number | null; signal: string | null } | undefined
 let spawnError: { code: string; message: string } | null = null
 let cancelled = false
-let windowsScope: Awaited<ReturnType<typeof import('../sandbox/windows/scope.ts').createWindowsScope>> | undefined
+let windowsScope: Awaited<ReturnType<typeof import('../sandbox/windows-scope.ts').createWindowsScope>> | undefined
 let cancellationReason: string | null = null
 let closed: Promise<void> = Promise.resolve()
 const output: { stream: 'stdout' | 'stderr' | 'terminal'; text: string; truncated: boolean }[] = []
@@ -170,7 +170,7 @@ process.on('message', (message: unknown): void => {
     const { launch } = command
     maxOutputBytes = command.maxOutputBytes ?? 131072
     if (!command.ownerDeadline) timer = setTimeout(() => cancel('timeout'), launch.timeoutMs)
-    if (process.platform === 'win32') windowsScope = await (await import('../sandbox/windows/scope.ts')).createWindowsScope()
+    if (process.platform === 'win32') windowsScope = await (await import('../sandbox/windows-scope.ts')).createWindowsScope()
     if (cancelled) return finish()
     if (launch.pty) {
       if (command.control) throw new Error('The JSON control channel is available only with piped Node programs')

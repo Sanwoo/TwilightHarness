@@ -7,17 +7,14 @@ import { createHash } from 'node:crypto'
 import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, parse } from 'node:path'
 import { Type } from 'typebox'
-import { canonicalJson, LocalName, parseDto } from '@workspace/shared/common'
+import { PositiveRevision, canonicalJson, LocalName, parseDto } from '@workspace/shared/common'
 import { type ImageAttachmentRef, ImageAttachmentRefSchema } from '@workspace/shared/capabilities'
 import { type ChatImageSource, ChatImageSourceSchema } from '@workspace/shared/sessions'
 import { readBounded } from '../../storage/local-files.ts'
 import { syncDirectory } from '../../storage/fs-sync.ts'
 import { ImageAttachmentError, imageFacts, type NormalizedImage } from './chat-image.ts'
 
-const SourceRecordSchema = Type.Object(
-  { image: ImageAttachmentRefSchema, bytes: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }), name: Type.Optional(LocalName) },
-  { additionalProperties: false },
-)
+const SourceRecordSchema = Type.Object({ image: ImageAttachmentRefSchema, bytes: PositiveRevision, name: Type.Optional(LocalName) }, { additionalProperties: false })
 const synced = new Set<string>()
 
 /** Compute the lowercase sha-256 digest of image bytes or metadata text. */

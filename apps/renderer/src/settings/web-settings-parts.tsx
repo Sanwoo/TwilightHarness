@@ -9,6 +9,7 @@ import { Alert, AlertDescription } from '@workspace/ui/components/alert'
 import { Button } from '@workspace/ui/components/button'
 import { DraftConflict } from '../app/draft-conflict.tsx'
 import type { WebSettingsController } from './web-settings-state.ts'
+import { SettingsStatusLine } from './settings-feedback.tsx'
 export { WebAdvancedFields, WebSearchServiceList } from './web-settings-provider-fields.tsx'
 export { WebConnectionFields } from './web-settings-connection-fields.tsx'
 
@@ -69,11 +70,7 @@ export const WebSettingsFeedback = ({ controller }: { controller: WebSettingsCon
           />
         </div>
       ) : null}
-      {message ? (
-        <p role="status" className="settings-status-line">
-          {message}
-        </p>
-      ) : null}
+      {message ? <SettingsStatusLine>{message}</SettingsStatusLine> : null}
       {error || reading.isError ? (
         <Alert variant="destructive" className="settings-notice">
           <AlertDescription>

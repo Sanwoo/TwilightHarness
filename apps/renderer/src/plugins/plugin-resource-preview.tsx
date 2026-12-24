@@ -1,8 +1,8 @@
 import { useState, type ReactElement } from 'react'
-import { Button } from '@workspace/ui/components/button'
 import { PluginResource } from './plugin-runtime.tsx'
 import { useLocalView } from '../app/local-state.ts'
 import { desktopClient } from '../app/clients/plugins.ts'
+import { SettingsStatusLine, SettingsTextButton } from '../settings/settings-feedback.tsx'
 
 /** On-demand read of one active plugin slot resource. */
 export const ResourcePreview = ({ pluginId, id }: { pluginId: string; id: string }): ReactElement => {
@@ -11,11 +11,7 @@ export const ResourcePreview = ({ pluginId, id }: { pluginId: string; id: string
   const [error, setError] = useState('')
   return (
     <div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="settings-text-action"
+      <SettingsTextButton
         disabled={!scope}
         onClick={() => {
           setError('')
@@ -30,17 +26,13 @@ export const ResourcePreview = ({ pluginId, id }: { pluginId: string; id: string
         }}
       >
         查看资源 {id}
-      </Button>
+      </SettingsTextButton>
       {value !== undefined ? (
         <div className="mt-3">
           <PluginResource pluginId={pluginId} id={id} value={value} />
         </div>
       ) : null}
-      {error ? (
-        <p role="alert" className="settings-status-line is-error">
-          {error}
-        </p>
-      ) : null}
+      {error ? <SettingsStatusLine error>{error}</SettingsStatusLine> : null}
     </div>
   )
 }

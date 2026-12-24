@@ -21,6 +21,7 @@
     "@lexical/clipboard": "catalog:",
     "@lexical/react": "catalog:",
     "@tanstack/react-query": "catalog:",
+    "@tanstack/react-virtual": "catalog:",
     "@workspace/shared": "workspace:*",
     "@workspace/ui": "workspace:*",
     "hast-util-to-jsx-runtime": "catalog:",

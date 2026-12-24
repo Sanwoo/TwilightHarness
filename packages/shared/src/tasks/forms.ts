@@ -1,8 +1,7 @@
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, Revision } from '../common/identity.js'
 import { UserQuestionAnswerSchema } from './user-questions.js'
 
-const exact = { additionalProperties: false }
 export const FormSubmissionSchema = Type.Object(
   {
     kind: Type.Literal('submit_form'),

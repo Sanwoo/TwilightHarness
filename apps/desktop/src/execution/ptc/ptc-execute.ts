@@ -37,9 +37,10 @@ const finalizePtcResult = async (
 ): Promise<PtcRunResult> => {
   let completion: PtcCompletionPayload = await result
   if (evaluation.bytes + Buffer.byteLength(JSON.stringify(completion)) > evaluation.data.maxOutputBytes) {
-    completion = { error: { kind: 'output-limit', message: 'Program completion exceeds its output budget; retained variables were cleared' } }
+    completion = { error: { kind: 'output-limit', message: 'Program completion exceeds its output budget; retained JSON state was cleared' } }
     runtime.discard = true
   }
+  if (completion.error?.kind === 'output-limit' || completion.error?.kind === 'timeout') runtime.discard = true
   // Revoke in-flight tool authority and await the tool broker's durable nested commits before returning.
   runtime.deadline.abort()
   if (runtime.discard || !mode.retainsState || environment.exit || !environment.handle) {
@@ -72,12 +73,14 @@ export const executePtcBinding = async (context: PtcHostContext, binding: PtcBin
   const deadline = new AbortController()
   const { promise: result, resolve: finishResult } = Promise.withResolvers<PtcCompletionPayload>()
   const runtime: PtcEvaluationRuntime = { deadline, discard: false, finishResult }
+  const timeoutMs = Math.min(args.timeoutMs ?? config.timeoutMs, config.maxTimeoutMs)
   const evaluation = createPtcEvaluation(binding, mode, config, environment, toolContext, deadline, runtime)
+  evaluation.data.timeoutMs = timeoutMs
   const onAbort = (): void => abortPtcEvaluation(evaluation, runtime)
   runtime.onAbort = onAbort
   environment.active = evaluation
   evaluation.signal.addEventListener('abort', onAbort, { once: true })
-  runtime.timer = setTimeout(() => deadline.abort(), Math.min(args.timeoutMs ?? config.timeoutMs, config.maxTimeoutMs))
+  runtime.timer = setTimeout(() => deadline.abort(), timeoutMs)
   const initialSandbox: PtcRunResult['sandbox'] = { mode: binding.launch!.policy.mode, runner: 'unavailable', enforcement: 'none' }
   try {
     if (evaluation.signal.aborted) onAbort()

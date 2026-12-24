@@ -1,12 +1,13 @@
 import type { WorkflowInput, WorkflowResult } from '@workspace/shared/capabilities'
-import { Socket } from 'node:net'
+import { connect, Socket } from 'node:net'
 import { Script, createContext } from 'node:vm'
 import { readJsonLines } from '../../platform/process/json-lines.ts'
 import { installWorkflowHooks } from './workflow-runtime.ts'
 import { validateWorkflowAgentOptions } from './workflow-validation.ts'
 
 // The process host owns real process confinement and tree cancellation. VM only limits the script's language scope.
-const channel = new Socket({ fd: 7, readable: true, writable: true })
+const controlPipe = process.env['TWILIGHT_PROCESS_CONTROL_PIPE']
+const channel = controlPipe ? connect(controlPipe) : new Socket({ fd: 7, readable: true, writable: true })
 const pending = new Map<number, (text: string) => void>()
 let sequence = 0
 const rpc = (text: string): Promise<string> => {

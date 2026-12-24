@@ -5,7 +5,7 @@
 
 ## 关键文件
 
-- `schedules/`：`schedule-service.ts`、`schedule-runtime.ts`、`schedule-storage.ts`、`schedule-host.ts`、`schedule-tools.ts`。日历/时区语义在 `@workspace/shared/schedules`（`schedule-zone.ts`、`schedule-fields.ts`、`schedule-instant.ts`、`schedule-occurrences.ts`、`schedule-validation.ts`）。
+- `schedules/`：`schedule-service.ts`、`schedule-runtime.ts`、`schedule-storage.ts`、`schedule-host.ts`、`schedule-tools.ts`。日历/时区语义在 `@workspace/shared/schedules`（`@js-temporal/polyfill` 驱动的 `schedule-zone.ts`、`schedule-fields.ts`、`schedule-instant.ts`、`schedule-calendar.ts`，以及 `croner` 字段解析的 `cron-expression.ts` 与既有 occurrence 算法）。
 - `jobs/`：`job-registry.ts`、`job-host.ts`、`job-history.ts`、`job-tools.ts`。
 - `goals/`：`goal-host.ts`、`goal-driver.ts`、`goal-tools.ts`；`GoalError` 使用自定义 `code` 分类。
 - `workflows/`：`workflow-host.ts`、`workflow-runtime.ts`、`workflow-worker.ts`、`workflow-validation.ts`、`workflow-history.ts`。

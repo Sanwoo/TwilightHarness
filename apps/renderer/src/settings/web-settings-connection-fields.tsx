@@ -9,7 +9,7 @@ import { webSearchConfigCredentialBinding } from '@workspace/shared/capabilities
 import { Checkbox } from '@workspace/ui/components/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/components/select'
 import { isCustomHttpNoAuth } from './web-service-catalog.ts'
 
 const WebEndpointField = ({
@@ -45,9 +45,15 @@ const WebAuthField = ({
 }): ReactElement => (
   <Field className="settings-field">
     <FieldLabel htmlFor="web-auth">认证方式</FieldLabel>
-    <Select
+    <SelectControl
+      id="web-auth"
       value={config.auth}
       disabled={busy || !saved}
+      options={[
+        { value: 'bearer', label: 'Authorization: Bearer' },
+        { value: 'x-api-key', label: 'x-api-key' },
+        { value: 'none', label: '无认证' },
+      ]}
       onValueChange={(value): void => {
         if (value === 'bearer' || value === 'x-api-key' || value === 'none') {
           const credentialRef = value === 'none' && !/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(config.credentialRef) ? 'CUSTOM_SEARCH_API_KEY' : config.credentialRef
@@ -55,18 +61,7 @@ const WebAuthField = ({
           if (value === 'none') setKey('')
         }
       }}
-    >
-      <SelectTrigger id="web-auth">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectGroup>
-          <SelectItem value="bearer">Authorization: Bearer</SelectItem>
-          <SelectItem value="x-api-key">x-api-key</SelectItem>
-          <SelectItem value="none">无认证</SelectItem>
-        </SelectGroup>
-      </SelectContent>
-    </Select>
+    />
   </Field>
 )
 

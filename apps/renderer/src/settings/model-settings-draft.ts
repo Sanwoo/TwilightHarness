@@ -46,9 +46,6 @@ const initialProviderFor = (savedProvider: ModelProvider | undefined): ModelProv
         api: savedProvider.api,
         baseURL: savedProvider.baseURL,
         models: savedProvider.models,
-        ...(savedProvider.listing !== undefined ? { listing: savedProvider.listing } : {}),
-        ...(savedProvider.modelsMaxAgeMs !== undefined ? { modelsMaxAgeMs: savedProvider.modelsMaxAgeMs } : {}),
-        ...(savedProvider.retryPolicy !== undefined ? { retryPolicy: savedProvider.retryPolicy } : {}),
       }
     : blankProvider()
 

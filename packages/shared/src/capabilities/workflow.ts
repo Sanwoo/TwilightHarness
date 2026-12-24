@@ -1,10 +1,9 @@
 import { Type, type Static } from 'typebox'
 import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, Revision } from '../common/identity.js'
 import { JsonValueSchema } from '../common/json.js'
 import { JobListInput, JobSourceSchema } from './jobs.js'
 
-const exact = { additionalProperties: false }
 export const WorkflowMetaSchema = Type.Object(
   {
     name: Type.String({ minLength: 1 }),

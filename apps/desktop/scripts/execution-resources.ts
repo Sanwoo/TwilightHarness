@@ -10,7 +10,7 @@ const options: BuildOptions = {
   bundle: true,
   platform: 'node',
   target: 'node24',
-  external: ['node-pty', 'koffi'],
+  external: ['node-pty', 'koffi', '@crowecawcaw/xa11y'],
 }
 await Promise.all(
   executionEntries.map(async ({ source, output, format }): Promise<void> => {
@@ -39,6 +39,10 @@ const pty = join(dirname(createRequire(import.meta.url).resolve('node-pty/packag
 for (const target of await readdir(pty)) {
   if (target.startsWith('darwin-')) await chmod(join(pty, target, 'spawn-helper'), 0o755)
 }
+// QuickJS WASM for the pi-codemode sandbox is copied beside the worker entrypoints.
+const piCodemode = fileURLToPath(import.meta.resolve('@earendil-works/pi-codemode'))
+const quickjsWasm = createRequire(piCodemode).resolve('quickjs-wasi/quickjs.wasm')
+await copyFile(quickjsWasm, join(root, 'dist/quickjs.wasm'))
 
 // Preserve installed Runtime and plugin entrypoints after source-only renames.
 await Promise.all(

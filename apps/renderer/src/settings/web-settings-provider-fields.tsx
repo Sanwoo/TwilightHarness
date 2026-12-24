@@ -8,8 +8,9 @@ import type { WebSearchConfig, WebSearchConfigKind, WebSettings } from '@workspa
 import { webDefaults } from '@workspace/shared/capabilities'
 import { Field, FieldDescription, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { isCustomHttpNoAuth, webServiceGroups } from './web-service-catalog.ts'
+import { SettingsDetails } from './settings-details.tsx'
 
 /** Service inventory with grouped rows; a row opens the matching connection detail. */
 export const WebSearchServiceList = ({ saved, busy, onOpen }: { saved: WebSettings | null; busy: boolean; onOpen: (kind: WebSearchConfigKind) => void }): ReactElement => (
@@ -132,25 +133,19 @@ export const WebAdvancedFields = ({
   const disabled = busy || !saved
   const credentialHidden = isCustomHttpNoAuth(config)
   return (
-    <details className="settings-details">
-      <summary>
-        <span>高级选项</span>
-        <ChevronDown aria-hidden="true" className="settings-details-chevron" />
-      </summary>
-      <div className="settings-details-body">
-        <div className="settings-field-grid">
-          {config.kind === 'anthropic-messages' || config.kind === 'openai-responses' ? <WebBaseUrlField config={config} saved={saved} busy={busy} setConfig={setConfig} /> : null}
-          {credentialHidden ? null : <WebCredentialRefField config={config} saved={saved} busy={busy} setConfig={setConfig} />}
-          {config.kind === 'anthropic-messages' || config.kind === 'openai-responses' ? (
-            <>
-              <ModelField value={config.model} disabled={disabled} onChange={(model) => setConfig({ ...config, model })} />
-              <TokenField value={config.maxTokens} disabled={disabled} onChange={(maxTokens) => setConfig({ ...config, maxTokens })} />
-            </>
-          ) : null}
-          {config.kind === 'anthropic-messages' ? <UsesField value={config.maxUses} disabled={disabled} onChange={(maxUses) => setConfig({ ...config, maxUses })} /> : null}
-        </div>
-        <ProviderLimitNote kind={config.kind} />
+    <SettingsDetails summary="高级选项">
+      <div className="settings-field-grid">
+        {config.kind === 'anthropic-messages' || config.kind === 'openai-responses' ? <WebBaseUrlField config={config} saved={saved} busy={busy} setConfig={setConfig} /> : null}
+        {credentialHidden ? null : <WebCredentialRefField config={config} saved={saved} busy={busy} setConfig={setConfig} />}
+        {config.kind === 'anthropic-messages' || config.kind === 'openai-responses' ? (
+          <>
+            <ModelField value={config.model} disabled={disabled} onChange={(model) => setConfig({ ...config, model })} />
+            <TokenField value={config.maxTokens} disabled={disabled} onChange={(maxTokens) => setConfig({ ...config, maxTokens })} />
+          </>
+        ) : null}
+        {config.kind === 'anthropic-messages' ? <UsesField value={config.maxUses} disabled={disabled} onChange={(maxUses) => setConfig({ ...config, maxUses })} /> : null}
       </div>
-    </details>
+      <ProviderLimitNote kind={config.kind} />
+    </SettingsDetails>
   )
 }

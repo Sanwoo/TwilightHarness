@@ -748,7 +748,6 @@ test('task controller rejects a stale prepared model route before creating a tas
       name: 'Summary',
       baseURL: 'https://summary.invalid/v1',
       api: 'openai-completions' as const,
-      listing: false,
       models: [{ id: 's1', name: 'Summary One', contextWindow: 4096, maxTokens: 256, input: ['text' as const], reasoning: false }],
     }
     const provider = {
@@ -756,7 +755,6 @@ test('task controller rejects a stale prepared model route before creating a tas
       name: 'Local',
       baseURL: 'https://old.invalid/v1',
       api: 'openai-completions' as const,
-      listing: false,
       models: [
         {
           id: 'model-a',
@@ -826,7 +824,6 @@ test('retrying a partially initialized real task rebinds the confirmed model sel
       name: 'Local',
       baseURL: 'https://local.invalid/v1',
       api: 'openai-completions' as const,
-      listing: false,
       models: ['model-a', 'model-b'].map((id) => ({ id, name: id, contextWindow: 4096, maxTokens: 256, input: ['text' as const], reasoning: false })),
     }
     await opened.resources.models.save({ ...opened.resources.scope, provider, key: 'local-key', persistence: 'memory' })

@@ -1,8 +1,7 @@
 import { Type, type Static } from 'typebox'
-import { LocalId } from '../common/identity.js'
+import { exact, LocalId } from '../common/identity.js'
 import type { LifecycleEvent } from './lifecycle.js'
 
-const exact = { additionalProperties: false }
 export const TodoItemSchema = Type.Object({ content: Type.String(), status: Type.Enum(['pending', 'in_progress', 'completed']) }, exact)
 export type TodoItem = Static<typeof TodoItemSchema>
 export const TodoWriteSchema = Type.Object({ todos: Type.Array(TodoItemSchema, { description: 'The COMPLETE list, replacing the previous list. An empty array clears it.' }) }, exact)

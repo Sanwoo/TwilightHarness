@@ -3,7 +3,7 @@
  * Responsibility: collect and schema-validate committed profile stores, session journals and referenced blobs.
  * Boundary: read-only traversal over a quiesced profile; callers decide backup placement and restore quarantine.
  */
-import { type BlobRef, BlobRefSchema, matchesSchema, parseDto } from '@workspace/shared/common'
+import { exact, type BlobRef, BlobRefSchema, matchesSchema, parseDto } from '@workspace/shared/common'
 import { type ImageAttachmentRef, ImageAttachmentRefSchema } from '@workspace/shared/capabilities'
 import { ChatFileSchema, parseChatDocument } from '@workspace/shared/sessions'
 import { ExecutionSettingsStateSchema, TaskStateSchema } from '@workspace/shared/tasks'
@@ -27,7 +27,6 @@ type FileDigest = { bytes: number; sha256: string }
 /** Collected backup files mapped from normalized relative path to byte count and digest. */
 export type BackupFiles = Map<string, FileDigest>
 
-const exact = { additionalProperties: false }
 const maxBackupBytes = 512 * 1024 * 1024
 const maxBackupFiles = 50000
 

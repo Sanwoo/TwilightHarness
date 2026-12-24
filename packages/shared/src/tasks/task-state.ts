@@ -3,7 +3,7 @@ import { BrowserHandoffSchema } from '../capabilities/browser.js'
 import { CapabilityStateSchema } from '../capabilities/capability-state.js'
 import { ModelSelectionSchema, RecordedModelRouteSchema } from '../capabilities/models.js'
 import { BlobRefSchema } from '../common/blob.js'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, Revision } from '../common/identity.js'
 import { PresentedEventSchema } from '../resources/presented-files.js'
 import { WorkspaceChangesIndexSchema } from '../resources/workspace-changes.js'
 import { PermissionsSchema } from '../shell/local.js'
@@ -16,7 +16,6 @@ import { TaskControlStateSchema, TaskPhaseSchema } from './task-control.js'
 import { TodosSchema, TodoWriteEventSchema } from './todo.js'
 import { ToolRecoverySchema } from './tool-recovery.js'
 export { BlobRefSchema, type BlobRef } from '../common/blob.js'
-const exact = { additionalProperties: false }
 export const HistoryPinSchema = Type.Object({ taskId: LocalId, version: Revision, boundary: Type.Optional(Revision), snapshot: Type.Optional(BlobRefSchema) }, exact)
 export type HistoryPin = Static<typeof HistoryPinSchema>
 export const PiStateSchema = Type.Object(

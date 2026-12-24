@@ -4,7 +4,7 @@ import type { SessionEntry } from '@workspace/shared/sessions'
 import { Checkbox } from '@workspace/ui/components/checkbox'
 import { Field, FieldLabel, FieldLegend, FieldSet } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/components/select'
 import { Textarea } from '@workspace/ui/components/textarea'
 import type { ReactElement } from 'react'
 import type { Draft } from '../app/session-draft.ts'
@@ -34,20 +34,15 @@ export const ScheduleDeliveryFields = ({
   <>
     <Field>
       <FieldLabel htmlFor="schedule-session">投递到会话</FieldLabel>
-      <Select value={sessionId} onValueChange={(sessionId) => updateDraft({ sessionId })} disabled={locked || busy}>
-        <SelectTrigger id="schedule-session" className="w-full">
-          <SelectValue placeholder="请选择会话" />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectGroup>
-            {sessions.map((entry) => (
-              <SelectItem key={entry.id} value={entry.id}>
-                {entry.title}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
+      <SelectControl
+        id="schedule-session"
+        triggerClassName="w-full"
+        placeholder="请选择会话"
+        value={sessionId}
+        disabled={locked || busy}
+        onValueChange={(sessionId) => updateDraft({ sessionId })}
+        options={sessions.map((entry) => ({ value: entry.id, label: entry.title }))}
+      />
     </Field>
     <Field>
       <FieldLabel htmlFor="schedule-title">日程名称</FieldLabel>
@@ -63,22 +58,14 @@ export const ScheduleDeliveryFields = ({
 const ScheduleKindField = ({ kind, locked, busy, updateDraft }: { kind: ScheduleRecord['kind']; locked: boolean; busy: boolean; updateDraft: DraftChange }): ReactElement => (
   <Field>
     <FieldLabel htmlFor="schedule-kind">定时规则</FieldLabel>
-    <Select value={kind} onValueChange={(value): void => updateDraft({ kind: value as ScheduleRecord['kind'] })} disabled={busy}>
-      <SelectTrigger id="schedule-kind" className="w-full">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectGroup>
-          {(Object.keys(kinds) as ScheduleRecord['kind'][])
-            .filter((value) => !locked || value !== 'after')
-            .map((value) => (
-              <SelectItem key={value} value={value}>
-                {kinds[value]}
-              </SelectItem>
-            ))}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
+    <SelectControl
+      id="schedule-kind"
+      triggerClassName="w-full"
+      value={kind}
+      disabled={busy}
+      onValueChange={(value): void => updateDraft({ kind: value as ScheduleRecord['kind'] })}
+      options={(Object.keys(kinds) as ScheduleRecord['kind'][]).filter((value) => !locked || value !== 'after').map((value) => ({ value, label: kinds[value] }))}
+    />
   </Field>
 )
 

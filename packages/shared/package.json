@@ -44,6 +44,8 @@
     "test:coverage": "node -e \"const fs=require('node:fs');fs.rmSync('coverage',{recursive:true,force:true});fs.mkdirSync('coverage',{recursive:true})\" && node --enable-source-maps --test --experimental-test-coverage --test-coverage-lines=92 --test-coverage-branches=86 --test-coverage-functions=78 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info test/*.test.ts"
   },
   "dependencies": {
+    "@js-temporal/polyfill": "catalog:",
+    "croner": "catalog:",
     "typebox": "catalog:"
   },
   "devDependencies": {

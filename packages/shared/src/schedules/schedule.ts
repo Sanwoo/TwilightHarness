@@ -1,13 +1,11 @@
 import { Type, type Static } from 'typebox'
-import { LocalId, Revision } from '../common/identity.js'
+import { exact, LocalId, PositiveRevision, Revision } from '../common/identity.js'
 import { ScopeInput, type IpcMethod, type IpcMethodsBridge } from '../common/ipc-contract.js'
 
 import { LOCAL_CLOCK_PATTERN, MAX_TITLE_LENGTH, MIN_EVERY_INTERVAL_SECONDS } from './schedule-constants.js'
 
-const exact = { additionalProperties: false }
 const prompt = Type.String({ minLength: 1, maxLength: 6000 })
 const title = Type.String({ minLength: 1, maxLength: MAX_TITLE_LENGTH })
-const seconds = Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })
 const localTime = Type.String({ pattern: LOCAL_CLOCK_PATTERN })
 const zone = Type.String({ minLength: 1, maxLength: 128 })
 export const ScheduleInstantSchema = Type.String({ pattern: '^(?!0000)\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$' })
@@ -17,7 +15,7 @@ const daily = Type.Object({ time: localTime, time_zone: zone }, exact)
 const weekly = Type.Object({ ...daily.properties, weekdays: Type.Array(Type.Integer({ minimum: 1, maximum: 7 }), { minItems: 1, maxItems: 7, uniqueItems: true }) }, exact)
 const cron = Type.Object({ expression: Type.String({ minLength: 1, maxLength: 256 }), time_zone: zone }, exact)
 const selectors = {
-  after_seconds: Type.Optional(seconds),
+  after_seconds: Type.Optional(PositiveRevision),
   at: Type.Optional(ScheduleAtSchema),
   every_seconds: Type.Optional(Type.Integer({ minimum: MIN_EVERY_INTERVAL_SECONDS, maximum: Number.MAX_SAFE_INTEGER })),
   daily: Type.Optional(daily),
@@ -56,7 +54,7 @@ export const scheduleSelector = (timing: ScheduleTiming): Omit<ScheduleCreate, '
 }
 const base = { id: LocalId, title, prompt, scheduledAt: ScheduleInstantSchema }
 export const ScheduleRecordSchema = Type.Union([
-  Type.Object({ ...base, kind: Type.Literal('after'), afterSeconds: seconds }, exact),
+  Type.Object({ ...base, kind: Type.Literal('after'), afterSeconds: PositiveRevision }, exact),
   Type.Object({ ...base, kind: Type.Literal('at') }, exact),
   Type.Object({ ...base, kind: Type.Literal('every'), everySeconds: Type.Integer({ minimum: MIN_EVERY_INTERVAL_SECONDS, maximum: Number.MAX_SAFE_INTEGER }) }, exact),
   Type.Object({ ...base, kind: Type.Literal('daily'), time: localTime, timeZone: zone }, exact),

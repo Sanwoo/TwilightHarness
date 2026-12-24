@@ -1,5 +1,5 @@
 import { Type } from 'typebox'
-import { type JsonValue, JsonValueSchema, parseDto } from '@workspace/shared/common'
+import { exact, type JsonValue, JsonValueSchema, parseDto } from '@workspace/shared/common'
 import { type ToolContent, ImageAttachmentRefSchema } from '@workspace/shared/capabilities'
 import { piToolSchemas, roleTools, subagentToolSchemas, teamToolSchemas, UserQuestionResultSchema, ReviewResultSchema } from '@workspace/shared/tasks'
 import { scheduleToolSchemas } from '@workspace/shared/schedules'
@@ -41,7 +41,6 @@ const descriptions: Record<keyof typeof piToolSchemas, string> = {
   review: 'Show labeled review text and collect approve or keep-planning through a blocking human question. The decision concerns this text only and never grants operation permissions.',
   delegate_batch: 'Admit isolated child agents and return IDs or per-item errors.',
 }
-const exact = { additionalProperties: false }
 const integer = Type.Integer({ minimum: 0 })
 const schemas: Partial<Record<keyof typeof piToolSchemas, import('typebox').TSchema>> = {
   read_context: Type.Union([

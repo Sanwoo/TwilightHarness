@@ -3,8 +3,9 @@
 import type { Preferences } from '@workspace/shared/shell'
 import type { ReactElement } from 'react'
 import { Checkbox } from '@workspace/ui/components/checkbox'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@workspace/ui/components/select'
+import { SelectControl } from '@workspace/ui/components/select'
 import { getDesktopBridge } from '../app/clients/settings.ts'
+import { SettingsStatusLine } from './settings-feedback.tsx'
 
 interface PreferencesProps {
   preferences: Preferences
@@ -33,24 +34,21 @@ const ThemePreferenceRow = ({ preferences, disabled, updatePreferences }: Pick<P
     label="外观"
     description="跟随系统或固定使用日间 / 夜间"
     control={
-      <Select
+      <SelectControl
+        id="theme-preference"
+        ariaLabel="主题"
+        triggerClassName="settings-compact-select"
         value={preferences.theme ?? 'system'}
         disabled={disabled}
+        options={[
+          { value: 'light', label: '日间' },
+          { value: 'dark', label: '夜间' },
+          { value: 'system', label: '跟随系统' },
+        ]}
         onValueChange={(theme): void => {
           if (theme === 'light' || theme === 'dark' || theme === 'system') void updatePreferences({ ...preferences, theme })
         }}
-      >
-        <SelectTrigger id="theme-preference" aria-label="主题" className="settings-compact-select">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectGroup>
-            <SelectItem value="light">日间</SelectItem>
-            <SelectItem value="dark">夜间</SelectItem>
-            <SelectItem value="system">跟随系统</SelectItem>
-          </SelectGroup>
-        </SelectContent>
-      </Select>
+      />
     }
   />
 )
@@ -103,16 +101,8 @@ export const GeneralSettingsSections = ({ preferences, hydrated, saving, prefere
           onCheckedChange={(checked): void => void updatePreferences({ ...preferences, showRuntimeDetails: checked })}
         />
       </div>
-      {saving ? (
-        <p role="status" className="settings-status-line">
-          正在保存…
-        </p>
-      ) : null}
-      {preferenceError ? (
-        <p role="alert" className="settings-status-line is-error">
-          {preferenceError}
-        </p>
-      ) : null}
+      {saving ? <SettingsStatusLine>正在保存…</SettingsStatusLine> : null}
+      {preferenceError ? <SettingsStatusLine error>{preferenceError}</SettingsStatusLine> : null}
     </section>
   )
 }

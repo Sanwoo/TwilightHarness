@@ -1,9 +1,9 @@
 import { Type, type Static } from 'typebox'
 import { JsonValueSchema } from '../common/json.js'
 import { ToolContentSchema } from './tools.js'
+import { exact } from '../common/identity.js'
 export * from './ptc-config.js'
 
-const exact = { additionalProperties: false }
 const integer = (minimum: number, maximum: number): ReturnType<typeof Type.Integer> => Type.Integer({ minimum, maximum })
 export const PtcErrorSchema = Type.Object(
   {

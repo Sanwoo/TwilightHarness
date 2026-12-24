@@ -101,19 +101,9 @@ export const ModelDetailHeader = ({ title, subtitle, headingRef }: { title: stri
 )
 
 /** Primary save/cancel cluster; secondary model actions live beside the models they affect. */
-export const ModelSettingsActions = ({
-  provider,
-  editing,
-  onCancel,
-}: {
-  provider: { listing?: boolean | undefined; models: readonly unknown[] }
-  editing: boolean
-  onCancel: () => void
-}): ReactElement => (
+export const ModelSettingsActions = ({ editing, onCancel }: { editing: boolean; onCancel: () => void }): ReactElement => (
   <div className="model-form-actions">
-    <Button disabled={provider.listing === false && !provider.models.length} type="submit">
-      {editing ? '保存更改' : '连接模型服务'}
-    </Button>
+    <Button type="submit">{editing ? '保存更改' : '连接模型服务'}</Button>
     <Button type="button" variant="ghost" className="model-cancel-action" onClick={onCancel}>
       取消
     </Button>

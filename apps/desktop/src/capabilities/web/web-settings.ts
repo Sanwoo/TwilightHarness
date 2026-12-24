@@ -5,13 +5,12 @@
  */
 import { Type } from 'typebox'
 import { type WebInput, type WebSettings, type WebSearchConfig, defaultWebSearchConfig, WebSearchConfigSchema, webSearchConfigCredentialBinding } from '@workspace/shared/capabilities'
-import { parseDto } from '@workspace/shared/common'
+import { exact, parseDto } from '@workspace/shared/common'
 import { createCredentials, type SecretCrypto } from '../../storage/credential-storage.ts'
 import { openDurableStore, type DurableStore } from '../../storage/durable-store.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
 
-const exact = { additionalProperties: false }
 const LegacyWebSearchConfigSchema = Type.Object(
   {
     baseURL: Type.String({ minLength: 1, maxLength: 2048 }),

@@ -1,8 +1,9 @@
 import type { McpServer, McpSettings } from '@workspace/shared/capabilities'
-import { Button } from '@workspace/ui/components/button'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import type { ReactElement } from 'react'
 import { mcpServerStatus } from './mcp-connection-status.ts'
+import { SettingsDetails } from './settings-details.tsx'
+import { SettingsTextButton } from './settings-feedback.tsx'
 
 type McpConnection = McpSettings['connections'][number]
 
@@ -43,9 +44,9 @@ export const McpConnectionSection = ({
   <section aria-label="状态与工具" className="settings-section">
     <div className="settings-section-head">
       <h3 className="settings-section-title">状态与工具</h3>
-      <Button type="button" variant="ghost" size="sm" className="settings-text-action" disabled={busy || !server.enabled} onClick={() => onReconnect(server)}>
+      <SettingsTextButton disabled={busy || !server.enabled} onClick={() => onReconnect(server)}>
         重连
-      </Button>
+      </SettingsTextButton>
     </div>
     <div className="settings-kv-list">
       <div className="settings-kv-row">
@@ -59,21 +60,15 @@ export const McpConnectionSection = ({
       </p>
     ) : null}
     {state?.tools.length ? (
-      <details className="settings-details">
-        <summary>
-          <span>已发现工具</span>
-          <ChevronDown aria-hidden="true" className="settings-details-chevron" />
-        </summary>
-        <div className="settings-details-body">
-          <ul className="settings-status-line flex flex-col gap-1" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
-            {state.tools.map((tool) => (
-              <li key={tool.name}>
-                <code>{tool.name}</code> · {tool.wireName}
-              </li>
-            ))}
-          </ul>
-        </div>
-      </details>
+      <SettingsDetails summary="已发现工具">
+        <ul className="settings-status-line flex flex-col gap-1" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+          {state.tools.map((tool) => (
+            <li key={tool.name}>
+              <code>{tool.name}</code> · {tool.wireName}
+            </li>
+          ))}
+        </ul>
+      </SettingsDetails>
     ) : null}
   </section>
 )

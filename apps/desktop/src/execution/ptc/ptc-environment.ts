@@ -30,7 +30,7 @@ export const stopPtcEnvironment = (context: PtcHostContext, environment: Environ
 export const invalidatePtcEnvironments = async (context: PtcHostContext, filter?: { projectId?: string; sessionId?: string }): Promise<void> => {
   const selected = [...context.environments].filter((entry) => (!filter?.projectId || entry.projectId === filter.projectId) && (!filter?.sessionId || entry.sessionId === filter.sessionId))
   selected.forEach((entry) => {
-    entry.active?.finish({ error: { kind: 'abort', message: 'PTC authority, owner or configuration changed; retained variables were cleared' } }, true)
+    entry.active?.finish({ error: { kind: 'abort', message: 'PTC authority, owner or configuration changed; retained JSON state was cleared' } }, true)
   })
   await Promise.all(selected.map((entry) => stopPtcEnvironment(context, entry)))
 }
@@ -63,8 +63,16 @@ const startPtcEnvironment = async (context: PtcHostContext, binding: PtcBindingS
     enforcement: launch.policy.mode === 'danger-full-access' ? 'none' : support.enforcement,
   }
   const bootstrap = unpackedFileUrl(new URL(`../../${workerResources.ptc.file}`, import.meta.url))
+  const bootstrapConfiguration = JSON.stringify({
+    maxMessageBytes: config.maxMessageBytes,
+    maxOldGenerationSizeMb: config.maxOldGenerationSizeMb,
+    timeoutMs: config.timeoutMs,
+    maxTimeoutMs: config.maxTimeoutMs,
+    maxOutputBytes: config.maxOutputBytes,
+    maxPendingCalls: config.maxPendingCalls,
+  })
   environment.handle = await context.processes.startNode(
-    `process.argv[2]=${JSON.stringify(String(config.maxMessageBytes))}; await import(${JSON.stringify(bootstrap)});`,
+    `process.argv[2]=${JSON.stringify(bootstrapConfiguration)}; await import(${JSON.stringify(bootstrap)});`,
     { ...launch, timeoutMs: 300000, heapMb: config.maxOldGenerationSizeMb },
     environment.abort.signal,
     {

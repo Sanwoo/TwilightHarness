@@ -4,6 +4,7 @@
  * Boundary: provider metadata and credentials stay on this profile's Host; renderer gets redacted views.
  */
 import {
+  defaultModelCatalogMaxAgeMs,
   ModelProviderSchema,
   ModelSelectionSchema,
   type CatalogModel,
@@ -32,6 +33,23 @@ export const StateSchema = Type.Object(
 
 /** Validated persisted profile model settings snapshot. */
 export type ModelRegistrySnapshot = Static<typeof StateSchema>
+
+const normalizeStoredProvider = (value: unknown): unknown => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+  const provider = { ...(value as Record<string, unknown>) }
+  delete provider.listing
+  delete provider.retryPolicy
+  delete provider.modelsMaxAgeMs
+  return provider
+}
+
+/** Remove retired provider options from older profiles before exact validation; catalog behavior is automatic. */
+export const normalizeModelRegistryState = (value: unknown): unknown => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+  const state = value as Record<string, unknown>
+  if (!Array.isArray(state.providers)) return value
+  return { ...state, providers: state.providers.map(normalizeStoredProvider) }
+}
 
 /** Credential operations required by registry flows. */
 export interface RegistryCredentials {
@@ -82,9 +100,7 @@ const listingCache = (context: ModelRegistryContext, id: string): ModelListingCa
   const created = createModelListingCache({
     settings: async () => {
       const provider = savedProvider(context, id)
-      return !context.closed && provider && provider.listing !== false
-        ? { api: provider.api, baseURL: provider.baseURL, key: await readRegistryKey(context, id), maxAgeMs: provider.modelsMaxAgeMs ?? 600000 }
-        : undefined
+      return !context.closed && provider ? { api: provider.api, baseURL: provider.baseURL, key: await readRegistryKey(context, id), maxAgeMs: defaultModelCatalogMaxAgeMs } : undefined
     },
     changed: () => publishRegistryChange(context, id),
   })
@@ -96,8 +112,8 @@ const providerView = (context: ModelRegistryContext, saved: ModelRegistrySnapsho
   if (!saved) return null
   const { encrypted, ...provider } = saved
   const id = provider.id
-  const listing = provider.listing === false ? { status: 'disabled' as const, updatedAt: null, error: null } : listingCache(context, id).current()
-  const listed = new Map(('models' in listing ? listing.models : undefined)?.map((model) => [model.id, model]))
+  const listing = listingCache(context, id).current()
+  const listed = new Map(listing.models?.map((model) => [model.id, model]))
   const manualIds = new Set(provider.models.map((model) => model.id))
   return {
     ...provider,
@@ -129,7 +145,7 @@ export const registryCatalog = async (context: ModelRegistryContext, id: string,
   if (context.closed) throw new LocalOperationError('模型目录已关闭。')
   const provider = providerView(context, savedProvider(context, id))
   if (!provider) throw new ModelUnavailableError('模型接口已删除，请重新选择模型。')
-  if (provider.listing !== false) await listingCache(context, id).read(refresh)
+  await listingCache(context, id).read(refresh)
   if (context.closed) throw new LocalOperationError('模型目录已关闭。')
   return registryChange(context, id)
 }
@@ -152,7 +168,7 @@ export const planRegistrySelection = (context: ModelRegistryContext, selection?:
   const provider = providerView(context, record)
   if (!provider) throw new ModelUnavailableError('模型接口已删除，请重新选择模型。')
   const known = provider.catalog.models.find((row) => row.id === resolved.model)
-  if (!known && (record.listing === false || provider.catalog.status === 'ready')) throw new ModelUnavailableError(`模型 ${resolved.provider} / ${resolved.model} 已不可用，请刷新目录或重新选择模型。`)
+  if (!known && provider.catalog.status === 'ready') throw new ModelUnavailableError(`模型 ${resolved.provider} / ${resolved.model} 已不可用，请刷新目录或重新选择模型。`)
   if (known && resolved.reasoningEffort && !known.reasoning) throw new LocalOperationError('所选模型未声明推理能力。')
   return { selection: resolved, route: { provider: record.id, id: resolved.model, baseURL: record.baseURL, api: record.api } }
 }
@@ -181,7 +197,6 @@ export const resolveModelRegistry = (context: ModelRegistryContext, selection?: 
       provider: provider.id,
       api: provider.api,
       baseURL: provider.baseURL,
-      retryPolicy: provider.retryPolicy ?? { mode: 'normal' },
     },
   }
 }

@@ -15,6 +15,12 @@ catalogs:
     '@commitlint/config-conventional':
       specifier: ^21.3.0
       version: 21.3.0
+    '@crowecawcaw/xa11y':
+      specifier: 0.17.0
+      version: 0.17.0
+    '@deepseek-ai/dsh-sandbox-windows-acl':
+      specifier: 0.0.1-rc.1
+      version: 0.0.1-rc.1
     '@deepseek-ai/node-addon-system':
       specifier: 0.1.2
       version: 0.1.2
@@ -24,6 +30,9 @@ catalogs:
     '@earendil-works/pi-ai':
       specifier: 1.8.0
       version: 1.8.0
+    '@earendil-works/pi-codemode':
+      specifier: 1.11.0
+      version: 1.11.0
     '@earendil-works/pi-schema':
       specifier: 1.8.0
       version: 1.8.0
@@ -36,6 +45,9 @@ catalogs:
     '@eslint/js':
       specifier: ^10.0.1
       version: 10.0.1
+    '@js-temporal/polyfill':
+      specifier: 0.5.1
+      version: 0.5.1
     '@lexical/clipboard':
       specifier: 0.54.0
       version: 0.54.0
@@ -60,6 +72,9 @@ catalogs:
     '@tanstack/react-query':
       specifier: 5.108.6
       version: 5.108.6
+    '@tanstack/react-virtual':
+      specifier: 3.15.4
+      version: 3.15.4
     '@turbo/gen':
       specifier: ^2.11.14
       version: 2.11.14
@@ -96,9 +111,9 @@ catalogs:
     acorn:
       specifier: 8.19.0
       version: 8.19.0
-    acorn-walk:
-      specifier: 8.3.5
-      version: 8.3.5
+    agent-desktop:
+      specifier: 1.4.1
+      version: 1.4.1
     axe-core:
       specifier: 4.14.1
       version: 4.14.1
@@ -114,6 +129,9 @@ catalogs:
     clsx:
       specifier: ^2.1.1
       version: 2.1.1
+    croner:
+      specifier: 11.2.0
+      version: 11.2.0
     electron:
       specifier: 45.6.1
       version: 45.6.1
@@ -177,9 +195,6 @@ catalogs:
     lucide-react:
       specifier: ^1.88.0
       version: 1.88.0
-    magic-string:
-      specifier: 1.4.5
-      version: 1.4.5
     node-pty:
       specifier: 1.2.0-beta.19
       version: 1.2.0-beta.19
@@ -322,6 +337,12 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@crowecawcaw/xa11y':
+        specifier: 'catalog:'
+        version: 0.17.0
+      '@deepseek-ai/dsh-sandbox-windows-acl':
+        specifier: 'catalog:'
+        version: 0.0.1-rc.1(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-invariants@0.0.1-rc.1(@deepseek-ai/cordis@4.2.1))
       '@deepseek-ai/node-addon-system':
         specifier: 'catalog:'
         version: 0.1.2
@@ -331,6 +352,9 @@ importers:
       '@earendil-works/pi-ai':
         specifier: 'catalog:'
         version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@7.30.5)(ws@8.23.1)(zod@4.6.7)
+      '@earendil-works/pi-codemode':
+        specifier: 'catalog:'
+        version: 1.11.0
       '@modelcontextprotocol/client':
         specifier: 'catalog:'
         version: 2.4.0
@@ -343,9 +367,9 @@ importers:
       acorn:
         specifier: 'catalog:'
         version: 8.19.0
-      acorn-walk:
+      agent-desktop:
         specifier: 'catalog:'
-        version: 8.3.5
+        version: 1.4.1
       chokidar:
         specifier: 'catalog:'
         version: 6.0.0
@@ -355,9 +379,6 @@ importers:
       lru-cache:
         specifier: 'catalog:'
         version: 11.5.4
-      magic-string:
-        specifier: 'catalog:'
-        version: 1.4.5
       node-pty:
         specifier: 'catalog:'
         version: 1.2.0-beta.19
@@ -446,6 +467,9 @@ importers:
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.108.6(@types/react@19.3.3)(react@19.3.1)
+      '@tanstack/react-virtual':
+        specifier: 'catalog:'
+        version: 3.15.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@workspace/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -573,6 +597,12 @@ importers:
 
   packages/shared:
     dependencies:
+      '@js-temporal/polyfill':
+        specifier: 'catalog:'
+        version: 0.5.1
+      croner:
+        specifier: 'catalog:'
+        version: 11.2.0
       typebox:
         specifier: 'catalog:'
         version: 1.3.27
@@ -1152,6 +1182,75 @@ packages:
     resolution: {integrity: sha512-aalGyl7dbB5PArRebDIX43ZvBlXrYm9uWzGJ26t+4SzJVPsOuvfILGGbw5X4yX7i50YEmJ8zvbiWnqH/AAnZqg==}
     engines: {node: '>=22'}
 
+  '@crowecawcaw/xa11y-darwin-arm64@0.17.0':
+    resolution: {integrity: sha512-eyRHyZPbulmibmSeKiw9fPwlkqwRVHnz0l6/DILa21qjujyvwL1Q45ohHF3VtXA+dvvAJ0hKzBLlwC00YMRboQ==}
+    engines: {node: '>=18'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@crowecawcaw/xa11y-darwin-x64@0.17.0':
+    resolution: {integrity: sha512-dpu+VDbFtt7YIXQ8GJCgylXtA6ACdU438ur+3v0oLRGNHmCvYJ9CJSshiL+cR/2OSTz7ogMX9SK1Hx1lnQyN+w==}
+    engines: {node: '>=18'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@crowecawcaw/xa11y-linux-arm64-gnu@0.17.0':
+    resolution: {integrity: sha512-XpFEp+UZsx3FSRt1J46cuaSN7jB5yKb8oFgWvqsjBr6h+wHW1kOECecg9tefuNtPFygPEsoQ7FuN/s0gu/n2Lg==}
+    engines: {node: '>=18'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@crowecawcaw/xa11y-linux-x64-gnu@0.17.0':
+    resolution: {integrity: sha512-4KwqE+8tl5sXhTuX3O1TzqZIl7WKieqPbXSpGmmrs/wNJYxhiYYah+A8ujSqlJVRbnzQenj69ri2KFL1y37SHA==}
+    engines: {node: '>=18'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@crowecawcaw/xa11y-win32-arm64-msvc@0.17.0':
+    resolution: {integrity: sha512-E2WRAdWr9ZxZPH1nulRO/x7Auu6eEhfHnq5Eb6INwxADYg0E5D5Pa8qwdgyA2AFXZTdqXB5nlC76rXkGD/+f+g==}
+    engines: {node: '>=18'}
+    cpu: [arm64]
+    os: [win32]
+
+  '@crowecawcaw/xa11y-win32-x64-msvc@0.17.0':
+    resolution: {integrity: sha512-DoRMQHQKLCW/t7FeNMLJoK96+YDp2JdzoedxJdrpGQyUqbyUx7c4EenkwSedcYZVhIPhBg1beFRvNVeOYc5Pyg==}
+    engines: {node: '>=18'}
+    cpu: [x64]
+    os: [win32]
+
+  '@crowecawcaw/xa11y@0.17.0':
+    resolution: {integrity: sha512-X2rcrWjb+jcd2sFoayXLk4aZeTnISr/QfcAcVKFJdDT6zl+5nL1VXXEuTMRoD0TPgrhpq9JUeS3REZhZPNTbFQ==}
+    engines: {node: '>=18'}
+    hasBin: true
+
+  '@deepseek-ai/cordis@4.2.1':
+    resolution: {integrity: sha512-Rjk4v00CUpqyKhH9jdvK+Y8nPLQs249EiCz363d+rApBuGsPGTreV6zP3UAsS+7D2MAmwhT4S6kk20S2Pv8Irw==}
+    hasBin: true
+    peerDependencies:
+      '@deepseek-ai/cordis-plugin-include': ~1.2.1
+      '@deepseek-ai/cordis-plugin-loader': ~1.2.1
+    peerDependenciesMeta:
+      '@deepseek-ai/cordis-plugin-include':
+        optional: true
+      '@deepseek-ai/cordis-plugin-loader':
+        optional: true
+
+  '@deepseek-ai/cosmokit@1.10.1':
+    resolution: {integrity: sha512-Bt+qKeTm3T+07KAgycJ4CovtSOBeb3XVxqDGa6tKj/UR7qaw2qFeXvGEzdfziQ2pBNSEO21myoREMI6Yy4XyxA==}
+
+  '@deepseek-ai/dsh-invariants@0.0.1-rc.1':
+    resolution: {integrity: sha512-ZoGCGColviu3Tkdnv9hMkgBE4eg0hAz5GXR/knqRf7mJUeBlTCya2dIckYlqekYmp5L+1AeWxf9j+Lv1YRcvXw==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ^4.0.1-rc.1
+
+  '@deepseek-ai/dsh-sandbox-windows-acl@0.0.1-rc.1':
+    resolution: {integrity: sha512-32n/h/w2L8FwC3XL0IJ++TxYboCPVRib8xO1eTsl0PY2Szp8rt6wuFvalCrai4aKkKEoL1o+Zu61areJrJUySQ==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ^4.0.1-rc.1
+      '@deepseek-ai/dsh-invariants': ^0.0.1-rc.1
+
   '@deepseek-ai/node-addon-system-darwin-arm64@0.1.2':
     resolution: {integrity: sha512-IR0cx8um19mLCZaJ+H5PLblKr6Eg3PWvVo8eTQBr/SwH2nh5tM9CD9/5fHweNS9Pjt15UdFlGqnvLSd/w+O6Rw==}
     engines: {node: '>=20'}
@@ -1180,6 +1279,9 @@ packages:
     resolution: {integrity: sha512-EFn8K+mXIXiw6s3rxX+cgp2hZTEAQdVIsURhrXnBxycSXvtQ1EQpsSVzoNKtKAQI0I0VqkEcVEjHzS/PeaGsvw==}
     engines: {node: '>=20'}
 
+  '@deepseek-ai/schemastery@3.20.1':
+    resolution: {integrity: sha512-VO/7ZNkNYFUgyZu/ncJBvBmSI6K9WIdUbPByaFxHHANPS+89XTOYBNffU3MWJv6V9ZT0LfmaQDHzW8G8zrxZOQ==}
+
   '@earendil-works/pi-agent-core@1.8.0':
     resolution: {integrity: sha512-IPhSF+FRO3aM8A2ClvPeCI69Ysdws9LjZGPSlE6ynn4wFpuovaxT2ANZtELUffpAUn6eOrBT9YOioLiW73I0OQ==}
     engines: {node: '>=22.19.0'}
@@ -1188,6 +1290,10 @@ packages:
     resolution: {integrity: sha512-piJgd8RcoF4AmGB2wHXdefCa7ERua9bgnTZTTJNaEfgiTt8Q3mAcvVWSavEk43/S9WG58lK8O36RTJty6EFUDw==}
     engines: {node: '>=22.19.0'}
     hasBin: true
+
+  '@earendil-works/pi-codemode@1.11.0':
+    resolution: {integrity: sha512-Kt34Hc8aobrXYfbzjKFXrZB4BznAsubtfE3/aSFb0jkhALpQ40cNqWtEIpYRhDf4x7ImmRYiyJNpevbmMBglCA==}
+    engines: {node: '>=22.19.0'}
 
   '@earendil-works/pi-schema@1.8.0':
     resolution: {integrity: sha512-RMqRvlbCUIhTDBd9Jlqpyr2Yn07cDncq0CGGeworZP3Ic/MvEspEnK6zbu+KtCzIO5jfVJ3JJqDFICUXOi7QYg==}
@@ -1958,6 +2064,10 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
+
+  '@js-temporal/polyfill@0.5.1':
+    resolution: {integrity: sha512-hloP58zRVCRSpgDxmqCWJNlizAlUgJFqG2ypq79DCvyv9tHjRYMDOcPFjzfl/A1/YxDvRCZz8wvZvmapQnKwFQ==}
+    engines: {node: '>=12'}
 
   '@keyv/bigmap@1.3.1':
     resolution: {integrity: sha512-WbzE9sdmQtKy8vrNPa9BRnwZh5UF4s1KTmSK0KUVLo3eff5BlQNNWDnFOouNpKfPKDnms9xynJjsMYjMaT/aFQ==}
@@ -3563,6 +3673,15 @@ packages:
       '@types/react':
         optional: true
 
+  '@tanstack/react-virtual@3.15.4':
+    resolution: {integrity: sha512-8rUSxvSzWmIAHYgPx+7aQ1TKOSdHw3WfqU71Z385vBo+z8doMopmnTSqIvLw4oHIJ5Cb1R5U82f7Q1TqoikXjQ==}
+    peerDependencies:
+      react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+      react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+
+  '@tanstack/virtual-core@3.22.2':
+    resolution: {integrity: sha512-z/4l0ofpCPSTQPOlKp7BEzCr0ojvKwjJ1RYadtgILUqhTM15hsRPJ5nCKCWRiphZzqT9tBJjBD+Ol81FgK+PCg==}
+
   '@turbo/darwin-64@2.11.14':
     resolution: {integrity: sha512-ti7YYdhZf2RemBVwDAl1fp3GfpnmSX/mT6tfMzAroFhg6r/b4fB+bTUGLCH8sHDe4Bg2uy91mM4ASsrc84NDRg==}
     cpu: [x64]
@@ -3900,10 +4019,6 @@ packages:
     peerDependencies:
       acorn: ^6.0.0 || ^7.0.0 || ^8.0.0
 
-  acorn-walk@8.3.5:
-    resolution: {integrity: sha512-HEHNfbars9v4pgpW6SO1KSPkfoS0xVOM/9UzkJltjlsHZmJasxg8aXkuZa7SMf8vKGIBhpUsPluQSqhJFCqebw==}
-    engines: {node: '>=0.4.0'}
-
   acorn@8.19.0:
     resolution: {integrity: sha512-oJlA3XiRm7Cyk6qFD2Jn8ak9B7jSy0qy00ADO3+8dpT0LSjFihQYv4C02LFCSYJV3Q37xYwwRy5m+IpIiUzqWw==}
     engines: {node: '>=0.4.0'}
@@ -3916,6 +4031,13 @@ packages:
   agent-base@9.0.0:
     resolution: {integrity: sha512-TQf59BsZnytt8GdJKLPfUZ54g/iaUL2OWDSFCCvMOhsHduDQxO8xC4PNeyIkVcA5KwL2phPSv0douC0fgWzmnA==}
     engines: {node: '>= 20'}
+
+  agent-desktop@1.4.1:
+    resolution: {integrity: sha512-LgqsrBxJlaSb7cFoBL1O5zKJLeCCUJ9h7geFGKCAAAlSKINBwvHy41aZGlTLJiKB2D9igg1T3PbbKt/TPa7Yaw==}
+    engines: {node: '>=18'}
+    cpu: [arm64, x64]
+    os: [darwin, win32, linux]
+    hasBin: true
 
   ajv@6.15.0:
     resolution: {integrity: sha512-fgFx7Hfoq60ytK2c7DhnF8jIvzYgOMxfugjLOSMHjLIPgenqa7S7oaagATUq99mV6IYvN2tRmC0wnTYX6iPbMw==}
@@ -4224,6 +4346,10 @@ packages:
     peerDependenciesMeta:
       typescript:
         optional: true
+
+  croner@11.2.0:
+    resolution: {integrity: sha512-+Aq6/3KuXdJLKVS7sjykUMyqgfIOogCJwcaqhB/6QU/toTrOnEWNhr5EPblhms5Wx+rlOr63N9m7al6lQR0NrQ==}
+    engines: {node: '>=18.0'}
 
   cross-dirname@0.1.0:
     resolution: {integrity: sha512-+R08/oI0nl3vfPcqftZRpytksBXDzOUveBq/NBVx0sUp1axwzPQrKinNx5yd5sxPu8j1wIy8AfnVQ+5eFdha6Q==}
@@ -4945,6 +5071,9 @@ packages:
   js-yaml@4.3.2:
     resolution: {integrity: sha512-SFNOvSJ+Dgf/9An904Yx+CgSlIPCkIpao4qo51lpee25TIRejdH3rhR4EZMGoNx3/TP3O+wzWuiTFl4sqbltzA==}
     hasBin: true
+
+  jsbi@4.3.2:
+    resolution: {integrity: sha512-9fqMSQbhJykSeii05nxKl4m6Eqn2P6rOlYiS+C5Dr/HPIU/7yZxu5qzbs40tgaFORiw2Amd0mirjxatXYMkIew==}
 
   jsesc@3.1.0:
     resolution: {integrity: sha512-/sM3dO2FOzXjKQhJuo0Q173wf2KOo8t4I8vHy6lF9poUp7bKT0/NHE8fPX23PwfhnykfqnC2xRxOnVw5XuGIaA==}
@@ -5765,6 +5894,9 @@ packages:
   quick-lru@5.1.1:
     resolution: {integrity: sha512-WuyALRjWPDGtt/wzJiadO5AXY+8hZ80hVpe6MyivgraREW751X3SbhRvG3eLKOYN+8VEvqLcf3wdnt44Z4S4SA==}
     engines: {node: '>=10'}
+
+  quickjs-wasi@3.6.2:
+    resolution: {integrity: sha512-FCqGtGOrMgzUiIrMNMA2YnsOxCNwo31dzqXvclXUC6xeT35NJLKXQJsvbeCTjvoFAwZgEAPg8U6+KAPDGXn8Mg==}
 
   radix-ui@1.8.3:
     resolution: {integrity: sha512-ceg2n82hPB6u8FEBQGGAW/YgGixRRVQRrFIT/Nj+2OMlfjjvMehaRU8+c/0hsCB88BR5e7CZ28tha9EKARd4zg==}
@@ -7359,6 +7491,51 @@ snapshots:
 
   '@conventional-changelog/template@1.4.0': {}
 
+  '@crowecawcaw/xa11y-darwin-arm64@0.17.0':
+    optional: true
+
+  '@crowecawcaw/xa11y-darwin-x64@0.17.0':
+    optional: true
+
+  '@crowecawcaw/xa11y-linux-arm64-gnu@0.17.0':
+    optional: true
+
+  '@crowecawcaw/xa11y-linux-x64-gnu@0.17.0':
+    optional: true
+
+  '@crowecawcaw/xa11y-win32-arm64-msvc@0.17.0':
+    optional: true
+
+  '@crowecawcaw/xa11y-win32-x64-msvc@0.17.0':
+    optional: true
+
+  '@crowecawcaw/xa11y@0.17.0':
+    optionalDependencies:
+      '@crowecawcaw/xa11y-darwin-arm64': 0.17.0
+      '@crowecawcaw/xa11y-darwin-x64': 0.17.0
+      '@crowecawcaw/xa11y-linux-arm64-gnu': 0.17.0
+      '@crowecawcaw/xa11y-linux-x64-gnu': 0.17.0
+      '@crowecawcaw/xa11y-win32-arm64-msvc': 0.17.0
+      '@crowecawcaw/xa11y-win32-x64-msvc': 0.17.0
+
+  '@deepseek-ai/cordis@4.2.1':
+    dependencies:
+      '@deepseek-ai/cosmokit': 1.10.1
+      '@standard-schema/spec': 1.1.0
+
+  '@deepseek-ai/cosmokit@1.10.1': {}
+
+  '@deepseek-ai/dsh-invariants@0.0.1-rc.1(@deepseek-ai/cordis@4.2.1)':
+    dependencies:
+      '@deepseek-ai/cordis': 4.2.1
+      '@deepseek-ai/schemastery': 3.20.1
+
+  '@deepseek-ai/dsh-sandbox-windows-acl@0.0.1-rc.1(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-invariants@0.0.1-rc.1(@deepseek-ai/cordis@4.2.1))':
+    dependencies:
+      '@deepseek-ai/cordis': 4.2.1
+      '@deepseek-ai/dsh-invariants': 0.0.1-rc.1(@deepseek-ai/cordis@4.2.1)
+      koffi: 3.4.1
+
   '@deepseek-ai/node-addon-system-darwin-arm64@0.1.2':
     optional: true
 
@@ -7377,6 +7554,11 @@ snapshots:
       '@deepseek-ai/node-addon-system-darwin-x64': 0.1.2
       '@deepseek-ai/node-addon-system-linux-arm64': 0.1.2
       '@deepseek-ai/node-addon-system-linux-x64': 0.1.2
+
+  '@deepseek-ai/schemastery@3.20.1':
+    dependencies:
+      '@deepseek-ai/cosmokit': 1.10.1
+      '@standard-schema/spec': 1.1.0
 
   '@earendil-works/pi-agent-core@1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@7.30.5)(ws@8.23.1)(zod@4.6.7)':
     dependencies:
@@ -7420,6 +7602,10 @@ snapshots:
       - utf-8-validate
       - ws
       - zod
+
+  '@earendil-works/pi-codemode@1.11.0':
+    dependencies:
+      quickjs-wasi: 3.6.2
 
   '@earendil-works/pi-schema@1.8.0': {}
 
@@ -8089,6 +8275,10 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
+
+  '@js-temporal/polyfill@0.5.1':
+    dependencies:
+      jsbi: 4.3.2
 
   '@keyv/bigmap@1.3.1(keyv@5.6.0)':
     dependencies:
@@ -9599,6 +9789,14 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.3
 
+  '@tanstack/react-virtual@3.15.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+    dependencies:
+      '@tanstack/virtual-core': 3.22.2
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+
+  '@tanstack/virtual-core@3.22.2': {}
+
   '@turbo/darwin-64@2.11.14':
     optional: true
 
@@ -9965,15 +10163,13 @@ snapshots:
     dependencies:
       acorn: 8.19.0
 
-  acorn-walk@8.3.5:
-    dependencies:
-      acorn: 8.19.0
-
   acorn@8.19.0: {}
 
   agent-base@7.1.4: {}
 
   agent-base@9.0.0: {}
+
+  agent-desktop@1.4.1: {}
 
   ajv@6.15.0:
     dependencies:
@@ -10300,6 +10496,8 @@ snapshots:
       parse-json: 5.2.0
     optionalDependencies:
       typescript: 6.0.3
+
+  croner@11.2.0: {}
 
   cross-dirname@0.1.0:
     optional: true
@@ -11147,6 +11345,8 @@ snapshots:
   js-yaml@4.3.2:
     dependencies:
       argparse: 2.0.1
+
+  jsbi@4.3.2: {}
 
   jsesc@3.1.0: {}
 
@@ -12131,6 +12331,8 @@ snapshots:
       side-channel: 1.1.1
 
   quick-lru@5.1.1: {}
+
+  quickjs-wasi@3.6.2: {}
 
   radix-ui@1.8.3(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:

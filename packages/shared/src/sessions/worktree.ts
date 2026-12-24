@@ -1,9 +1,8 @@
 import { Type, type Static } from 'typebox'
 import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
-import { LocalId } from '../common/identity.js'
+import { exact, LocalId } from '../common/identity.js'
 import { ScopeInput } from '../common/ipc-contract.js'
 
-const exact = { additionalProperties: false }
 const path = Type.String({ minLength: 1, maxLength: 32768 })
 export const CreateWorktreeSchema = Type.Object({ repository: path, from: Type.String({ minLength: 1, maxLength: 1024 }), name: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })) }, exact)
 export type CreateWorktree = Static<typeof CreateWorktreeSchema>

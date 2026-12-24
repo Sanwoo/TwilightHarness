@@ -2,29 +2,17 @@ import { act } from 'react'
 import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
 import { page } from 'vitest/browser'
-import type { LocalSnapshot } from '@workspace/shared/shell'
-import { defaultPtcSettings, type McpSettings } from '@workspace/shared/capabilities'
+import { defaultPtcUserSettings, type McpSettings } from '@workspace/shared/capabilities'
 import { SidebarProvider } from '@workspace/ui/components/sidebar'
 import { useLocalView } from '../../src/app/local-state.ts'
 import type { BuiltinPluginBridge, BuiltinSettingResults } from '../../src/plugins/builtin-plugin-types.ts'
-import { ParallelSetting } from '../../src/settings/tool-settings.tsx'
 import { PtcSettingsPanel } from '../../src/settings/ptc-settings.tsx'
 import { McpSettingsPanel } from '../../src/settings/mcp-settings.tsx'
 import { SettingsPage } from '../../src/settings/settings-page.tsx'
-import { clickButton, mountBrowserTest, settleBrowserTest } from './fixture.tsx'
+import { clickButton, mountBrowserTest, settleBrowserTest, localSnapshot } from './fixture.tsx'
 import '../../src/styles/globals.css'
 
-const local: LocalSnapshot = {
-  scopeId: 'optimizations',
-  generation: 'one',
-  version: 1,
-  revision: 1,
-  sequence: 0,
-  projects: [],
-  protectedStorage: false,
-  models: { providers: [], selection: null },
-  executionSettings: { revision: 1, settings: { maxActiveSubagents: 8, maxDepth: 1 } },
-}
+const local = localSnapshot({ scopeId: 'optimizations', generation: 'one' })
 const scope = { scopeId: local.scopeId, generation: local.generation, projectId: 'project', conversationId: 'session', taskId: 'task' }
 const fill = async (name: string, value: string): Promise<void> => {
   await act(async () => {
@@ -41,8 +29,7 @@ test('PTC settings show sanitized IPC cancellation text', async () => {
   const fixture = mountBrowserTest({})
   const settings: BuiltinSettingResults = {
     browser: { revision: 1, value: false },
-    parallel: { revision: 1, value: 1 },
-    ptc: { revision: 1, value: defaultPtcSettings() },
+    ptc: { revision: 1, value: defaultPtcUserSettings() },
     skills: { revision: 1, roots: [] },
   }
   const bridge: BuiltinPluginBridge = {
@@ -67,13 +54,12 @@ test('PTC settings show sanitized IPC cancellation text', async () => {
   }
 })
 
-test.each(['parallel', 'ptc'] as const)('%s settings show read failures after saving and preserve invalid drafts with field errors', async (id) => {
+test('PTC settings show read failures after saving and recover', async () => {
   let failRead = false
   let writes = 0
   const settings: BuiltinSettingResults = {
     browser: { revision: 1, value: false },
-    parallel: { revision: 1, value: 1 },
-    ptc: { revision: 1, value: defaultPtcSettings() },
+    ptc: { revision: 1, value: defaultPtcUserSettings() },
     skills: { revision: 1, roots: [] },
   }
   const bridge: BuiltinPluginBridge = {
@@ -88,13 +74,12 @@ test.each(['parallel', 'ptc'] as const)('%s settings show read failures after sa
     readResource: async () => [],
   }
   const fixture = mountBrowserTest({})
-  const save = id === 'parallel' ? '保存工具设置' : '保存 Node 程序设置'
   try {
     await settleBrowserTest(() => {
       useLocalView.setState({ snapshot: local })
-      fixture.root.render(id === 'parallel' ? <ParallelSetting bridge={bridge} /> : <PtcSettingsPanel bridge={bridge} />)
+      fixture.root.render(<PtcSettingsPanel bridge={bridge} />)
     })
-    await clickButton(save)
+    await clickButton('保存 Node 程序设置')
     expect(fixture.container.textContent).toContain('已保存')
     failRead = true
     await clickButton('重新读取设置')
@@ -103,21 +88,6 @@ test.each(['parallel', 'ptc'] as const)('%s settings show read failures after sa
     failRead = false
     await clickButton('重新读取设置')
     expect(fixture.container.textContent).not.toContain('读取失败')
-    if (id === 'ptc')
-      await settleBrowserTest(() => {
-        fixture.container.querySelector('details')!.open = true
-      })
-    await fill(id === 'parallel' ? '工具并发上限' : '默认执行时限（毫秒）', id === 'parallel' ? '33' : '700000')
-    const invalid = fixture.container.querySelector('input[aria-invalid="true"]')
-    expect(invalid).not.toBeNull()
-    expect(document.getElementById(invalid!.getAttribute('aria-describedby')!)?.textContent).toMatch(id === 'parallel' ? /1.*32/ : /最大执行时限/)
-    await expect.element(page.getByRole('button', { name: save, exact: true })).toBeDisabled()
-    if (id === 'ptc') {
-      await settleBrowserTest(() => {
-        fixture.container.querySelector('details')!.open = false
-      })
-      await expect.element(page.getByRole('alert')).toBeVisible()
-    }
     expect(writes).toBe(1)
   } finally {
     await fixture.dispose()
@@ -160,17 +130,7 @@ test('MCP polling clears recovered read errors while retaining independent opera
 })
 
 test('settings category changes retain unsubmitted provider input', async () => {
-  const local: LocalSnapshot = {
-    scopeId: 'audit',
-    generation: 'one',
-    version: 1,
-    revision: 1,
-    sequence: 0,
-    projects: [],
-    protectedStorage: false,
-    models: { providers: [], selection: null },
-    executionSettings: { revision: 1, settings: { maxActiveSubagents: 8, maxDepth: 1 } },
-  }
+  const local = localSnapshot({ scopeId: 'audit', generation: 'one' })
   const fixture = mountBrowserTest({
     onStatus: () => () => {},
     getStatus: async () => {
