@@ -14,9 +14,6 @@ export default defineConfig({
     include: [
       'react-router',
       'zustand/react/shallow',
-      'cmdk',
-      'sonner',
-      'next-themes',
       'lexical',
       '@lexical/clipboard',
       '@lexical/react/LexicalComposer',
