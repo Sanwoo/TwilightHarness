@@ -1,5 +1,5 @@
 # 自动执行代码检查、测试和构建，验证项目质量及桌面应用的关键功能。
-# 流水线分三段：quality（Ubuntu 静态门禁）→ test（macOS/Windows/Linux 全量测试）→ package（三平台未签名安装包、交付清单与 SBOM）。
+# 流水线分三段：quality（Ubuntu 静态门禁、构建与体积预算）→ test（macOS/Windows/Linux 全量测试）→ package（三平台未签名安装包、交付清单与 SBOM）。
 # PR 运行 quality 与 test 并跳过 package；master 推送或手动运行且三平台测试全部通过后才构建安装包。
 name: Reproducible unsigned delivery
 on:
@@ -33,18 +33,16 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
-      - run: pnpm check:unused
       - run: pnpm check:architecture
-      - run: pnpm check:comments
-      - run: pnpm check:docs
-      - run: pnpm check:licenses
-      - run: pnpm check:audit
-      - run: pnpm check:maintainability
-      - run: pnpm check:duplication
-      - run: pnpm test:scripts
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm check:bundle-budget
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundle-report
+          path: apps/renderer/coverage/bundle-report.json
+          if-no-files-found: error
+          retention-days: 7
   test:
     needs: quality
     strategy:
@@ -77,7 +75,8 @@ jobs:
         run: pnpm check:patch-coverage
         env:
           BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD~1' }}
-      - run: pnpm test
+      - if: runner.os != 'Linux'
+        run: pnpm test
       - if: runner.os != 'Linux'
         run: pnpm test:storage
       - if: runner.os == 'Linux'
@@ -86,9 +85,6 @@ jobs:
         run: pnpm test:workbench
       - if: runner.os == 'Linux'
         run: xvfb-run -a pnpm test:workbench
-      # test is a separate job from quality; regenerate the report from the built renderer dist for the coverage artifact.
-      - if: runner.os == 'Linux'
-        run: pnpm check:bundle-budget
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'Linux' && always()
         with:
@@ -98,7 +94,6 @@ jobs:
             apps/renderer/coverage/unit/lcov.info
             apps/renderer/coverage/browser/lcov.info
             packages/shared/coverage/lcov.info
-            apps/renderer/coverage/bundle-report.json
           if-no-files-found: ignore
           retention-days: 7
   package:

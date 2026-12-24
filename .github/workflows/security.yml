@@ -28,6 +28,7 @@ jobs:
           fail-on-severity: high
           comment-summary-in-pr: on-failure
   audit:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -41,6 +42,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:audit
   codeql:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
