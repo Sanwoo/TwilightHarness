@@ -53,8 +53,8 @@ const session = (id: string, projectId: string, title: string): SessionEntry => 
   needsAttention: false,
 })
 
-const View = (): ReactElement => (
-  <MemoryRouter>
+const View = ({ initialEntries = ['/'] }: { initialEntries?: string[] } = {}): ReactElement => (
+  <MemoryRouter initialEntries={initialEntries}>
     <SidebarProvider>
       <WorkspaceSidebar />
     </SidebarProvider>
@@ -84,7 +84,7 @@ test('sidebar commands open the search palette and move session range into more'
     expect(fixture.container.querySelector('[aria-label="Twilight Harness 首页"]')).toBeNull()
     const commands = [...fixture.container.querySelectorAll('.sidebar-commands > *')].map((node) => node.textContent?.trim())
     expect(commands).toEqual(['新会话', '搜索', '插件', '更多'])
-    await expect.element(page.getByRole('link', { name: '插件', exact: true })).toHaveAttribute('href', '/settings?tab=plugins')
+    await expect.element(page.getByRole('link', { name: '插件', exact: true })).toHaveAttribute('href', '/plugins')
 
     await act(async () => {
       await page.getByRole('button', { name: '搜索', exact: true }).click()
@@ -132,6 +132,27 @@ test('sidebar commands open the search palette and move session range into more'
     await settleBrowserTest()
     expect(document.querySelector('[aria-label="搜索会话"]')).toBeNull()
     await expect.element(page.getByRole('link', { name: '插件', exact: true })).toHaveAttribute('aria-current', 'page')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('sidebar keeps the plugin entry active for matched plugin route variants', async (): Promise<void> => {
+  const fixture = mountBrowserTest()
+  try {
+    await page.viewport(1280, 900)
+    for (const path of ['/plugins', '/plugins/', '/plugins//', '/PLUGINS']) {
+      await settleBrowserTest(() => {
+        useLocalView.setState({ snapshot: local })
+        useWorkbench.setState({
+          snapshot: { ...workbenchSnapshot(scope, 1), projects: [{ id: 'project-a', name: '项目一' }], sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [] } },
+        })
+        fixture.root.render(<View key={path} initialEntries={[path]} />)
+      })
+      const pluginLink = page.getByRole('link', { name: '插件', exact: true })
+      await expect.element(pluginLink).toHaveAttribute('href', '/plugins')
+      await expect.element(pluginLink).toHaveAttribute('aria-current', 'page')
+    }
   } finally {
     await fixture.dispose()
   }

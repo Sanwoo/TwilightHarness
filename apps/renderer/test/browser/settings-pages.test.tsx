@@ -483,6 +483,15 @@ test('settings category selection uses neutral surfaces with a neutral horizonta
   try {
     await page.viewport(900, 900)
     await renderPage()
+    expect([...fixture.container.querySelectorAll('[data-slot="tabs-trigger"]')].map((node) => node.textContent)).toEqual([
+      '应用权限',
+      '本地资源',
+      '执行与运行',
+      '模型',
+      '网页检索',
+      'MCP 服务',
+      '通用偏好',
+    ])
     const horizontalActive = fixture.container.querySelector<HTMLElement>('[data-slot="tabs-trigger"][data-state="active"]')!
     expect(getComputedStyle(horizontalActive).backgroundColor).toBe('rgba(0, 0, 0, 0)')
     expect(getComputedStyle(horizontalActive, '::after').backgroundColor).toBe(resolveColor('--foreground'))

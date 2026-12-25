@@ -156,7 +156,7 @@ const PluginScroll = ({
   )
 }
 
-/** Plugin workspace shell reached from the sidebar; owns only renderer view state and delegates authority to main. */
+/** Plugin workspace shell for the top-level plugins route; owns only renderer view state and delegates authority to main. */
 export const PluginManagerPanel = (): ReactElement => {
   const controller = usePluginManagerController()
   const navigation = usePluginWorkspaceNavigation(controller.catalog.view)

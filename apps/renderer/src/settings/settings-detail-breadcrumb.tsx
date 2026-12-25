@@ -62,13 +62,13 @@ export const SettingsBreadcrumbProvider = ({ children }: { children: ReactNode }
 }
 
 /** Render the stable outer toolbar path, falling back to the category root when no detail is registered. */
-export const SettingsPageBreadcrumb = ({ categoryTitle }: { categoryTitle: string }): ReactElement => {
+export const SettingsPageBreadcrumb = ({ categoryTitle, fallback }: { categoryTitle: string; fallback?: readonly SettingsBreadcrumbItem[] }): ReactElement => {
   const presentation = useContext(BreadcrumbPresentationContext)
   const items = useMemo<SettingsBreadcrumbItem[]>(() => {
-    if (!presentation?.registration) return [{ label: '本机设置' }, { label: categoryTitle }]
+    if (!presentation?.registration) return [...(fallback ?? [{ label: '本机设置' }, { label: categoryTitle }])]
     const { id, labels, clickable } = presentation.registration
     return labels.map((label, index) => ({ label, ...(clickable[index] ? { onClick: (): void => presentation.invoke(id, index) } : {}) }))
-  }, [categoryTitle, presentation])
+  }, [categoryTitle, fallback, presentation])
   return <SettingsBreadcrumb items={items} />
 }
 

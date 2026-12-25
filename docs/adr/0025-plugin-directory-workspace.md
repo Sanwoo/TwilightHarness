@@ -1,6 +1,6 @@
 # ADR-0025: 插件页目录式工作区与详情视图
 
-- 状态：已接受
+- 状态：已接受；入口迁至顶级 `/plugins` 路由部分已被 [ADR-0028](0028-plugin-top-level-route.md) 取代
 - 日期：2026-12-25
 - 影响范围：`apps/renderer/src/plugins/plugin-manager*.{ts,tsx,css}`、`apps/renderer/src/settings/settings-page.tsx`、`apps/renderer/src/settings/settings-page-tabs.tsx`、`apps/renderer/src/plugins/plugin-runtime-slots.ts` 与相关单元/浏览器测试
 
