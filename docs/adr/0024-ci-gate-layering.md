@@ -1,6 +1,6 @@
 # ADR-0024: CI 门禁分层与按路径触发
 
-- 状态：已接受
+- 状态：已接受；`check:patch-coverage` 阻断部分已被 [ADR-0026](0026-remove-patch-coverage-gate.md) 取代
 - 日期：2026-12-24
 - 影响范围：`.github/workflows/delivery.yml`、`.github/workflows/security.yml`、`.github/workflows/nightly.yml`、`.github/workflows/docs-check.yml` 与 `.github/workflows/script-tests.yml`、`.github/workflows/dependency-policy.yml`、`docs/architecture/testing.md`、`AGENTS.md`；细化 [ADR-0021](0021-three-platform-ci-test-matrix.md) 的 `quality` 门禁与安全触发范围。
 

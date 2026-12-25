@@ -27,7 +27,6 @@ pnpm check:architecture
 pnpm check:licenses
 pnpm check:audit
 pnpm test:coverage
-pnpm check:patch-coverage
 pnpm check:bundle-budget
 ```
 

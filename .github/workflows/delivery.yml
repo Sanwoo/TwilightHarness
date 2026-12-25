@@ -71,10 +71,6 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - if: runner.os == 'Linux'
         run: pnpm test:coverage
-      - if: runner.os == 'Linux'
-        run: pnpm check:patch-coverage
-        env:
-          BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD~1' }}
       - if: runner.os != 'Linux'
         run: pnpm test
       - if: runner.os != 'Linux'

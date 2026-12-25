@@ -67,7 +67,6 @@
     }
   },
   "globalPassThroughEnv": [
-    "BASE_REF",
     "PI_LIVE",
     "PI_LIVE_*",
     "TWILIGHT_OTLP_*",
