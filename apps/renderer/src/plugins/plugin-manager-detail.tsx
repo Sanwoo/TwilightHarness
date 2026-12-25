@@ -1,6 +1,6 @@
 /**
  * Module: renderer/plugins/plugin-manager-detail
- * Responsibility: installed plugin detail view with lifecycle controls, settings, resources, logs and removal.
+ * Responsibility: installed plugin detail view with lifecycle controls, settings, resources and removal.
  * Boundary: view composition only; plugin authority, persistence and native confirmation remain in main and controller actions.
  */
 import type { ReactElement } from 'react'
@@ -11,21 +11,17 @@ import { Switch } from '@workspace/ui/components/switch'
 import { PluginActivationError, PluginSettings } from './plugin-runtime.tsx'
 import { usePluginSettingsAvailable } from './plugin-runtime-slots.ts'
 import { PluginBackLink, PluginNotice, PluginSectionHeading } from './plugin-manager-parts.tsx'
-import { PluginReceiptList } from './plugin-manager-receipts.tsx'
-import { pluginLatestOperations } from './plugin-manager-model.ts'
-import { pluginReceiptBelongsTo, pluginStatusLabel, pluginStatusTone } from './plugin-manager-state.ts'
+import { pluginStatusLabel, pluginStatusTone } from './plugin-manager-state.ts'
 import { ResourcePreview } from './plugin-resource-preview.tsx'
 import { SettingsDetails } from '../settings/settings-details.tsx'
 
 interface PluginDetailProps {
   record: PluginRecord
-  view: PluginManagerView
   active: PluginManagerView['active'][number] | undefined
   restartRequired: boolean
   disabled: boolean
   onAction: (request: PluginAction) => Promise<PluginReceipt | null>
   onUpdate: (record: PluginRecord) => void
-  onRetry: (receipt: PluginReceipt) => void
   onBack: () => void
   onRemoved: () => void
 }
@@ -35,7 +31,7 @@ const shortBuild = (build: string): string => {
   return at > 0 ? build.slice(0, at) : build
 }
 
-const DetailHeading = ({ record, active, restartRequired, disabled, onAction, onUpdate, onBack }: Omit<PluginDetailProps, 'view' | 'onRetry' | 'onRemoved'>): ReactElement => {
+const DetailHeading = ({ record, active, restartRequired, disabled, onAction, onUpdate, onBack }: Omit<PluginDetailProps, 'onRemoved'>): ReactElement => {
   const switchId = `plugin-enabled-${record.manifest.id}`
   const status = pluginStatusLabel(record, active, restartRequired)
   const tone = pluginStatusTone(record, active, restartRequired)
@@ -151,18 +147,8 @@ const DetailResources = ({ record, active }: Pick<PluginDetailProps, 'record' | 
     </SettingsDetails>
   ) : null
 
-const DetailLogs = ({ record, view, disabled, onRetry }: Pick<PluginDetailProps, 'record' | 'view' | 'disabled' | 'onRetry'>): ReactElement => {
-  const operations = pluginLatestOperations(view.operations.filter((receipt) => pluginReceiptBelongsTo(receipt, record.manifest.id)))
-  return (
-    <SettingsDetails summary="操作记录与日志" className="plugin-detail-disclosure">
-      <p className="plugin-receipt-source">来源：{record.source}</p>
-      {operations.length ? <PluginReceiptList receipts={operations} disabled={disabled} onRetry={onRetry} /> : <p className="plugin-field-help">尚无插件操作记录。</p>}
-    </SettingsDetails>
-  )
-}
-
-/** Installed plugin detail with lifecycle controls, settings, collapsible resources/logs and native-confirmed removal. */
-export const PluginManagerDetail = ({ record, view, active, restartRequired, disabled, onAction, onUpdate, onRetry, onBack, onRemoved }: PluginDetailProps): ReactElement => {
+/** Installed plugin detail with lifecycle controls, settings, collapsible resources and native-confirmed removal. */
+export const PluginManagerDetail = ({ record, active, restartRequired, disabled, onAction, onUpdate, onBack, onRemoved }: PluginDetailProps): ReactElement => {
   const remove = async (): Promise<void> => {
     const receipt = await onAction({ action: 'remove', pluginId: record.manifest.id })
     if (receipt && !receipt.error) onRemoved()
@@ -190,7 +176,6 @@ export const PluginManagerDetail = ({ record, view, active, restartRequired, dis
       <DetailBuilds record={record} disabled={disabled} onAction={onAction} />
       <DetailSettings record={record} active={active} />
       <DetailResources record={record} active={active} />
-      <DetailLogs record={record} view={view} disabled={disabled} onRetry={onRetry} />
       <div className="plugin-danger-zone">
         <span>移除后，插件及其设置将不再加载；已保存的文件不会被删除。</span>
         <Button type="button" variant="ghost" size="sm" className="plugin-danger-link" disabled={disabled} onClick={() => void remove()}>

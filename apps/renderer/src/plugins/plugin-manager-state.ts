@@ -50,7 +50,7 @@ const performPluginAction = async (
     catalog.setReadError(null)
     return receipt
   } catch (error: unknown) {
-    setError(ipcErrorMessage(error, '插件操作未确认，请查看操作记录后再重试'))
+    setError(ipcErrorMessage(error, '插件操作未确认，请查看问题与诊断后再重试'))
     setErrorView(view)
     return null
   } finally {
@@ -145,9 +145,6 @@ export const pluginStatusTone = (record: PluginRecord, active: PluginManagerView
   if (restartRequired) return 'warn'
   return active ? 'ok' : 'warn'
 }
-
-/** Whether a recorded plugin operation targets one installed plugin record. */
-export const pluginReceiptBelongsTo = (receipt: PluginReceipt, pluginId: string): boolean => receipt.request.pluginId === pluginId || receipt.inspection?.manifest.id === pluginId
 
 /** Compose snapshot, catalog and action state for the plugin manager panel. */
 export const usePluginManagerController = () => {

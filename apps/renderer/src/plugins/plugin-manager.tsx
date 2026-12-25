@@ -1,6 +1,6 @@
 /**
  * Module: renderer/plugins/plugin-manager
- * Responsibility: plugin workspace shell composing directory, detail, add, built-in and logs views.
+ * Responsibility: plugin workspace shell composing directory, detail, add, built-in and diagnostics views.
  * Boundary: orchestration only; catalog/action hooks and main-process authority remain outside this module.
  */
 import { useEffect, useRef, type ReactElement, type ReactNode } from 'react'
@@ -11,7 +11,7 @@ import { PluginManagerAdd } from './plugin-manager-add.tsx'
 import { PluginManagerBuiltin } from './plugin-manager-builtin.tsx'
 import { PluginManagerDetail } from './plugin-manager-detail.tsx'
 import { PluginManagerDirectory } from './plugin-manager-directory.tsx'
-import { PluginManagerLogs } from './plugin-manager-logs.tsx'
+import { PluginManagerDiagnostics } from './plugin-manager-diagnostics.tsx'
 import { PluginOperationStatus } from './plugin-manager-parts.tsx'
 import { pluginRestartRequired, usePluginManagerController } from './plugin-manager-state.ts'
 import {
@@ -54,7 +54,6 @@ const DirectoryPane = ({ controller, navigation, directory }: PluginPaneProps & 
       query={directory.query}
       alphabetical={directory.alphabetical}
       installedExpanded={directory.installedExpanded}
-      logsExpanded={directory.logsExpanded}
       highlightId={navigation.highlightId}
       refreshing={catalog.clients.loading}
       busy={actions.disabled}
@@ -63,7 +62,7 @@ const DirectoryPane = ({ controller, navigation, directory }: PluginPaneProps & 
       onFilterChange={directory.setFilter}
       onToggleSort={directory.toggleSort}
       onRefresh={catalog.refreshCatalog}
-      onToggleSection={directory.toggleSection}
+      onToggleInstalled={directory.toggleInstalled}
       onOpenPlugin={(record) => {
         navigation.setSelectedId(record.manifest.id)
         navigation.setView('plugin')
@@ -73,7 +72,7 @@ const DirectoryPane = ({ controller, navigation, directory }: PluginPaneProps & 
         navigation.setView('builtin')
       }}
       onOpenAdd={() => navigation.setView('add')}
-      onOpenLogs={() => navigation.setView('logs')}
+      onOpenDiagnostics={() => navigation.setView('diagnostics')}
     />
   )
 }
@@ -87,13 +86,11 @@ const DetailPane = ({ controller, navigation }: PluginPaneProps): ReactElement |
   return (
     <PluginManagerDetail
       record={selectedRecord}
-      view={catalog.view}
       active={activePlugin}
       restartRequired={pluginRestartRequired(catalog.view, selectedRecord, activePlugin)}
       disabled={actions.disabled}
       onAction={(request) => actions.run(request, scope)}
       onUpdate={(record) => actions.update(record, scope)}
-      onRetry={(receipt) => actions.retry(receipt, scope)}
       onBack={navigation.backToDirectory}
       onRemoved={navigation.backToDirectory}
     />
@@ -114,14 +111,14 @@ const AddPane = ({ controller, navigation, commands }: PluginPaneProps & { comma
 
 const BuiltinPane = ({ navigation }: Pick<PluginPaneProps, 'navigation'>): ReactElement => <PluginManagerBuiltin capability={navigation.builtin} onBack={navigation.backToDirectory} />
 
-const LogsPane = ({ controller, navigation }: PluginPaneProps): ReactElement => (
-  <PluginManagerLogs
+const DiagnosticsPane = ({ controller, navigation }: PluginPaneProps): ReactElement => (
+  <PluginManagerDiagnostics
     view={controller.catalog.view}
     activationErrors={controller.catalog.clients.activationErrors}
     activationLoading={controller.catalog.clients.loading}
     disabled={controller.actions.disabled}
     onRetryActivation={controller.catalog.clients.refresh}
-    onRetryReceipt={(receipt) => controller.actions.retry(receipt, 'logs')}
+    onRetryReceipt={(receipt) => controller.actions.retry(receipt, 'diagnostics')}
     onBack={navigation.backToDirectory}
   />
 )
@@ -182,7 +179,7 @@ export const PluginManagerPanel = (): ReactElement => {
         {activeView === 'plugin' ? <DetailPane controller={controller} navigation={navigation} /> : null}
         {activeView === 'add' ? <AddPane controller={controller} navigation={navigation} commands={commands} /> : null}
         {activeView === 'builtin' ? <BuiltinPane navigation={navigation} /> : null}
-        {activeView === 'logs' ? <LogsPane controller={controller} navigation={navigation} /> : null}
+        {activeView === 'diagnostics' ? <DiagnosticsPane controller={controller} navigation={navigation} /> : null}
       </PluginScroll>
     </div>
   )

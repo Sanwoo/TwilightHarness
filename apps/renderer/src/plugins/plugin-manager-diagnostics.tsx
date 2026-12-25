@@ -1,17 +1,18 @@
 /**
- * Module: renderer/plugins/plugin-manager-logs
- * Responsibility: actionable activation/operation issues and full receipt history with retry controls.
+ * Module: renderer/plugins/plugin-manager-diagnostics
+ * Responsibility: actionable activation/operation issues and collapsible raw receipt diagnostics.
  * Boundary: presentation only; activation refresh and receipt retry callbacks are supplied by the workspace controller.
  */
 import type { ReactElement } from 'react'
 import { CircleAlert, CircleCheck } from 'lucide-react'
 import type { PluginManagerView, PluginReceipt } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
+import { SettingsDetails } from '../settings/settings-details.tsx'
 import { PluginSectionHeading, PluginViewHeader } from './plugin-manager-parts.tsx'
 import { PluginReceiptList } from './plugin-manager-receipts.tsx'
 import { pluginIssueItems, pluginLatestOperations, pluginReceiptRetryable, type PluginIssueItem } from './plugin-manager-model.ts'
 
-interface PluginLogsProps {
+interface PluginDiagnosticsProps {
   view: PluginManagerView | null
   activationErrors: Readonly<Record<string, string>>
   activationLoading: boolean
@@ -59,13 +60,13 @@ const IssueCard = ({
   )
 }
 
-/** Errors and operation history view; issues stay above the full receipt list and failures expand by default. */
-export const PluginManagerLogs = ({ view, activationErrors, activationLoading, disabled, onRetryActivation, onRetryReceipt, onBack }: PluginLogsProps): ReactElement => {
+/** Issues and diagnostics view; unresolved problems stay above collapsed raw receipts for support checks. */
+export const PluginManagerDiagnostics = ({ view, activationErrors, activationLoading, disabled, onRetryActivation, onRetryReceipt, onBack }: PluginDiagnosticsProps): ReactElement => {
   const operations = pluginLatestOperations(view?.operations ?? [])
   const issues = pluginIssueItems(activationErrors, view?.operations ?? [])
   return (
-    <section className="plugin-page plugin-page-medium plugin-logs" aria-label="错误与日志">
-      <PluginViewHeader title="错误与日志" subtitle="插件激活错误与操作记录。失败项可直接重试。" onBack={onBack} />
+    <section className="plugin-page plugin-page-medium plugin-diagnostics" aria-label="问题与诊断">
+      <PluginViewHeader title="问题与诊断" subtitle="插件激活错误与未解决的操作问题。失败项可直接重试。" onBack={onBack} />
       <section className="plugin-detail-section" aria-label="需要处理">
         <PluginSectionHeading title="需要处理" count={issues.length} />
         {issues.length ? (
@@ -79,14 +80,22 @@ export const PluginManagerLogs = ({ view, activationErrors, activationLoading, d
             <CircleCheck aria-hidden="true" />
             <div>
               <strong>没有需要处理的问题。</strong>
-              <span>操作记录仍会保留在下方。</span>
+              <span>操作诊断记录保留在下方，可展开查看。</span>
             </div>
           </div>
         )}
       </section>
       <section className="plugin-detail-section" aria-label="操作记录">
-        <PluginSectionHeading title="操作记录" count={operations.length} />
-        {operations.length ? <PluginReceiptList receipts={operations} disabled={disabled} onRetry={onRetryReceipt} /> : <p className="plugin-field-help">尚无插件操作记录。</p>}
+        {operations.length ? (
+          <SettingsDetails summary={`全部操作记录（${operations.length}）`} className="plugin-diagnostics-disclosure">
+            <PluginReceiptList receipts={operations} disabled={disabled} onRetry={onRetryReceipt} />
+          </SettingsDetails>
+        ) : (
+          <>
+            <PluginSectionHeading title="操作记录" count={0} />
+            <p className="plugin-field-help">尚无插件操作记录。</p>
+          </>
+        )}
       </section>
     </section>
   )

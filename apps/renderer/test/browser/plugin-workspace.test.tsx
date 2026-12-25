@@ -116,7 +116,7 @@ const clickToolbarBreadcrumb = async (toolbar: HTMLElement): Promise<void> => {
   await settleBrowserTest()
 }
 
-test('plugin directory filters, sorts, expands and searches across installed, built-in, issues and logs', async () => {
+test('plugin directory filters, sorts, expands and searches across installed, built-in and issues', async () => {
   const plugins = [
     record('gamma', { resources: ['status'] }),
     record('alpha', { tools: ['check'], skills: ['skills/guard.js'] }),
@@ -139,14 +139,15 @@ test('plugin directory filters, sorts, expands and searches across installed, bu
   })
   try {
     await renderPanel(fixture)
-    await expect.poll(() => fixture.container.querySelectorAll('.plugin-row').length).toBeGreaterThan(8)
-    expect(sectionTitles(fixture.container)).toEqual(['已安装', '内置能力', '需要处理', '最近操作'])
+    await expect.poll(() => fixture.container.querySelectorAll('.plugin-row').length).toBe(7)
+    expect(sectionTitles(fixture.container)).toEqual(['已安装', '内置能力', '需要处理'])
     expect(sectionRows(fixture.container, '已安装')).toEqual(['gamma', 'alpha', 'beta', 'delta'])
     expect(sectionRows(fixture.container, '需要处理')).toEqual(['bad-source'])
     expect(fixture.container.querySelector('section[aria-label="需要处理"] .plugin-row-icon.is-danger')).not.toBeNull()
-    expect(fixture.container.querySelectorAll('section[aria-label="最近操作"] .plugin-row')).toHaveLength(2)
+    expect(fixture.container.querySelector('section[aria-label="最近操作"]')).toBeNull()
     expect(sectionRows(fixture.container, '需要处理')[0]).toBe('bad-source')
     expect(fixture.container.querySelector('section[aria-label="已安装"] .plugin-count-chip')?.textContent).toBe('5')
+    expect([...fixture.container.querySelectorAll('.plugin-seg-btn')].map((node) => node.textContent)).toEqual(['全部', '已安装', '内置'])
 
     await act(async () => {
       sectionButton(fixture.container, '已安装', '显示全部').click()
@@ -154,11 +155,6 @@ test('plugin directory filters, sorts, expands and searches across installed, bu
     await settleBrowserTest()
     expect(sectionRows(fixture.container, '已安装')).toHaveLength(5)
     expect(sectionButton(fixture.container, '已安装', '收起').textContent).toContain('收起')
-    await act(async () => {
-      sectionButton(fixture.container, '最近操作', '显示全部').click()
-    })
-    await settleBrowserTest()
-    expect(fixture.container.querySelectorAll('section[aria-label="最近操作"] .plugin-row')).toHaveLength(4)
 
     await act(async () => {
       await page.getByRole('button', { name: '按名称排序', exact: true }).click()
@@ -183,24 +179,19 @@ test('plugin directory filters, sorts, expands and searches across installed, bu
     await settleBrowserTest()
     expect(sectionTitles(fixture.container)).toEqual(['内置能力'])
     await act(async () => {
-      await page.getByRole('button', { name: '记录', exact: true }).click()
-    })
-    await settleBrowserTest()
-    expect(sectionTitles(fixture.container)).toEqual(['需要处理', '最近操作'])
-    await act(async () => {
       await page.getByRole('button', { name: '全部', exact: true }).click()
     })
     await settleBrowserTest()
-    expect(sectionTitles(fixture.container)).toHaveLength(4)
+    expect(sectionTitles(fixture.container)).toEqual(['已安装', '内置能力', '需要处理'])
 
     await act(async () => {
-      await page.getByRole('searchbox', { name: '搜索插件、能力或记录', exact: true }).fill('beta')
+      await page.getByRole('searchbox', { name: '搜索插件、能力或问题', exact: true }).fill('beta')
     })
     await settleBrowserTest()
     expect(sectionTitles(fixture.container)).toEqual(['已安装'])
     expect(sectionRows(fixture.container, '已安装')).toEqual(['beta'])
     await act(async () => {
-      await page.getByRole('searchbox', { name: '搜索插件、能力或记录', exact: true }).fill('zzz')
+      await page.getByRole('searchbox', { name: '搜索插件、能力或问题', exact: true }).fill('zzz')
     })
     await settleBrowserTest()
     expect(fixture.container.textContent).toContain('没有匹配的插件')
@@ -211,7 +202,7 @@ test('plugin directory filters, sorts, expands and searches across installed, bu
     expect(fixture.container.querySelector('[data-plugin-heading]')?.textContent).toBe('添加插件')
     await clickButton('插件')
     await act(async () => {
-      await page.getByRole('searchbox', { name: '搜索插件、能力或记录', exact: true }).fill('')
+      await page.getByRole('searchbox', { name: '搜索插件、能力或问题', exact: true }).fill('')
     })
     await settleBrowserTest()
 
@@ -226,12 +217,7 @@ test('plugin directory filters, sorts, expands and searches across installed, bu
     await settleBrowserTest()
     expect(fixture.container.textContent).toContain('尚未安装外部插件')
     await act(async () => {
-      await page.getByRole('button', { name: '记录', exact: true }).click()
-    })
-    await settleBrowserTest()
-    expect(fixture.container.textContent).toContain('还没有操作记录')
-    await act(async () => {
-      await page.getByRole('searchbox', { name: '搜索插件、能力或记录', exact: true }).fill('nothing')
+      await page.getByRole('searchbox', { name: '搜索插件、能力或问题', exact: true }).fill('nothing')
     })
     await settleBrowserTest()
     expect(fixture.container.textContent).toContain('没有匹配的插件')
@@ -394,7 +380,7 @@ test('add menu inspects sources, previews components and returns to the director
   }
 })
 
-test('plugin detail exposes settings, resources, scoped logs, pending builds, restart state and removal', async () => {
+test('plugin detail exposes settings, resources, pending builds, restart state and removal', async () => {
   const alpha = record('alpha', { settings: ['config'], resources: ['status'] })
   const beta = record('beta', { pendingBuilds: ['esbuild@0.25.1'] })
   const gamma = record('gamma', { version: '2.0.0' })
@@ -472,12 +458,8 @@ test('plugin detail exposes settings, resources, scoped logs, pending builds, re
     })
     await clickButton('查看资源 status')
     expect(fixture.container.textContent).toContain('资源模块不可用')
-    await act(async () => {
-      await page.getByText('操作记录与日志', { exact: true }).click()
-    })
-    await settleBrowserTest()
-    expect(fixture.container.textContent).toContain('来源：/plugins/alpha')
-    expect(fixture.container.textContent).toContain('update · settled')
+    expect(fixture.container.textContent).not.toContain('操作记录与日志')
+    expect(fixture.container.textContent).not.toContain('update · settled')
 
     await act(async () => {
       await page.getByRole('switch', { name: '启用插件 alpha', exact: true }).click()
@@ -583,7 +565,7 @@ test('built-in capability detail hosts the general browser and skills setting sl
   }
 })
 
-test('logs view retries activation failures and retryable receipts, then clears actionable issues', async () => {
+test('diagnostics view retries activation failures and retryable receipts, then clears actionable issues', async () => {
   const stable = record('stable')
   let catalogReads = 0
   let currentView = viewOf(
@@ -591,7 +573,16 @@ test('logs view retries activation failures and retryable receipts, then clears 
     [activeEntry('stable')],
     [
       receipt('op-enable', { action: 'enable', pluginId: 'stable' }, { stage: 'enable' }),
-      receipt('op-failed', { action: 'install', source: 'bad-package', pluginId: 'bad-package' }, { stage: 'install', application: 'failed', error: { code: 'install-failed', message: '安装失败' } }),
+      receipt(
+        'op-failed',
+        { action: 'install', source: 'bad-package', pluginId: 'bad-package' },
+        {
+          stage: 'install',
+          application: 'failed',
+          error: { code: 'install-failed', message: '安装失败' },
+          packageResult: { exitCode: 1, status: 'failed', output: 'pnpm install failed', truncated: true },
+        },
+      ),
       receipt('op-list', { action: 'list' }, { stage: 'list', application: 'unchanged' }),
     ],
   )
@@ -614,22 +605,36 @@ test('logs view retries activation failures and retryable receipts, then clears 
   })
   try {
     await renderPanel(fixture)
-    await expect.poll(() => sectionTitles(fixture.container)).toEqual(['已安装', '内置能力', '需要处理', '最近操作'])
+    await expect.poll(() => sectionTitles(fixture.container)).toEqual(['已安装', '内置能力', '需要处理'])
     await act(async () => {
       await page.getByRole('button', { name: '添加插件', exact: true }).click()
     })
-    await expect.element(page.getByRole('menuitem', { name: /查看错误与日志/u })).toBeVisible()
-    expect(page.getByRole('menuitem', { name: /查看错误与日志/u }).element().textContent).toContain('2 项')
+    await expect.element(page.getByRole('menuitem', { name: /查看问题与诊断/u })).toBeVisible()
+    expect(page.getByRole('menuitem', { name: /查看问题与诊断/u }).element().textContent).toContain('2 项')
     await act(async () => {
-      await page.getByRole('menuitem', { name: /查看错误与日志/u }).click()
+      await page.getByRole('menuitem', { name: /查看问题与诊断/u }).click()
     })
     await settleBrowserTest()
-    expect(fixture.container.querySelector('[data-plugin-heading]')?.textContent).toBe('错误与日志')
+    expect(fixture.container.querySelector('[data-plugin-heading]')?.textContent).toBe('问题与诊断')
     expect(fixture.container.querySelectorAll('.plugin-issue-card')).toHaveLength(2)
     expect(fixture.container.textContent).toContain('插件客户端加载失败')
     expect(fixture.container.textContent).toContain('install-failed: 安装失败')
     expect(fixture.container.textContent).toContain('bad-package')
+    const allRecords = page.getByRole('button', { name: /全部操作记录（3）/u })
+    const recordsList = fixture.container.querySelector<HTMLElement>('.plugin-receipt-list')
+    expect(recordsList).not.toBeNull()
+    await expect.element(allRecords).toBeVisible()
+    await expect.element(allRecords).toHaveAttribute('aria-expanded', 'false')
+    expect(recordsList?.checkVisibility()).toBe(false)
+    await act(async () => {
+      await allRecords.click()
+    })
+    await settleBrowserTest()
+    await expect.element(allRecords).toHaveAttribute('aria-expanded', 'true')
+    expect(recordsList?.checkVisibility()).toBe(true)
     expect(fixture.container.querySelector('.plugin-receipt-error')?.textContent).toContain('安装失败')
+    expect(fixture.container.querySelector('.plugin-code-block')?.textContent).toContain('pnpm install failed')
+    expect(fixture.container.querySelector('.plugin-code-block')?.textContent).toContain('日志已截断')
 
     const retryButton = [...fixture.container.querySelectorAll<HTMLButtonElement>('.plugin-issue-card button')].find((button) => button.textContent?.trim() === '重试')
     expect(retryButton).toBeDefined()
@@ -647,10 +652,12 @@ test('logs view retries activation failures and retryable receipts, then clears 
     await settleBrowserTest()
     await expect.poll(() => fixture.container.querySelectorAll('.plugin-issue-card')).toHaveLength(0)
     expect(fixture.container.querySelector('.plugin-clean-state')?.textContent).toContain('没有需要处理的问题')
+    expect(fixture.container.querySelector('.plugin-clean-state')?.textContent).toContain('操作诊断记录保留在下方')
 
     await clickButton('插件')
     await expect.poll(() => sectionTitles(fixture.container)).not.toContain('需要处理')
-    expect(sectionRows(fixture.container, '最近操作').length).toBeGreaterThan(0)
+    expect(fixture.container.querySelector('section[aria-label="最近操作"]')).toBeNull()
+    expect(sectionRows(fixture.container, '已安装')).toEqual(['stable'])
   } finally {
     await fixture.dispose()
   }
@@ -748,7 +755,7 @@ test('app router registers the lazy plugin route for matched path variants', asy
   }
 })
 
-test('plugin route toolbar breadcrumbs cover add, built-in and logs views', async () => {
+test('plugin route toolbar breadcrumbs cover add, built-in and diagnostics views', async () => {
   const alpha = record('alpha')
   const fixture = mountBrowserTest({
     getPlugins: async () => [],
@@ -796,12 +803,12 @@ test('plugin route toolbar breadcrumbs cover add, built-in and logs views', asyn
     await act(async () => {
       await page.getByRole('button', { name: '添加插件', exact: true }).click()
     })
-    await expect.element(page.getByRole('menuitem', { name: /^查看错误与日志/u })).toBeVisible()
+    await expect.element(page.getByRole('menuitem', { name: /^查看问题与诊断/u })).toBeVisible()
     await act(async () => {
-      await page.getByRole('menuitem', { name: /^查看错误与日志/u }).click()
+      await page.getByRole('menuitem', { name: /^查看问题与诊断/u }).click()
     })
     await settleBrowserTest()
-    await expect.poll(() => toolbarBreadcrumbs(toolbar)).toEqual(['插件', '错误与日志'])
+    await expect.poll(() => toolbarBreadcrumbs(toolbar)).toEqual(['插件', '问题与诊断'])
   } finally {
     await fixture.dispose()
   }
@@ -1007,6 +1014,18 @@ test('plugin workspace directory passes automated WCAG A/AA checks', async () =>
     expect(fixture.container.textContent).toContain('esbuild@0.25.1')
     const detail = await axe.run(fixture.container, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] } })
     expect(detail.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => String(node.target)).join(', ')}`)).toEqual([])
+    await clickButton('插件')
+    await act(async () => {
+      await page.getByRole('button', { name: '添加插件', exact: true }).click()
+    })
+    await expect.element(page.getByRole('menuitem', { name: /^查看问题与诊断/u })).toBeVisible()
+    await act(async () => {
+      await page.getByRole('menuitem', { name: /^查看问题与诊断/u }).click()
+    })
+    await settleBrowserTest()
+    expect(fixture.container.querySelector('[data-plugin-heading]')?.textContent).toBe('问题与诊断')
+    const diagnostics = await axe.run(fixture.container, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] } })
+    expect(diagnostics.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => String(node.target)).join(', ')}`)).toEqual([])
   } finally {
     document.documentElement.lang = previousLang
     await fixture.dispose()
