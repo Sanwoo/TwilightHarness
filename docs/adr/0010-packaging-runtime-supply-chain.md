@@ -1,6 +1,6 @@
 # ADR-0010: 打包、运行时资源与供应链
 
-- 状态：已接受
+- 状态：已接受；PR 漏洞审计去重方式部分已被 [ADR-0027](0027-trim-ci-and-nightly-jobs.md) 取代
 - 影响范围：`apps/desktop/scripts/`、`platform/primary-runtime/`、`.github/workflows/`、`scripts/license-policy.json`、`docs/reference/license-policy.md`
 
 ## 背景

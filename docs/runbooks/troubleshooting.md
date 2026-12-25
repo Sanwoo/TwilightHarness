@@ -19,6 +19,6 @@
 | 许可证门禁失败                                        | 新依赖 copyleft 或未知许可证                             | 按 `docs/reference/license-policy.md` 评估替代或添加最小范围复核例外                                                                                                  |
 | Bundle 预算或性能基准超限                             | 新增/改动导致产物体积或耗时上升                          | 先定位回归；仅真实改进或合理环境变化时更新预算/基线，并在 PR 记录测量与原因；共享微基准按 `<platform>-<arch>` 保存基线，缺失时只报告不比较                            |
 | 依赖漏洞审计失败                                      | 新披露 high/critical advisory 或 allowlist 过期/配置错误 | 优先升级/override 修复；临时例外按 `docs/reference/audit-policy.md` 写入 `scripts/audit-allowlist.json` 的 `advisory/package/reason/reviewBy`，过期条目必须复核或移除 |
-| 变异测试分数低于门槛                                  | 关键模块测试未杀死变异                                   | 查看 `coverage/mutation/mutation.json` 定位幸存变异，补充行为断言；不要降低门槛绕过                                                                                   |
+| 变异测试分数低于门槛（手动/发布前）                   | 关键模块测试未杀死变异                                   | 运行 `pnpm test:mutation` 并查看 `coverage/mutation/mutation.json` 定位幸存变异，补充行为断言；不要降低门槛绕过                                                       |
 
 更多背景：[生命周期](../architecture/profile-lifecycle.md)、[存储恢复](../architecture/storage-recovery.md)、[权限矩阵](../reference/permission-matrix.md)、[诊断字段](../reference/diagnostics.md)、[性能预算](../architecture/performance.md)、[许可证策略](../reference/license-policy.md)。

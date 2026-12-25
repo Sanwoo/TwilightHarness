@@ -1,4 +1,4 @@
-# 依赖清单或锁文件变化时复核许可证与生产依赖漏洞；安全 workflow 负责定时审计。
+# 依赖清单或锁文件变化时复核许可证；PR 漏洞增量由 security workflow 的 dependency-review 处理，定时审计仍在 security workflow。
 name: Dependency policy
 on:
   pull_request:
@@ -36,4 +36,3 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:licenses
-      - run: pnpm check:audit
