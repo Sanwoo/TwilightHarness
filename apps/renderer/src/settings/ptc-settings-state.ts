@@ -5,7 +5,7 @@
  */
 import { useState } from 'react'
 import type { PtcUserSettings } from '@workspace/shared/capabilities'
-import { defaultPtcUserSettings, isValidPtcSettings, ptcSettingsIssues, ptcUserSettings, resolvePtcSettings, type PtcSettingsIssue } from '@workspace/shared/capabilities'
+import { defaultPtcUserSettings, isValidPtcSettings, ptcSettingsIssues, ptcUserSettings, resolvePtcSettings, type PtcSettings, type PtcSettingsIssue } from '@workspace/shared/capabilities'
 import type { BuiltinPluginBridge } from '../plugins/builtin-plugin-types.ts'
 import { useSetting } from './use-setting.ts'
 import { createSessionDraft, type Draft } from '../app/session-draft.ts'
@@ -36,9 +36,9 @@ const issueMessages = {
   'message-envelope': '控制消息上限至少需要容纳输出上限和 16384 字节的消息封装。',
 } satisfies Record<PtcSettingsIssue['code'], string>
 
-const buildPtcErrors = (config: PtcUserSettings): Map<keyof PtcUserSettings, string> =>
+const buildPtcErrors = (settings: PtcSettings): Map<keyof PtcUserSettings, string> =>
   new Map(
-    ptcSettingsIssues(resolvePtcSettings(config))
+    ptcSettingsIssues(settings)
       .filter(({ field }) => field === 'scriptPersistence')
       .map(({ code }) => ['scriptPersistence' as const, issueMessages[code]] as const),
   )
@@ -62,8 +62,9 @@ export const usePtcSettingsController = (bridge: BuiltinPluginBridge): PtcSettin
     },
     'Node 程序设置读取失败。',
   )
-  const valid = isValidPtcSettings(resolvePtcSettings(config))
-  const errors = buildPtcErrors(config)
+  const resolved = resolvePtcSettings(config)
+  const valid = isValidPtcSettings(resolved)
+  const errors = buildPtcErrors(resolved)
   const save = async (): Promise<void> => {
     if (!state || !valid || conflict || saving || reading.loading) return
     setSaving(true)

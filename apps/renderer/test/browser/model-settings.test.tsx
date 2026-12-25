@@ -1,4 +1,4 @@
-import { act } from 'react'
+import { act, type ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
@@ -57,17 +57,62 @@ const notUsedBridge = {
   },
 }
 
+const pickerSnapshot: LocalSnapshot = {
+  ...local,
+  models: {
+    selection: { provider: 'openai', model: 'gpt' },
+    providers: [
+      {
+        id: 'openai',
+        name: 'OpenAI',
+        baseURL: 'https://api.openai.com/v1',
+        api: 'openai-responses',
+        hasKey: true,
+        persistence: 'protected',
+        models: [],
+        catalog: {
+          revision: 1,
+          status: 'ready',
+          updatedAt: 1,
+          error: null,
+          models: [
+            { id: 'gpt', name: 'GPT', contextWindow: 128000, maxTokens: 8192, input: ['text'], reasoning: false },
+            { id: 'o3', name: 'o3', contextWindow: 128000, maxTokens: 8192, input: ['text'], reasoning: true },
+          ],
+        },
+      },
+      {
+        id: 'anthropic',
+        name: 'Anthropic',
+        baseURL: 'https://api.anthropic.com/v1',
+        api: 'anthropic-messages',
+        hasKey: true,
+        persistence: 'protected',
+        models: [],
+        catalog: {
+          revision: 1,
+          status: 'ready',
+          updatedAt: 1,
+          error: null,
+          models: [{ id: 'claude', name: 'Claude', contextWindow: 200000, maxTokens: 8192, input: ['text'], reasoning: true }],
+        },
+      },
+    ],
+  },
+}
+
+const settingsView = (snapshot: LocalSnapshot): ReactElement => <ModelSettings snapshot={snapshot} busy={false} />
+const pickerView = (): ReactElement => <ModelPicker />
+const renderView = (fixture: ReturnType<typeof mountBrowserTest>, snapshot: LocalSnapshot, view: (snapshot: LocalSnapshot) => ReactElement): Promise<void> =>
+  settleBrowserTest(() => {
+    useLocalView.setState({ snapshot })
+    fixture.root.render(<MemoryRouter>{view(snapshot)}</MemoryRouter>)
+  })
+
 test('model settings opens a provider from the list and presets prefill a new service', async (): Promise<void> => {
   const fixture = mountBrowserTest(notUsedBridge)
   try {
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot: local })
-      fixture.root.render(
-        <MemoryRouter>
-          <ModelSettings snapshot={local} busy={false} />
-        </MemoryRouter>,
-      )
-    })
+    await renderView(fixture, local, settingsView)
     await expect.element(page.getByRole('heading', { name: '模型服务', exact: true })).toBeVisible()
     await expect.element(page.getByRole('heading', { name: '默认模型', exact: true })).toBeVisible()
     expect(fixture.container.querySelector('#provider-id')).toBeNull()
@@ -141,14 +186,7 @@ test('choosing another service starts from a clean connection draft', async (): 
   }
   const fixture = mountBrowserTest(notUsedBridge)
   try {
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot: emptyLocal })
-      fixture.root.render(
-        <MemoryRouter>
-          <ModelSettings snapshot={emptyLocal} busy={false} />
-        </MemoryRouter>,
-      )
-    })
+    await renderView(fixture, emptyLocal, settingsView)
     await expect.element(page.getByRole('heading', { name: '连接模型服务', exact: true })).toBeVisible()
     await act(async () => {
       await page.getByRole('button', { name: /^OpenAI/u }).click()
@@ -187,25 +225,11 @@ test('default model row stays reachable with no selection or a stale selection',
   }
   const fixture = mountBrowserTest(notUsedBridge)
   try {
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot: noSelection })
-      fixture.root.render(
-        <MemoryRouter>
-          <ModelSettings snapshot={noSelection} busy={false} />
-        </MemoryRouter>,
-      )
-    })
+    await renderView(fixture, noSelection, settingsView)
     await expect.element(page.getByRole('heading', { name: '默认模型', exact: true })).toBeVisible()
     await expect.element(page.getByRole('button', { name: '选择模型', exact: true })).toBeEnabled()
 
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot: staleSelection })
-      fixture.root.render(
-        <MemoryRouter>
-          <ModelSettings snapshot={staleSelection} busy={false} />
-        </MemoryRouter>,
-      )
-    })
+    await renderView(fixture, staleSelection, settingsView)
     await expect.element(page.getByRole('heading', { name: '默认模型', exact: true })).toBeVisible()
     await expect.element(page.getByRole('button', { name: '选择模型', exact: true })).toBeEnabled()
     expect(fixture.container.textContent).toContain('不可用')
@@ -217,14 +241,7 @@ test('default model row stays reachable with no selection or a stale selection',
 test('model entries collapse by default and expand to edit parameters', async (): Promise<void> => {
   const fixture = mountBrowserTest(notUsedBridge)
   try {
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot: local })
-      fixture.root.render(
-        <MemoryRouter>
-          <ModelSettings snapshot={local} busy={false} />
-        </MemoryRouter>,
-      )
-    })
+    await renderView(fixture, local, settingsView)
     await expect.element(page.getByRole('heading', { name: '模型服务', exact: true })).toBeVisible()
     await act(async () => {
       await page.getByRole('button', { name: /^Anthropic /u }).click()
@@ -250,14 +267,7 @@ test('model entries collapse by default and expand to edit parameters', async ()
 test('collapsed model entries still participate in native validation and reopen on invalid submit', async (): Promise<void> => {
   const fixture = mountBrowserTest(notUsedBridge)
   try {
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot: local })
-      fixture.root.render(
-        <MemoryRouter>
-          <ModelSettings snapshot={local} busy={false} />
-        </MemoryRouter>,
-      )
-    })
+    await renderView(fixture, local, settingsView)
     await expect.element(page.getByRole('heading', { name: '模型服务', exact: true })).toBeVisible()
     await act(async () => {
       await page.getByRole('button', { name: /^Anthropic /u }).click()
@@ -291,14 +301,7 @@ test('collapsed model entries still participate in native validation and reopen 
 test('invalid nested compaction fields reopen every collapsed ancestor', async (): Promise<void> => {
   const fixture = mountBrowserTest(notUsedBridge)
   try {
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot: local })
-      fixture.root.render(
-        <MemoryRouter>
-          <ModelSettings snapshot={local} busy={false} />
-        </MemoryRouter>,
-      )
-    })
+    await renderView(fixture, local, settingsView)
     await expect.element(page.getByRole('heading', { name: '模型服务', exact: true })).toBeVisible()
     await act(async () => {
       await page.getByRole('button', { name: /^Anthropic /u }).click()
@@ -343,59 +346,9 @@ test('invalid nested compaction fields reopen every collapsed ancestor', async (
 })
 
 test('model picker groups models by provider and filters them with search', async (): Promise<void> => {
-  const snapshot: LocalSnapshot = {
-    ...local,
-    models: {
-      selection: { provider: 'openai', model: 'gpt' },
-      providers: [
-        {
-          id: 'openai',
-          name: 'OpenAI',
-          baseURL: 'https://api.openai.com/v1',
-          api: 'openai-responses',
-          hasKey: true,
-          persistence: 'protected',
-          models: [],
-          catalog: {
-            revision: 1,
-            status: 'ready',
-            updatedAt: 1,
-            error: null,
-            models: [
-              { id: 'gpt', name: 'GPT', contextWindow: 128000, maxTokens: 8192, input: ['text'], reasoning: false },
-              { id: 'o3', name: 'o3', contextWindow: 128000, maxTokens: 8192, input: ['text'], reasoning: true },
-            ],
-          },
-        },
-        {
-          id: 'anthropic',
-          name: 'Anthropic',
-          baseURL: 'https://api.anthropic.com/v1',
-          api: 'anthropic-messages',
-          hasKey: true,
-          persistence: 'protected',
-          models: [],
-          catalog: {
-            revision: 1,
-            status: 'ready',
-            updatedAt: 1,
-            error: null,
-            models: [{ id: 'claude', name: 'Claude', contextWindow: 200000, maxTokens: 8192, input: ['text'], reasoning: true }],
-          },
-        },
-      ],
-    },
-  }
   const fixture = mountBrowserTest(notUsedBridge)
   try {
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot })
-      fixture.root.render(
-        <MemoryRouter>
-          <ModelPicker />
-        </MemoryRouter>,
-      )
-    })
+    await renderView(fixture, pickerSnapshot, pickerView)
     await act(async () => {
       await page.getByRole('button', { name: '模型：OpenAI GPT', exact: true }).click()
     })
@@ -450,14 +403,7 @@ test('provider switch clears transient catalog and save errors', async (): Promi
     },
   })
   try {
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot: twoProviders })
-      fixture.root.render(
-        <MemoryRouter>
-          <ModelSettings snapshot={twoProviders} busy={false} />
-        </MemoryRouter>,
-      )
-    })
+    await renderView(fixture, twoProviders, settingsView)
     await act(async () => {
       await page.getByRole('button', { name: /^Anthropic /u }).click()
     })
@@ -505,14 +451,7 @@ test('catalog refresh error clears when the same provider recovers', async (): P
     },
   })
   try {
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot: local })
-      fixture.root.render(
-        <MemoryRouter>
-          <ModelSettings snapshot={local} busy={false} />
-        </MemoryRouter>,
-      )
-    })
+    await renderView(fixture, local, settingsView)
     await act(async () => {
       await page.getByRole('button', { name: /^Anthropic /u }).click()
     })
@@ -530,14 +469,7 @@ test('catalog refresh error clears when the same provider recovers', async (): P
         providers: local.models.providers.map((provider) => ({ ...provider, catalog: { ...provider.catalog, revision: 2, status: 'ready' as const, updatedAt: 2 } })),
       },
     }
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot: recovered })
-      fixture.root.render(
-        <MemoryRouter>
-          <ModelSettings snapshot={recovered} busy={false} />
-        </MemoryRouter>,
-      )
-    })
+    await renderView(fixture, recovered, settingsView)
     expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
     expect(fixture.container.textContent).toContain('已同步 1 个模型')
   } finally {
@@ -561,14 +493,7 @@ test('saved persistence round-trips without legacy catalog interval controls', a
   }
   const fixture = mountBrowserTest(notUsedBridge)
   try {
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot })
-      fixture.root.render(
-        <MemoryRouter>
-          <ModelSettings snapshot={snapshot} busy={false} />
-        </MemoryRouter>,
-      )
-    })
+    await renderView(fixture, snapshot, settingsView)
     await act(async () => {
       await page.getByRole('button', { name: /^Memory Provider /u }).click()
     })
@@ -592,49 +517,6 @@ test('saved persistence round-trips without legacy catalog interval controls', a
 })
 
 test('model picker supports listbox keyboard navigation and selection', async (): Promise<void> => {
-  const snapshot: LocalSnapshot = {
-    ...local,
-    models: {
-      selection: { provider: 'openai', model: 'gpt' },
-      providers: [
-        {
-          id: 'openai',
-          name: 'OpenAI',
-          baseURL: 'https://api.openai.com/v1',
-          api: 'openai-responses',
-          hasKey: true,
-          persistence: 'protected',
-          models: [],
-          catalog: {
-            revision: 1,
-            status: 'ready',
-            updatedAt: 1,
-            error: null,
-            models: [
-              { id: 'gpt', name: 'GPT', contextWindow: 128000, maxTokens: 8192, input: ['text'], reasoning: false },
-              { id: 'o3', name: 'o3', contextWindow: 128000, maxTokens: 8192, input: ['text'], reasoning: true },
-            ],
-          },
-        },
-        {
-          id: 'anthropic',
-          name: 'Anthropic',
-          baseURL: 'https://api.anthropic.com/v1',
-          api: 'anthropic-messages',
-          hasKey: true,
-          persistence: 'protected',
-          models: [],
-          catalog: {
-            revision: 1,
-            status: 'ready',
-            updatedAt: 1,
-            error: null,
-            models: [{ id: 'claude', name: 'Claude', contextWindow: 200000, maxTokens: 8192, input: ['text'], reasoning: true }],
-          },
-        },
-      ],
-    },
-  }
   const selections: ModelSelection[] = []
   const fixture = mountBrowserTest({
     getModelCatalog: async (): Promise<never> => {
@@ -642,20 +524,13 @@ test('model picker supports listbox keyboard navigation and selection', async ()
     },
     setDefaultModel: async (input) => {
       selections.push(input.selection)
-      return snapshot.models
+      return pickerSnapshot.models
     },
-    getLocalSnapshot: async () => snapshot,
-    checkLocalSequence: async () => ({ scopeId: snapshot.scopeId, generation: snapshot.generation, version: 1, sequence: snapshot.sequence, resyncRequired: false }),
+    getLocalSnapshot: async () => pickerSnapshot,
+    checkLocalSequence: async () => ({ scopeId: pickerSnapshot.scopeId, generation: pickerSnapshot.generation, version: 1, sequence: pickerSnapshot.sequence, resyncRequired: false }),
   })
   try {
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot })
-      fixture.root.render(
-        <MemoryRouter>
-          <ModelPicker />
-        </MemoryRouter>,
-      )
-    })
+    await renderView(fixture, pickerSnapshot, pickerView)
     await act(async () => {
       await page.getByRole('button', { name: '模型：OpenAI GPT', exact: true }).click()
     })
@@ -697,14 +572,7 @@ test('model picker shows empty state, closes on Escape and refreshes catalogs on
     setDefaultModel: async () => local.models,
   })
   try {
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot: local })
-      fixture.root.render(
-        <MemoryRouter>
-          <ModelPicker />
-        </MemoryRouter>,
-      )
-    })
+    await renderView(fixture, local, pickerView)
     await act(async () => {
       await page.getByRole('button', { name: '模型：Anthropic Claude', exact: true }).click()
     })

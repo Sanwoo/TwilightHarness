@@ -8,7 +8,7 @@ import { Textarea } from '@workspace/ui/components/textarea'
 import type { ReactElement, SubmitEvent } from 'react'
 import { DraftConflict } from '../../app/draft-conflict.tsx'
 import type { Draft } from '../../app/session-draft.ts'
-import { taskLabels } from './agent-team-shared.ts'
+import { parseWriteScopes, taskLabels } from './agent-team-shared.ts'
 
 /** Editable fields accepted by a revision-checked team task update. */
 export type TeamTaskUpdate = Omit<Extract<TeamAction, { kind: 'update' }>, 'kind' | 'taskId' | 'expectedRevision'>
@@ -125,10 +125,7 @@ export const TeamTaskEditForm = ({ task, disabled, act, draft }: TaskFormProps &
             action: 'edit',
             subject: draft.value.subject,
             description: draft.value.description,
-            writeScopes: draft.value.scopes
-              .split('\n')
-              .map((path) => path.trim())
-              .filter(Boolean),
+            writeScopes: parseWriteScopes(draft.value.scopes),
           }).then((receipt) => {
             if (receipt) draft.reset(draft.value)
           })

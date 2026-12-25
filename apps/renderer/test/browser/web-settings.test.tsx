@@ -21,6 +21,12 @@ const view = (config: WebSearchConfig, revision = 1, hasKey = false): WebSetting
   protectedStorage: true,
 })
 
+const renderSettings = (fixture: ReturnType<typeof mountBrowserTest>): Promise<void> =>
+  settleBrowserTest(() => {
+    useLocalView.setState({ snapshot: null })
+    fixture.root.render(<WebSettingsPanel {...scope} />)
+  })
+
 test('web settings default to keyless search and allow saving a generic own search API with the fallback tooltip', async (): Promise<void> => {
   let saved = view({ kind: 'keyless' })
   const saves: Parameters<DesktopBridge['saveWebSettings']>[0][] = []
@@ -33,10 +39,7 @@ test('web settings default to keyless search and allow saving a generic own sear
     },
   })
   try {
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot: null })
-      fixture.root.render(<WebSettingsPanel {...scope} />)
-    })
+    await renderSettings(fixture)
     await expect.element(page.getByText(/当前使用免费搜索 · 自备服务不可用时自动降级/)).toBeVisible()
     await page.getByRole('button', { name: /^免费搜索（默认）/u }).click()
     await expect.element(page.getByText(/当前使用 OpenCode keyless 免费搜索 provider/)).toBeVisible()
@@ -75,10 +78,7 @@ test('web settings show custom HTTP auth fields and allow switching back to keyl
     },
   })
   try {
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot: null })
-      fixture.root.render(<WebSettingsPanel {...scope} />)
-    })
+    await renderSettings(fixture)
     await page.getByRole('button', { name: /^自定义 HTTP 搜索服务/u }).click()
     await settleBrowserTest()
     await expect.element(page.getByLabelText('搜索服务 URL', { exact: true })).toBeVisible()
@@ -111,10 +111,7 @@ test('web settings only reuse saved key text for the same binding and hide crede
     },
   })
   try {
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot: null })
-      fixture.root.render(<WebSettingsPanel {...scope} />)
-    })
+    await renderSettings(fixture)
     await page.getByRole('button', { name: /^自定义 HTTP 搜索服务/u }).click()
     await settleBrowserTest()
     await expect.element(page.getByLabelText('API Key', { exact: true })).toBeVisible()
@@ -163,10 +160,7 @@ test('web settings clear credentials through the main confirmation without an ex
     },
   })
   try {
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot: null })
-      fixture.root.render(<WebSettingsPanel {...scope} />)
-    })
+    await renderSettings(fixture)
     await act(async () => {
       await page.getByRole('button', { name: /^自定义 HTTP 搜索服务/u }).click()
     })

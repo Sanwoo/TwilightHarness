@@ -73,13 +73,16 @@ const syncMcpConnections = async (deps: McpServiceDeps, restart?: string): Promi
   }
 }
 
-const buildMcpView = (deps: McpServiceDeps): McpSettings => ({
-  ...deps.settings.view(),
-  connections: deps.settings.view().servers.map((server) => {
-    const connection = deps.state.connections.get(server.serverName)?.view ?? { serverName: server.serverName, phase: 'disabled' as const, attempt: 0, retryAt: null, diagnostic: null, tools: [] }
-    return { ...connection, diagnostic: connection.diagnostic ?? (server.enabled ? deps.state.resourceDiagnostic : null) }
-  }),
-})
+const buildMcpView = (deps: McpServiceDeps): McpSettings => {
+  const view = deps.settings.view()
+  return {
+    ...view,
+    connections: view.servers.map((server) => {
+      const connection = deps.state.connections.get(server.serverName)?.view ?? { serverName: server.serverName, phase: 'disabled' as const, attempt: 0, retryAt: null, diagnostic: null, tools: [] }
+      return { ...connection, diagnostic: connection.diagnostic ?? (server.enabled ? deps.state.resourceDiagnostic : null) }
+    }),
+  }
+}
 
 const createMcpServiceView = (deps: McpServiceDeps, starting: Promise<void>): McpService => {
   const { settings, registry, state } = deps

@@ -54,14 +54,18 @@ export const withImageProcessing = async <T>(operation: () => Promise<T>): Promi
   }
 }
 
+const pngSignature = '\x89PNG\r\n\x1a\n'
+const jpegFrameMarkers = new Set([192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207])
+const gifHeader = /^GIF8[79]a$/u
+
 const pngFacts = (bytes: Buffer): ImageFacts | undefined => {
-  if (bytes.length >= 24 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) && bytes.toString('ascii', 12, 16) === 'IHDR')
+  if (bytes.length >= 24 && bytes.toString('latin1', 0, 8) === pngSignature && bytes.toString('ascii', 12, 16) === 'IHDR')
     return { mediaType: 'image/png', width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
   return undefined
 }
 
 const gifFacts = (bytes: Buffer): ImageFacts | undefined => {
-  if (bytes.length >= 10 && ['GIF87a', 'GIF89a'].includes(bytes.toString('ascii', 0, 6))) return { mediaType: 'image/gif', width: bytes.readUInt16LE(6), height: bytes.readUInt16LE(8) }
+  if (bytes.length >= 10 && gifHeader.test(bytes.toString('ascii', 0, 6))) return { mediaType: 'image/gif', width: bytes.readUInt16LE(6), height: bytes.readUInt16LE(8) }
   return undefined
 }
 
@@ -95,8 +99,7 @@ const jpegFacts = (bytes: Buffer): ImageFacts | undefined => {
     if (marker === 217 || marker === 218 || offset + 2 > bytes.length) break
     const length = bytes.readUInt16BE(offset)
     if (length < 2 || offset + length > bytes.length) break
-    if ([192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207].includes(marker) && length >= 7)
-      return { mediaType: 'image/jpeg', height: bytes.readUInt16BE(offset + 3), width: bytes.readUInt16BE(offset + 5) }
+    if (jpegFrameMarkers.has(marker) && length >= 7) return { mediaType: 'image/jpeg', height: bytes.readUInt16BE(offset + 3), width: bytes.readUInt16BE(offset + 5) }
     offset += length
   }
   return undefined

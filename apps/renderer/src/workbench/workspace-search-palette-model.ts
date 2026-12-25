@@ -39,16 +39,17 @@ export const buildPaletteRows = (controller: SessionSidebarController, scope: Se
   const hidden = new Set(controller.pendingDeletes.map((entry) => entry.id))
   const range = controller.range
   const eligibleEntries = (controller.directory?.entries ?? []).filter((entry) => !hidden.has(entry.id) && (range === 'all' || entry.archived === (range === 'archived')))
-  const projectName = (projectId: string): string => projects.find((project) => project.id === projectId)?.name ?? '未知项目'
+  const projectNames = projects.reduce((names, project) => (names.has(project.id) ? names : names.set(project.id, project.name)), new Map<string, string>())
+  const projectName = (projectId: string): string => projectNames.get(projectId) ?? '未知项目'
   const needle = controller.needle
   const sessionMatches = needle
     ? eligibleEntries.filter((entry) => `${entry.title} ${projectName(entry.projectId)}`.toLocaleLowerCase().includes(needle) || controller.resultsById.has(entry.id))
     : eligibleEntries
-  const projectMatches = projects.filter(
-    (project) => !needle || `${project.name} ${project.folder?.path ?? ''}`.toLocaleLowerCase().includes(needle) || sessionMatches.some((entry) => entry.projectId === project.id),
-  )
+  const matchedProjects = new Set(sessionMatches.map((entry) => entry.projectId))
+  const projectMatches = projects.filter((project) => !needle || `${project.name} ${project.folder?.path ?? ''}`.toLocaleLowerCase().includes(needle) || matchedProjects.has(project.id))
   const sessionEntries = scope === 'projects' ? [] : sessionMatches
   const projectEntries = scope === 'sessions' ? [] : projectMatches
+  const sessionCounts = eligibleEntries.reduce((counts, entry) => counts.set(entry.projectId, (counts.get(entry.projectId) ?? 0) + 1), new Map<string, number>())
   const sessionRows: SessionRow[] = sessionEntries.map((entry, index) => ({
     kind: 'session',
     index,
@@ -61,7 +62,7 @@ export const buildPaletteRows = (controller: SessionSidebarController, scope: Se
     index: sessionRows.length + position,
     projectId: project.id,
     title: project.name,
-    meta: `${eligibleEntries.filter((entry) => entry.projectId === project.id).length} 个会话`,
+    meta: `${sessionCounts.get(project.id) ?? 0} 个会话`,
     path: project.folder?.path ?? '未关联文件夹',
   }))
   return { sessionRows, projectRows, rows: [...sessionRows, ...projectRows] }

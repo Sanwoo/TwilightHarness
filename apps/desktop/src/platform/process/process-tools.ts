@@ -100,7 +100,9 @@ const runBackgroundProcessJob = (
       (chunk, truncated): void => {
         if (truncated) job.append('\n[producer output truncated]\n')
         job.append(chunk.stream === 'stderr' ? `[stderr] ${chunk.text}` : chunk.text)
-        const progress = chunk.text.trimEnd().split('\n').at(-1)
+        const trimmed = chunk.text.trimEnd()
+        const newline = trimmed.lastIndexOf('\n')
+        const progress = newline < 0 ? trimmed : trimmed.slice(newline + 1)
         if (progress) job.progress(progress)
       },
     )

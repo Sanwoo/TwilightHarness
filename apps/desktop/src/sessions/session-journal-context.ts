@@ -30,11 +30,11 @@ export interface SessionJournalContext extends SessionLoadContext {
 }
 
 const resolveJournalRoot = (directory: string, options: JournalOptions): string => {
-  const requestedRoot = options.root ?? join(directory, 'sessions-v2')
-  let ancestor = resolve(requestedRoot)
+  const target = resolve(options.root ?? join(directory, 'sessions-v2'))
+  let ancestor = target
   while (!existsSync(ancestor)) ancestor = dirname(ancestor)
-  if (ancestor === resolve(requestedRoot) && lstatSync(ancestor).isSymbolicLink()) throw new Error('Invalid session directory')
-  return join(realpathSync.native(ancestor), relative(ancestor, resolve(requestedRoot)))
+  if (ancestor === target && lstatSync(ancestor).isSymbolicLink()) throw new Error('Invalid session directory')
+  return join(realpathSync.native(ancestor), relative(ancestor, target))
 }
 
 const assertSessionEncoding = (encodingPath: string, compressed: boolean): void => {

@@ -11,6 +11,13 @@ type WebSettingsController = ReturnType<typeof useWebSettingsController>
 /** Web search settings panel keyed by the active local profile scope. */
 export const WebSettingsPanel = (scope: LocalScopeInput): ReactElement => <WebSettingsForm key={JSON.stringify([scope.scopeId, scope.generation])} {...scope} />
 
+const WebReasonNotice = ({ reason }: { reason: string | null | undefined }): ReactElement | null =>
+  reason ? (
+    <p role="status" className="settings-status-line">
+      {reason}
+    </p>
+  ) : null
+
 const WebServiceChooser = ({ controller, onOpen }: { controller: WebSettingsController; onOpen: () => void }): ReactElement => {
   const { saved, busy, setKind } = controller
   return (
@@ -18,11 +25,7 @@ const WebServiceChooser = ({ controller, onOpen }: { controller: WebSettingsCont
       <header className="settings-view-head is-top">
         <h2 className="settings-page-title">网页检索</h2>
         <p className="settings-page-subtitle">{webSearchModeSummary(saved)}</p>
-        {saved?.reason ? (
-          <p role="status" className="settings-status-line">
-            {saved.reason}
-          </p>
-        ) : null}
+        <WebReasonNotice reason={saved?.reason} />
       </header>
       <WebSettingsProblems controller={controller} />
       <section aria-label="搜索服务" className="settings-section">
@@ -82,17 +85,14 @@ const WebFormFields = ({
 
 const WebServiceDetail = ({ controller, onBack }: { controller: WebSettingsController; onBack: () => void }): ReactElement => {
   const { config, key, memory, saved, busy, conflict, setConfig, setKey, setMemory, save } = controller
+  const title = webServiceTitle(config.kind)
   return (
     <section aria-label="网页检索设置" className="settings-view">
-      <SettingsDetailBreadcrumb items={[{ label: '本机设置' }, { label: '网页检索', onClick: onBack }, { label: webServiceTitle(config.kind) }]} />
+      <SettingsDetailBreadcrumb items={[{ label: '本机设置' }, { label: '网页检索', onClick: onBack }, { label: title }]} />
       <header className="settings-view-head">
-        <h2 className="settings-page-title">{webServiceTitle(config.kind)}</h2>
+        <h2 className="settings-page-title">{title}</h2>
         <p className="settings-page-subtitle">{webServiceSubtitle(config.kind)}</p>
-        {saved?.reason ? (
-          <p role="status" className="settings-status-line">
-            {saved.reason}
-          </p>
-        ) : null}
+        <WebReasonNotice reason={saved?.reason} />
       </header>
       <WebSettingsProblems controller={controller} />
       <form

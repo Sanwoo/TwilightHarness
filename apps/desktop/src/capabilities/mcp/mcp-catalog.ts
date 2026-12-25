@@ -34,7 +34,7 @@ export const openMcpCatalog = async (directory: string, freeze: () => void): Pro
         const entries = new Map(state.pins.map((pin) => [capabilityPinKey(pin), pin]))
         pins.forEach(({ name, version, hash }) => {
           const pin = { name, version, hash }
-          entries.set(JSON.stringify([name, version, hash]), pin)
+          entries.set(capabilityPinKey(pin), pin)
         })
         if (entries.size === state.pins.length) return
         if (entries.size > 4096) throw new ToolExecutionError('MCP_CATALOG_LIMIT', 'MCP 工具版本记录超过 4096 项上限，已保留上一完整目录。')

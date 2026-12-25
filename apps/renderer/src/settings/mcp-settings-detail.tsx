@@ -1,6 +1,6 @@
 /** Single MCP service detail view with connection form, tools, resources and removal. */
 
-import type { McpServer } from '@workspace/shared/capabilities'
+import type { McpServer, McpSettings } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
 import { useState, type ReactElement } from 'react'
 import { ConfirmAction } from '../app/confirm-action.tsx'
@@ -54,9 +54,18 @@ const McpDetailHeading = ({ title, subtitle, readError, onBack }: { title: strin
   </>
 )
 
-const McpDetailExtras = ({ controller, savedServer, editing }: { controller: McpSettingsController; savedServer: McpServer | undefined; editing: string | null }): ReactElement => {
-  const { busy, saved, readKey, resource, resourceError, reading, uri, reconnect, setUri, read, cancelActive } = controller
-  const connection = saved?.connections.find((row) => row.serverName === editing)
+const McpDetailExtras = ({
+  controller,
+  savedServer,
+  connection,
+  editing,
+}: {
+  controller: McpSettingsController
+  savedServer: McpServer | undefined
+  connection: McpSettings['connections'][number] | undefined
+  editing: string | null
+}): ReactElement => {
+  const { busy, readKey, resource, resourceError, reading, uri, reconnect, setUri, read, cancelActive } = controller
   return (
     <>
       {savedServer ? (
@@ -140,7 +149,7 @@ export const McpDetailView = ({
         <McpDetailHeading title={title} subtitle={subtitle} readError={readError} onBack={onBack} />
         <McpDetailForm controller={controller} onCancel={onCancel} onSubmitted={onSubmitted} />
         <McpDetailMessages notice={notice} error={error} />
-        <McpDetailExtras controller={controller} savedServer={savedServer} editing={editing} />
+        <McpDetailExtras controller={controller} savedServer={savedServer} connection={connection} editing={editing} />
         {savedServer ? (
           <McpDangerZone
             server={savedServer}

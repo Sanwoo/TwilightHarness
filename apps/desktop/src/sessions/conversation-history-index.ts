@@ -150,7 +150,8 @@ export const observeEvent = (index: Index, event: SessionEvent): void => {
     const record = operation.type === 'record/created' ? ((operation.data as { task?: TaskState }).task ?? (operation.data as TaskState)) : undefined
     const agent = operation.type === 'agent/state' ? (operation.data as TaskState['agent']) : record?.agent
     const refs = operation.type === 'message/append' || operation.type === 'message/reset' ? (operation.data as BlobRef[]) : (record?.messages ?? [])
-    for (const ref of [...refs, ...(agent?.draft ? [agent.draft] : [])]) if (!index.boundaries.has(ref.id)) index.boundaries.set(ref.id, event.seq)
+    for (const ref of refs) if (!index.boundaries.has(ref.id)) index.boundaries.set(ref.id, event.seq)
+    if (agent?.draft && !index.boundaries.has(agent.draft.id)) index.boundaries.set(agent.draft.id, event.seq)
   }
 }
 /** Create an empty index bound to one session identity. */

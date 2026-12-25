@@ -83,9 +83,9 @@ export const NativeAuthorizationSummary = ({ controller }: { controller: NativeR
   )
 
 /** Observed window picker, AX tree and truncation notice. */
-export const NativeObservationPanel = ({ controller }: { controller: NativeResourceController }): ReactElement => {
+export const NativeObservationPanel = ({ controller }: { controller: NativeResourceController }): ReactElement | null => {
   const { id, observed, selectedWindow, setWindowId } = controller
-  if (!observed) return <></>
+  if (!observed) return null
   return (
     <>
       <FieldGroup>
@@ -157,29 +157,22 @@ const NativeElementField = ({ controller }: { controller: NativeResourceControll
 const NativeCoordinateFields = ({ controller }: { controller: NativeResourceController }): ReactElement | null => {
   const { id, action, point, target, setPoint, setTarget } = controller
   if (!controller.coordinate) return null
-  const fields = [
-    ['x', point.x, (x: string): void => setPoint({ ...point, x })],
-    ['y', point.y, (y: string): void => setPoint({ ...point, y })],
+  const fields: { label: string; value: string; set: (value: string) => void }[] = [
+    { label: 'x', value: point.x, set: (x: string): void => setPoint({ ...point, x }) },
+    { label: 'y', value: point.y, set: (y: string): void => setPoint({ ...point, y }) },
     ...(action === 'drag' || action === 'scroll'
       ? [
-          [action === 'scroll' ? '水平滚动行数' : '目标 x', target.x, (x: string): void => setTarget({ ...target, x })],
-          [action === 'scroll' ? '垂直滚动行数' : '目标 y', target.y, (y: string): void => setTarget({ ...target, y })],
+          { label: action === 'scroll' ? '水平滚动行数' : '目标 x', value: target.x, set: (x: string): void => setTarget({ ...target, x }) },
+          { label: action === 'scroll' ? '垂直滚动行数' : '目标 y', value: target.y, set: (y: string): void => setTarget({ ...target, y }) },
         ]
       : []),
   ]
   return (
     <div className="grid grid-cols-2 gap-2">
-      {fields.map(([label, value, setter]) => (
-        <Field key={String(label)}>
-          <FieldLabel htmlFor={`${id}-${label}`}>{String(label)}</FieldLabel>
-          <Input
-            id={`${id}-${label}`}
-            type="number"
-            value={String(value)}
-            onChange={(event) => {
-              if (typeof setter === 'function') setter(event.target.value)
-            }}
-          />
+      {fields.map(({ label, value, set }) => (
+        <Field key={label}>
+          <FieldLabel htmlFor={`${id}-${label}`}>{label}</FieldLabel>
+          <Input id={`${id}-${label}`} type="number" value={value} onChange={(event) => set(event.target.value)} />
         </Field>
       ))}
     </div>

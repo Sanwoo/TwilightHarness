@@ -11,11 +11,7 @@ export interface SettingsFeedback {
 const SettingsFormMessages = ({ error, feedback }: { error: string; feedback: SettingsFeedback | null }): ReactElement => (
   <>
     {error ? <SettingsStatusLine error>{error}</SettingsStatusLine> : null}
-    {feedback ? (
-      <p role={feedback.error ? 'alert' : 'status'} className={feedback.error ? 'settings-status-line is-error' : 'settings-status-line'}>
-        {feedback.message}
-      </p>
-    ) : null}
+    {feedback ? <SettingsStatusLine error={feedback.error}>{feedback.message}</SettingsStatusLine> : null}
   </>
 )
 
@@ -52,13 +48,7 @@ export const SettingsFormActions = ({
       </div>
     ) : null}
     <div className="settings-form-actions">
-      <Button
-        type="button"
-        disabled={!canSave || saving || loading || conflict}
-        onClick={(): void => {
-          save()
-        }}
-      >
+      <Button type="button" disabled={!canSave || saving || loading || conflict} onClick={save}>
         {label}
       </Button>
       <SettingsQuietButton

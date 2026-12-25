@@ -178,12 +178,13 @@ const executeDelegationBuiltin = async (context: BuiltinContext, intent: { id: s
           .projectSnapshot(context.task.projectId)!
           .files.filter((file): boolean => file.readable && context.allowedInputs.includes(file.id))
           .map((file): string => file.id)
+        const settings = context.resources.executionSettings?.().settings ?? defaultExecutionSettings()
         const delegated = delegateBatch(value, batch, context.step, context.blob, liveInputs, {
           requestId: key,
           parentId: context.actorId,
           parentAttempt: context.actorAttempt,
-          settings: context.resources.executionSettings?.().settings ?? defaultExecutionSettings(),
-          reserve: (id) => reserve(id, context.actorId, 1, (context.resources.executionSettings?.().settings ?? defaultExecutionSettings()).maxActiveSubagents),
+          settings,
+          reserve: (id) => reserve(id, context.actorId, 1, settings.maxActiveSubagents),
         })
         for (const child of delegated.children)
           if (child.work && !value.children.some((old): boolean => old.id === child.id))

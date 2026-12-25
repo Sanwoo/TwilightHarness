@@ -37,7 +37,10 @@ export const webServiceGroups: readonly WebServiceGroup[] = [
   },
 ]
 
-const serviceOption = (kind: WebSearchConfigKind): WebServiceOption | undefined => webServiceGroups.flatMap((group) => group.options).find((option) => option.kind === kind)
+const serviceOptions = new Map<WebSearchConfigKind, WebServiceOption>(
+  webServiceGroups.flatMap((group) => group.options).map((option): [WebSearchConfigKind, WebServiceOption] => [option.kind, option]),
+)
+const serviceOption = (kind: WebSearchConfigKind): WebServiceOption | undefined => serviceOptions.get(kind)
 
 /** Title shown on a search service detail view. */
 export const webServiceTitle = (kind: WebSearchConfigKind): string => serviceOption(kind)?.name.replace('（默认）', '') ?? kind

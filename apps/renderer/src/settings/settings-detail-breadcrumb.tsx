@@ -26,8 +26,7 @@ interface BreadcrumbPresentation {
 const BreadcrumbActionsContext = createContext<BreadcrumbActions | null>(null)
 const BreadcrumbPresentationContext = createContext<BreadcrumbPresentation | null>(null)
 
-const sameFlags = (left: readonly boolean[], right: readonly boolean[]): boolean => left.length === right.length && left.every((value, index) => value === right[index])
-const sameLabels = (left: readonly string[], right: readonly string[]): boolean => left.length === right.length && left.every((value, index) => value === right[index])
+const sameItems = <T,>(left: readonly T[], right: readonly T[]): boolean => left.length === right.length && left.every((value, index) => value === right[index])
 
 /** Own the active detail breadcrumb while keeping the outer toolbar synchronized. */
 export const SettingsBreadcrumbProvider = ({ children }: { children: ReactNode }): ReactElement => {
@@ -39,7 +38,7 @@ export const SettingsBreadcrumbProvider = ({ children }: { children: ReactNode }
     const labels = items.map((item) => item.label)
     const clickable = items.map((item) => item.onClick !== undefined)
     const previous = currentRegistration.current
-    if (previous && previous.id === id && sameLabels(previous.labels, labels) && sameFlags(previous.clickable, clickable)) return
+    if (previous && previous.id === id && sameItems(previous.labels, labels) && sameItems(previous.clickable, clickable)) return
     const next = { id, labels, clickable }
     currentRegistration.current = next
     setRegistration(next)

@@ -92,10 +92,7 @@ const sendDelete = (id: string, scope: SessionScope): Promise<void> => {
       if (sending.get(id) === task) sending.delete(id)
     })
   sending.set(id, task)
-  sendChain = task.then(
-    (): void => {},
-    (): void => {},
-  )
+  sendChain = task.catch((): void => {})
   return task
 }
 

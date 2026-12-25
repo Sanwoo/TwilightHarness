@@ -53,7 +53,7 @@ export const frameEnd = (bytes: Buffer): number | undefined => {
   if (offset > bytes.length) return undefined
   const blocksEnd = frameBlocksEnd(bytes, offset)
   if (blocksEnd === undefined) return undefined
-  const end = blocksEnd + (descriptor & 4 ? 4 : 0)
+  const end = blocksEnd + 4
   return end <= bytes.length ? end : undefined
 }
 

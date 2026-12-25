@@ -13,6 +13,8 @@ import { unpackedFileUrl, unpackedPath } from '../../storage/asar-path.ts'
 import type { ManagedProcess, ProcessHost } from '../../platform/process/process-host.ts'
 import { SpeechWorkerResultSchema } from './speech-protocol.ts'
 
+const require = createRequire(import.meta.url)
+
 interface SpeechWorker {
   abort: AbortController
   handle?: ManagedProcess
@@ -50,7 +52,6 @@ export const speechNativeSupport = (): string | null => {
     if (!report.header?.glibcVersionRuntime) return 'Linux musl 尚无已验证的 SenseVoice native 包。'
   }
   try {
-    const require = createRequire(import.meta.url)
     const native = createRequire(require.resolve('sherpa-onnx-node/package.json'))
     const name = `sherpa-onnx-${process.platform === 'win32' ? 'win' : process.platform}-${process.arch}`
     if ((native(`${name}/package.json`) as { version: string }).version !== '1.13.8' || !existsSync(unpackedPath(native.resolve(`${name}/sherpa-onnx.node`))))
@@ -116,15 +117,16 @@ const startSpeechWorkerProcess = async (state: SpeechRuntimeState, owner: Speech
     model: join(directory, 'model.int8.onnx'),
     tokens: join(directory, 'tokens.txt'),
     vad: join(directory, 'silero_vad.onnx'),
-    library: unpackedPath(createRequire(import.meta.url).resolve('sherpa-onnx-node')),
+    library: unpackedPath(require.resolve('sherpa-onnx-node')),
   }
+  const cwd = realpathSync.native(state.options.directory)
   const bootstrap = unpackedFileUrl(new URL(`../../${workerResources.speech.file}`, import.meta.url))
   owner.handle = await state.options.processes.start(
     {
       executable: 'node',
       args: ['--input-type=module', '--eval', `process.argv[2]=${JSON.stringify(JSON.stringify(config))}; await import(${JSON.stringify(bootstrap)});`],
-      cwd: realpathSync.native(state.options.directory),
-      policy: { mode: 'read-only', workspaceRoot: realpathSync.native(state.options.directory), additionalWritableRoots: [] },
+      cwd,
+      policy: { mode: 'read-only', workspaceRoot: cwd, additionalWritableRoots: [] },
       timeoutMs: 300000,
       pty: false,
     },

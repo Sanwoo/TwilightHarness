@@ -190,10 +190,7 @@ export const executeBrowserAction = async (state: BrowserSessionState, input: Br
   state.actionDone = promise
   state.currentExecution = execution
   const phase: { value: BrowserActionPhase } = { value: 'not_dispatched' }
-  const cancel = (): void => {
-    state.abortListener()
-  }
-  execution.signal.addEventListener('abort', cancel, { once: true })
+  execution.signal.addEventListener('abort', state.abortListener, { once: true })
   try {
     return await runBrowserAction(state, input, execution, phase)
   } catch (error: unknown) {
@@ -204,7 +201,7 @@ export const executeBrowserAction = async (state: BrowserSessionState, input: Br
     }
     throw failure
   } finally {
-    execution.signal.removeEventListener('abort', cancel)
+    execution.signal.removeEventListener('abort', state.abortListener)
     state.currentExecution = undefined
     state.busy = false
     finish()

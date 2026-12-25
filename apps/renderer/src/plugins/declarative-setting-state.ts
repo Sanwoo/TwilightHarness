@@ -98,23 +98,24 @@ export const useDeclarativeSettingController = (pluginId: string, id: string, sc
   const parsedForm = useMemo(() => parseDeclarativeSchemaForm(schema), [schema])
   const { saved, accept, loading, readingError, setAttempt } = useDeclarativeSnapshot(pluginId, id, scope)
   const schemaForm = activeSchemaForm(parsedForm, saved.value)
+  const baseFormValues = schemaForm ? schemaFormValues(schemaForm, saved.value ?? undefined) : null
   const editor = declarativeDrafts.useDraft(scope, JSON.stringify([pluginId, id]), {
     text: saved.text,
     revision: saved.revision,
-    form: schemaForm ? schemaFormValues(schemaForm, saved.value ?? undefined) : null,
+    form: baseFormValues,
   })
   const { text: draft, revision } = editor.value
-  const formValues = schemaForm ? { ...schemaFormValues(schemaForm, saved.value ?? undefined), ...(editor.value.form ?? {}) } : null
+  const formValues = baseFormValues ? { ...baseFormValues, ...(editor.value.form ?? {}) } : null
   const validation = schemaForm && formValues ? validateSchemaForm(schemaForm, formValues) : null
   const errors = validation?.errors ?? emptyErrors
-  const valid = schemaForm ? validation !== null && validation.value !== null && validation.errors.size === 0 : true
+  const valid = schemaForm ? validation !== null && validation.value !== null : true
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const conflict = editor.edited && saved.revision !== null && revision !== saved.revision
   const setDraft = (text: string): void => editor.change({ text })
   const setField = (key: string, value: SchemaFormValue): void => {
     if (!schemaForm) return
-    editor.change((current) => ({ form: { ...(current.form ?? schemaFormValues(schemaForm, saved.value ?? undefined)), [key]: value } }))
+    editor.change((current) => ({ form: { ...(current.form ?? baseFormValues ?? {}), [key]: value } }))
   }
   const save = async (): Promise<void> => {
     if (revision === null || !valid) return

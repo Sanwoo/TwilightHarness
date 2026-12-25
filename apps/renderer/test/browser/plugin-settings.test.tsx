@@ -6,6 +6,7 @@ import { defaultPtcUserSettings, type PluginManagerView, type PluginReceipt, typ
 import { useLocalView } from '../../src/app/local-state.ts'
 import { PluginProvider, PluginSettings } from '../../src/plugins/plugin-runtime.tsx'
 import { PluginManagerPanel } from '../../src/plugins/plugin-manager.tsx'
+import { SettingsBreadcrumbProvider } from '../../src/settings/settings-detail-breadcrumb.tsx'
 import { SkillSettingsPanel } from '../../src/settings/skill-settings.tsx'
 import type { BuiltinPluginBridge, BuiltinSettingResults } from '../../src/plugins/builtin-plugin-types.ts'
 import { clickButton, mountBrowserTest, settleBrowserTest, localSnapshot } from './fixture.tsx'
@@ -186,6 +187,7 @@ test('plugin manager and Skills retry after their first read fails', async () =>
   }
   const bridge: BuiltinPluginBridge = { readSetting: async (id) => settings[id], readResource: unused, writeSetting: unused }
   const fixture = mountBrowserTest({
+    getPlugins: async () => [],
     getPluginManager: async () => {
       if (++pluginReads === 1) throw new Error('插件读取失败')
       return { revision: 1, plugins: [], operations: [], active: [], protectedIds: [], restartRequired: [] }
@@ -254,22 +256,27 @@ test('plugin operation logs stay reachable for uninstalled failures and remain s
     await settleBrowserTest(() => {
       useLocalView.setState({ snapshot: local })
       fixture.root.render(
-        <PluginProvider>
-          <PluginManagerPanel />
-        </PluginProvider>,
+        <SettingsBreadcrumbProvider>
+          <PluginProvider>
+            <PluginManagerPanel />
+          </PluginProvider>
+        </SettingsBreadcrumbProvider>,
       )
     })
+    expect(fixture.container.textContent).toContain('需要处理')
+    expect(fixture.container.textContent).toContain('安装失败')
     await act(async () => {
-      const details = [...fixture.container.querySelectorAll<HTMLElement>('.settings-details')].find((node) =>
-        node.querySelector('[data-slot="collapsible-trigger"]')?.textContent?.startsWith('操作记录与日志'),
-      )!
-      details.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')!.click()
+      await page.getByRole('button', { name: '添加插件', exact: true }).click()
+    })
+    await act(async () => {
+      await page.getByRole('menuitem', { name: /查看错误与日志/u }).click()
     })
     await settleBrowserTest()
     expect(fixture.container.textContent).toContain('安装失败')
     expect(fixture.container.textContent).toContain('list · settled')
     expect(fixture.container.textContent).toContain('重试')
 
+    await clickButton('插件')
     await act(async () => {
       await page.getByRole('button', { name: /^stable/u }).click()
     })

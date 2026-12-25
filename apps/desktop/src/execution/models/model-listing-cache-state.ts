@@ -65,8 +65,7 @@ export const invalidateListingCache = (cache: ListingCacheState): void => {
 /** Schedule the next background refresh once the cached listing expires. */
 export const scheduleListingCache = (cache: ListingCacheState): void => {
   clearTimeout(cache.timer)
-  if (cache.closed || !cache.used) return
-  if (cache.maxAgeMs === 0) return
+  if (cache.closed || !cache.used || cache.maxAgeMs === 0) return
   cache.timer = setTimeout(
     (): void => {
       void readListingCache(cache)

@@ -48,6 +48,7 @@ export const applyPiActorChange = (root: TaskState, actor: PiActor, next: PiActo
     }
   }
   const { reservations: _reservations, runs: _runs, ...rootRest } = root
+  const rootChildIds = new Set(root.children.map((child): string => child.id))
   return {
     ...rootRest,
     usage: next.usage,
@@ -60,7 +61,7 @@ export const applyPiActorChange = (root: TaskState, actor: PiActor, next: PiActo
       ...(actor.role === 'browser' ? { inputIds: [...new Set([...root.agent!.inputIds, ...agent.inputIds])] } : {}),
     },
     control: { ...root.control!, in_flight: next.tools.some((tool): boolean => tool.result === null) },
-    children: [...root.children, ...next.children.filter((child) => !root.children.some((old) => old.id === child.id))].map((child): TaskState['children'][number] => {
+    children: [...root.children, ...next.children.filter((child) => !rootChildIds.has(child.id))].map((child): TaskState['children'][number] => {
       if (child.id !== actor.id) return child
       const { delegation: _workDelegation, browser: _workBrowser, ...workRest } = child.work!
       return {

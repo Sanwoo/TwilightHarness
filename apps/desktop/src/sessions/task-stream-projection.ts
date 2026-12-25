@@ -7,6 +7,7 @@ export const streamMessageId = (runId: string, requestId: string): string => `as
 /** Accumulate bounded display text only for the admitted request; committed messages remain immutable. */
 export const appendTaskStream = (current: TaskStream, requestId: string, delta: string, sequence?: number): TaskStream => {
   if (!current || current.requestId !== requestId || current.committedId || (sequence !== undefined && sequence <= (current.sequence ?? 0))) return current
-  const text = current.text + delta
-  return { ...current, ...(sequence === undefined ? {} : { sequence }), text: text.slice(0, 10000), truncated: current.truncated || text.length > 10000 }
+  const overflow = current.text.length + delta.length > 10000
+  const text = current.text.length >= 10000 ? current.text.slice(0, 10000) : (current.text + delta).slice(0, 10000)
+  return { ...current, ...(sequence === undefined ? {} : { sequence }), text, truncated: current.truncated || overflow }
 }

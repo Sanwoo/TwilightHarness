@@ -27,7 +27,8 @@ const planRealLocalTask = (controller: Pick<ProfileController, 'use'>, input: Ta
     const chatContext = input.agent.chatInputId ? realModelChatContext(resources, input.projectId, input.agent.chatInputId, input.sessionId ?? input.forkId ?? 'new', input.agent.prompt) : null
     const contextSummary = chatContext?.contextSummary
     const branchId = input.forkId ?? input.sessionId
-    const forkEntry = branchId ? resources.conversations.catalog().entries.find((entry): boolean => entry.id === branchId && entry.projectId === input.projectId && !!entry.source) : undefined
+    const catalog = branchId ? resources.conversations.catalog() : undefined
+    const forkEntry = catalog?.entries.find((entry): boolean => entry.id === branchId && entry.projectId === input.projectId && !!entry.source)
     const forkSource = forkEntry?.source
     const fork = forkSource
       ? (() => {
@@ -40,9 +41,7 @@ const planRealLocalTask = (controller: Pick<ProfileController, 'use'>, input: Ta
           const messages = committedPiTranscript(restorePiTranscript(source.agent, source.messages, (ref) => resources.readArtifact(input.projectId, ref))).filter(
             (message) => message.role !== 'system',
           )
-          const sourceTitle = forkSource
-            ? resources.conversations.catalog().entries.find((entry): boolean => entry.id === forkSource.conversationId && entry.projectId === input.projectId)?.title
-            : undefined
+          const sourceTitle = catalog?.entries.find((entry): boolean => entry.id === forkSource.conversationId && entry.projectId === input.projectId)?.title
           return {
             sourceConversationId: forkSource.conversationId,
             ...(sourceTitle ? { sourceTitle } : {}),

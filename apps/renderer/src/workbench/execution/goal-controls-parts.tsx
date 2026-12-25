@@ -9,7 +9,7 @@ import { Textarea } from '@workspace/ui/components/textarea'
 import type { ReactElement } from 'react'
 import type { Draft } from '../../app/session-draft.ts'
 import { DraftConflict } from '../../app/draft-conflict.tsx'
-import { phases, type GoalDraft } from './goal-controls-state.ts'
+import { goalEditDraft, phases, type GoalDraft } from './goal-controls-state.ts'
 
 type GoalSend = (action: TaskCommand['action']) => Promise<boolean>
 
@@ -19,7 +19,7 @@ const GoalEditButton = ({ goal, disabled, editing, draft }: { goal: GoalView; di
     size="sm"
     disabled={disabled || !!editing}
     onClick={(): void => {
-      draft.change({ editor: { id: goal.id, revision: goal.revision }, objective: goal.objective, maxRounds: String(goal.maxGoalRounds) })
+      draft.change(goalEditDraft(goal))
     }}
   >
     修改目标
@@ -161,7 +161,7 @@ const GoalFormActions = ({
   draft: Draft<GoalDraft>
 }): ReactElement => (
   <div className="flex flex-wrap gap-2">
-    <Button type="submit" disabled={disabled || !!conflict || !objective.trim() || !Number.isSafeInteger(maxGoalRounds) || maxGoalRounds < 1}>
+    <Button type="submit" disabled={disabled || conflict || !objective.trim() || !Number.isSafeInteger(maxGoalRounds) || maxGoalRounds < 1}>
       {creating ? '创建并授权推进' : '保存目标'}
     </Button>
     {goal ? (
@@ -174,11 +174,7 @@ const GoalFormActions = ({
 
 /** Revision conflict notice offering reload or explicit rebase of the retained goal edit. */
 export const GoalConflictNotice = ({ goal, disabled, draft }: { goal: GoalView; disabled: boolean; draft: Draft<GoalDraft> }): ReactElement => (
-  <DraftConflict
-    disabled={disabled}
-    reload={() => draft.change({ editor: { id: goal.id, revision: goal.revision }, objective: goal.objective, maxRounds: String(goal.maxGoalRounds) })}
-    rebase={() => draft.change({ editor: { id: goal.id, revision: goal.revision } })}
-  />
+  <DraftConflict disabled={disabled} reload={() => draft.change(goalEditDraft(goal))} rebase={() => draft.change({ editor: { id: goal.id, revision: goal.revision } })} />
 )
 
 /** Goal create/edit form with revision conflict guarding and explicit save acceptance handling. */

@@ -49,41 +49,44 @@ const NativeDiscoveryActions = ({
   run: RunNativeOperation
   setApps: (apps: NativeApps) => void
   setSelection: (selection: NativeSelection | null) => void
-}): ReactElement => (
-  <div className="settings-form-actions">
-    <Button
-      type="button"
-      disabled={!ready || busy || !selector.trim()}
-      onClick={() =>
-        void run(async () => {
-          setSelection(await desktopClient.inspectNativeApp({ selector: selector.trim() }))
-        })
-      }
-    >
-      核对身份
-    </Button>
-    <SettingsQuietButton
-      disabled={!ready || busy}
-      onClick={() =>
-        void run(async () => {
-          setApps(await desktopClient.discoverNativeApps({}))
-        })
-      }
-    >
-      运行中的应用
-    </SettingsQuietButton>
-    <SettingsQuietButton
-      disabled={!ready || busy || !selector.trim()}
-      onClick={() =>
-        void run(async () => {
-          setApps(await desktopClient.discoverNativeApps({ query: selector.trim() }))
-        })
-      }
-    >
-      搜索已安装应用
-    </SettingsQuietButton>
-  </div>
-)
+}): ReactElement => {
+  const trimmedSelector = selector.trim()
+  return (
+    <div className="settings-form-actions">
+      <Button
+        type="button"
+        disabled={!ready || busy || !trimmedSelector}
+        onClick={() =>
+          void run(async () => {
+            setSelection(await desktopClient.inspectNativeApp({ selector: trimmedSelector }))
+          })
+        }
+      >
+        核对身份
+      </Button>
+      <SettingsQuietButton
+        disabled={!ready || busy}
+        onClick={() =>
+          void run(async () => {
+            setApps(await desktopClient.discoverNativeApps({}))
+          })
+        }
+      >
+        运行中的应用
+      </SettingsQuietButton>
+      <SettingsQuietButton
+        disabled={!ready || busy || !trimmedSelector}
+        onClick={() =>
+          void run(async () => {
+            setApps(await desktopClient.discoverNativeApps({ query: trimmedSelector }))
+          })
+        }
+      >
+        搜索已安装应用
+      </SettingsQuietButton>
+    </div>
+  )
+}
 
 /** Application selector, discovery controls and discovered application list for native app inspection. */
 export const NativeDiscoverySection = ({

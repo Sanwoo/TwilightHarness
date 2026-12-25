@@ -20,10 +20,10 @@ const permissions = async (state: HelperState): Promise<{ accessibility: boolean
   }
 }
 
-const osStatus = async (state: HelperState): Promise<JsonValue> =>
-  ((status) => ({ accessibility: status.accessibility, screenRecording: status.screenRecording, helper: { pid: process.pid, path: state.binary }, parent: { pid: process.ppid } }))(
-    await permissions(state),
-  ) as unknown as JsonValue
+const osStatus = async (state: HelperState): Promise<JsonValue> => {
+  const status = await permissions(state)
+  return { accessibility: status.accessibility, screenRecording: status.screenRecording, helper: { pid: process.pid, path: state.binary }, parent: { pid: process.ppid } } as unknown as JsonValue
+}
 
 const selectedResponse = (handle: string, target: Target): JsonValue => ({
   appHandle: handle,
@@ -93,8 +93,9 @@ const getState = async (state: NativeHelperState, params: Record<string, unknown
   const before = await fetchWindows(state, target)
   state.focusedWindow.set(handle, before.focused)
   const requested = params['windowId'] === undefined ? null : Number(params['windowId'])
-  const data = await snapshotWithFallback(state, target, requested, before, Number(params['maxDepth'] ?? 25))
-  const projection = projectSnapshot(data, { maxElements: Number(params['maxElements'] ?? 2000), maxDepth: Number(params['maxDepth'] ?? 25), details: params['details'] === true })
+  const maxDepth = Number(params['maxDepth'] ?? 25)
+  const data = await snapshotWithFallback(state, target, requested, before, maxDepth)
+  const projection = projectSnapshot(data, { maxElements: Number(params['maxElements'] ?? 2000), maxDepth, details: params['details'] === true })
   if (!projection.snapshotId) throw new Error('agent-desktop snapshot returned no snapshot id')
   const observation = { snapshotId: projection.snapshotId, appHandle: handle, windowId: requested, elements: projection.elements, refs: projection.refs }
   rememberObservation(state, observation)

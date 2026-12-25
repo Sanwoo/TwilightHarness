@@ -45,7 +45,10 @@ const updateSpeechStatus = (state: SpeechServiceState, patch: Partial<SpeechStat
   return structuredClone(state.current)
 }
 
-const speechModelDirectory = (state: SpeechServiceState): string => (state.store.read().config.source === 'offline' ? state.store.read().config.offlineDirectory : state.cache)
+const speechModelDirectory = (state: SpeechServiceState): string => {
+  const { config } = state.store.read()
+  return config.source === 'offline' ? config.offlineDirectory : state.cache
+}
 
 const checkSpeechAssets = async (state: SpeechServiceState, signal: AbortSignal): Promise<boolean> => {
   for (const asset of speechAssets) if (!(await matchesSpeechAsset(speechModelDirectory(state), asset, signal))) return false

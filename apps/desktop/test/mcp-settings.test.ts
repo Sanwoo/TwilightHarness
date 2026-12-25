@@ -93,6 +93,14 @@ test('MCP stdio cwd is canonicalized before saving and missing directories are r
   const work = join(directory, 'work')
   await mkdir(work)
   const store = await openMcpSettings(directory, crypto, 'linux', () => {})
+  const input = (servers: McpServer[], expectedRevision: number): McpInput<'saveMcpSettings'> => ({
+    scopeId: 'scope',
+    generation: 'generation',
+    expectedRevision,
+    servers,
+    secrets: {},
+    persistence: 'memory',
+  })
   const server: McpServer = {
     serverName: 'cwd',
     enabled: true,
@@ -103,50 +111,16 @@ test('MCP stdio cwd is canonicalized before saving and missing directories are r
     env: {},
   }
   try {
-    await store.save({ scopeId: 'scope', generation: 'generation', expectedRevision: 0, servers: [server], secrets: {}, persistence: 'memory' })
+    await store.save(input([server], 0))
     const saved = store.view().servers.find((row) => row.serverName === 'cwd')!
     assert.equal(saved.transport === 'stdio' ? saved.cwd : undefined, realpathSync.native(work))
     assert.deepEqual(await store.resolve(saved), {})
-    await assert.rejects(
-      store.save({
-        scopeId: 'scope',
-        generation: 'generation',
-        expectedRevision: 1,
-        servers: [{ ...server, serverName: 'missing', cwd: join(directory, 'missing') }],
-        secrets: {},
-        persistence: 'memory',
-      }),
-      /不存在或不可访问/,
-    )
+    await assert.rejects(store.save(input([{ ...server, serverName: 'missing', cwd: join(directory, 'missing') }], 1)), /不存在或不可访问/)
     await rm(work, { recursive: true, force: true })
-    await store.save({
-      scopeId: 'scope',
-      generation: 'generation',
-      expectedRevision: 1,
-      servers: [{ ...saved, enabled: false }],
-      secrets: {},
-      persistence: 'memory',
-    })
+    await store.save(input([{ ...saved, enabled: false }], 1))
     assert.equal(store.view().servers[0]?.enabled, false, 'a server with a missing cwd can still be disabled')
-    await assert.rejects(
-      store.save({
-        scopeId: 'scope',
-        generation: 'generation',
-        expectedRevision: 2,
-        servers: [{ ...saved, enabled: true }],
-        secrets: {},
-        persistence: 'memory',
-      }),
-      /不存在或不可访问/,
-    )
-    await store.save({
-      scopeId: 'scope',
-      generation: 'generation',
-      expectedRevision: 2,
-      servers: [],
-      secrets: {},
-      persistence: 'memory',
-    })
+    await assert.rejects(store.save(input([{ ...saved, enabled: true }], 2)), /不存在或不可访问/)
+    await store.save(input([], 2))
     assert.equal(store.view().servers.length, 0, 'a stale disabled server can be removed')
   } finally {
     await store.close()

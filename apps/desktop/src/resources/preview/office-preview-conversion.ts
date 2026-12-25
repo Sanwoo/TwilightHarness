@@ -57,9 +57,12 @@ interface PreviewConversionOptions {
 
 const fontReply = Type.Object({ missingFonts: Type.Array(Type.String({ maxLength: 256 }), { maxItems: 1000 }) }, { additionalProperties: true })
 
+const pdfHeader = '%PDF-'
+const pdfFooter = '%%EOF'
+
 /** Reject a preview payload unless it contains both PDF header and footer markers. */
 export const assertPreviewPdf = (bytes: Buffer): void => {
-  if (!bytes.subarray(0, 1024).includes(Buffer.from('%PDF-')) || !bytes.subarray(-2048).includes(Buffer.from('%%EOF'))) throw new FilePreviewError('文件不是完整的 PDF，无法使用原生预览。')
+  if (!bytes.subarray(0, 1024).includes(pdfHeader) || !bytes.subarray(-2048).includes(pdfFooter)) throw new FilePreviewError('文件不是完整的 PDF，无法使用原生预览。')
 }
 
 const resolvePreviewPaths = async (runtime: Pick<RuntimeResolver, 'resolve'>): Promise<ResolvedPreviewPaths> =>

@@ -143,8 +143,7 @@ export const publishRegistryChange = (context: ModelRegistryContext, id: string)
 /** Refresh or read one provider's catalog and return its redacted change payload. */
 export const registryCatalog = async (context: ModelRegistryContext, id: string, refresh = false): Promise<Omit<ModelCatalogChange, 'scopeId' | 'generation'>> => {
   if (context.closed) throw new LocalOperationError('模型目录已关闭。')
-  const provider = providerView(context, savedProvider(context, id))
-  if (!provider) throw new ModelUnavailableError('模型接口已删除，请重新选择模型。')
+  if (!savedProvider(context, id)) throw new ModelUnavailableError('模型接口已删除，请重新选择模型。')
   await listingCache(context, id).read(refresh)
   if (context.closed) throw new LocalOperationError('模型目录已关闭。')
   return registryChange(context, id)

@@ -112,7 +112,7 @@ const listLocalPackageEntries = async (state: LocalPackageScanState, directory: 
   } finally {
     await handle.close()
   }
-  listed.sort((a, b) => byPath([a.name, null], [b.name, null]))
+  listed.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   return listed
 }
 

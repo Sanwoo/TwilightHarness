@@ -89,9 +89,10 @@ const readSessionTask = (ctx: SessionTaskStoreContext): TaskState => {
   // An initializer is not durable; its children are materialized by the first commit.
   if (!ctx.state.materialized && ctx.options.initial) return structuredClone(ctx.options.initial)
   // Published revisions pin immutable actor/blob references; commits and actual blob reads still verify integrity.
-  const checked = new Map(ctx.state.verified)
-  const task = hydrateSessionTask(ctx.journal, value, (candidate) => (ctx.state.validatedRevision === value.revision ? parseDto(TaskStateSchema, candidate) : ctx.options.validate(candidate, checked)))
-  ctx.state.verified = checked
+  const validating = ctx.state.validatedRevision !== value.revision
+  const checked = validating ? new Map(ctx.state.verified) : ctx.state.verified
+  const task = hydrateSessionTask(ctx.journal, value, (candidate) => (validating ? ctx.options.validate(candidate, checked) : parseDto(TaskStateSchema, candidate)))
+  if (validating) ctx.state.verified = checked
   ctx.state.validatedRevision = value.revision
   return task
 }

@@ -98,7 +98,6 @@ export const finishPiTurn = async (state: PiRunState, { context, message, toolRe
     state.stopped = false
     return { action: 'continue' }
   }
-  state.stopped ||= saved.stop
   return state.stopped || state.options.signal.aborted ? { action: 'end' } : undefined
 }
 

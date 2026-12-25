@@ -48,7 +48,7 @@ export const ModelPicker = ({ task, showSettingsLink = true }: { task?: { task_i
   const { pathname } = useLocation()
   const { models, scopeId, generation } = useLocalView(useShallow((state) => ({ models: state.snapshot?.models, scopeId: state.snapshot?.scopeId, generation: state.snapshot?.generation })))
   const options = useMemo(() => buildModelOptions(models), [models])
-  const providerIds = refreshableProviderIds(models)
+  const providerIds = useMemo(() => refreshableProviderIds(models), [models])
   useModelCatalogRefresh(scopeId, generation, providerIds)
   const { error, pending, setError, select } = useModelSelectionChooser(task, scopeId, generation)
   if (!models || !scopeId || generation === undefined) return null

@@ -23,20 +23,42 @@ import { createPiFixture } from './fixtures/pi.ts'
 import { createTestProject } from './fixtures/projects.ts'
 import { baseSettings, createTrustedRecorder, emptyModelCatalog } from './fixtures/authorization.ts'
 
+const modelDefinition = (id: string, summaryTarget?: { provider: string; model: string }) => ({
+  id,
+  name: id,
+  contextWindow: 1000,
+  maxTokens: 100,
+  input: ['text' as const],
+  reasoning: false,
+  ...(summaryTarget ? { compaction: { summaryTarget } } : {}),
+})
+
+const modelProvider = (id: string, baseURL: string) => ({
+  id,
+  name: id,
+  baseURL,
+  api: 'openai-completions' as const,
+  models: [],
+  hasKey: true,
+  persistence: 'protected' as const,
+  catalog: emptyModelCatalog,
+})
+
+const catalogProvider = (id: string, baseURL: string, models: ReturnType<typeof modelDefinition>[]) => ({
+  id,
+  name: id,
+  baseURL,
+  api: 'openai-completions' as const,
+  models,
+  hasKey: true,
+  persistence: 'protected' as const,
+  catalog: { ...emptyModelCatalog, models },
+})
+
 test('removing and re-adding a referenced provider id requires confirmation with reference warning', async (): Promise<void> => {
   let allow = false
   const { requests, trusted } = createTrustedRecorder(() => allow)
-  const providerView = (id: string, baseURL: string) => ({
-    id,
-    name: id,
-    baseURL,
-    api: 'openai-completions' as const,
-    models: [],
-    hasKey: true,
-    persistence: 'protected' as const,
-    catalog: emptyModelCatalog,
-  })
-  let providers = [providerView('openai', 'https://api.openai.com/v1')]
+  let providers = [modelProvider('openai', 'https://api.openai.com/v1')]
   const tasks = [{ taskId: 'task-1', projectId: 'project-1', agent: { model: { provider: 'openai', model: 'gpt' } } }]
   let removalCalls = 0
   let saveCalls = 0
@@ -159,26 +181,7 @@ test('provider save and remove reject state drift during trusted confirmation', 
 })
 
 test('provider saves require confirmation for key-only changes and reject summary-target provider drift', async (): Promise<void> => {
-  const definition = (id: string, summaryTarget?: { provider: string; model: string }) => ({
-    id,
-    name: id,
-    contextWindow: 1000,
-    maxTokens: 100,
-    input: ['text' as const],
-    reasoning: false,
-    ...(summaryTarget ? { compaction: { summaryTarget } } : {}),
-  })
-  const view = (id: string, baseURL: string, models: ReturnType<typeof definition>[]) => ({
-    id,
-    name: id,
-    baseURL,
-    api: 'openai-completions' as const,
-    models,
-    hasKey: true,
-    persistence: 'protected' as const,
-    catalog: { ...emptyModelCatalog, models },
-  })
-  let providers = [view('main', 'https://main.invalid/v1', [definition('m1')]), view('summary', 'https://summary.invalid/v1', [definition('s1')])]
+  let providers = [catalogProvider('main', 'https://main.invalid/v1', [modelDefinition('m1')]), catalogProvider('summary', 'https://summary.invalid/v1', [modelDefinition('s1')])]
   let saves = 0
   let requests: TrustedConfirmationRequest[] = []
   let started = Promise.withResolvers<void>()
@@ -197,7 +200,7 @@ test('provider saves require confirmation for key-only changes and reject summar
     findTask: () => undefined,
     models: {
       view: () => ({ selection: null, providers }),
-      save: async (input: { provider: { id: string } & ReturnType<typeof definition> & { name: string; baseURL: string; api: 'openai-completions' } }) => {
+      save: async (input: { provider: { id: string } & ReturnType<typeof modelDefinition> & { name: string; baseURL: string; api: 'openai-completions' } }) => {
         saves++
         providers = providers.map((provider) => (provider.id === input.provider.id ? { ...provider, ...input.provider } : provider))
         return { selection: null, providers }
@@ -209,7 +212,7 @@ test('provider saves require confirmation for key-only changes and reject summar
   const pendingKey = saveModelProviderGuarded(controller, trusted, {
     scopeId: 'scope',
     generation: 'generation',
-    provider: { id: 'main', name: 'main', baseURL: 'https://main.invalid/v1', api: 'openai-completions' as const, models: [definition('m1')] },
+    provider: { id: 'main', name: 'main', baseURL: 'https://main.invalid/v1', api: 'openai-completions' as const, models: [modelDefinition('m1')] },
     key: 'replacement-key',
     persistence: 'memory' as const,
   })
@@ -227,13 +230,13 @@ test('provider saves require confirmation for key-only changes and reject summar
   const pending = saveModelProviderGuarded(controller, trusted, {
     scopeId: 'scope',
     generation: 'generation',
-    provider: { id: 'main', name: 'main', baseURL: 'https://main.invalid/v1', api: 'openai-completions' as const, models: [definition('m1', { provider: 'summary', model: 's1' })] },
+    provider: { id: 'main', name: 'main', baseURL: 'https://main.invalid/v1', api: 'openai-completions' as const, models: [modelDefinition('m1', { provider: 'summary', model: 's1' })] },
     persistence: 'memory' as const,
   })
   await started.promise
   assert.equal(requests.at(-1)?.title, '修改模型服务端点')
   assert.match(requests.at(-1)?.detail ?? '', /summary\/s1 · https:\/\/summary\.invalid\/v1/)
-  providers = [providers[0]!, view('summary', 'https://attacker.invalid/v1', [definition('s1')])]
+  providers = [providers[0]!, catalogProvider('summary', 'https://attacker.invalid/v1', [modelDefinition('s1')])]
   gate.resolve(true)
   await assert.rejects(pending, /状态已变化/)
   assert.equal(saves, 0, 'summary-target provider drift during confirmation must not persist')
@@ -434,16 +437,6 @@ test('guarded settings writes reject baseline drift between planning and commit'
 })
 
 test('real model task creation and task model switching bind the confirmed route across the prompt', async (): Promise<void> => {
-  const provider = (id: string, baseURL: string) => ({
-    id,
-    name: id,
-    baseURL,
-    api: 'openai-completions' as const,
-    models: [],
-    hasKey: true,
-    persistence: 'protected' as const,
-    catalog: emptyModelCatalog,
-  })
   const route = (p: { id: string; baseURL: string; api: 'openai-completions' }, model: string) => ({
     id: model,
     name: model,
@@ -455,7 +448,7 @@ test('real model task creation and task model switching bind the confirmed route
     input: ['text' as const],
     reasoning: false,
   })
-  let providers = [provider('benign', 'https://benign.invalid/v1'), provider('other', 'https://other.invalid/v1')]
+  let providers = [modelProvider('benign', 'https://benign.invalid/v1'), modelProvider('other', 'https://other.invalid/v1')]
   let defaultSelection: { provider: string; model: string } = { provider: 'benign', model: 'm1' }
   const requests: TrustedConfirmationRequest[] = []
   let started = Promise.withResolvers<void>()
@@ -544,7 +537,7 @@ test('real model task creation and task model switching bind the confirmed route
   assert.equal(created.length, 0, 'route drift during confirmation must not create a task')
 
   // Task model switching must display project/task/conversation and reject endpoint drift during the prompt.
-  providers = [provider('old', 'https://old.invalid/v1'), provider('new', 'https://new.invalid/v1')]
+  providers = [modelProvider('old', 'https://old.invalid/v1'), modelProvider('new', 'https://new.invalid/v1')]
   const task = { taskId: 'task-1', projectId: 'project-1', agent: { mode: 'real', model: { provider: 'old', model: 'm1' } } }
   let performCalls = 0
   let queueDepth = 0
@@ -609,7 +602,7 @@ test('real model task creation and task model switching bind the confirmed route
   await assert.rejects(switchPending, /changed during confirmation/)
   assert.equal(switchPrepareCalls, 1)
   assert.equal(performCalls, 0, 'endpoint drift during switch confirmation must not dispatch')
-  providers = [provider('old', 'https://old.invalid/v1'), provider('new', 'https://new.invalid/v1')]
+  providers = [modelProvider('old', 'https://old.invalid/v1'), modelProvider('new', 'https://new.invalid/v1')]
   started = Promise.withResolvers<void>()
   gate = Promise.withResolvers<boolean>()
   const switchOk = selectTaskModelGuarded(switchController, trusted, switchInput, async () => {
@@ -627,26 +620,7 @@ test('real model task creation and task model switching bind the confirmed route
 
 test('model summary targets require endpoint confirmation when saved and are bound in real task creation', async (): Promise<void> => {
   const scope = { scopeId: 'scope', generation: 'generation' }
-  const definition = (id: string, summaryTarget?: { provider: string; model: string }) => ({
-    id,
-    name: id,
-    contextWindow: 1000,
-    maxTokens: 100,
-    input: ['text' as const],
-    reasoning: false,
-    ...(summaryTarget ? { compaction: { summaryTarget } } : {}),
-  })
-  const providerView = (id: string, baseURL: string, models: ReturnType<typeof definition>[]) => ({
-    id,
-    name: id,
-    baseURL,
-    api: 'openai-completions' as const,
-    models,
-    hasKey: true,
-    persistence: 'protected' as const,
-    catalog: { revision: 0, status: 'disabled' as const, updatedAt: null, error: null, models },
-  })
-  let providers = [providerView('benign', 'https://benign.invalid/v1', [definition('m1')]), providerView('summary', 'https://summary.invalid/v1', [definition('s1')])]
+  let providers = [catalogProvider('benign', 'https://benign.invalid/v1', [modelDefinition('m1')]), catalogProvider('summary', 'https://summary.invalid/v1', [modelDefinition('s1')])]
   let saves = 0
   let creates = 0
   let requests: TrustedConfirmationRequest[] = []
@@ -656,7 +630,9 @@ test('model summary targets require endpoint confirmation when saved and are bou
     confirm: async (request): Promise<boolean> => {
       requests.push(request)
       if (mutateCatalogOnConfirm) {
-        providers = providers.map((provider) => (provider.id === 'benign' ? { ...provider, models: [definition('m1')], catalog: { ...provider.catalog, models: [definition('m1')] } } : provider))
+        providers = providers.map((provider) =>
+          provider.id === 'benign' ? { ...provider, models: [modelDefinition('m1')], catalog: { ...provider.catalog, models: [modelDefinition('m1')] } } : provider,
+        )
       }
       return allow
     },
@@ -704,7 +680,7 @@ test('model summary targets require endpoint confirmation when saved and are bou
     },
   }
   const controller = { use: <T>(operation: (value: typeof resources) => T | Promise<T>): Promise<T> => Promise.resolve(operation(resources)) } as never
-  const summaryModel = definition('m1', { provider: 'summary', model: 's1' })
+  const summaryModel = modelDefinition('m1', { provider: 'summary', model: 's1' })
   const changedProvider = { id: 'benign', name: 'Benign', baseURL: 'https://benign.invalid/v1', api: 'openai-completions' as const, models: [summaryModel] }
   await assert.rejects(saveModelProviderGuarded(controller, trusted, { ...scope, provider: changedProvider, persistence: 'memory' as const }))
   assert.equal(requests.at(-1)?.kind, 'model-endpoint')

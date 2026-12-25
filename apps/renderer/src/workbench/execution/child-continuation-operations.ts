@@ -249,22 +249,8 @@ export const stopContinuation = async (runtime: ContinuationRuntime, canStop: bo
 
 const isContinuable = (current: boolean, child: ContinuationChildRow | undefined, connected: boolean, visible: boolean): boolean => current && !!child?.capability.continuable && connected && visible
 
-const canSendContinuation = (
-  child: ContinuationChildRow | undefined,
-  resource: ContinuationChild,
-  connected: boolean,
-  visible: boolean,
-  panel: ContinuationPanelState,
-  pending: boolean,
-  text: string,
-): boolean => {
-  const current = child?.attempt === resource.attempt
-  const continuable = isContinuable(current, child, connected, visible)
-  return connected && visible && !panel.sending && (pending || (continuable && !!text.trim()))
-}
-
-const canStopContinuation = (child: ContinuationChildRow | undefined, resource: ContinuationChild, connected: boolean, visible: boolean, panel: ContinuationPanelState): boolean =>
-  child?.attempt === resource.attempt && !!child && ['ready', 'running', 'waiting'].includes(child.phase) && connected && visible && !panel.stopping
+const canStopContinuation = (child: ContinuationChildRow | undefined, current: boolean, connected: boolean, visible: boolean, panel: ContinuationPanelState): boolean =>
+  current && !!child && (child.phase === 'ready' || child.phase === 'running' || child.phase === 'waiting') && connected && visible && !panel.stopping
 
 /** Derive current/continuable and send/stop availability flags for one continuation. */
 export const deriveContinuationState = (input: {
@@ -281,7 +267,7 @@ export const deriveContinuationState = (input: {
   return {
     current,
     continuable,
-    canSend: canSendContinuation(input.child, input.resource, input.connected, input.visible, input.panel, input.pending, input.text),
-    canStop: canStopContinuation(input.child, input.resource, input.connected, input.visible, input.panel),
+    canSend: input.connected && input.visible && !input.panel.sending && (input.pending || (continuable && !!input.text.trim())),
+    canStop: canStopContinuation(input.child, current, input.connected, input.visible, input.panel),
   }
 }

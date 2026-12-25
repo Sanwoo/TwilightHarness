@@ -1,7 +1,7 @@
 import { useId, useState, type ReactElement } from 'react'
 import type { BuiltinPluginBridge } from '../plugins/builtin-plugin-types.ts'
 import { useSetting } from './use-setting.ts'
-import { SettingsSwitchRow, SettingsTextButton } from './settings-feedback.tsx'
+import { SettingsStatusLine, SettingsSwitchRow, SettingsTextButton } from './settings-feedback.tsx'
 
 export const BrowserSettings = ({ bridge }: { bridge: BuiltinPluginBridge }): ReactElement => {
   const id = useId()
@@ -36,11 +36,7 @@ export const BrowserSettings = ({ bridge }: { bridge: BuiltinPluginBridge }): Re
           void save(value)
         }}
       />
-      {message || reading.error ? (
-        <p role={reading.error && !message ? 'alert' : 'status'} className={reading.error && !message ? 'settings-status-line is-error' : 'settings-status-line'}>
-          {message || reading.error}
-        </p>
-      ) : null}
+      {message || reading.error ? <SettingsStatusLine error={!!reading.error && !message}>{message || reading.error}</SettingsStatusLine> : null}
       {!setting ? (
         <div className="settings-inline-actions">
           <SettingsTextButton onClick={reading.reload}>重新读取</SettingsTextButton>

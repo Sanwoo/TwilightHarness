@@ -1,5 +1,5 @@
 /** Presentational pieces of the modal sidebar search palette built on shadcn Command. */
-import type { KeyboardEvent, ReactElement, ReactNode, RefObject } from 'react'
+import { useMemo, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { Folder, MessageSquare, Search, X } from 'lucide-react'
 import { CommandEmpty, CommandGroup, CommandItem, CommandList } from '@workspace/ui/components/command'
 import { paletteRowValue, scopeOptions, type PaletteRow, type ProjectRow, type SearchScope, type SessionRow } from './workspace-search-palette-model.ts'
@@ -11,9 +11,8 @@ const stopCommandNavigation = (event: KeyboardEvent<HTMLButtonElement>): void =>
 }
 
 const HighlightedText = ({ text, query }: { text: string; query: string }): ReactElement => {
-  if (!query) return <>{text}</>
-  const parts = text.split(new RegExp(`(${escapeRegExp(query)})`, 'gi'))
-  return <>{parts.map((part, index) => (index % 2 === 1 ? <mark key={index}>{part}</mark> : part))}</>
+  const parts = useMemo(() => (query ? text.split(new RegExp(`(${escapeRegExp(query)})`, 'gi')) : null), [text, query])
+  return <>{parts ? parts.map((part, index) => (index % 2 === 1 ? <mark key={index}>{part}</mark> : part)) : text}</>
 }
 
 const rowIcon = (row: PaletteRow): ReactElement => (row.kind === 'session' ? <MessageSquare aria-hidden="true" /> : <Folder aria-hidden="true" />)

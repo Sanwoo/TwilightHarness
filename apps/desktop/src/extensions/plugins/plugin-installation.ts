@@ -130,7 +130,14 @@ const preparePluginBuildState = async (staging: string, directory: string, befor
   await savePluginFile(join(staging, 'node_modules/.modules.yaml'), moduleText)
 }
 
-const isProtectedInstallPath = (protectedPaths: Set<string>, name: string): boolean => [...protectedPaths].some((path) => name === path || name.startsWith(`${path}${sep}`))
+const isProtectedInstallPath = (protectedPaths: Set<string>, name: string): boolean => {
+  let prefix = ''
+  for (const part of name.split(sep)) {
+    prefix = prefix ? `${prefix}${sep}${part}` : part
+    if (protectedPaths.has(prefix)) return true
+  }
+  return false
+}
 
 const inspectStagedLinks = (staging: string, protectedPaths: Set<string>, name: string): void => {
   if (isProtectedInstallPath(protectedPaths, name)) return

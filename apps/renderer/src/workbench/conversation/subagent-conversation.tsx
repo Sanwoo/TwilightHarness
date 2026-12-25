@@ -1,4 +1,4 @@
-import type { ConversationHistoryRequest, ResourceScope } from '@workspace/shared/resources'
+import type { ConversationHistoryRequest, ResourceScope, TaskConversationView } from '@workspace/shared/resources'
 import { useMemo, type ReactElement } from 'react'
 import { useChildContinuation } from '../execution/child-continuation.ts'
 import { useWorkbench } from '../workbench-state.ts'
@@ -15,9 +15,26 @@ const useReadingRetention = (viewKey: string): { load: () => import('@workspace/
     [viewKey],
   )
 
+const useSubagentHistoryInput = (scope: ResourceScope, resource: SubagentResource): ConversationHistoryRequest =>
+  useMemo(
+    () => ({
+      scopeId: scope.scopeId,
+      generation: scope.generation,
+      projectId: scope.projectId,
+      conversationId: scope.conversationId,
+      taskId: resource.taskId,
+      taskVersion: resource.taskVersion,
+      child: { id: resource.id, attempt: resource.attempt },
+    }),
+    [scope.scopeId, scope.generation, scope.projectId, scope.conversationId, resource.taskId, resource.taskVersion, resource.id, resource.attempt],
+  )
+
+const useConversationGroups = (conversation: TaskConversationView | undefined): ReturnType<typeof conversationTurns> =>
+  useMemo(() => (conversation ? conversationTurns(conversation, conversationEntries(conversation, []), conversation.turns![0]!) : []), [conversation])
+
 /** Host an addressed actor using the same history, messages, process and stream readers as the parent. */
 export const SubagentConversation = ({ scope, resource, visible = true }: { scope: ResourceScope; resource: SubagentResource; visible?: boolean }): ReactElement => {
-  const input: ConversationHistoryRequest = { ...scope, taskId: resource.taskId, taskVersion: resource.taskVersion, child: { id: resource.id, attempt: resource.attempt } }
+  const input = useSubagentHistoryInput(scope, resource)
   const { child, current, directoryError, text, delivery, pending, editable, canSend, canStop, notice, editText, editDelivery, send, stop, refresh } = useChildContinuation(scope, resource, visible)
   const connected = useWorkbench((state) => state.snapshot?.connected ?? false)
   const access = useWorkbench((state) => state.snapshot?.projectAccess[scope.projectId] ?? '')
@@ -25,7 +42,8 @@ export const SubagentConversation = ({ scope, resource, visible = true }: { scop
   const retention = useReadingRetention(resourceViewKey(scope, resource))
   const canRead = !!child?.capability.history
   const { viewport: viewportRef, ...reading } = useConversationHistory({ input, access, enabled: canRead, revision, retention, visible })
-  const groups = reading.conversation ? conversationTurns(reading.conversation, conversationEntries(reading.conversation, []), reading.conversation.turns![0]!) : []
+  const conversation = reading.conversation
+  const groups = useConversationGroups(conversation)
   return (
     <div className="task-chat subagent-chat" data-subagent-id={resource.id} data-child-attempt={resource.attempt}>
       <SubagentHeader resource={resource} scope={scope} child={child} current={current} canStop={canStop} refresh={refresh} stop={stop} />
@@ -44,7 +62,7 @@ export const SubagentConversation = ({ scope, resource, visible = true }: { scop
                 visible={visible}
                 child={child}
                 connected={connected}
-                forkable={!!reading.conversation && !reading.conversation.unavailable}
+                forkable={!!conversation && !conversation.unavailable}
                 revision={revision}
                 canStop={canStop}
                 stop={stop}

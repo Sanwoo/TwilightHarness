@@ -136,8 +136,7 @@ const installedApps = async (): Promise<InstalledApp[]> => {
   return [...found.values()]
 }
 
-const matchesInstalled = (app: InstalledApp, query: string, exact: boolean): boolean => {
-  const normalized = query.trim().toLowerCase()
+const matchesInstalled = (app: InstalledApp, normalized: string, exact: boolean): boolean => {
   if (!normalized) return false
   const values = [
     app.name,
@@ -156,13 +155,14 @@ export const findApps = async (binary: string, session: string, query: string, l
   const running = await listRunningApps(binary, session)
   const installed = await installedApps()
   const results = new Map<string, NativeApps[number]>()
+  const normalized = query.trim().toLowerCase()
   for (const app of running) {
     const id = app.bundleId ?? `pid:${app.pid}`
-    if (![app.name, app.bundleId ?? '', String(app.pid)].some((value) => value.toLowerCase().includes(query.trim().toLowerCase()))) continue
+    if (![app.name, app.bundleId ?? '', String(app.pid)].some((value) => value.toLowerCase().includes(normalized))) continue
     results.set(id, { id, displayName: app.name, pid: app.pid, isRunning: true })
   }
   for (const app of installed) {
-    if (!matchesInstalled(app, query, false)) continue
+    if (!matchesInstalled(app, normalized, false)) continue
     const id = app.bundleId ?? app.path
     const existing = results.get(id)
     results.set(id, { id, displayName: app.name, path: app.path, isRunning: existing?.isRunning ?? false, ...(existing?.pid === undefined ? {} : { pid: existing.pid }) })
@@ -178,7 +178,8 @@ export const resolveAppSelection = async (
   selector: string,
 ): Promise<{ kind: 'running'; app: RunningApp; identity: NativeIdentity } | { kind: 'pending'; app: InstalledApp; identity: NativeIdentity }> => {
   const running = await listRunningApps(binary, session)
-  const matched = running.filter((app) => app.name.toLowerCase() === selector.toLowerCase() || app.bundleId === selector || String(app.pid) === selector)
+  const selectorLower = selector.toLowerCase()
+  const matched = running.filter((app) => app.name.toLowerCase() === selectorLower || app.bundleId === selector || String(app.pid) === selector)
   if (matched.length > 1) {
     const error = new Error('Select an exact PID from listApps') as Error & { code?: string }
     error.code = 'AMBIGUOUS_APP'
@@ -197,7 +198,7 @@ export const resolveAppSelection = async (
       return runningApp ? { kind: 'running', app: runningApp, identity } : { kind: 'pending', app: installed, identity }
     }
   }
-  const installedMatches = (await installedApps()).filter((app) => matchesInstalled(app, selector, true))
+  const installedMatches = (await installedApps()).filter((app) => matchesInstalled(app, selector.trim().toLowerCase(), true))
   if (installedMatches.length > 1) {
     const error = new Error('Too many matching applications; use a more specific name or path') as Error & { code?: string }
     error.code = 'AMBIGUOUS_APP'

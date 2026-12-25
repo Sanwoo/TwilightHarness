@@ -41,7 +41,7 @@ const WorkspaceFileContent = ({
   offsets: number[]
   setOffsets: (offsets: number[]) => void
 }): ReactElement => {
-  const text = content.lines.map((line) => line.text).join('\n')
+  const text = content.format === 'markdown' || content.format === 'code' ? content.lines.map((line) => line.text).join('\n') : ''
   return (
     <>
       {!sourcePath ? <p className="text-muted-foreground text-xs">{content.target.path} · 本机当前文件</p> : null}

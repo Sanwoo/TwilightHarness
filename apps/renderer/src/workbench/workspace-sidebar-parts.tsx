@@ -193,7 +193,7 @@ const SessionProjectSessions = ({
 
 /** Workspace project tree and no-project hint. */
 export const WorkspaceSidebarProjects = ({ controller }: { controller: SessionSidebarController }): ReactElement => {
-  const { local, projects, busy, openProject, setOpenMobile } = controller
+  const { projects, busy, openProject, setOpenMobile } = controller
   return (
     <SidebarContent className="overflow-x-hidden">
       <SidebarGroup className="sidebar-projects px-3">
@@ -202,7 +202,7 @@ export const WorkspaceSidebarProjects = ({ controller }: { controller: SessionSi
             <SessionProjectItem key={project.id} controller={controller} project={project} />
           ))}
         </SidebarMenu>
-        {!local?.projects.length ? (
+        {!projects.length ? (
           <div className="sidebar-empty-projects">
             <p>暂无项目</p>
             <Button

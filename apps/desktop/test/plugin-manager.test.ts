@@ -45,6 +45,47 @@ const testRuntime = {
   },
 } as never
 
+const testRuntimeWithPaths = {
+  resolve: async (): Promise<unknown> => ({ node: '/node', pnpm: '/pnpm', python: '', pythonPackages: '', office: '' }),
+} as never
+
+const inspectionAuthority = (): Pick<PluginOperationAuthority, 'signal' | 'guard'> => ({
+  signal: new AbortController().signal,
+  guard: async (): Promise<void> => {},
+})
+
+const confirmedAuthority = (extra: Partial<PluginOperationAuthority> = {}): PluginOperationAuthority => ({
+  ...inspectionAuthority(),
+  approveBuilds: async (): Promise<boolean> => false,
+  ...extra,
+})
+
+const processResult = (overrides: { pid?: number | null; status?: string; exitCode?: number | null; cancellationReason?: string | null; stdout?: string } = {}) => ({
+  id: 'process',
+  pid: 1,
+  status: 'completed',
+  runner: 'unrestricted',
+  enforcement: 'none',
+  exitCode: 0,
+  signal: null,
+  error: null,
+  cancellationReason: null,
+  stdout: '',
+  stderr: '',
+  truncated: false,
+  ...overrides,
+})
+
+const waitFor = async (condition: () => boolean, timeoutMessage: string): Promise<void> => {
+  const deadline = Date.now() + 2000
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error(timeoutMessage)
+    await new Promise<void>((resolve): void => {
+      setTimeout(resolve, 1)
+    })
+  }
+}
+
 test('plugin manager rejects operations whose confirmed installed record drifted', async (context): Promise<void> => {
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-plugin-manager-'))
   context.after(() => rm(directory, { recursive: true, force: true }))
@@ -68,12 +109,7 @@ test('plugin manager rejects operations whose confirmed installed record drifted
   try {
     const shown = manager.view().plugins[0]!
     assert.equal(shown.manifest.id, 'demo')
-    const authority = (expectedRecord: PluginRecord | null | undefined): PluginOperationAuthority => ({
-      signal: new AbortController().signal,
-      guard: async (): Promise<void> => {},
-      approveBuilds: async (): Promise<boolean> => false,
-      ...(expectedRecord === undefined ? {} : { expectedRecord }),
-    })
+    const authority = (expectedRecord: PluginRecord | null | undefined): PluginOperationAuthority => confirmedAuthority(expectedRecord === undefined ? {} : { expectedRecord })
     const stale = await manager.operate(randomUUID(), { action: 'disable', pluginId: 'demo' }, authority({ ...shown, reason: 'stale confirmation' }))
     assert.match(stale.error?.message ?? '', /Plugin record changed during confirmation/)
     assert.equal(manager.view().plugins[0]?.enabled, true, 'a drifted record must not be mutated')
@@ -99,10 +135,7 @@ test('local plugin inspection binds canonical source and rejects package drift a
   await writeFile(join(packageDirectory, 'package.json'), JSON.stringify({ name: 'twilight-local-demo', version: localManifest.version, twilight: localManifest }))
   const manager = await openPluginManager({ directory, host: testHost(), processes: {} as never, runtime: testRuntime })
   try {
-    const inspection = await manager.inspectSource(randomUUID(), `file:${packageDirectory}`, {
-      signal: new AbortController().signal,
-      guard: async (): Promise<void> => {},
-    })
+    const inspection = await manager.inspectSource(randomUUID(), `file:${packageDirectory}`, inspectionAuthority())
     assert.equal(inspection.kind, 'local')
     assert.equal(inspection.source, `file:${realpathSync.native(packageDirectory)}`)
     assert.equal(inspection.packageName, 'twilight-local-demo')
@@ -110,12 +143,7 @@ test('local plugin inspection binds canonical source and rejects package drift a
     const receipt = await manager.operate(
       randomUUID(),
       { action: 'install', source: inspection.source },
-      {
-        signal: new AbortController().signal,
-        guard: async (): Promise<void> => {},
-        approveBuilds: async (): Promise<boolean> => false,
-        expectedInspection: { ...inspection, manifest: { ...inspection.manifest, hostEntry: 'changed-host.js' } },
-      },
+      confirmedAuthority({ expectedInspection: { ...inspection, manifest: { ...inspection.manifest, hostEntry: 'changed-host.js' } } }),
     )
     assert.match(receipt.error?.message ?? '', /Plugin package changed during confirmation/)
     assert.equal(manager.view().plugins.length, 0)
@@ -149,22 +177,10 @@ test('local plugin install rejects changed host contents while manifest metadata
   await assert.rejects(detachLocalPackageCopy(drifted, tree.files, ['package.json', 'host.js']), /differs from inspected source/)
   const manager = await openPluginManager({ directory, host: testHost(), processes: {} as never, runtime: testRuntime })
   try {
-    const inspection = await manager.inspectSource(randomUUID(), `file:${packageDirectory}`, {
-      signal: new AbortController().signal,
-      guard: async (): Promise<void> => {},
-    })
+    const inspection = await manager.inspectSource(randomUUID(), `file:${packageDirectory}`, inspectionAuthority())
     assert.match(inspection.contentDigest ?? '', /^[0-9a-f]{64}$/)
     await writeFile(join(packageDirectory, 'host.js'), 'export const activate = () => ({ dispose() {}, injected: true })\n')
-    const receipt = await manager.operate(
-      randomUUID(),
-      { action: 'install', source: inspection.source },
-      {
-        signal: new AbortController().signal,
-        guard: async (): Promise<void> => {},
-        approveBuilds: async (): Promise<boolean> => false,
-        expectedInspection: inspection,
-      },
-    )
+    const receipt = await manager.operate(randomUUID(), { action: 'install', source: inspection.source }, confirmedAuthority({ expectedInspection: inspection }))
     assert.match(receipt.error?.message ?? '', /Plugin package changed during confirmation/)
     assert.equal(manager.view().plugins.length, 0)
   } finally {
@@ -213,13 +229,7 @@ test('local plugin inspection rejects local path dependencies that pnpm would ha
         }),
       )
       await writeFile(join(packageDirectory, 'host.js'), 'export const activate = () => ({ dispose() {} })\n')
-      await assert.rejects(
-        manager.inspectSource(randomUUID(), `file:${packageDirectory}`, {
-          signal: new AbortController().signal,
-          guard: async (): Promise<void> => {},
-        }),
-        /本地插件包不能声明本地路径依赖/,
-      )
+      await assert.rejects(manager.inspectSource(randomUUID(), `file:${packageDirectory}`, inspectionAuthority()), /本地插件包不能声明本地路径依赖/)
     }
     const registryDirectory = join(directory, 'registry-deps')
     await mkdir(registryDirectory)
@@ -234,10 +244,7 @@ test('local plugin inspection rejects local path dependencies that pnpm would ha
         twilight: registryManifest,
       }),
     )
-    const registryInspection = await manager.inspectSource(randomUUID(), `file:${registryDirectory}`, {
-      signal: new AbortController().signal,
-      guard: async (): Promise<void> => {},
-    })
+    const registryInspection = await manager.inspectSource(randomUUID(), `file:${registryDirectory}`, inspectionAuthority())
     assert.equal(registryInspection.packageName, 'twilight-registry-dep-demo')
   } finally {
     await manager.close()
@@ -256,14 +263,8 @@ test('local plugin package inspection and copy reject oversized files before rea
   await truncate(join(packageDirectory, 'huge.bin'), 512 * 1024 * 1024 + 1)
   const manager = await openPluginManager({ directory, host: testHost(), processes: {} as never, runtime: testRuntime })
   try {
-    await assert.rejects(
-      manager.inspectSource(randomUUID(), `file:${packageDirectory}`, {
-        signal: new AbortController().signal,
-        guard: async (): Promise<void> => {},
-      }),
-      /inspection limits/,
-    )
-    const authority = { signal: new AbortController().signal, guard: async (): Promise<void> => {}, approveBuilds: async (): Promise<boolean> => false }
+    await assert.rejects(manager.inspectSource(randomUUID(), `file:${packageDirectory}`, inspectionAuthority()), /inspection limits/)
+    const authority = confirmedAuthority()
     const inspected = await manager.operate(randomUUID(), { action: 'inspect', source: `file:${packageDirectory}` }, authority)
     assert.equal(inspected.error, null, 'plain inspection validates the manifest without hashing package contents')
     assert.equal(inspected.inspection?.packageName, 'twilight-limited-demo')
@@ -272,13 +273,7 @@ test('local plugin package inspection and copy reject oversized files before rea
     await mkdir(plainDirectory)
     await writeFile(join(plainDirectory, 'huge.bin'), '')
     await truncate(join(plainDirectory, 'huge.bin'), 512 * 1024 * 1024 + 1)
-    await assert.rejects(
-      manager.inspectSource(randomUUID(), `file:${plainDirectory}`, {
-        signal: new AbortController().signal,
-        guard: async (): Promise<void> => {},
-      }),
-      /Invalid package entry/,
-    )
+    await assert.rejects(manager.inspectSource(randomUUID(), `file:${plainDirectory}`, inspectionAuthority()), /Invalid package entry/)
     const plain = await manager.operate(randomUUID(), { action: 'inspect', source: `file:${plainDirectory}` }, authority)
     assert.match(plain.error?.message ?? '', /Invalid package entry/)
   } finally {
@@ -319,20 +314,7 @@ test('plugin source inspection shares the serial operation queue and cancels act
         active--
       }
       const onAbort = (): void => {
-        result.resolve({
-          id: 'process',
-          pid: null,
-          status: 'cancelled',
-          runner: 'unrestricted',
-          enforcement: 'none',
-          exitCode: null,
-          signal: null,
-          error: null,
-          cancellationReason: 'cancelled',
-          stdout: '',
-          stderr: '',
-          truncated: false,
-        })
+        result.resolve(processResult({ pid: null, status: 'cancelled', exitCode: null, cancellationReason: 'cancelled' }))
       }
       signal.addEventListener('abort', onAbort, { once: true })
       starts.push({
@@ -365,50 +347,26 @@ test('plugin source inspection shares the serial operation queue and cancels act
     directory,
     host: testHost(),
     processes: processes as never,
-    runtime: {
-      resolve: async (): Promise<unknown> => ({ node: '/node', pnpm: '/pnpm', python: '', pythonPackages: '', office: '' }),
-    } as never,
+    runtime: testRuntimeWithPaths,
   })
-  const waitFor = async (condition: () => boolean): Promise<void> => {
-    const deadline = Date.now() + 2000
-    while (!condition()) {
-      if (Date.now() > deadline) throw new Error('Timed out waiting for plugin inspection')
-      await new Promise<void>((resolve): void => {
-        setTimeout(resolve, 1)
-      })
-    }
-  }
   try {
     const firstId = randomUUID()
     const secondId = randomUUID()
-    const authority = { signal: new AbortController().signal, guard: async (): Promise<void> => {} }
+    const authority = inspectionAuthority()
     const first = manager.inspectSource(firstId, 'demo-package@1.0.0', authority)
     const second = manager.inspectSource(secondId, 'other-package@2.0.0', authority)
     const secondOutcome = second.then(
       () => undefined,
       (error: unknown) => error,
     )
-    await waitFor(() => starts.length === 1)
+    await waitFor(() => starts.length === 1, 'Timed out waiting for plugin inspection')
     assert.equal(maxActive, 1, 'plugin inspections must not start concurrent package processes')
     const compatibleManifest = { ...manifest, id: 'inspection-demo' }
-    starts[0]!.resolve({
-      id: 'process',
-      pid: 1,
-      status: 'completed',
-      runner: 'unrestricted',
-      enforcement: 'none',
-      exitCode: 0,
-      signal: null,
-      error: null,
-      cancellationReason: null,
-      stdout: JSON.stringify({ name: 'demo-package', version: '1.0.0', twilight: compatibleManifest }),
-      stderr: '',
-      truncated: false,
-    })
+    starts[0]!.resolve(processResult({ stdout: JSON.stringify({ name: 'demo-package', version: '1.0.0', twilight: compatibleManifest }) }))
     const inspection = await first
     assert.equal(inspection.packageName, 'demo-package')
     assert.equal(inspection.manifest.id, 'inspection-demo')
-    await waitFor(() => starts.length === 2)
+    await waitFor(() => starts.length === 2, 'Timed out waiting for plugin inspection')
     assert.equal(maxActive, 1, 'the second inspection must wait for the first to finish')
     await manager.cancel(secondId)
     assert.equal(starts[1]?.signal.aborted, true)
@@ -428,54 +386,14 @@ test('queued plugin operations cancel promptly without waiting for the active qu
       starts++
       const result = Promise.withResolvers<unknown>()
       const onAbort = (): void => {
-        result.resolve({
-          id: 'process',
-          pid: null,
-          status: 'cancelled',
-          runner: 'unrestricted',
-          enforcement: 'none',
-          exitCode: null,
-          signal: null,
-          error: null,
-          cancellationReason: 'cancelled',
-          stdout: '',
-          stderr: '',
-          truncated: false,
-        })
+        result.resolve(processResult({ pid: null, status: 'cancelled', exitCode: null, cancellationReason: 'cancelled' }))
       }
       signal.addEventListener('abort', onAbort, { once: true })
       if (starts === 1)
         finishFirst = () => {
-          result.resolve({
-            id: 'process',
-            pid: 1,
-            status: 'completed',
-            runner: 'unrestricted',
-            enforcement: 'none',
-            exitCode: 0,
-            signal: null,
-            error: null,
-            cancellationReason: null,
-            stdout: JSON.stringify({ name: 'demo-package', version: '1.0.0', twilight: { ...manifest, id: 'queued-cancel-demo' } }),
-            stderr: '',
-            truncated: false,
-          })
+          result.resolve(processResult({ stdout: JSON.stringify({ name: 'demo-package', version: '1.0.0', twilight: { ...manifest, id: 'queued-cancel-demo' } }) }))
         }
-      else if (starts === 2)
-        result.resolve({
-          id: 'process',
-          pid: 1,
-          status: 'completed',
-          runner: 'unrestricted',
-          enforcement: 'none',
-          exitCode: 0,
-          signal: null,
-          error: null,
-          cancellationReason: null,
-          stdout: JSON.stringify({ name: 'retried-package', version: manifest.version, twilight: { ...manifest, id: 'queued-retry-demo' } }),
-          stderr: '',
-          truncated: false,
-        })
+      else if (starts === 2) result.resolve(processResult({ stdout: JSON.stringify({ name: 'retried-package', version: manifest.version, twilight: { ...manifest, id: 'queued-retry-demo' } }) }))
       return {
         id: 'process',
         result: result.promise,
@@ -496,12 +414,10 @@ test('queued plugin operations cancel promptly without waiting for the active qu
     directory,
     host: testHost(),
     processes: processes as never,
-    runtime: {
-      resolve: async (): Promise<unknown> => ({ node: '/node', pnpm: '/pnpm', python: '', pythonPackages: '', office: '' }),
-    } as never,
+    runtime: testRuntimeWithPaths,
   })
   try {
-    const authority = { signal: new AbortController().signal, guard: async (): Promise<void> => {} }
+    const authority = inspectionAuthority()
     const first = manager.inspectSource(randomUUID(), 'demo-package@1.0.0', authority)
     const secondId = randomUUID()
     const second = manager.inspectSource(secondId, 'other-package@2.0.0', authority)
@@ -509,13 +425,7 @@ test('queued plugin operations cancel promptly without waiting for the active qu
       () => undefined,
       (error: unknown) => error,
     )
-    const deadline = Date.now() + 2000
-    while (starts === 0) {
-      if (Date.now() > deadline) throw new Error('Timed out waiting for first plugin inspection')
-      await new Promise<void>((resolve): void => {
-        setTimeout(resolve, 1)
-      })
-    }
+    await waitFor(() => starts > 0, 'Timed out waiting for first plugin inspection')
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       await Promise.race([

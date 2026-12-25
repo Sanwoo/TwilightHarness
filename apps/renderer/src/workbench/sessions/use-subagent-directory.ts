@@ -15,8 +15,9 @@ export const useSubagentDirectory = (input: SubagentDirectoryRequest, visible = 
   const reading = useReadingVisible()
   const key = useWorkbench((state): string => subagentDirectoryKey(input, state.snapshot))
   const revision = useWorkbench((state): string => subagentDirectoryRevision(input, state.snapshot))
-  const modelAccess = useLocalView((state): string => JSON.stringify([state.snapshot?.models, state.snapshot?.projects.find((project) => project.id === input.projectId)?.permissions.modelSend]))
-  const queryKey = localQueryKey('subagents', input, key, modelAccess)
+  const models = useLocalView((state) => state.snapshot?.models)
+  const modelSend = useLocalView((state) => state.snapshot?.projects.find((project) => project.id === input.projectId)?.permissions.modelSend)
+  const queryKey = localQueryKey('subagents', input, key, models, modelSend)
   const active = visible && reading && !!key
   const result = useQuery(
     {
@@ -43,7 +44,7 @@ export const useSubagentDirectory = (input: SubagentDirectoryRequest, visible = 
   const refetch = result.refetch
   useEffect((): void => {
     if (active) void refetch({ cancelRefetch: false })
-  }, [active, key, modelAccess, revision, refetch])
+  }, [active, key, models, modelSend, revision, refetch])
   useInactiveLocalQueryCancellation(queryKey, active)
   const refresh = useCallback(async (): Promise<SubagentDirectory | undefined> => {
     if (!active) return

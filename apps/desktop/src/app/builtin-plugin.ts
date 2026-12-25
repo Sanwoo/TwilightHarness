@@ -38,6 +38,8 @@ import { defineTool } from '../execution/tools/tool-registry.ts'
 import { registerWorkspaceTools } from '../resources/workspace/workspace-tools.ts'
 import type { HostPluginContext } from '../extensions/plugins/plugin-host.ts'
 
+const builtinSkillNames = ['tool-usage', 'office-xlsx', 'office-pptx', 'office-export-pdf'] as const
+
 export const manifest: PluginManifest = {
   manifestVersion: 1,
   abiVersion: 1,
@@ -65,7 +67,7 @@ export const manifest: PluginManifest = {
     'update_goal',
     'inspect_project',
   ],
-  skills: ['tool-usage', 'office-xlsx', 'office-pptx', 'office-export-pdf'],
+  skills: [...builtinSkillNames],
   settings: ['skills', 'ptc', 'browser'],
   resources: ['skills'],
 }
@@ -89,12 +91,7 @@ const registerBuiltinToolSurface = (context: HostPluginContext): (() => void)[] 
 ]
 
 /** Register the built-in skills shipped with the general module. */
-const registerBuiltinSkills = (context: HostPluginContext): (() => void)[] => [
-  context.skills.register('tool-usage'),
-  context.skills.register('office-xlsx'),
-  context.skills.register('office-pptx'),
-  context.skills.register('office-export-pdf'),
-]
+const registerBuiltinSkills = (context: HostPluginContext): (() => void)[] => builtinSkillNames.map((name) => context.skills.register(name))
 
 /** Register the project inventory tool without reading file bodies. */
 const registerInspectProjectTool = (context: HostPluginContext): (() => void) =>

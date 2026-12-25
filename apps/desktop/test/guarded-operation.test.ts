@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Type } from 'typebox'
-import type { IpcMainInvokeEvent } from 'electron'
 import { createIpcRegistration } from '../src/platform/ipc/ipc-registration.ts'
 import { guardedProfileOperation } from '../src/app/guarded-operation.ts'
 import type { TrustedConfirmation, TrustedConfirmationRequest } from '../src/kernel/policy/index.ts'
 import type { ProfileScopePort } from '../src/kernel/contracts/profile.ts'
 import type { LocalScopeInput } from '@workspace/shared/shell'
 import { domainErrorCode, LocalOperationError, OperationCancelledError, StorageRecoveryError } from '../src/kernel/errors/domain-error.ts'
+import { createFakeIpcMain, createFakeWindow } from './fixtures/authorization.ts'
 
 /** Deliberately narrow consumer-defined resource: guarded operation must not require the full composition type. */
 interface TestResources extends ProfileScopePort {
@@ -89,24 +89,13 @@ test('guardedProfileOperation rejects cancellation and binding drift', async ():
 })
 
 test('IPC registration sanitizes action errors and preserves explicit domain errors', async (): Promise<void> => {
-  const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<unknown>>()
-  const ipc = {
-    handle: (channel: string, listener: (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<unknown>): void => {
-      handlers.set(channel, listener)
-    },
-    removeHandler: (channel: string): void => {
-      handlers.delete(channel)
-    },
-  }
-  const frame = { url: 'file:///app/index.html' }
-  const sender = { mainFrame: frame }
-  const window = { isDestroyed: (): boolean => false, webContents: sender } as never
-  const registration = createIpcRegistration(ipc, window, frame.url)
+  const { handlers, ipcMain } = createFakeIpcMain()
+  const { window, event } = createFakeWindow()
+  const registration = createIpcRegistration(ipcMain, window as never, window.webContents.mainFrame.url)
   registration.input('test:domain', Type.Object({ ok: Type.Boolean() }), (input) => {
     if (!input.ok) throw new LocalOperationError('domain message')
     throw new Error('private /secret/path')
   })
-  const event = { sender, senderFrame: frame } as unknown as IpcMainInvokeEvent
   const handler = handlers.get('test:domain')!
   await assert.rejects(handler(event, { ok: false }), (error: unknown) => error instanceof Error && error.message === 'domain message')
   await assert.rejects(handler(event, { ok: true }), (error: unknown) => error instanceof Error && error.message.includes('本地操作未完成'))

@@ -1,8 +1,9 @@
 /** State, derived conversation model and action bindings for the task conversation view. */
 
 import { useShallow } from 'zustand/react/shallow'
-import { useState, useRef } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { chatText } from '@workspace/shared/sessions'
+import type { ConversationHistoryRequest } from '@workspace/shared/resources'
 import type { LocalScopeInput } from '@workspace/shared/shell'
 import type { TaskViewRow } from '@workspace/shared/tasks'
 import { isTestHarness } from '../../app/clients/desktop-bridge.ts'
@@ -20,7 +21,17 @@ const useTaskConversationReading = ({ scope, row, visible }: { scope: LocalScope
   const access = useWorkbench((state) => state.snapshot?.projectAccess[task.project_id] ?? '')
   const session = useWorkbench((state) => state.snapshot?.sessions.entries.find((entry) => entry.id === task.conversation?.id))
   const details = useWorkbench((state) => (state.details?.taskId === row.task.task_id ? state.details : null))
-  const historyInput = { ...scope, projectId: row.task.project_id, taskId: row.task.task_id, taskVersion: row.task.task_version, conversationId: row.task.conversation?.id ?? row.task.task_id }
+  const historyInput = useMemo<ConversationHistoryRequest>(
+    () => ({
+      scopeId: scope.scopeId,
+      generation: scope.generation,
+      projectId: row.task.project_id,
+      taskId: row.task.task_id,
+      taskVersion: row.task.task_version,
+      conversationId: row.task.conversation?.id ?? row.task.task_id,
+    }),
+    [scope.scopeId, scope.generation, row.task.project_id, row.task.task_id, row.task.task_version, row.task.conversation?.id],
+  )
   const { viewport: viewportRef, ...reading } = useConversationHistory({ input: historyInput, access, details: details?.conversation, enabled: true, visible })
   const conversation = reading.conversation
   const outline = conversation?.turns ?? details?.conversation?.turns

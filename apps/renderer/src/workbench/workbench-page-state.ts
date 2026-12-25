@@ -49,23 +49,6 @@ const useHomeWorkbenchState = () => {
   return { local, error, ready, density, creating, sessionId, sessionError, view, row, session, conversationId }
 }
 
-const useHomeSessionCreation = ({
-  scopeId,
-  generation,
-  projectId,
-  ready,
-  creating,
-  sessionId,
-}: Pick<ReturnType<typeof useHomeWorkbenchState>, 'ready' | 'creating' | 'sessionId'> & {
-  scopeId: string | undefined
-  generation: string | undefined
-  projectId: string | undefined
-}): void => {
-  useEffect((): void => {
-    if (scopeId && generation && projectId && ready && creating && !sessionId) void newConversation(projectId)
-  }, [scopeId, generation, projectId, ready, creating, sessionId])
-}
-
 interface HomeResourceOptions {
   scopeId: string | undefined
   generation: string | undefined
@@ -104,18 +87,17 @@ const useHomeResourceState = ({ scopeId, generation, row, conversationId, newTas
 /** Compose workspace selection, session creation, resource layout and details state. */
 export const useHomePageController = () => {
   const state = useHomeWorkbenchState()
-  const scope = state.local ? { scopeId: state.local.scopeId, generation: state.local.generation } : null
-  const newTask = state.creating || !state.row
+  const { local, ready, creating, sessionId } = state
+  const scopeId = local?.scopeId
+  const generation = local?.generation
+  const projectId = local?.project?.id
+  const scope = local ? { scopeId: local.scopeId, generation: local.generation } : null
+  const newTask = creating || !state.row
   const [detailsSession, setDetailsSession] = useState<string | null>(null)
-  useHomeSessionCreation({
-    scopeId: state.local?.scopeId,
-    generation: state.local?.generation,
-    projectId: state.local?.project?.id,
-    ready: state.ready,
-    creating: state.creating,
-    sessionId: state.sessionId,
-  })
-  const resource = useHomeResourceState({ scopeId: state.local?.scopeId, generation: state.local?.generation, row: state.row, conversationId: state.conversationId, newTask })
+  useEffect((): void => {
+    if (scopeId && generation && projectId && ready && creating && !sessionId) void newConversation(projectId)
+  }, [scopeId, generation, projectId, ready, creating, sessionId])
+  const resource = useHomeResourceState({ scopeId, generation, row: state.row, conversationId: state.conversationId, newTask })
   return { ...state, scope, newTask, ...resource, detailsSession, setDetailsSession, changeResourceLayout, loadResourceSession }
 }
 

@@ -90,14 +90,14 @@ class ActorActivations {
   has = (task: TaskState, id: string): boolean => this.pool(task).has(id)
   isClosing = (task: TaskState, id: string): boolean => !!this.pool(task).get(id)?.closing
   count = (task: TaskState): number => this.pool(task).size
-  owned = (task: TaskState, parentId: string): string[] => [...this.pool(task).values()].filter((entry) => entry.parentId === parentId).map((entry) => entry.id)
-  awaitingChildren = (task: TaskState, parentId: string): boolean =>
-    this.owned(task, parentId).length > 0 ||
-    task.children.some(
+  awaitingChildren = (task: TaskState, parentId: string): boolean => {
+    for (const entry of this.pool(task).values()) if (entry.parentId === parentId) return true
+    return task.children.some(
       (child) =>
         child.work?.parentId === parentId &&
         [child.work.activation, ...child.work.attempts.map((prior) => prior.activation)].some((activation) => activation?.delivery === 'parent' && !activation.notification),
     )
+  }
   taskIds = (): Set<string> => new Set([...this.roots.values()].flatMap((root) => [...(this.pools.get(root)?.values() ?? [])].map((entry) => entry.taskId)))
 
   bind = (task: TaskState, id: string, abort: AbortController): void => {

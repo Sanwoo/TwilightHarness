@@ -66,7 +66,7 @@ const applyChildCommand = (saved: TaskState, action: ChildCommandAction, context
     ...saved,
     phase: saved.phase === 'waiting' && saved.agent?.status === 'waiting_children' ? 'running' : saved.phase,
     ...(action.kind === 'retry_child' && parentId === saved.taskId && saved.delegation ? { delegation: resetChildDelivery(saved.delegation, action.childId) } : {}),
-    children: [...(context.childInterrupted ? saved : stopChildren(saved, 'cancelled', action.childId)).children].map((child) =>
+    children: (context.childInterrupted ? saved : stopChildren(saved, 'cancelled', action.childId)).children.map((child) =>
       child.id === action.childId && action.kind === 'retry_child'
         ? retryChild(child, false)
         : action.kind === 'retry_child' && child.id === parentId

@@ -28,8 +28,8 @@ export type TaskModelSelectionResources = Pick<ProfileScopeResources, 'assertSco
   Pick<WorkspaceResources, 'readArtifact' | 'writeArtifact' | 'readText' | 'readImageAttachment' | 'requestImageAttachment'> &
   Pick<PluginRuntime, 'registry'>
 
-const modelReferenceCount = (resources: Pick<TaskApi, 'taskSummaries' | 'findTask'> & Pick<ModelChatResources, 'models'>, providerId: string): number => {
-  let count = resources.models.view().selection?.provider === providerId ? 1 : 0
+const modelReferenceCount = (resources: Pick<TaskApi, 'taskSummaries' | 'findTask'>, selection: ModelSettings['selection'], providerId: string): number => {
+  let count = selection?.provider === providerId ? 1 : 0
   for (const summary of resources.taskSummaries()) {
     const task = resources.findTask(summary.taskId)
     if (task?.agent?.model?.provider === providerId) count++
@@ -77,14 +77,15 @@ const providerSummaryTargetState = (providers: readonly Pick<ModelProviderView, 
     }),
   )
 const providerSyncState = (
-  resources: Pick<ModelChatResources, 'models'> & Pick<TaskApi, 'taskSummaries' | 'findTask'>,
+  resources: Pick<TaskApi, 'taskSummaries' | 'findTask'>,
   providerId: string,
-  outgoingModels = resources.models.view().providers.find((provider) => provider.id === providerId)?.models ?? [],
+  view: ModelSettings,
+  outgoingModels = view.providers.find((provider) => provider.id === providerId)?.models ?? [],
 ): { fingerprint: string; references: number; summaryReferences: SummaryRouteReference[]; summaryTargets: string } => {
-  const providers = resources.models.view().providers
+  const providers = view.providers
   return {
     fingerprint: providerFingerprint(providers.find((provider) => provider.id === providerId)),
-    references: modelReferenceCount(resources, providerId),
+    references: modelReferenceCount(resources, view.selection, providerId),
     summaryReferences: providerSummaryReferences(providers, providerId),
     summaryTargets: providerSummaryTargetState(providers, providerId, outgoingModels),
   }
@@ -95,9 +96,10 @@ export const saveModelProviderGuarded = async (controller: Pick<ProfileControlle
     trusted,
     inspect: (resources) => {
       resources.assertScope(input)
-      const providers = resources.models.view().providers
+      const view = resources.models.view()
+      const providers = view.providers
       const previous = providers.find((provider) => provider.id === input.provider.id)
-      const state = providerSyncState(resources, input.provider.id, input.provider.models)
+      const state = providerSyncState(resources, input.provider.id, view, input.provider.models)
       const nextProviders = [...providers.filter((provider) => provider.id !== input.provider.id), input.provider]
       return {
         ...(requiresModelProviderConfirmation(previous, input.provider, !!input.key)
@@ -119,8 +121,9 @@ export const removeModelProviderGuarded = async (controller: Pick<ProfileControl
     trusted,
     inspect: (resources) => {
       resources.assertScope(input)
-      const provider = resources.models.view().providers.find((row) => row.id === input.providerId)
-      const state = providerSyncState(resources, input.providerId)
+      const view = resources.models.view()
+      const provider = view.providers.find((row) => row.id === input.providerId)
+      const state = providerSyncState(resources, input.providerId, view)
       return {
         ...(provider ? { request: modelRemoveConfirmation(provider, state.references, state.summaryReferences) } : {}),
         binding: canonicalJson(state),
@@ -134,13 +137,14 @@ export const removeModelProviderGuarded = async (controller: Pick<ProfileControl
   })
 
 /** Revalidate task selection authority after a trusted prompt before committing it. */
-const selectConfirmedTaskModel = (resources: TaskModelSelectionResources, input: ModelInput<'selectTaskModel'>): NonNullable<ReturnType<TaskModelSelectionResources['findTask']>> => {
+const selectConfirmedTaskModel = (resources: TaskModelSelectionResources, input: ModelInput<'selectTaskModel'>) => {
   resources.assertScope(input)
   const task = resources.findTask(input.taskId)
   if (!task?.agent) throw new LocalOperationError('Task unavailable')
   if (canonicalJson(task.agent.model ?? null) !== canonicalJson(input.expectedModel ?? null)) throw new LocalOperationError('模型选择已改变，请刷新。')
-  if (!resources.projectSnapshot(task.projectId)) throw new LocalOperationError('Project unavailable')
-  return task
+  const project = resources.projectSnapshot(task.projectId)
+  if (!project) throw new LocalOperationError('Project unavailable')
+  return { task, project, agent: task.agent }
 }
 
 export const selectTaskModelGuarded = async <Result>(
@@ -154,14 +158,9 @@ export const selectTaskModelGuarded = async <Result>(
     current.assertScope(input)
     return current
   })
-  resources.assertScope(input)
-  const task = resources.findTask(input.taskId)
-  if (!task?.agent) throw new LocalOperationError('Task unavailable')
-  if (canonicalJson(task.agent.model ?? null) !== canonicalJson(input.expectedModel ?? null)) throw new LocalOperationError('模型选择已改变，请刷新。')
-  const project = resources.projectSnapshot(task.projectId)
-  if (!project) throw new LocalOperationError('Project unavailable')
+  const { task, project, agent } = selectConfirmedTaskModel(resources, input)
   const providers = resources.models.view().providers
-  const previousModel = task.agent.model
+  const previousModel = agent.model
   const oldProvider = previousModel ? providers.find((provider) => provider.id === previousModel.provider) : undefined
   const planned = resources.models.planSelection(input.selection)
   const next = modelRouteState(providers, planned.route)

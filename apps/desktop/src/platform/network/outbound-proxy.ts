@@ -32,11 +32,13 @@ export const resolveOutboundProxy = (environment: Readonly<Record<string, string
   return { ...(httpProxy ? { httpProxy } : {}), ...(httpsProxy ? { httpsProxy } : {}), noProxy: read('no_proxy')?.value ?? '' }
 }
 
+const loopbackHosts = new Set(['::1', '::', '0.0.0.0'])
+
 /** Local and loopback destinations always bypass any configured outbound proxy. */
 const isLoopbackHost = (host: string, mapped: string | undefined): boolean =>
   host === 'localhost' ||
   host.endsWith('.localhost') ||
-  ['::1', '::', '0.0.0.0'].includes(host) ||
+  loopbackHosts.has(host) ||
   (isIP(host) === 4 && host.startsWith('127.')) ||
   (mapped !== undefined && Number.parseInt(mapped, 16) >>> 8 === 127) ||
   (host.startsWith('::ffff:') && isIP(host.slice(7)) === 4 && host.slice(7).startsWith('127.'))

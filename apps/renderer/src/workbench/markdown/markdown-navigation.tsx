@@ -83,6 +83,7 @@ const useMarkdownNavigation = (
   image: boolean,
 ): {
   enabled: boolean
+  target: MarkdownTarget | null
   busy: boolean
   error: string
   content: ImageContent | null
@@ -114,6 +115,7 @@ const useMarkdownNavigation = (
   }
   return {
     enabled: !!scope && !!target && (!image || target.kind === 'resource'),
+    target,
     busy: result?.key === key && result.busy,
     error: result?.key === key ? result.error : '',
     content: result?.key === key ? result.content : null,
@@ -124,10 +126,10 @@ const useMarkdownNavigation = (
 /** Route web clicks through the main-process policy and local references through authorized resource identities. */
 export const MarkdownLink = ({ href = '', children }: ComponentProps<'a'>): ReactElement => {
   const navigation = useMarkdownNavigation(href, false)
-  const target = markdownTarget(href)
+  const content = <LinkedImageContext.Provider value={true}>{children}</LinkedImageContext.Provider>
   return (
     <span className="markdown-navigation">
-      {navigation.enabled && target?.kind === 'web' ? (
+      {navigation.enabled && navigation.target?.kind === 'web' ? (
         <TooltipHint content={`在系统浏览器打开：${href}`}>
           <a
             href={href}
@@ -142,11 +144,11 @@ export const MarkdownLink = ({ href = '', children }: ComponentProps<'a'>): Reac
               if (event.button === 1 && !navigation.busy) void navigation.open()
             }}
           >
-            <LinkedImageContext.Provider value={true}>{children}</LinkedImageContext.Provider>
+            {content}
           </a>
         </TooltipHint>
       ) : navigation.enabled ? (
-        <TooltipHint content={`${target?.kind === 'web' ? '在系统浏览器打开' : '打开已授权资源'}：${href}`}>
+        <TooltipHint content={`打开已授权资源：${href}`}>
           <Button
             type="button"
             variant="link"
@@ -156,7 +158,7 @@ export const MarkdownLink = ({ href = '', children }: ComponentProps<'a'>): Reac
               void navigation.open()
             }}
           >
-            <LinkedImageContext.Provider value={true}>{children}</LinkedImageContext.Provider>
+            {content}
           </Button>
         </TooltipHint>
       ) : (

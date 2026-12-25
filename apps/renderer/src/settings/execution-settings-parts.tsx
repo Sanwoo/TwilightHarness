@@ -19,11 +19,17 @@ const permissionPresetCopy: Record<PermissionPreset, { label: string; descriptio
 }
 
 const permissionPresetOptions = (Object.keys(permissionPresetCopy) as PermissionPreset[]).map((value) => ({ value, label: permissionPresetCopy[value].label }))
+const executionDefaults = defaultExecutionSettings()
 
 const approvalPolicyCopy: Record<ApprovalPolicy, string> = {
   ask: '需要审批的操作会请求本机确认。',
   never: '需要审批的操作直接拒绝，不弹出确认；保存时需系统原生确认。',
 }
+
+const approvalPolicyOptions = [
+  { value: 'ask', label: '需要时询问' },
+  { value: 'never', label: '不询问，直接拒绝' },
+] satisfies { value: ApprovalPolicy; label: string }[]
 
 interface ExecutionPermissionFieldProps {
   permissionPreset: PermissionPreset
@@ -80,10 +86,7 @@ const ExecutionApprovalField = ({ approvalPolicy, disabled, onApprovalPolicyChan
       value={approvalPolicy}
       disabled={disabled}
       onValueChange={(value): void => onApprovalPolicyChange(value === 'never' ? 'never' : 'ask')}
-      options={[
-        { value: 'ask', label: '需要时询问' },
-        { value: 'never', label: '不询问，直接拒绝' },
-      ]}
+      options={approvalPolicyOptions}
     />
   </div>
 )
@@ -98,7 +101,8 @@ interface ExecutionQuestionFieldsProps {
 
 /** One waiting toggle plus optional timeout seconds; waits indefinitely by default. */
 export const ExecutionQuestionFields = ({ questionTimed, timeout, disabled, onQuestionTimedChange, onTimeoutChange }: ExecutionQuestionFieldsProps): ReactElement => {
-  const timeoutInvalid = questionTimed && (timeout.trim() === '' || !Number.isInteger(Number(timeout)) || Number(timeout) < 1 || Number(timeout) > 2_147_483)
+  const timeoutValue = Number(timeout)
+  const timeoutInvalid = questionTimed && (timeout.trim() === '' || !Number.isInteger(timeoutValue) || timeoutValue < 1 || timeoutValue > 2_147_483)
   return (
     <>
       <SettingsSwitchRow
@@ -155,46 +159,39 @@ interface ExecutionLimitsFieldsProps {
 }
 
 const limitFields = [
-  { key: 'maxActiveSubagents', label: '最大活跃子代理', minimum: 1 },
-  { key: 'maxDepth', label: '最大嵌套深度', minimum: 0 },
-] satisfies { key: keyof ExecutionDraft['values']; label: string; minimum: number }[]
+  { key: 'maxActiveSubagents', label: '最大活跃子代理', minimum: 1, description: `每个根任务独立计算；默认 ${executionDefaults.maxActiveSubagents}。` },
+  { key: 'maxDepth', label: '最大嵌套深度', minimum: 0, description: `限制子代理继续委派的层级；默认 ${executionDefaults.maxDepth}。` },
+] satisfies { key: keyof ExecutionDraft['values']; label: string; minimum: number; description: string }[]
 
 /** Bounded subagent concurrency and delegation depth rows with defaults in their descriptions. */
-const ExecutionLimitsFields = ({ values, settings, disabled, onValuesChange }: ExecutionLimitsFieldsProps): ReactElement => {
-  const defaults = defaultExecutionSettings()
-  const descriptions: Record<keyof ExecutionDraft['values'], string> = {
-    maxActiveSubagents: `每个根任务独立计算；默认 ${defaults.maxActiveSubagents}。`,
-    maxDepth: `限制子代理继续委派的层级；默认 ${defaults.maxDepth}。`,
-  }
-  return (
-    <>
-      {limitFields.map(({ key, label, minimum }) => (
-        <div key={key} className="settings-item-row">
-          <span className="settings-item-copy">
-            <label className="settings-row-name" htmlFor={`execution-${key}`}>
-              {label}
-            </label>
-            <span className="settings-item-desc">{descriptions[key]}</span>
-          </span>
-          <span className="settings-row-input-group">
-            <Input
-              id={`execution-${key}`}
-              className="settings-row-input"
-              type="number"
-              min={minimum}
-              max={Number.MAX_SAFE_INTEGER}
-              step={1}
-              value={values[key]}
-              aria-invalid={values[key].trim() === '' || !Number.isSafeInteger(settings[key]) || settings[key] < minimum}
-              disabled={disabled}
-              onChange={(event): void => onValuesChange((saved) => ({ ...saved, [key]: event.target.value }))}
-            />
-          </span>
-        </div>
-      ))}
-    </>
-  )
-}
+const ExecutionLimitsFields = ({ values, settings, disabled, onValuesChange }: ExecutionLimitsFieldsProps): ReactElement => (
+  <>
+    {limitFields.map(({ key, label, minimum, description }) => (
+      <div key={key} className="settings-item-row">
+        <span className="settings-item-copy">
+          <label className="settings-row-name" htmlFor={`execution-${key}`}>
+            {label}
+          </label>
+          <span className="settings-item-desc">{description}</span>
+        </span>
+        <span className="settings-row-input-group">
+          <Input
+            id={`execution-${key}`}
+            className="settings-row-input"
+            type="number"
+            min={minimum}
+            max={Number.MAX_SAFE_INTEGER}
+            step={1}
+            value={values[key]}
+            aria-invalid={values[key].trim() === '' || !Number.isSafeInteger(settings[key]) || settings[key] < minimum}
+            disabled={disabled}
+            onChange={(event): void => onValuesChange((saved) => ({ ...saved, [key]: event.target.value }))}
+          />
+        </span>
+      </div>
+    ))}
+  </>
+)
 
 interface ExecutionAdvancedFieldsProps extends ExecutionLimitsFieldsProps {
   allowParallelInProgress: boolean
@@ -216,10 +213,9 @@ export const ExecutionAdvancedFields = ({
   onAllowParallelChange,
   onApprovalPolicyChange,
 }: ExecutionAdvancedFieldsProps): ReactElement => {
-  const defaults = defaultExecutionSettings()
   const resetDefaults = (): void => {
-    onValuesChange(() => ({ maxActiveSubagents: String(defaults.maxActiveSubagents), maxDepth: String(defaults.maxDepth) }))
-    onAllowParallelChange(defaults.allowParallelInProgress ?? true)
+    onValuesChange(() => ({ maxActiveSubagents: String(executionDefaults.maxActiveSubagents), maxDepth: String(executionDefaults.maxDepth) }))
+    onAllowParallelChange(executionDefaults.allowParallelInProgress ?? true)
     onApprovalPolicyChange(permissionPresets[permissionPreset].approval)
   }
   return (

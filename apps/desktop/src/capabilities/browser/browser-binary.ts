@@ -30,18 +30,16 @@ const loadBrowserPin = (): BrowserPin => {
 }
 
 let pin: BrowserPin | undefined
+const readBrowserPin = (): BrowserPin => (pin ??= loadBrowserPin())
 export const browserPin: BrowserPin = {
   get playwright() {
-    pin ??= loadBrowserPin()
-    return pin.playwright
+    return readBrowserPin().playwright
   },
   get revision() {
-    pin ??= loadBrowserPin()
-    return pin.revision
+    return readBrowserPin().revision
   },
   get version() {
-    pin ??= loadBrowserPin()
-    return pin.version
+    return readBrowserPin().version
   },
 }
 let packagedRoot: string | undefined

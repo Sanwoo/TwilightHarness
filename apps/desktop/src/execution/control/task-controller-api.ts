@@ -110,15 +110,9 @@ const confirmSubmissionFor = (context: TaskControllerContext, commandId: string,
 const cancelQuestions = async (context: TaskControllerContext): Promise<void> => {
   const questions = userQuestions(context.resources)
   const identities = context.resources.conversations.identities()
-  const hasReadOnlyFake = context.options.allowFakeModel !== true && identities.some((identity) => isReadOnlyFakeSession(context.resources, identity, context.options.allowFakeModel))
-  if (!hasReadOnlyFake) {
-    await questions.cancel()
-    return
-  }
-  for (const identity of identities) {
-    if (isReadOnlyFakeSession(context.resources, identity, context.options.allowFakeModel)) continue
-    await questions.cancel(identity.id)
-  }
+  const remaining = identities.filter((identity) => !isReadOnlyFakeSession(context.resources, identity, context.options.allowFakeModel))
+  if (remaining.length === identities.length) return questions.cancel()
+  for (const identity of remaining) await questions.cancel(identity.id)
 }
 
 const disconnectTaskControl = (context: TaskControllerContext, mode: 'pause' | 'recover'): Promise<void> => {

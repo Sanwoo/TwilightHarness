@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
 import { page } from 'vitest/browser'
 import { chatDocument, type ChatDocument, type SessionEntry } from '@workspace/shared/sessions'
+import type { SpeechStatus } from '@workspace/shared/capabilities'
 import { type DesktopBridge } from '@workspace/shared/shell'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { NewTask } from '../../src/workbench/conversation/new-task.tsx'
@@ -40,6 +41,30 @@ const readyModelSnapshot = {
   },
 }
 
+const speechStatus = async (): Promise<SpeechStatus> => ({
+  revision: 1,
+  config: { source: 'huggingface', offlineDirectory: '', language: 'auto' },
+  phase: 'unprepared',
+  worker: 'idle',
+  directory: '',
+  cacheDirectory: '',
+  platform: 'darwin-arm64',
+  stage: '',
+  completedBytes: 0,
+  totalBytes: 0,
+  error: null,
+  assets: [],
+})
+
+const NewTaskView = (): ReactElement => {
+  const sessionId = useWorkspaceShell((state) => state.sessionId)!
+  return (
+    <MemoryRouter>
+      <NewTask key={sessionId} sessionId={sessionId} scope={scope} projectId={scope.projectId} onCreated={() => {}} />
+    </MemoryRouter>
+  )
+}
+
 const fill = async (name: string, value: string): Promise<void> => {
   await act(async () => {
     await page.getByLabelText(name, { exact: true }).fill(value)
@@ -53,31 +78,9 @@ test('worktree configuration survives leaving the new-task page and stays isolat
     },
     loadChatDraft: async () => ({ revision: 1, document: chatDocument(), issues: [] }),
     saveChatDraft: async ({ document }) => ({ revision: 2, document, issues: [] }),
-    getSpeechStatus: async () => ({
-      revision: 1,
-      config: { source: 'huggingface', offlineDirectory: '', language: 'auto' },
-      phase: 'unprepared',
-      worker: 'idle',
-      directory: '',
-      cacheDirectory: '',
-      platform: 'darwin-arm64',
-      stage: '',
-      completedBytes: 0,
-      totalBytes: 0,
-      error: null,
-      assets: [],
-    }),
-    onSpeechChanged: () => () => {},
+    getSpeechStatus: speechStatus,
   })
-  const View = (): ReactElement => {
-    const sessionId = useWorkspaceShell((state) => state.sessionId)!
-    return (
-      <MemoryRouter>
-        <NewTask key={sessionId} sessionId={sessionId} scope={scope} projectId={scope.projectId} onCreated={() => {}} />
-      </MemoryRouter>
-    )
-  }
-  const render = (): void => fixture.root.render(<View />)
+  const render = (): void => fixture.root.render(<NewTaskView />)
   try {
     await settleBrowserTest(() => {
       useLocalView.setState({ snapshot: readyModelSnapshot })
@@ -122,35 +125,13 @@ test('missing usable model guides configuration and blocks creation while legacy
       created.push(input)
       return { taskId: 'task-created', projectId: input.projectId }
     },
-    getSpeechStatus: async () => ({
-      revision: 1,
-      config: { source: 'huggingface', offlineDirectory: '', language: 'auto' },
-      phase: 'unprepared',
-      worker: 'idle',
-      directory: '',
-      cacheDirectory: '',
-      platform: 'darwin-arm64',
-      stage: '',
-      completedBytes: 0,
-      totalBytes: 0,
-      error: null,
-      assets: [],
-    }),
-    onSpeechChanged: () => () => {},
+    getSpeechStatus: speechStatus,
   })
-  const View = (): ReactElement => {
-    const sessionId = useWorkspaceShell((state) => state.sessionId)!
-    return (
-      <MemoryRouter>
-        <NewTask key={sessionId} sessionId={sessionId} scope={scope} projectId={scope.projectId} onCreated={() => {}} />
-      </MemoryRouter>
-    )
-  }
   try {
     await settleBrowserTest(() => {
       useLocalView.setState({ snapshot: local })
       useWorkspaceShell.setState({ sessionId: scope.conversationId })
-      fixture.root.render(<View />)
+      fixture.root.render(<NewTaskView />)
     })
     await expect.element(page.getByRole('heading', { name: '配置模型后开始任务', exact: true })).toBeVisible()
     await expect.element(page.getByRole('link', { name: '配置模型', exact: true })).toBeVisible()
@@ -200,21 +181,7 @@ test('harness sessions, including legacy fake branches, create tasks through the
       productCreates++
       return { taskId: 'product-task', projectId: input.projectId }
     },
-    getSpeechStatus: async () => ({
-      revision: 1,
-      config: { source: 'huggingface', offlineDirectory: '', language: 'auto' },
-      phase: 'unprepared',
-      worker: 'idle',
-      directory: '',
-      cacheDirectory: '',
-      platform: 'darwin-arm64',
-      stage: '',
-      completedBytes: 0,
-      totalBytes: 0,
-      error: null,
-      assets: [],
-    }),
-    onSpeechChanged: () => () => {},
+    getSpeechStatus: speechStatus,
   })
   const branch: SessionEntry = {
     id: scope.conversationId,
@@ -239,20 +206,12 @@ test('harness sessions, including legacy fake branches, create tasks through the
     needsAttention: false,
     source: { requestId: 'fork-request', conversationId: 'source-conversation', taskId: 'source-task', version: 1, attempt: 1, mode: 'fake' },
   }
-  const View = (): ReactElement => {
-    const sessionId = useWorkspaceShell((state) => state.sessionId)!
-    return (
-      <MemoryRouter>
-        <NewTask key={sessionId} sessionId={sessionId} scope={scope} projectId={scope.projectId} onCreated={() => {}} />
-      </MemoryRouter>
-    )
-  }
   try {
     await settleBrowserTest(() => {
       useLocalView.setState({ snapshot: local })
       useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [branch] } } })
       useWorkspaceShell.setState({ sessionId: scope.conversationId })
-      fixture.root.render(<View />)
+      fixture.root.render(<NewTaskView />)
     })
     expect(fixture.container.textContent).not.toContain('配置模型后开始任务')
     await act(async () => {
@@ -270,7 +229,7 @@ test('harness sessions, including legacy fake branches, create tasks through the
     expect('mode' in harnessCreated[0]!.agent).toBe(false)
     await settleBrowserTest(() => {
       useWorkspaceShell.setState({ sessionId: 'blank-session' })
-      fixture.root.render(<View />)
+      fixture.root.render(<NewTaskView />)
     })
     await act(async () => {
       await page.getByRole('button', { name: '创建本机任务', exact: true }).click()

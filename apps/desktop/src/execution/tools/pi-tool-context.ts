@@ -38,8 +38,7 @@ export interface ToolContextOptions {
 /** Bind only capabilities for this admitted call; invocation stays in the broker's existing queue. */
 export const bindPiToolContext = (options: ToolContextOptions): ToolContext => {
   const { call, intent, effects, attachments, invoke, sessionId, turnId, scope } = options
-  const { resources, task, state, permissions, allowedInputs, allowParallelInProgress, childId } = options.builtin
-  const signal = options.builtin.signal
+  const { resources, task, state, signal, permissions, allowedInputs, allowParallelInProgress, childId } = options.builtin
   const pluginPolicy = operationApprovals(resources).policy(task.taskId, sessionId)
   const execution = { projectId: task.projectId, taskId: task.taskId, sessionId, signal, authorized: () => permissions().file }
   const jobSource = {

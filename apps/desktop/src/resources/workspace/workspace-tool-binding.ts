@@ -40,21 +40,6 @@ interface BindingState {
   security: Awaited<ReturnType<typeof workspaceFileSecurity>>
 }
 
-const createBindingState = (): BindingState => ({
-  invocation: undefined,
-  target: undefined,
-  base: '',
-  before: null,
-  beforeRef: null,
-  beforeText: true,
-  expected: null,
-  absence: false,
-  captured: false,
-  observedVersion: undefined,
-  mutation: undefined,
-  security: undefined,
-})
-
 const bindingGuard = (context: WorkspaceToolContext, input: BindingInput, state: BindingState): void => {
   const [name] = state.invocation!
   const target = state.target!
@@ -132,7 +117,7 @@ const captureBindingBefore = async (context: WorkspaceToolContext, input: Bindin
     // The tool broker awaits this stage before entering the body; the receipt references these immutable bytes.
     state.beforeRef = context.host.artifact(input.projectId, state.before.bytes)
   }
-  state.security = await workspaceFileSecurity()
+  state.security = state.expected !== null ? await workspaceFileSecurity() : undefined
   state.captured = true
 }
 
@@ -224,12 +209,13 @@ const executeMutationBinding = async (context: WorkspaceToolContext, input: Bind
     const oldString = args.old_string.replaceAll('\r\n', '\n')
     const newString = args.new_string.replaceAll('\r\n', '\n')
     if (oldString === newString) throw new ToolExecutionError('FS_EDIT_NOT_FOUND', 'old_string and new_string must differ')
-    replacements = normalized.split(oldString).length - 1
+    const parts = normalized.split(oldString)
+    replacements = parts.length - 1
     if (!replacements) throw new ToolExecutionError('FS_EDIT_NOT_FOUND', `old_string was not found in "${target.path}"`)
     if (!args.replace_all && replacements > 1) throw new ToolExecutionError('FS_AMBIGUOUS_EDIT', `old_string matched ${replacements} times; provide a unique old_string or set replace_all to true`)
     if (Buffer.byteLength(normalized) + replacements * (Buffer.byteLength(newString) - Buffer.byteLength(oldString)) > workspaceLimits.fileBytes)
       throw new ToolExecutionError('FS_SIZE_LIMIT', `Edited content exceeds ${workspaceLimits.fileBytes} bytes`)
-    const edited = normalized.split(oldString).join(newString)
+    const edited = parts.join(newString)
     const sample = original.slice(0, 4096)
     const crlf = sample.split('\r\n').length - 1
     content = crlf > sample.split('\n').length - 1 - crlf ? edited.replaceAll('\n', '\r\n') : edited
@@ -269,7 +255,20 @@ const afterExecuteBinding = (context: WorkspaceToolContext, input: BindingInput,
 
 /** Create a call-bound workspace tool execution that rechecks authority and observation freshness on every phase. */
 export const createWorkspaceBinding = (context: WorkspaceToolContext, input: BindingInput): WorkspaceToolExecution => {
-  const state = createBindingState()
+  const state: BindingState = {
+    invocation: undefined,
+    target: undefined,
+    base: '',
+    before: null,
+    beforeRef: null,
+    beforeText: true,
+    expected: null,
+    absence: false,
+    captured: false,
+    observedVersion: undefined,
+    mutation: undefined,
+    security: undefined,
+  }
   return {
     artifacts: () => bindingArtifacts(state),
     authorize: async (...call): Promise<void> => authorizeBinding(context, input, state, call),

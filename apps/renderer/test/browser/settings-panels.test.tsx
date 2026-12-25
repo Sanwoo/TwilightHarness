@@ -25,13 +25,21 @@ const pause = async (milliseconds: number): Promise<void> => {
   })
 }
 
+const settingsFor = (ptc: BuiltinSettingResults['ptc']['value'] = defaultPtcUserSettings()): BuiltinSettingResults => ({
+  browser: { revision: 1, value: false },
+  ptc: { revision: 1, value: ptc },
+  skills: { revision: 1, roots: [] },
+})
+
+const renderPtc = (fixture: ReturnType<typeof mountBrowserTest>, bridge: BuiltinPluginBridge): Promise<void> =>
+  settleBrowserTest(() => {
+    useLocalView.setState({ snapshot: local })
+    fixture.root.render(<PtcSettingsPanel bridge={bridge} />)
+  })
+
 test('PTC settings show sanitized IPC cancellation text', async () => {
-  const fixture = mountBrowserTest({})
-  const settings: BuiltinSettingResults = {
-    browser: { revision: 1, value: false },
-    ptc: { revision: 1, value: defaultPtcUserSettings() },
-    skills: { revision: 1, roots: [] },
-  }
+  const fixture = mountBrowserTest()
+  const settings = settingsFor()
   const bridge: BuiltinPluginBridge = {
     readSetting: async (key) => settings[key],
     writeSetting: async () => {
@@ -40,10 +48,7 @@ test('PTC settings show sanitized IPC cancellation text', async () => {
     readResource: async () => [],
   }
   try {
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot: local })
-      fixture.root.render(<PtcSettingsPanel bridge={bridge} />)
-    })
+    await renderPtc(fixture, bridge)
     await clickButton('保存 Node 程序设置')
     await settleBrowserTest()
     expect(fixture.container.textContent).toContain('操作已取消。')
@@ -57,11 +62,7 @@ test('PTC settings show sanitized IPC cancellation text', async () => {
 test('PTC settings show read failures after saving and recover', async () => {
   let failRead = false
   let writes = 0
-  const settings: BuiltinSettingResults = {
-    browser: { revision: 1, value: false },
-    ptc: { revision: 1, value: defaultPtcUserSettings() },
-    skills: { revision: 1, roots: [] },
-  }
+  const settings = settingsFor()
   const bridge: BuiltinPluginBridge = {
     readSetting: async (key) => {
       if (failRead) throw new Error('Read failed')
@@ -73,12 +74,9 @@ test('PTC settings show read failures after saving and recover', async () => {
     },
     readResource: async () => [],
   }
-  const fixture = mountBrowserTest({})
+  const fixture = mountBrowserTest()
   try {
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot: local })
-      fixture.root.render(<PtcSettingsPanel bridge={bridge} />)
-    })
+    await renderPtc(fixture, bridge)
     await clickButton('保存 Node 程序设置')
     expect(fixture.container.textContent).toContain('已保存')
     failRead = true
@@ -96,11 +94,7 @@ test('PTC settings show read failures after saving and recover', async () => {
 
 test('PTC mode choices explain behavior and only Script exposes JSON persistence', async () => {
   const writes: unknown[] = []
-  const settings: BuiltinSettingResults = {
-    browser: { revision: 1, value: false },
-    ptc: { revision: 1, value: defaultPtcUserSettings() },
-    skills: { revision: 1, roots: [] },
-  }
+  const settings = settingsFor()
   const bridge: BuiltinPluginBridge = {
     readSetting: async (key) => settings[key],
     writeSetting: async (key, _revision, value) => {
@@ -110,12 +104,9 @@ test('PTC mode choices explain behavior and only Script exposes JSON persistence
     },
     readResource: async () => [],
   }
-  const fixture = mountBrowserTest({})
+  const fixture = mountBrowserTest()
   try {
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot: local })
-      fixture.root.render(<PtcSettingsPanel bridge={bridge} />)
-    })
+    await renderPtc(fixture, bridge)
     await expect.element(page.getByRole('radio', { name: /^每次独立/u })).toBeChecked()
     expect(fixture.container.querySelector('#ptc-persistence')).toBeNull()
     expect(fixture.container.textContent).toContain('不保留变量或 JSON 状态')
@@ -154,21 +145,14 @@ test('PTC mode choices explain behavior and only Script exposes JSON persistence
 })
 
 test('PTC validation errors stay associated with the radio group', async () => {
-  const settings: BuiltinSettingResults = {
-    browser: { revision: 1, value: false },
-    ptc: { revision: 1, value: { executionMode: 'per-call', scriptPersistence: true } },
-    skills: { revision: 1, roots: [] },
-  }
+  const settings = settingsFor({ executionMode: 'per-call', scriptPersistence: true })
   const unavailable = async (): Promise<never> => {
     throw new Error('not used')
   }
   const bridge: BuiltinPluginBridge = { readSetting: async (key) => settings[key], readResource: async () => [], writeSetting: unavailable }
-  const fixture = mountBrowserTest({})
+  const fixture = mountBrowserTest()
   try {
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot: local })
-      fixture.root.render(<PtcSettingsPanel bridge={bridge} />)
-    })
+    await renderPtc(fixture, bridge)
     const group = fixture.container.querySelector('[role="radiogroup"]')!
     expect(group.getAttribute('aria-describedby')).toBe('ptc-mode-error')
     expect(fixture.container.querySelector('#ptc-mode-error')?.textContent).toContain('保留 Script 变量')

@@ -167,7 +167,8 @@ export const brokerRequestLifecycleContext = (ctx: PiBrokerContext, context?: Ag
 
 /** Close the current turn, disarm failed root goals and run after-turn hooks. */
 export const brokerEndTurn = async (ctx: PiBrokerContext, outcome: TurnOutcome): Promise<void> => {
-  if (brokerState(ctx).agent.execution?.turnId !== ctx.turnId || brokerState(ctx).agent.execution?.outcome) return
+  const execution = brokerState(ctx).agent.execution
+  if (execution?.turnId !== ctx.turnId || execution?.outcome) return
   await recordBrokerEvent(ctx, { type: 'turn/end', outcome })
   if (!ctx.childId && ['error', 'length', 'empty'].includes(outcome)) {
     const session = ctx.resources.conversations.find(ctx.task.taskId)

@@ -8,6 +8,12 @@ import { refreshWorkbench } from '../workbench-state.ts'
 import { desktopClient } from '../../app/clients/sessions.ts'
 
 const outcomeLabels = { 'allowed-once': '已允许一次', rejected: '已拒绝', cancelled: '已取消', unavailable: '审批通道不可用' } as const
+const policyOptions = [
+  { value: 'ask', label: '需要时询问' },
+  { value: 'never', label: '不询问，拒绝审批请求' },
+]
+
+const JsonPreview = ({ value, className }: { value: unknown; className?: string }): ReactElement => <pre className={className}>{JSON.stringify(value, null, 2)}</pre>
 
 /** Renderer displays approval state only; decisions require main-owned trusted confirmation. */
 const ApprovalCard = ({ approval }: { approval: OperationApproval }): ReactElement => (
@@ -25,7 +31,7 @@ const ApprovalCard = ({ approval }: { approval: OperationApproval }): ReactEleme
     </dl>
     {approval.request.execution ? (
       <Disclosure defaultOpen summary="准确命令与沙箱策略">
-        <pre className="break-all whitespace-pre-wrap">{JSON.stringify(approval.request.execution, null, 2)}</pre>
+        <JsonPreview value={approval.request.execution} className="break-all whitespace-pre-wrap" />
       </Disclosure>
     ) : null}
     <p role="status">{approval.decision ? outcomeLabels[approval.decision.outcome] : '等待主进程安全确认窗口中的真人确认'}</p>
@@ -40,7 +46,7 @@ const ApprovalCard = ({ approval }: { approval: OperationApproval }): ReactEleme
       <p>
         Turn {approval.turnId} · Step {approval.stepId}
       </p>
-      <pre>{JSON.stringify(approval.arguments, null, 2)}</pre>
+      <JsonPreview value={approval.arguments} />
     </Disclosure>
   </article>
 )
@@ -48,18 +54,7 @@ const ApprovalCard = ({ approval }: { approval: OperationApproval }): ReactEleme
 const ApprovalPolicyField = ({ policy, disabled, busy, onChange }: { policy: ApprovalPolicyFact; disabled: boolean; busy: boolean; onChange: (value: string) => void }): ReactElement => (
   <Field orientation="horizontal" className="flex-wrap">
     <FieldLabel htmlFor="session-approval-policy">会话审批策略</FieldLabel>
-    <SelectControl
-      id="session-approval-policy"
-      triggerClassName="w-auto"
-      triggerSize="sm"
-      value={policy.policy}
-      disabled={disabled || busy}
-      options={[
-        { value: 'ask', label: '需要时询问' },
-        { value: 'never', label: '不询问，拒绝审批请求' },
-      ]}
-      onValueChange={(value): void => onChange(value)}
-    />
+    <SelectControl id="session-approval-policy" triggerClassName="w-auto" triggerSize="sm" value={policy.policy} disabled={disabled || busy} options={policyOptions} onValueChange={onChange} />
   </Field>
 )
 

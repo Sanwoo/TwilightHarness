@@ -10,18 +10,18 @@ import { localErrorMessage } from '../../storage/local-error.ts'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
 import type { NativeService } from './native-service.ts'
 
-const executeNativeIpc = async (native: NativeService, controller: ProfileController, scope: ResourceScope, input: NativeToolInput): Promise<NativeResult> => {
-  await controller.use((resources): void => {
+const verifyNativeScope = (controller: ProfileController, scope: ResourceScope): Promise<void> =>
+  controller.use((resources): void => {
     resourceTaskIds(resources, scope)
   })
+
+const executeNativeIpc = async (native: NativeService, controller: ProfileController, scope: ResourceScope, input: NativeToolInput): Promise<NativeResult> => {
+  await verifyNativeScope(controller, scope)
   return native
     .bind({
       sessionId: scope.conversationId,
       signal: new AbortController().signal,
-      guard: () =>
-        controller.use((resources): void => {
-          resourceTaskIds(resources, scope)
-        }),
+      guard: () => verifyNativeScope(controller, scope),
       saveImages: (images) =>
         controller.use(async (resources): Promise<ImageAttachmentRef[]> => {
           resourceTaskIds(resources, scope)
@@ -48,10 +48,6 @@ export const registerNativeIpc = (native: NativeService, controller: ProfileCont
     fallback: '原生应用操作未完成，请刷新状态后重试。',
     message: (error) => (error instanceof ToolExecutionError ? error.message : localErrorMessage(error, '原生应用操作未完成，请刷新状态后重试。')),
   })
-  const guard = (scope: ResourceScope): Promise<void> =>
-    controller.use((resources): void => {
-      resourceTaskIds(resources, scope)
-    })
   registration.method(nativeMethods.getNativeStatus, native.status)
   registration.method(nativeMethods.discoverNativeApps, (input) => native.discover(input.query))
   registration.method(nativeMethods.inspectNativeApp, (input) => native.inspect(input.selector))
@@ -60,12 +56,12 @@ export const registerNativeIpc = (native: NativeService, controller: ProfileCont
   registration.method(nativeMethods.requestNativeOsPermission, (input) => requestNativeOsPermissionGuarded(native, trusted, input))
   registration.method(nativeMethods.executeNative, async ({ scope, input }) => executeNativeIpc(native, controller, scope, input))
   registration.method(nativeMethods.getNativeView, async (scope) => {
-    await guard(scope)
+    await verifyNativeScope(controller, scope)
     return native.view(scope.conversationId)
   })
   registration.method(nativeMethods.getNativeImage, ({ scope, ref }) => readNativeImageIpc(native, controller, scope, ref))
   registration.input(nativeChannels.cancel, ResourceScopeSchema, async (scope): Promise<void> => {
-    await guard(scope)
+    await verifyNativeScope(controller, scope)
     await native.cancel(scope.conversationId)
   })
   const suspend = (): void => {

@@ -3,7 +3,7 @@
  * Responsibility: session draft synchronization, validation and save controller for execution settings.
  * Boundary: owns form draft and IPC save state; presentation stays in execution-settings-parts.
  */
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { LocalSnapshot } from '@workspace/shared/shell'
 import {
   defaultExecutionSettings,
@@ -66,7 +66,8 @@ const initialExecutionDraft = (snapshot: LocalSnapshot): ExecutionDraft => {
 
 /** Synchronize execution settings edits with the confirmed snapshot and save them through IPC. */
 export const useExecutionSettingsController = (snapshot: LocalSnapshot): ExecutionSettingsController => {
-  const draft = executionDrafts.useDraft(snapshot, 'execution', initialExecutionDraft(snapshot))
+  const initialDraft = useMemo(() => initialExecutionDraft(snapshot), [snapshot])
+  const draft = executionDrafts.useDraft(snapshot, 'execution', initialDraft)
   const { values, allowParallelInProgress, questionTimed, timeout, permissionPreset, approvalPolicy } = draft.value
   const conflict = draft.edited && draft.value.revision !== snapshot.executionSettings.revision
   const setValues = (update: (values: ExecutionDraft['values']) => ExecutionDraft['values']): void => draft.change((current) => ({ values: update(current.values) }))

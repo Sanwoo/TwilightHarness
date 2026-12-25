@@ -26,6 +26,12 @@ export const openCodeHitToSource = (hit: OpenCodeSearchHit, sources: Map<string,
   addSource(sources, { url: hit.url, ...(hit.title ? { title: hit.title } : {}), ...(hit.content ? { content: hit.content } : {}), ...(publishedAt ? { publishedAt } : {}) })
 }
 
+export const openCodeHitsToSources = (hits: readonly OpenCodeSearchHit[]): { sources: WebSource[]; truncated: false } => {
+  const sources = new Map<string, WebSource>()
+  hits.forEach((hit) => openCodeHitToSource(hit, sources))
+  return { sources: [...sources.values()], truncated: false }
+}
+
 export const combineSearchValues = (
   values: readonly { sources: WebSource[]; truncated: boolean }[],
   queries: readonly string[],

@@ -3,12 +3,12 @@
  * Responsibility: route search between user-configured APIs and the copied OpenCode keyless provider chain.
  * Boundary: main-process only; keyless behavior follows OpenCode v2.6.6 selection/failover semantics.
  */
-import { type WebSearchResult, type WebSource } from '@workspace/shared/capabilities'
+import { type WebSearchResult } from '@workspace/shared/capabilities'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
 import type { WebSearchProvider } from './web-providers.ts'
 import type { WebSettingsStore } from './web-settings.ts'
 import { searchOwnProvider, type ResolvedOwnSearch } from './web-search-own.ts'
-import { combineSearchValues, openCodeHitToSource } from './web-search-results.ts'
+import { combineSearchValues, openCodeHitsToSources } from './web-search-results.ts'
 import { abortedWebSearchError, WebSearchError } from './web-search-error.ts'
 import { createOpenCodeSearchEngine, OpenCodeProviderNotFoundError, OpenCodeProviderRequiredError, OpenCodeRequestError } from './opencode/engine.ts'
 import { mcpHttp } from './opencode/http.ts'
@@ -21,11 +21,7 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 const searchKeyless = async (engine: ReturnType<typeof createOpenCodeSearchEngine>, queries: readonly string[], signal: AbortSignal, sessionId?: string): Promise<WebSearchResult> => {
   try {
     const response = await engine.searchMany(queries, { selection: 'random', sessionID: sessionId, signal })
-    const values = response.results.map((hits) => {
-      const sources = new Map<string, WebSource>()
-      for (const hit of hits) openCodeHitToSource(hit, sources)
-      return { sources: [...sources.values()], truncated: false }
-    })
+    const values = response.results.map(openCodeHitsToSources)
     return combineSearchValues(values, queries, response.providerID, [])
   } catch (error: unknown) {
     if (signal.aborted) throw abortedWebSearchError(error instanceof OpenCodeRequestError ? error.providerID : 'keyless')

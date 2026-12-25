@@ -79,7 +79,7 @@ export const preparePlanStep = async (resources: Pick<PiResources, 'conversation
       session.id,
       (saved) => ({
         ...saved,
-        ...(saved.plan?.pending ? { plan: selectPlanMode(saved.plan, !saved.plan.active, false) } : saved.plan ? { plan: saved.plan } : {}),
+        ...(saved.plan?.pending ? { plan: selectPlanMode(saved.plan, !saved.plan.active, false) } : {}),
       }),
       () => signal.throwIfAborted(),
     )

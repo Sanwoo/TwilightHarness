@@ -4,7 +4,7 @@
  * Boundary: controlled model metadata and selection callback; catalog loading stays in model-picker-state.
  */
 import type { ReactElement } from 'react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { CatalogModel, ModelSelection } from '@workspace/shared/capabilities'
 import { Badge } from '@workspace/ui/components/badge'
 import { Button } from '@workspace/ui/components/button'
@@ -27,15 +27,15 @@ export interface ModelPickerOption {
 interface ModelPickerGroup {
   providerId: string
   providerName: string
-  entries: { option: ModelPickerOption; index: number }[]
+  entries: ModelPickerOption[]
 }
 
 const groupModelOptions = (options: readonly ModelPickerOption[]): ModelPickerGroup[] => {
   const grouped = new Map<string, ModelPickerGroup>()
-  options.forEach((option, index) => {
+  options.forEach((option) => {
     const group = grouped.get(option.providerId)
-    if (group) group.entries.push({ option, index })
-    else grouped.set(option.providerId, { providerId: option.providerId, providerName: option.providerName, entries: [{ option, index }] })
+    if (group) group.entries.push(option)
+    else grouped.set(option.providerId, { providerId: option.providerId, providerName: option.providerName, entries: [option] })
   })
   return [...grouped.values()]
 }
@@ -64,7 +64,7 @@ const ModelPickerOptions = ({
     <CommandEmpty className="model-picker-empty">没有匹配的模型</CommandEmpty>
     {groups.map((group) => (
       <CommandGroup key={group.providerId} heading={group.providerName} value={group.providerId} className="model-picker-group">
-        {group.entries.map(({ option }) => {
+        {group.entries.map((option) => {
           const selected = value === option.value
           return (
             <CommandItem
@@ -134,7 +134,7 @@ const ModelPickerMenuPanel = ({
 export const ModelPickerMenu = ({ value, available, options, disabled, onOpenChange, onSelect }: ModelPickerMenuProps): ReactElement => {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const groups = groupModelOptions(options)
+  const groups = useMemo(() => groupModelOptions(options), [options])
   const handleOpenChange = (next: boolean): void => {
     setOpen(next)
     setQuery('')

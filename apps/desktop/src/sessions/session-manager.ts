@@ -85,6 +85,7 @@ export const sessionDirectory = async (resources: SessionDirectoryResources): Pr
   const catalog = resources.conversations.catalog()
   const entries = structuredClone(catalog.entries)
   const byId = new Map(entries.map((entry) => [entry.id, entry]))
+  const views = new Map<string, ReturnType<typeof sessionEntryExecution>>()
   const local = [...index.conversations.values()].map((row) => ({ id: row.id, projectId: row.projectId, rootTaskId: row.rootTaskId }))
   for (const identity of local) {
     if (!project(identity.projectId)) continue
@@ -105,6 +106,7 @@ export const sessionDirectory = async (resources: SessionDirectoryResources): Pr
       byId.set(entry.id, entry)
     }
     const view = sessionEntryExecution(resources, entry, index)
+    views.set(entry.id, view)
     // Only meaningful task/version/status transitions affect recency, never polling, heartbeat or a rename.
     const observed = `${view.taskId}:${view.taskVersion}:${view.status.replace('等待执行设备 · ', '')}:${view.completion}`
     if (entry.observed !== observed) {
@@ -121,7 +123,9 @@ export const sessionDirectory = async (resources: SessionDirectoryResources): Pr
     sort: current.sort,
     projectSorts,
     entries: sortSessionsByProject(
-      current.entries.filter((row): boolean => !!project(row.projectId) && !row.deleting).map((row): SessionEntry => ({ ...row, ...sessionEntryExecution(resources, row, index) })),
+      current.entries
+        .filter((row): boolean => !!project(row.projectId) && !row.deleting)
+        .map((row): SessionEntry => ({ ...row, ...(views.get(row.id) ?? sessionEntryExecution(resources, row, index)) })),
       (projectId) => projectSorts[projectId] ?? current.sort,
     ),
   }

@@ -75,6 +75,27 @@ const snapshot = (revision = 1, rows: SessionEntry[] = entries) => ({
 })
 const searchSessions = async (input: Parameters<DesktopBridge['searchSessions']>[0]) => ({ ...input, results: [], hasMore: false, unavailable: 0 })
 
+const resetPendingDeletes = (): void => {
+  usePendingSessionDeletes.setState({ pending: [], offers: [], error: '' })
+}
+
+const renderSidebar = async (fixture: ReturnType<typeof mountBrowserTest>, taskId = scope.taskId): Promise<void> => {
+  await settleBrowserTest(() => {
+    resetPendingDeletes()
+    useLocalView.setState({ snapshot: local })
+    useWorkspaceShell.setState({ creating: false, sessionId: undefined, draft: '' })
+    useWorkbench.setState({ snapshot: snapshot(), projectId: scope.projectId, taskId })
+    fixture.root.render(
+      <MemoryRouter>
+        <SidebarProvider>
+          <WorkspaceSidebar />
+        </SidebarProvider>
+        <Toaster />
+      </MemoryRouter>,
+    )
+  })
+}
+
 test('deleting a session hides it immediately, offers eight-second undo and only sends the delete second', async (): Promise<void> => {
   const calls: Parameters<DesktopBridge['manageSession']>[0][] = []
   let deleted = false
@@ -90,20 +111,7 @@ test('deleting a session hides it immediately, offers eight-second undo and only
   })
   try {
     await page.viewport(1280, 900)
-    await settleBrowserTest(() => {
-      usePendingSessionDeletes.setState({ pending: [], offers: [], error: '' })
-      useLocalView.setState({ snapshot: local })
-      useWorkspaceShell.setState({ creating: false, sessionId: undefined, draft: '' })
-      useWorkbench.setState({ snapshot: snapshot(), projectId: scope.projectId, taskId: scope.taskId })
-      fixture.root.render(
-        <MemoryRouter>
-          <SidebarProvider>
-            <WorkspaceSidebar />
-          </SidebarProvider>
-          <Toaster />
-        </MemoryRouter>,
-      )
-    })
+    await renderSidebar(fixture)
     await act(async () => {
       await page.getByRole('button', { name: '管理会话 第一个会话', exact: true }).click()
     })
@@ -146,7 +154,7 @@ test('deleting a session hides it immediately, offers eight-second undo and only
     expect(usePendingSessionDeletes.getState().pending).toEqual([])
     expect(sessionDeleteUndoMs).toBe(8000)
   } finally {
-    usePendingSessionDeletes.setState({ pending: [], offers: [], error: '' })
+    resetPendingDeletes()
     await fixture.dispose()
   }
 })
@@ -162,20 +170,7 @@ test('a rejected session delete restores the row and exposes the failure', async
   })
   try {
     await page.viewport(1280, 900)
-    await settleBrowserTest(() => {
-      usePendingSessionDeletes.setState({ pending: [], offers: [], error: '' })
-      useLocalView.setState({ snapshot: local })
-      useWorkspaceShell.setState({ creating: false, sessionId: undefined, draft: '' })
-      useWorkbench.setState({ snapshot: snapshot(), projectId: scope.projectId, taskId: '' })
-      fixture.root.render(
-        <MemoryRouter>
-          <SidebarProvider>
-            <WorkspaceSidebar />
-          </SidebarProvider>
-          <Toaster />
-        </MemoryRouter>,
-      )
-    })
+    await renderSidebar(fixture, '')
     await act(async () => {
       await page.getByRole('button', { name: '管理会话 第一个会话', exact: true }).click()
     })
@@ -194,7 +189,7 @@ test('a rejected session delete restores the row and exposes the failure', async
     await expect.element(page.getByText(/仍有活动后台 Job/)).toBeVisible()
     expect(fixture.container.querySelector('[data-session-id="session-one"]')).not.toBeNull()
   } finally {
-    usePendingSessionDeletes.setState({ pending: [], offers: [], error: '' })
+    resetPendingDeletes()
     await fixture.dispose()
   }
 })
@@ -219,7 +214,7 @@ test('a pending delete is dropped without IPC after the profile scope changes', 
     expect(usePendingSessionDeletes.getState().pending).toEqual([])
     expect(usePendingSessionDeletes.getState().error).toBe('')
   } finally {
-    usePendingSessionDeletes.setState({ pending: [], offers: [], error: '' })
+    resetPendingDeletes()
     await fixture.dispose()
   }
 })
@@ -255,7 +250,7 @@ test('flushing multiple deletes serializes them with the latest catalog revision
     expect(usePendingSessionDeletes.getState().pending).toEqual([])
     expect(usePendingSessionDeletes.getState().error).toBe('')
   } finally {
-    usePendingSessionDeletes.setState({ pending: [], offers: [], error: '' })
+    resetPendingDeletes()
     await fixture.dispose()
   }
 })
@@ -289,7 +284,7 @@ test('quit flushing also waits for an in-flight session deletion', async (): Pro
     expect(calls).toBe(1)
     expect(usePendingSessionDeletes.getState().pending).toEqual([])
   } finally {
-    usePendingSessionDeletes.setState({ pending: [], offers: [], error: '' })
+    resetPendingDeletes()
     await fixture.dispose()
   }
 })
@@ -298,20 +293,7 @@ test('multiple pending deletes keep independent Sonner undo toasts', async (): P
   const fixture = mountBrowserTest({ searchSessions })
   try {
     await page.viewport(1280, 900)
-    await settleBrowserTest(() => {
-      usePendingSessionDeletes.setState({ pending: [], offers: [], error: '' })
-      useLocalView.setState({ snapshot: local })
-      useWorkspaceShell.setState({ creating: false, sessionId: undefined, draft: '' })
-      useWorkbench.setState({ snapshot: snapshot(), projectId: scope.projectId, taskId: scope.taskId })
-      fixture.root.render(
-        <MemoryRouter>
-          <SidebarProvider>
-            <WorkspaceSidebar />
-          </SidebarProvider>
-          <Toaster />
-        </MemoryRouter>,
-      )
-    })
+    await renderSidebar(fixture)
     await settleBrowserTest(() => {
       scheduleSessionDelete(entries[0]!)
       scheduleSessionDelete(entries[1]!)
@@ -330,7 +312,7 @@ test('multiple pending deletes keep independent Sonner undo toasts', async (): P
     expect(usePendingSessionDeletes.getState().offers.map((row) => row.id)).toEqual([entries[1]!.id])
     await expect.poll(() => fixture.container.ownerDocument.querySelectorAll<HTMLElement>('[role="status"].session-delete-toast').length).toBe(1)
   } finally {
-    usePendingSessionDeletes.setState({ pending: [], offers: [], error: '' })
+    resetPendingDeletes()
     await fixture.dispose()
   }
 })

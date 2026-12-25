@@ -30,7 +30,7 @@ export const createSessionSearchController = (
       clear()
       const current = epoch
       const state: SearchView = { query, results: [], busy: !!query, error: false, limited: false, unavailable: 0 }
-      publish({ ...state })
+      publish(state)
       if (!query) return
       const next = async (): Promise<void> => {
         try {

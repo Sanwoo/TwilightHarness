@@ -16,6 +16,7 @@ from xml.etree import ElementTree as ET
 from openpyxl import load_workbook
 from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.styles.colors import COLOR_INDEX
+from openpyxl.styles.numbers import BUILTIN_FORMATS
 from openpyxl.utils.cell import coordinate_to_tuple, column_index_from_string
 
 MAX_CELLS = 250000
@@ -163,7 +164,6 @@ def font(value, theme, fallback=None):
 
 def style(value, theme, book):
     source_font, fill, border, alignment = book._fonts[value.fontId], book._fills[value.fillId], book._borders[value.borderId], book._alignments[value.alignmentId]
-    from openpyxl.styles.numbers import BUILTIN_FORMATS
     number_format = BUILTIN_FORMATS.get(value.numFmtId, 'General') if value.numFmtId < 164 else book._number_formats[value.numFmtId - 164]
     borders = {}
     for side in ['top', 'right', 'bottom', 'left']:

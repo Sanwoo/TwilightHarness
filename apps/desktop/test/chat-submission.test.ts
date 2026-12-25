@@ -8,12 +8,12 @@ import { dirname, join } from 'node:path'
 import sharp from 'sharp'
 import { test, type TestContext } from 'node:test'
 import { loadChatDraft, prepareChatInput, readChatSubmission } from '../src/sessions/chat-service.ts'
-import type { TrustedConfirmation, TrustedConfirmationRequest } from '../src/kernel/policy/index.ts'
 import { createLocalTaskGuarded } from '../src/app/privileged-actions/index.ts'
 import { prepareInboxDelivery } from '../src/sessions/inbox-execution.ts'
 import { LocalOperationError } from '../src/storage/local-error.ts'
 import { openInboxProfile } from './fixtures/inbox.ts'
 import { createTestProject } from './fixtures/projects.ts'
+import { createTrustedRecorder } from './fixtures/authorization.ts'
 
 const fixture = async (context: TestContext) => {
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-chat-'))
@@ -190,13 +190,7 @@ test('chat confirmation and model context use Host-normalized reference and atta
   assert.equal(built.includes('benign'), false)
   assert.equal(built.includes('forged-folder'), false)
 
-  const requests: TrustedConfirmationRequest[] = []
-  const trusted: TrustedConfirmation = {
-    confirm: async (request): Promise<boolean> => {
-      requests.push(request)
-      return false
-    },
-  }
+  const { requests, trusted } = createTrustedRecorder()
   const controller = { use: async <T>(operation: (value: typeof f.resources) => T | Promise<T>): Promise<T> => operation(f.resources) } as never
   await assert.rejects(
     createLocalTaskGuarded(controller, trusted, {

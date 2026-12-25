@@ -133,5 +133,3 @@ export const createConnectionSurface = (state: ConnectionState, refresh: () => P
   resource: (request, signal) => readConnectionResource(state, request, signal),
   dispose: () => disposeConnection(state),
 })
-
-/** Start one supervised MCP connection generation with bounded retries and heartbeat checks. */

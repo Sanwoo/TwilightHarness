@@ -48,8 +48,9 @@ export const useSessionObserver = (): void => {
   const scopeId = useLocalView((state): string | undefined => state.snapshot?.scopeId)
   const generation = useLocalView((state): string | undefined => state.snapshot?.generation)
   useEffect((): (() => void) => {
-    const unsubscribeCatalog = getDesktopBridge()?.onModelCatalogChange(acceptModelCatalogChange)
-    const unsubscribe = getDesktopBridge()?.onLocalChange((notice): void => {
+    const bridge = getDesktopBridge()
+    const unsubscribeCatalog = bridge?.onModelCatalogChange(acceptModelCatalogChange)
+    const unsubscribe = bridge?.onLocalChange((notice): void => {
       acceptLocalNotice(notice)
       acceptBackgroundNotice(notice)
       if ('cleared' in notice) {
@@ -59,7 +60,7 @@ export const useSessionObserver = (): void => {
         void refreshLocalView()
       }
     })
-    if (getDesktopBridge()) {
+    if (bridge) {
       void refreshProfile()
       void refreshLocalView()
     }

@@ -120,11 +120,12 @@ const revokeProjectDirectory = async (ctx: ProjectOperationsContext, input: Loca
     grant.active = false
     for (const file of row.files) if (file.grantId === grant.id) file.readable = false
   })
+  const owner = ctx.owner()
   await Promise.all([
-    ctx.owner().ptc?.invalidate({ projectId: input.projectId }),
-    operationApprovals(ctx.owner()).cancel(undefined, 'cancelled', input.projectId),
-    ctx.owner().processes?.cancel(input.projectId),
-    ctx.owner().workspace?.cancelSearches(input.projectId),
+    owner.ptc?.invalidate({ projectId: input.projectId }),
+    operationApprovals(owner).cancel(undefined, 'cancelled', input.projectId),
+    owner.processes?.cancel(input.projectId),
+    owner.workspace?.cancelSearches(input.projectId),
   ])
   return snapshot
 }
@@ -135,13 +136,15 @@ const setProjectPermissions = async (ctx: ProjectOperationsContext, input: Local
   const snapshot = await ctx.change(input, (state: ProjectsState): void => {
     ctx.project(state, input.projectId).permissions = input.permissions
   })
+  const owner = ctx.owner()
+  const fileAccessRevoked = previous.fileAccess && !input.permissions.fileAccess
   await Promise.all([
-    canonicalJson(previous) !== canonicalJson(input.permissions) ? ctx.owner().ptc?.invalidate({ projectId: input.projectId }) : undefined,
+    canonicalJson(previous) !== canonicalJson(input.permissions) ? owner.ptc?.invalidate({ projectId: input.projectId }) : undefined,
     Object.keys(previous).some((key) => previous[key as keyof typeof previous] && !input.permissions[key as keyof typeof previous])
-      ? operationApprovals(ctx.owner()).cancel(undefined, 'cancelled', input.projectId)
+      ? operationApprovals(owner).cancel(undefined, 'cancelled', input.projectId)
       : undefined,
-    previous.fileAccess && !input.permissions.fileAccess ? ctx.owner().processes?.cancel(input.projectId) : undefined,
-    previous.fileAccess && !input.permissions.fileAccess ? ctx.owner().workspace?.cancelSearches(input.projectId) : undefined,
+    fileAccessRevoked ? owner.processes?.cancel(input.projectId) : undefined,
+    fileAccessRevoked ? owner.workspace?.cancelSearches(input.projectId) : undefined,
   ])
   return snapshot
 }

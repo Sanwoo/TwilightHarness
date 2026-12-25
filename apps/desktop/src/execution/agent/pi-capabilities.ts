@@ -42,11 +42,13 @@ export const initialCapabilities = (role: CapabilityRole, fileAccess: boolean, s
 /** Keep historical pins, accepting disappearance only with an exact Host-owned withdrawal. */
 export const verifyCapabilities = (state: CapabilityState, role: CapabilityRole, fileAccess: boolean, skills: SkillProvider, browserAccess: boolean, registry: ToolRegistry): void => {
   const liveSkills = skills.summaries(role)
-  const permitted = allowedTools(role, fileAccess, browserAccess, registry)
+  const liveSkillKeys = new Set(liveSkills.map((live): string => JSON.stringify(live)))
+  const permitted = new Set(allowedTools(role, fileAccess, browserAccess, registry))
+  const toolNames = new Set(state.tools.map((pin): string => pin.name))
   if (
-    state.skills.filter((pin) => !pin.source).some((pin): boolean => !skills.isWithdrawn?.(pin) && !liveSkills.some((live): boolean => JSON.stringify(pin) === JSON.stringify(live))) ||
-    state.tools.some((pin): boolean => !registry.isWithdrawn(pin) && (!permitted.includes(pin.name as ToolName) || JSON.stringify(pin) !== JSON.stringify(toolPin(pin.name, registry)))) ||
-    [...state.enabled, ...state.pending, ...state.usedTools].some((name): boolean => !state.tools.some((tool): boolean => tool.name === name)) ||
+    state.skills.filter((pin) => !pin.source).some((pin): boolean => !skills.isWithdrawn?.(pin) && !liveSkillKeys.has(JSON.stringify(pin))) ||
+    state.tools.some((pin): boolean => !registry.isWithdrawn(pin) && (!permitted.has(pin.name as ToolName) || JSON.stringify(pin) !== JSON.stringify(toolPin(pin.name, registry)))) ||
+    [...state.enabled, ...state.pending, ...state.usedTools].some((name): boolean => !toolNames.has(name)) ||
     state.usedSkills
       .filter((pin) => !pin.source)
       .some(
@@ -154,10 +156,9 @@ export const executeCapabilityTool = async (
 /** Project observed catalogs without changing historical usage pins. */
 export const refreshCapabilityCatalog = (pinned: CapabilityState, role: CapabilityRole, skills: SkillProvider, registry: ToolRegistry, observation?: SkillCatalog): CapabilityState => {
   const admitted = { ...pinned, tools: pinned.tools.filter((pin) => !registry.isWithdrawn(pin) || (!registry.get(pin.name) && pinned.usedTools.includes(pin.name))) }
-  const current = observation
+  return observation
     ? { ...admitted, skills: skills.summaries(role), skillsIncomplete: !observation.complete, skillDiagnostics: observation.diagnostics }
     : { ...admitted, skills: activeCapabilities(pinned, registry, skills).skills }
-  return current
 }
 
 /** Activate pending and newly available tools at the accepted Step boundary. */

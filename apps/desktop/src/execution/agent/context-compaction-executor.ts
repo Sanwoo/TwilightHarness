@@ -28,7 +28,7 @@ const createExecutionContext = (host: CompactionHost): CompactionExecutionContex
   }
 }
 
-const initialCompactionEvent = (ctx: CompactionExecutionContext, source: CompactionEvent['source'], beforeTokens: number): CompactionEvent => ({
+const initialCompactionEvent = (ctx: CompactionExecutionContext, state: PiActorState, source: CompactionEvent['source'], beforeTokens: number): CompactionEvent => ({
   namespace: 'harness.compaction',
   type: 'context/compaction',
   id: randomUUID(),
@@ -42,7 +42,7 @@ const initialCompactionEvent = (ctx: CompactionExecutionContext, source: Compact
   toolResults: 0,
   images: 0,
   summaries: 0,
-  generation: ctx.state().agent.contextGeneration ?? 0,
+  generation: state.agent.contextGeneration ?? 0,
 })
 
 const validateConfirmedRoute = (resources: CompactionResources, state: () => PiActorState, target: ModelRoute, pinned: ConfirmedCompactionRoute): void => {
@@ -76,9 +76,10 @@ interface CompactionRouteState {
 }
 
 const resolveCompactionRoute = (ctx: CompactionExecutionContext, target: ModelRoute, source: CompactionEvent['source'], confirmedRoute: ConfirmedCompactionRoute | undefined): CompactionRouteState => {
-  const pinned = source === 'model-switch' && ctx.state().agent.mode === 'real' ? confirmedRoute : undefined
+  const real = ctx.state().agent.mode === 'real'
+  const pinned = source === 'model-switch' && real ? confirmedRoute : undefined
   if (pinned) validateConfirmedRoute(ctx.resources, ctx.state, target, pinned)
-  const currentTarget = ctx.state().agent.mode === 'real' && ctx.resources.models ? (pinned ? target : ctx.resources.models.resolve({ provider: target.provider, model: target.id }).model) : target
+  const currentTarget = real && ctx.resources.models ? (pinned ? target : ctx.resources.models.resolve({ provider: target.provider, model: target.id }).model) : target
   return { pinned, currentTarget, policy: resolveCompactionPolicy(currentTarget), forced: source === 'manual' || source === 'overflow' }
 }
 
@@ -114,12 +115,13 @@ const handleCompactionFailure = async (ctx: CompactionExecutionContext, tx: Comp
 const compactContext = async (ctx: CompactionExecutionContext, request: CompactRequest): Promise<AgentMessage[]> => {
   const { input, target, source, protectedInputs, confirmedRoute } = request
   const beforeTokens = contextTokens(input)
+  const current = ctx.state()
   const tx: CompactionTransaction = {
-    event: initialCompactionEvent(ctx, source, beforeTokens),
+    event: initialCompactionEvent(ctx, current, source, beforeTokens),
     messages: input,
-    expectedContext: canonicalJson(ctx.state().agent.context),
-    expectedCursor: ctx.state().agent.checkpointMessages,
-    expectedMessages: ctx.state().messages.length,
+    expectedContext: canonicalJson(current.agent.context),
+    expectedCursor: current.agent.checkpointMessages,
+    expectedMessages: current.messages.length,
   }
   try {
     await ctx.boundary()

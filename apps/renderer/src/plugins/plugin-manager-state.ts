@@ -8,6 +8,7 @@ import { usePluginClientState } from './plugin-client-state.ts'
 import { useLocalView } from '../app/local-state.ts'
 import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { desktopClient, getDesktopBridge } from '../app/clients/plugins.ts'
+import type { PluginStatusTone } from './plugin-manager-model.ts'
 
 const sourceDrafts = createSessionDraft<{ source: string }>()
 
@@ -25,21 +26,33 @@ interface PluginActionContext {
   setInspection: (inspection: PluginInspection | null) => void
   setBusy: (operationId: string | null) => void
   setError: (error: string | null) => void
+  setErrorView: (view: string | null) => void
 }
 
-const performPluginAction = async ({ scopeId, generation, catalog, setInspection, setBusy, setError }: PluginActionContext, request: PluginAction): Promise<void> => {
-  if (!scopeId || !generation || !getDesktopBridge()) return
+const performPluginAction = async (
+  { scopeId, generation, catalog, setInspection, setBusy, setError, setErrorView }: PluginActionContext,
+  request: PluginAction,
+  view: string,
+): Promise<PluginReceipt | null> => {
+  if (!scopeId || !generation || !getDesktopBridge()) return null
   const operationId = crypto.randomUUID()
   setBusy(operationId)
   setError(null)
+  setErrorView(null)
   try {
     const receipt = await desktopClient.managePlugin({ scopeId, generation, operationId, ...request })
     if (request.action === 'inspect') setInspection(receipt.inspection ?? null)
-    if (receipt.error) setError(receipt.error.message)
+    if (receipt.error) {
+      setError(receipt.error.message)
+      setErrorView(view)
+    }
     catalog.setView(await desktopClient.getPluginManager({ scopeId, generation }))
     catalog.setReadError(null)
+    return receipt
   } catch (error: unknown) {
     setError(ipcErrorMessage(error, '插件操作未确认，请查看操作记录后再重试'))
+    setErrorView(view)
+    return null
   } finally {
     setBusy(null)
   }
@@ -91,24 +104,28 @@ export const usePluginManagerActions = (snapshot: LocalSnapshot | null, scopeId:
   const [inspection, setInspection] = useState<PluginInspection | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const context: PluginActionContext = { scopeId, generation, catalog, setInspection, setBusy, setError }
-  const run = (request: PluginAction): Promise<void> => performPluginAction(context, request)
-  const activeOperation = catalog.view?.operations.filter((row) => row.phase === 'started').at(-1)?.operationId ?? busy
+  const [errorView, setErrorView] = useState<string | null>(null)
+  const context: PluginActionContext = { scopeId, generation, catalog, setInspection, setBusy, setError, setErrorView }
+  const run = (request: PluginAction, view: string): Promise<PluginReceipt | null> => performPluginAction(context, request, view)
+  const activeOperation = catalog.view?.operations.findLast((row) => row.phase === 'started')?.operationId ?? busy
   const disabled = !!activeOperation || !getDesktopBridge()
-  const update = (record: { manifest: { id: string }; source: string }): void => {
-    // The source field makes every update target explicit, including a newer local build.
-    void run({ action: 'update', pluginId: record.manifest.id, source: source.trim() || record.source })
+  const update = (record: { manifest: { id: string }; source: string }, view: string): void => {
+    // Detail updates use the installed record's source; the add-view draft must not redirect an installed plugin.
+    void run({ action: 'update', pluginId: record.manifest.id, source: record.source }, view)
   }
-  const cancel = (operationId: string): void => {
+  const cancel = (operationId: string, view: string): void => {
     if (scopeId && generation)
       void getDesktopBridge()
         ?.cancelPluginOperation({ scopeId, generation, operationId })
-        .catch((reason: unknown) => setError(String(reason)))
+        .catch((reason: unknown) => {
+          setError(String(reason))
+          setErrorView(view)
+        })
   }
-  const retry = (receipt: { request: PluginAction; stage: string; inspection?: PluginInspection }): void => {
-    void run(receipt.stage === 'activate' && receipt.inspection ? { action: 'enable', pluginId: receipt.inspection.manifest.id } : receipt.request)
+  const retry = (receipt: { request: PluginAction; stage: string; inspection?: PluginInspection }, view: string): void => {
+    void run(receipt.stage === 'activate' && receipt.inspection ? { action: 'enable', pluginId: receipt.inspection.manifest.id } : receipt.request, view)
   }
-  return { source, setSource, inspection, setInspection, busy, error, activeOperation, disabled, run, update, cancel, retry }
+  return { source, setSource, inspection, setInspection, busy, error, errorView, activeOperation, disabled, run, update, cancel, retry }
 }
 
 /** Whether a saved plugin differs from the running client or requires an application restart. */
@@ -122,6 +139,13 @@ export const pluginStatusLabel = (record: PluginRecord, active: PluginManagerVie
   return active ? '运行中' : '已保存启用 · 未运行'
 }
 
+/** Status dot tone shared by plugin inventory rows and the detail heading. */
+export const pluginStatusTone = (record: PluginRecord, active: PluginManagerView['active'][number] | undefined, restartRequired: boolean): PluginStatusTone => {
+  if (!record.enabled) return 'off'
+  if (restartRequired) return 'warn'
+  return active ? 'ok' : 'warn'
+}
+
 /** Whether a recorded plugin operation targets one installed plugin record. */
 export const pluginReceiptBelongsTo = (receipt: PluginReceipt, pluginId: string): boolean => receipt.request.pluginId === pluginId || receipt.inspection?.manifest.id === pluginId
 
@@ -132,6 +156,5 @@ export const usePluginManagerController = () => {
   const generation = snapshot?.generation
   const catalog = usePluginManagerCatalog(scopeId, generation)
   const actions = usePluginManagerActions(snapshot, scopeId, generation, catalog)
-  const [logsOpen, setLogsOpen] = useState(false)
-  return { snapshot, scopeId, generation, catalog, actions, logsOpen, setLogsOpen }
+  return { snapshot, scopeId, generation, catalog, actions }
 }

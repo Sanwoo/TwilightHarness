@@ -8,7 +8,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@workspace/ui/componen
 import { getDesktopBridge } from '../app/clients/settings.ts'
 import { refreshLocalView } from '../app/local-state.ts'
 import { ContentBoundary } from '../app/content-boundary.tsx'
-import { PluginManagerPanel } from '../plugins/plugin-manager.tsx'
 import { ExecutionRuntimeSettings } from './execution-runtime-settings.tsx'
 import { LocalResourcesSettings } from './local-resources.tsx'
 import { McpSettingsPanel } from './mcp-settings.tsx'
@@ -108,14 +107,6 @@ const McpSettingsTab = ({ local, localError }: { local: LocalSnapshot | null; lo
   </TabsContent>
 )
 
-const PluginsSettingsTab = (): ReactElement => (
-  <TabsContent value="plugins">
-    <ContentBoundary>
-      <PluginManagerPanel />
-    </ContentBoundary>
-  </TabsContent>
-)
-
 /** General preference tab. */
 const GeneralSettingsTab = ({ props }: { props: SettingsTabProps }): ReactElement => (
   <TabsContent value="general">
@@ -152,7 +143,6 @@ export const SettingsPageTabs = (props: SettingsTabProps): ReactElement => {
       <ModelsSettingsTab local={props.local} localError={props.localError} />
       <WebSettingsTab local={props.local} localError={props.localError} />
       <McpSettingsTab local={props.local} localError={props.localError} />
-      <PluginsSettingsTab />
       <GeneralSettingsTab props={props} />
     </Tabs>
   )

@@ -4,7 +4,7 @@
  * Boundary: keeps session resources mounted while only the selected session is exposed to focus and accessibility.
  */
 import { type Resource, resourceKey } from '@workspace/shared/resources'
-import { useLayoutEffect, useRef, type RefObject, type UIEvent } from 'react'
+import { useLayoutEffect, useMemo, useRef, type RefObject, type UIEvent } from 'react'
 import type { GroupImperativeHandle } from '@workspace/ui/composites/resizable'
 import { useCompactWorkspace } from '../../hooks/use-compact-workspace.ts'
 import { usePageVisible } from '../../hooks/use-page-visible.ts'
@@ -71,7 +71,7 @@ export const useResourceWorkspaceModel = (
     frame.current ??= requestAnimationFrame(flushScrolls)
   }
   const catalog = useResourceCatalog(scope, ready && readingVisible)
-  const catalogByKey = new Map(catalog.items.map((item) => [resourceKey(item.resource), item]))
+  const catalogByKey = useMemo(() => new Map(catalog.items.map((item) => [resourceKey(item.resource), item])), [catalog.items])
   /** Return focus to the active resource trigger, or the resource picker when the final tab closes. */
   const focusActive = (): void => {
     requestAnimationFrame((): void => {

@@ -93,13 +93,13 @@ export const projectOutline = (resources: Resources, history: ResolvedHistory): 
     (history.identity?.turns ?? []).flatMap((turn) => (turn.taskId === undefined ? [] : [{ taskId: turn.taskId, preview: turn.text.replace(/\s+/g, ' ').slice(0, 120) }])),
     (turn) => turn.taskId,
   )
-  const taskPins = history.task.conversation?.history ?? []
+  const taskPins = firstByKey(history.task.conversation?.history ?? [], (pin) => `${pin.taskId}/${pin.version}`)
   const turns = history.turns.map(({ task, authorized: allowed }, order): NonNullable<TaskConversationView['turns']>[number] => {
     authorized &&= allowed
     const rootId = history.identity?.rootTaskId === task.taskId ? history.identity.firstTurnId : undefined
     const previousPin = task.conversation?.history.at(-1)
     const previous = previousPin ? ancestors.get(`${previousPin.taskId}/${previousPin.version}`)?.task : undefined
-    const pin = taskPins.find((pin) => pin.taskId === task.taskId && pin.version === task.version)
+    const pin = taskPins.get(`${task.taskId}/${task.version}`)
     const inherited = history.inherited || !!pin?.snapshot
     const boundary = pin?.boundary ?? (inherited ? (pin ? undefined : history.boundary) : resources.taskBoundary?.(task.taskId, task.version, task.revision))
     const preview = identityTurns.get(task.taskId)?.preview

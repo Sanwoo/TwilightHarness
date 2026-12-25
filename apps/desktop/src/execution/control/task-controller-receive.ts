@@ -69,9 +69,10 @@ const reserveTaskCapacity = (
   child: ChildState | undefined,
   reserve: (id: string, parentId: string, attempt: number, capacity: number) => boolean,
 ): string | null => {
-  const reserved = cold && reserve(child!.id, child!.work!.parentId, child!.attempt, context.resources.executionSettings().settings.maxActiveSubagents)
   if (!cold) return null
-  if (child!.work!.depth > context.resources.executionSettings().settings.maxDepth) return 'depth_limit_reached'
+  const settings = context.resources.executionSettings().settings
+  const reserved = reserve(child!.id, child!.work!.parentId, child!.attempt, settings.maxActiveSubagents)
+  if (child!.work!.depth > settings.maxDepth) return 'depth_limit_reached'
   return reserved ? null : 'activation_limit_reached'
 }
 
@@ -117,7 +118,7 @@ const applyAdmittedTaskCommand = (
     rejected,
     message,
     unknownEffects: !rejected && action.kind === 'stop' && hasUnknownPiEffects(saved, saved.taskId),
-    settling: !!context.flights.get(state.taskId) && !context.flights.get(state.taskId)!.turnIdle,
+    settling: context.flights.get(state.taskId)?.turnIdle === false,
     childInterrupted,
     now: Date.now(),
   })
@@ -160,7 +161,8 @@ const receiveStandardTaskCommand = async (context: TaskReceiveContext, state: Ta
   }
   await context.verify()
   const action = command.action
-  if (action.kind === 'continue_child' && state.children.find((row) => row.id === action.childId)?.work?.subagent) {
+  const child = action.kind === 'continue_child' ? state.children.find((row) => row.id === action.childId) : undefined
+  if (action.kind === 'continue_child' && child?.work?.subagent) {
     await receiveSubagentContinuation(context.resources, {
       task: state,
       action,
@@ -169,16 +171,15 @@ const receiveStandardTaskCommand = async (context: TaskReceiveContext, state: Ta
         applyTaskCommand(saved, command, {
           ...decision,
           unknownEffects: false,
-          settling: !!context.flights.get(state.taskId) && !context.flights.get(state.taskId)!.turnIdle,
+          settling: context.flights.get(state.taskId)?.turnIdle === false,
           childInterrupted: false,
           now: Date.now(),
         }),
     })
     return
   }
-  const accepted = action.kind === 'continue_child' ? state.children.find((row) => row.id === action.childId)?.work?.inputs?.find((row) => row.requestId === action.requestId) : undefined
+  const accepted = action.kind === 'continue_child' ? child?.work?.inputs?.find((row) => row.requestId === action.requestId) : undefined
   const actors = actorActivations(context.resources.scope)
-  const child = action.kind === 'continue_child' ? state.children.find((row) => row.id === action.childId) : undefined
   const cold = !!child?.work && !accepted && context.reason(state, command) === null && !actors.has(state, child.id)
   const saved = await admitTaskCommand(context, state, command, action, accepted, child, cold, actors)
   await applyTaskReceiptEffects(context, state, command, action, saved)

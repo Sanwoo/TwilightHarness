@@ -3,9 +3,9 @@ import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { defaultPreferences, type DesktopBridge } from '@workspace/shared/shell'
-import { defaultPtcUserSettings } from '@workspace/shared/capabilities'
+import { defaultPtcUserSettings, type SpeechStatus } from '@workspace/shared/capabilities'
 import type { TaskCommand, TaskViewRow, UserQuestionState } from '@workspace/shared/tasks'
-import { chatDocument } from '@workspace/shared/sessions'
+import { chatDocument, type ChatDocument } from '@workspace/shared/sessions'
 import { clickButton, mountBrowserTest, settleBrowserTest, workbenchSnapshot, localSnapshot } from './fixture.tsx'
 import { TaskConversation } from '../../src/workbench/conversation/task-conversation.tsx'
 import { useWorkbench } from '../../src/workbench/workbench-state.ts'
@@ -19,6 +19,34 @@ import { ParameterAnswer } from '../../src/workbench/execution/task-forms.tsx'
 import '../../src/styles/globals.css'
 
 const local = localSnapshot({ scopeId: 'draft-test', generation: 'one' })
+
+const speechStatus = async (): Promise<SpeechStatus> => ({
+  revision: 1,
+  config: { source: 'huggingface', offlineDirectory: '', language: 'auto' },
+  phase: 'unprepared',
+  worker: 'idle',
+  directory: '',
+  cacheDirectory: '',
+  platform: 'darwin-arm64',
+  stage: '',
+  completedBytes: 0,
+  totalBytes: 0,
+  error: null,
+  assets: [],
+})
+
+const conversationBridge = (document: ChatDocument = chatDocument()): Partial<DesktopBridge> => ({
+  getReadingAnchor: async () => null,
+  saveReadingAnchor: async () => {},
+  getConversationHistory: async () => ({ messages: [], truncated: false, unavailable: false }),
+  getActivitySummary: async () => ({ jobs: { count: 0, active: 0 }, workflows: { count: 0, active: 0 } }),
+  getTaskStream: async () => null,
+  onTaskStream: () => () => {},
+  listPresentedTurns: async () => [],
+  loadChatDraft: async () => ({ revision: 1, document, issues: [] }),
+  saveChatDraft: async ({ expectedRevision, document }) => ({ revision: expectedRevision + 1, document, issues: [] }),
+  getSpeechStatus: speechStatus,
+})
 
 test('drafts follow pristine reads, retain edits across unmounts and reject old scope callbacks', async () => {
   const drafts = createSessionDraft<{ text: string }>()
@@ -64,32 +92,7 @@ test('recovering a failed submission lets the user keep or replace the current d
     task: { task_id: scope.taskId, project_id: scope.projectId, task_version: 1, revision: 1, attempt: 1, phase: 'completed', owner_device_id: 'owner', question_id: null, project_version: 1 },
     current_project_version: 1,
   }
-  const fixture = mountBrowserTest({
-    getReadingAnchor: async () => null,
-    saveReadingAnchor: async () => {},
-    getConversationHistory: async () => ({ messages: [], truncated: false, unavailable: false }),
-    getActivitySummary: async () => ({ jobs: { count: 0, active: 0 }, workflows: { count: 0, active: 0 } }),
-    getTaskStream: async () => null,
-    onTaskStream: () => () => {},
-    listPresentedTurns: async () => [],
-    loadChatDraft: async () => ({ revision: 1, document: chatDocument('当前草稿'), issues: [] }),
-    saveChatDraft: async ({ expectedRevision, document }) => ({ revision: expectedRevision + 1, document, issues: [] }),
-    getSpeechStatus: async () => ({
-      revision: 1,
-      config: { source: 'huggingface', offlineDirectory: '', language: 'auto' },
-      phase: 'unprepared',
-      worker: 'idle',
-      directory: '',
-      cacheDirectory: '',
-      platform: 'darwin-arm64',
-      stage: '',
-      completedBytes: 0,
-      totalBytes: 0,
-      error: null,
-      assets: [],
-    }),
-    onSpeechChanged: () => () => {},
-  })
+  const fixture = mountBrowserTest(conversationBridge(chatDocument('当前草稿')))
   try {
     await settleBrowserTest(() => {
       useWorkbench.setState({
@@ -147,32 +150,7 @@ test('legacy fake tasks stay read-only in product entry and remain usable under 
     },
     current_project_version: 1,
   }
-  const bridge: Partial<DesktopBridge> = {
-    getReadingAnchor: async () => null,
-    saveReadingAnchor: async () => {},
-    getConversationHistory: async () => ({ messages: [], truncated: false, unavailable: false }),
-    getActivitySummary: async () => ({ jobs: { count: 0, active: 0 }, workflows: { count: 0, active: 0 } }),
-    getTaskStream: async () => null,
-    onTaskStream: () => () => {},
-    listPresentedTurns: async () => [],
-    loadChatDraft: async () => ({ revision: 1, document: chatDocument(), issues: [] }),
-    saveChatDraft: async ({ expectedRevision, document }) => ({ revision: expectedRevision + 1, document, issues: [] }),
-    getSpeechStatus: async () => ({
-      revision: 1,
-      config: { source: 'huggingface', offlineDirectory: '', language: 'auto' },
-      phase: 'unprepared',
-      worker: 'idle',
-      directory: '',
-      cacheDirectory: '',
-      platform: 'darwin-arm64',
-      stage: '',
-      completedBytes: 0,
-      totalBytes: 0,
-      error: null,
-      assets: [],
-    }),
-    onSpeechChanged: () => () => {},
-  }
+  const bridge: Partial<DesktopBridge> = conversationBridge()
   const render = async (testHarness: boolean): Promise<Awaited<ReturnType<typeof mountBrowserTest>>> => {
     const fixture = mountBrowserTest(
       testHarness

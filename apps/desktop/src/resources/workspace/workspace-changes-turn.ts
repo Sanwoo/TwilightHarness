@@ -21,6 +21,7 @@ interface TurnCollection {
   listed: Map<string, Comparison>
   coverage: WorkspaceChangesSummary['coverage']
   tree: ChangeTree | undefined
+  links: string[]
   ignored: Set<string>
 }
 
@@ -138,12 +139,12 @@ const collectGitChanges = async (context: WorkspaceChangesContext, collection: T
     guardWorkspaceChange(context, input, git.root)
     const after = await git.snapshot()
     collection.tree = after
+    collection.links = [...before.links, ...after.links]
     const changes = await git.changes(before, after)
     const changed = new Set(changes.map((change) => resolve(git.root, change.path)))
-    const links = [...before.links, ...after.links]
     collection.ignored = await git.ignored(
       [...turn.captures.keys()]
-        .filter((path) => !changed.has(path) && containsPath(git.root, path) && !links.some((link) => containsPath(resolve(git.root, link), path)))
+        .filter((path) => !changed.has(path) && containsPath(git.root, path) && !collection.links.some((link) => containsPath(resolve(git.root, link), path)))
         .map((path) => relative(git.root, path).split(sep).join('/')),
     )
     changes.forEach((change): void => {
@@ -163,7 +164,7 @@ const capturedChangeRoot = (turn: Turn): string | null => turn.baseline?.git.roo
 const shouldSkipCapturedChange = (context: WorkspaceChangesContext, collection: TurnCollection, path: string, root: string | null): boolean => {
   if (collection.listed.has(path)) return true
   if (collection.coverage === 'git' && root && containsPath(root, path) && !collection.ignored.has(relative(root, path).split(sep).join('/'))) return true
-  if (collection.turn.baseline && root && [...collection.turn.baseline.tree.links, ...(collection.tree?.links ?? [])].some((link) => containsPath(resolve(root, link), path))) return true
+  if (collection.turn.baseline && root && collection.links.some((link) => containsPath(resolve(root, link), path))) return true
   if (root && !containsPath(root, path) && context.temporaryRoots.some((temporary) => containsPath(temporary, path))) return true
   return false
 }
@@ -234,7 +235,15 @@ const handleAfterTurn = async (context: WorkspaceChangesContext, input: RequestL
   const id = turnKey(input.sessionId, input.turnId),
     turn = context.turns.get(id)
   if (!turn || context.disposed) return
-  const collection: TurnCollection = { input, turn, listed: new Map(), coverage: turn.cwd ? 'file-tools' : 'unavailable', tree: undefined, ignored: new Set() }
+  const collection: TurnCollection = {
+    input,
+    turn,
+    listed: new Map(),
+    coverage: turn.cwd ? 'file-tools' : 'unavailable',
+    tree: undefined,
+    links: [...(turn.baseline?.tree.links ?? [])],
+    ignored: new Set(),
+  }
   await collectGitChanges(context, collection)
   await collectCapturedChanges(context, collection)
   await finalizeTurnRecord(context, collection)

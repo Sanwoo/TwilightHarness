@@ -27,9 +27,10 @@ export const checkedSession = (resources: ChatServiceResources, projectId: strin
   const task = resources.readTaskVersion(reference.taskId, reference.version)
   if (task.projectId !== projectId || task.owner_device_id !== session.ownerDeviceId || task.attempt !== reference.attempt || !task.agent || task.phase !== 'completed')
     throw new Error('会话来源版本不再可读。')
+  const project = resources.projectSnapshot(projectId)
   for (const source of [task, ...(task.conversation?.history ?? []).map((pin): TaskState => readHistoryPin(resources, projectId, pin))]) {
     if (source.projectId !== projectId || source.owner_device_id !== task.owner_device_id || !source.agent) throw new Error('会话历史归属已改变。')
-    verifyPiInputs(resources.registry, source, source.agent, resources.projectSnapshot(projectId))
+    verifyPiInputs(resources.registry, source, source.agent, project)
   }
   return task
 }
@@ -66,7 +67,8 @@ const checkFolderReference = (resources: ChatServiceResources, projectId: string
   if (!project) throw new Error('项目不可用。')
   const grant = project.grants.find((grant): boolean => grant.id === reference.id && grant.active)
   if (!grant || !project.permissions.fileAccess || !reference.files.length) throw new Error('文件夹已撤权或没有可读快照。')
-  if (reference.files.some((file): boolean => !project.files.some((item): boolean => item.id === file.id && item.grantId === grant.id))) throw new Error('文件夹成员归属已改变。')
+  const grantFileIds = new Set(project.files.filter((item): boolean => item.grantId === grant.id).map((item): string => item.id))
+  if (reference.files.some((file): boolean => !grantFileIds.has(file.id))) throw new Error('文件夹成员归属已改变。')
   return {
     ...reference,
     label: grant.name,
