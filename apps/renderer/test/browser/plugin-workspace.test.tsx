@@ -546,7 +546,7 @@ test('built-in capability detail hosts the general browser and skills setting sl
     await settleBrowserTest()
     await expect.poll(() => fixture.container.querySelector('[data-plugin-heading]')?.textContent).toBe('内置能力')
     await expect.poll(() => fixture.container.textContent).toContain('浏览器操作 · 由内置 general 插件提供')
-    await expect.poll(() => fixture.container.querySelector('[role="switch"][aria-label="开启浏览器操作"]')).not.toBeNull()
+    await expect.element(page.getByRole('switch', { name: '开启浏览器操作', exact: true })).toBeEnabled()
     const browserSwitch = fixture.container.querySelector<HTMLElement>('[role="switch"][aria-label="开启浏览器操作"]')
     expect(browserSwitch).not.toBeNull()
     await act(async () => {
