@@ -5,7 +5,7 @@
 
 ## 关键文件
 
-- `plugins/plugin-manager.ts`：检查/安装/更新/禁用/卸载、包状态与操作记录。
+- `plugins/plugin-manager.ts`：检查/安装/更新/禁用/卸载、包状态与有界操作收据（operation receipts，用于幂等、恢复、重试与诊断）。
 - `plugins/plugin-host.ts`、`plugin-package.ts`、`plugin-tools.ts`、`plugin-ipc.ts`。
 - `skills/skill-paths.ts`、`skill-settings.ts`、`filesystem-skills.ts`、`trusted-skills.ts`、`trusted-skill-manifest.ts`。
 
