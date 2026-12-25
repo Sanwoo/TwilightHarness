@@ -5,10 +5,9 @@
  */
 import type { PluginReceipt, PluginRecord } from '@workspace/shared/capabilities'
 
-export type PluginWorkspaceView = 'directory' | 'plugin' | 'add' | 'builtin' | 'logs'
-export type PluginDirectoryFilter = 'all' | 'installed' | 'builtin' | 'logs'
+export type PluginWorkspaceView = 'directory' | 'plugin' | 'add' | 'builtin' | 'diagnostics'
+export type PluginDirectoryFilter = 'all' | 'installed' | 'builtin'
 export type PluginBuiltinCapability = 'browser' | 'skills'
-export type PluginSectionKey = 'installed' | 'logs'
 export type PluginStatusTone = 'ok' | 'warn' | 'off' | 'danger'
 
 export interface PluginBuiltinItem {
@@ -31,7 +30,6 @@ export const pluginDirectoryFilters: readonly { id: PluginDirectoryFilter; label
   { id: 'all', label: '全部' },
   { id: 'installed', label: '已安装' },
   { id: 'builtin', label: '内置' },
-  { id: 'logs', label: '记录' },
 ]
 
 export const pluginBuiltinCatalog: Record<PluginBuiltinCapability, PluginBuiltinItem> = {
@@ -134,7 +132,7 @@ export const pluginUnresolvedErrorReceipts = (operations: readonly PluginReceipt
   return unresolved
 }
 
-/** Activation errors and unresolved operation errors shown under "需要处理" across directory and logs views. */
+/** Activation errors and unresolved operation errors shown under "需要处理" across directory and diagnostics views. */
 export const pluginIssueItems = (activationErrors: Readonly<Record<string, string>>, operations: readonly PluginReceipt[]): PluginIssueItem[] => {
   const activation = Object.entries(activationErrors).map(([id, message]): PluginIssueItem => ({ key: `activation:${id}`, kind: 'activation', title: id, description: message, activationId: id }))
   const failed = pluginUnresolvedErrorReceipts(operations).map((receipt): PluginIssueItem => ({
@@ -151,5 +149,5 @@ export const pluginIssueItems = (activationErrors: Readonly<Record<string, strin
 export const pluginItemsByTitle = <T extends { title: string }>(items: readonly T[], alphabetical: boolean): T[] =>
   alphabetical ? [...items].sort((left, right) => left.title.localeCompare(right.title, 'zh-CN')) : [...items]
 
-/** Latest-first operation order used by directory and logs views. */
+/** Latest-first operation order used by the diagnostics view. */
 export const pluginLatestOperations = (operations: readonly PluginReceipt[]): PluginReceipt[] => operations.toReversed()

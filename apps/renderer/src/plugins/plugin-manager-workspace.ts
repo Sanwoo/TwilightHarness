@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PluginAction, PluginInspection, PluginManagerView, PluginReceipt, PluginRecord } from '@workspace/shared/capabilities'
 import type { SettingsBreadcrumbItem } from '@workspace/ui/composites/settings-breadcrumb'
-import type { PluginBuiltinCapability, PluginDirectoryFilter, PluginSectionKey, PluginWorkspaceView } from './plugin-manager-model.ts'
+import type { PluginBuiltinCapability, PluginDirectoryFilter, PluginWorkspaceView } from './plugin-manager-model.ts'
 
 export interface PluginWorkspaceNavigation {
   activeView: PluginWorkspaceView
@@ -61,12 +61,11 @@ export interface PluginDirectoryState {
   query: string
   alphabetical: boolean
   installedExpanded: boolean
-  logsExpanded: boolean
   setFilter: (filter: PluginDirectoryFilter) => void
   setQuery: (query: string) => void
   resetForInstall: () => void
   toggleSort: () => void
-  toggleSection: (section: PluginSectionKey) => void
+  toggleInstalled: () => void
 }
 
 /** Own directory-only controls so filters and expansion survive detail navigation. */
@@ -75,18 +74,14 @@ export const usePluginDirectoryState = (): PluginDirectoryState => {
   const [query, setQuery] = useState('')
   const [alphabetical, setAlphabetical] = useState(false)
   const [installedExpanded, setInstalledExpanded] = useState(false)
-  const [logsExpanded, setLogsExpanded] = useState(false)
   const resetForInstall = (): void => {
     setFilter('all')
     setQuery('')
     setInstalledExpanded(true)
   }
   const toggleSort = (): void => setAlphabetical((value) => !value)
-  const toggleSection = (section: PluginSectionKey): void => {
-    if (section === 'installed') setInstalledExpanded((value) => !value)
-    else setLogsExpanded((value) => !value)
-  }
-  return { filter, query, alphabetical, installedExpanded, logsExpanded, setFilter, setQuery, resetForInstall, toggleSort, toggleSection }
+  const toggleInstalled = (): void => setInstalledExpanded((value) => !value)
+  return { filter, query, alphabetical, installedExpanded, setFilter, setQuery, resetForInstall, toggleSort, toggleInstalled }
 }
 
 /** Keep the outer toolbar breadcrumb synchronized with workspace depth without duplicating navigation UI. */
@@ -95,7 +90,7 @@ export const usePluginBreadcrumbs = (navigation: PluginWorkspaceNavigation): Set
   return useMemo(() => {
     if (activeView === 'directory') return [{ label: '插件' }]
     const back: SettingsBreadcrumbItem = { label: '插件', onClick: backToDirectory }
-    const current = activeView === 'plugin' ? selectedRecord?.manifest.id : activeView === 'add' ? '添加插件' : activeView === 'builtin' ? '内置能力' : '错误与日志'
+    const current = activeView === 'plugin' ? selectedRecord?.manifest.id : activeView === 'add' ? '添加插件' : activeView === 'builtin' ? '内置能力' : '问题与诊断'
     return [back, { label: current ?? '插件' }]
   }, [activeView, backToDirectory, selectedRecord?.manifest.id])
 }

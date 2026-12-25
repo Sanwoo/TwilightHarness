@@ -1,6 +1,6 @@
 /**
  * Module: renderer/plugins/plugin-manager-directory
- * Responsibility: directory toolbar and flat two-column plugin/capability/record sections.
+ * Responsibility: directory toolbar and flat two-column plugin/capability/issue sections.
  * Boundary: renders derived section models and forwards navigation intents; catalog reads/writes stay with the controller.
  */
 import type { ReactElement } from 'react'
@@ -10,7 +10,7 @@ import { Button } from '@workspace/ui/components/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@workspace/ui/components/dropdown-menu'
 import { Input } from '@workspace/ui/components/input'
 import { cn } from '@workspace/ui/lib/utils'
-import { pluginDirectoryFilters, pluginIssueItems, type PluginBuiltinCapability, type PluginDirectoryFilter, type PluginSectionKey } from './plugin-manager-model.ts'
+import { pluginDirectoryFilters, pluginIssueItems, type PluginBuiltinCapability, type PluginDirectoryFilter } from './plugin-manager-model.ts'
 import { pluginDirectoryEmptyCopy, pluginDirectorySections, type PluginDirectorySection, type PluginDirectorySectionOptions } from './plugin-manager-directory-data.tsx'
 import { PluginDirectoryRow, PluginSectionHeading } from './plugin-manager-parts.tsx'
 
@@ -21,7 +21,6 @@ interface PluginDirectoryProps {
   query: string
   alphabetical: boolean
   installedExpanded: boolean
-  logsExpanded: boolean
   highlightId: string | null
   refreshing: boolean
   busy: boolean
@@ -30,11 +29,11 @@ interface PluginDirectoryProps {
   onFilterChange: (filter: PluginDirectoryFilter) => void
   onToggleSort: () => void
   onRefresh: () => void
-  onToggleSection: (section: PluginSectionKey) => void
+  onToggleInstalled: () => void
   onOpenPlugin: (record: PluginRecord) => void
   onOpenBuiltin: (capability: PluginBuiltinCapability) => void
   onOpenAdd: () => void
-  onOpenLogs: () => void
+  onOpenDiagnostics: () => void
 }
 
 const SectionBlock = ({ section, busy, refreshing, onRefresh }: { section: PluginDirectorySection; busy: boolean; refreshing: boolean; onRefresh: () => void }): ReactElement => (
@@ -84,14 +83,14 @@ const AddPluginMenu = ({
   refreshing,
   issueCount,
   onOpenAdd,
-  onOpenLogs,
+  onOpenDiagnostics,
   onRefresh,
 }: {
   busy: boolean
   refreshing: boolean
   issueCount: number
   onOpenAdd: () => void
-  onOpenLogs: () => void
+  onOpenDiagnostics: () => void
   onRefresh: () => void
 }): ReactElement => (
   <DropdownMenu>
@@ -106,9 +105,9 @@ const AddPluginMenu = ({
         <Plus aria-hidden="true" />
         从来源安装插件…
       </DropdownMenuItem>
-      <DropdownMenuItem onSelect={onOpenLogs}>
+      <DropdownMenuItem onSelect={onOpenDiagnostics}>
         <ListFilter aria-hidden="true" />
-        查看错误与日志
+        查看问题与诊断
         {issueCount ? <span className="plugin-menu-meta">{issueCount} 项</span> : null}
       </DropdownMenuItem>
       <DropdownMenuSeparator />
@@ -130,8 +129,8 @@ const DirectoryToolbar = ({ props, issueCount }: { props: PluginDirectoryProps; 
         className="plugin-search-input"
         value={props.query}
         onChange={(event) => props.onQueryChange(event.target.value)}
-        placeholder="搜索插件、能力或记录…"
-        aria-label="搜索插件、能力或记录"
+        placeholder="搜索插件、能力或问题…"
+        aria-label="搜索插件、能力或问题"
         autoComplete="off"
         spellCheck={false}
       />
@@ -161,7 +160,7 @@ const DirectoryToolbar = ({ props, issueCount }: { props: PluginDirectoryProps; 
     >
       <SlidersHorizontal aria-hidden="true" />
     </Button>
-    <AddPluginMenu busy={props.busy} refreshing={props.refreshing} issueCount={issueCount} onOpenAdd={props.onOpenAdd} onOpenLogs={props.onOpenLogs} onRefresh={props.onRefresh} />
+    <AddPluginMenu busy={props.busy} refreshing={props.refreshing} issueCount={issueCount} onOpenAdd={props.onOpenAdd} onOpenDiagnostics={props.onOpenDiagnostics} onRefresh={props.onRefresh} />
   </div>
 )
 
@@ -176,7 +175,7 @@ const EmptyDirectory = ({
   onOpenAdd,
 }: Pick<PluginDirectoryProps, 'loadFailed' | 'busy' | 'refreshing' | 'filter' | 'query' | 'onRefresh' | 'onOpenAdd'> & { loading: boolean }): ReactElement => {
   const copy = loading
-    ? { title: '正在读取已安装插件…', description: '读取完成后会显示已安装插件、内置能力与操作记录。' }
+    ? { title: '正在读取已安装插件…', description: '读取完成后会显示已安装插件、内置能力与需要处理的问题。' }
     : loadFailed
       ? { title: '插件目录暂时不可用', description: '读取插件目录失败，请查看上方错误后重试刷新。' }
       : pluginDirectoryEmptyCopy(filter, query)
@@ -212,12 +211,11 @@ export const PluginManagerDirectory = (props: PluginDirectoryProps): ReactElemen
     query,
     alphabetical: props.alphabetical,
     installedExpanded: props.installedExpanded,
-    logsExpanded: props.logsExpanded,
     highlightId: props.highlightId,
     onOpenPlugin: props.onOpenPlugin,
     onOpenBuiltin: props.onOpenBuiltin,
-    onOpenLogs: props.onOpenLogs,
-    onToggleSection: props.onToggleSection,
+    onOpenDiagnostics: props.onOpenDiagnostics,
+    onToggleInstalled: props.onToggleInstalled,
   }
   const sections = pluginDirectorySections(view, options)
   return (

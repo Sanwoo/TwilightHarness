@@ -99,7 +99,7 @@ const ReceiptItem = ({ receipt, disabled, onRetry }: { receipt: PluginReceipt; d
   )
 }
 
-/** Newest-first receipt list shared by plugin detail logs and the errors/logs view. */
+/** Newest-first receipt list used by the collapsible diagnostics view. */
 export const PluginReceiptList = ({ receipts, disabled, onRetry }: { receipts: readonly PluginReceipt[]; disabled: boolean; onRetry: (receipt: PluginReceipt) => void }): ReactElement => (
   <div className="plugin-receipt-list">
     {receipts.map((receipt) => (

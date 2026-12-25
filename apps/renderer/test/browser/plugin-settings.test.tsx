@@ -222,7 +222,7 @@ test('plugin manager and Skills retry after their first read fails', async () =>
   }
 })
 
-test('plugin operation logs stay reachable for uninstalled failures and remain scoped in plugin detail', async () => {
+test('plugin operation diagnostics stay reachable for uninstalled failures without leaking into plugin detail', async () => {
   const installed: PluginRecord = {
     packageName: 'stable',
     source: '/plugins/stable',
@@ -269,29 +269,37 @@ test('plugin operation logs stay reachable for uninstalled failures and remain s
       await page.getByRole('button', { name: '添加插件', exact: true }).click()
     })
     await act(async () => {
-      await page.getByRole('menuitem', { name: /查看错误与日志/u }).click()
+      await page.getByRole('menuitem', { name: /查看问题与诊断/u }).click()
     })
     await settleBrowserTest()
+    expect(fixture.container.querySelector('[data-plugin-heading]')?.textContent).toBe('问题与诊断')
     expect(fixture.container.textContent).toContain('安装失败')
-    expect(fixture.container.textContent).toContain('list · settled')
     expect(fixture.container.textContent).toContain('重试')
+    const allRecords = page.getByRole('button', { name: /全部操作记录（3）/u })
+    const recordsList = fixture.container.querySelector<HTMLElement>('.plugin-receipt-list')
+    expect(recordsList).not.toBeNull()
+    await expect.element(allRecords).toBeVisible()
+    expect(recordsList?.checkVisibility()).toBe(false)
+    await act(async () => {
+      await allRecords.click()
+    })
+    await settleBrowserTest()
+    await expect.element(allRecords).toHaveAttribute('aria-expanded', 'true')
+    expect(recordsList?.checkVisibility()).toBe(true)
+    expect(fixture.container.textContent).toContain('list · settled')
+    expect(fixture.container.textContent).toContain('enable · settled')
+    expect(fixture.container.querySelector('.plugin-receipt-detail')?.textContent).toContain('bad-package')
+    expect(fixture.container.querySelector('.plugin-receipt-detail')?.textContent).toContain('安装失败')
 
     await clickButton('插件')
     await act(async () => {
       await page.getByRole('button', { name: /^stable/u }).click()
     })
     await settleBrowserTest()
-    await act(async () => {
-      const details = [...fixture.container.querySelectorAll<HTMLElement>('.settings-details')].find((node) =>
-        node.querySelector('[data-slot="collapsible-trigger"]')?.textContent?.startsWith('操作记录与日志'),
-      )!
-      details.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')!.click()
-    })
-    await settleBrowserTest()
-    expect(fixture.container.textContent).toContain('enable · settled')
-    expect(fixture.container.textContent).toContain('来源：/plugins/stable')
+    expect(fixture.container.textContent).not.toContain('操作记录与日志')
     expect(fixture.container.textContent).not.toContain('安装失败')
     expect(fixture.container.textContent).not.toContain('list · settled')
+    expect(fixture.container.querySelector('.plugin-receipt-list')).toBeNull()
   } finally {
     await fixture.dispose()
   }

@@ -58,7 +58,7 @@ export const PluginBackLink = ({ onBack }: { onBack: () => void }): ReactElement
   </Button>
 )
 
-/** View title block used by add, logs and built-in detail pages. */
+/** View title block used by add, diagnostics and built-in detail pages. */
 export const PluginViewHeader = ({ title, subtitle, onBack }: { title: string; subtitle: string; onBack: () => void }): ReactElement => (
   <>
     <PluginBackLink onBack={onBack} />

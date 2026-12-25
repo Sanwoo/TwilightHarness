@@ -4,22 +4,16 @@
  * Boundary: presentation data only; callbacks navigate and never call IPC directly.
  */
 import type { ReactElement } from 'react'
-import { AlertCircle, BookOpen, Globe, ListFilter, Package, Plug, Power, RefreshCw, Trash2, Wrench } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
-import type { PluginManagerView, PluginReceipt, PluginRecord } from '@workspace/shared/capabilities'
+import { AlertCircle, BookOpen, Globe, Plug } from 'lucide-react'
+import type { PluginManagerView, PluginRecord } from '@workspace/shared/capabilities'
 import {
   pluginBuiltinItems,
   pluginItemsByTitle,
-  pluginLatestOperations,
-  pluginReceiptApplicationLabel,
-  pluginReceiptApplicationTone,
-  pluginReceiptLabel,
   pluginReceiptTime,
   pluginRecordSummary,
   type PluginBuiltinCapability,
   type PluginDirectoryFilter,
   type PluginIssueItem,
-  type PluginSectionKey,
   type PluginStatusTone,
 } from './plugin-manager-model.ts'
 import { pluginRestartRequired, pluginStatusLabel, pluginStatusTone } from './plugin-manager-state.ts'
@@ -54,21 +48,11 @@ export interface PluginDirectorySectionOptions {
   query: string
   alphabetical: boolean
   installedExpanded: boolean
-  logsExpanded: boolean
   highlightId: string | null
   onOpenPlugin: (record: PluginRecord) => void
   onOpenBuiltin: (capability: PluginBuiltinCapability) => void
-  onOpenLogs: () => void
-  onToggleSection: (section: PluginSectionKey) => void
-}
-
-const receiptIcons: Record<string, LucideIcon> = {
-  install: Package,
-  update: RefreshCw,
-  'approve-builds': Wrench,
-  remove: Trash2,
-  enable: Power,
-  disable: Power,
+  onOpenDiagnostics: () => void
+  onToggleInstalled: () => void
 }
 
 const installedEntries = (records: readonly PluginRecord[], view: PluginManagerView, highlightId: string | null, onOpen: (record: PluginRecord) => void): PluginDirectoryEntry[] => {
@@ -108,35 +92,18 @@ const builtinEntries = (activationErrors: Readonly<Record<string, string>>, onOp
     }
   })
 
-const issueEntries = (issues: readonly PluginIssueItem[], onOpenLogs: () => void): PluginDirectoryEntry[] =>
+const issueEntries = (issues: readonly PluginIssueItem[], onOpenDiagnostics: () => void): PluginDirectoryEntry[] =>
   issues.map((issue) => ({
     key: issue.key,
     title: issue.title,
     description: issue.description,
-    meta: issue.kind === 'activation' ? '激活错误' : `操作失败 · ${issue.receipt ? pluginReceiptTime(issue.receipt.startedAt) : ''}`,
+    meta: issue.kind === 'activation' ? '激活错误' : `${issue.receipt?.phase === 'unknown' ? '结果未知' : '操作失败'} · ${issue.receipt ? pluginReceiptTime(issue.receipt.startedAt) : ''}`,
     search: `${issue.description} 失败 错误`,
     icon: <AlertCircle aria-hidden="true" />,
     dot: 'danger',
     tone: 'danger',
-    onSelect: onOpenLogs,
+    onSelect: onOpenDiagnostics,
   }))
-
-const logEntries = (operations: readonly PluginReceipt[], onOpenLogs: () => void): PluginDirectoryEntry[] =>
-  pluginLatestOperations(operations).map((receipt) => {
-    const label = pluginReceiptApplicationLabel(receipt.application)
-    const target = pluginReceiptLabel(receipt)
-    const Icon = receiptIcons[receipt.request.action] ?? ListFilter
-    return {
-      key: receipt.operationId,
-      title: target,
-      description: `${receipt.request.action} · ${label} · ${receipt.changed ? '有变更' : '无变更'}`,
-      meta: `${pluginReceiptTime(receipt.startedAt)} · ${receipt.request.source ?? receipt.inspection?.source ?? target}`,
-      search: `${receipt.request.action} ${receipt.phase} ${receipt.stage} ${label} ${receipt.error?.message ?? ''} ${receipt.request.source ?? ''}`,
-      icon: <Icon aria-hidden="true" />,
-      dot: pluginReceiptApplicationTone(receipt.application),
-      onSelect: onOpenLogs,
-    }
-  })
 
 const filterEntries = (entries: readonly PluginDirectoryEntry[], query: string): PluginDirectoryEntry[] => {
   const normalized = query.trim().toLowerCase()
@@ -158,7 +125,7 @@ const installedSection = (view: PluginManagerView, options: PluginDirectorySecti
     count: searching ? matching.length : all.length,
     entries: previewEntries(matching, 4, options.installedExpanded, options.query),
     expanded: options.installedExpanded,
-    ...(!searching && matching.length > 4 ? { onToggle: () => options.onToggleSection('installed') } : {}),
+    ...(!searching && matching.length > 4 ? { onToggle: () => options.onToggleInstalled() } : {}),
     refresh: true,
   }
 }
@@ -169,25 +136,10 @@ const builtinSection = (options: PluginDirectorySectionOptions): PluginDirectory
   return matching.length ? { key: 'builtin', title: '内置能力', count: options.query.trim() ? matching.length : all.length, entries: matching } : null
 }
 
-const historySections = (view: PluginManagerView, options: PluginDirectorySectionOptions): PluginDirectorySection[] => {
-  const sections: PluginDirectorySection[] = []
-  const issues = pluginItemsByTitle(issueEntries(options.issues, options.onOpenLogs), options.alphabetical)
-  const matchingIssues = filterEntries(issues, options.query)
-  if (matchingIssues.length) sections.push({ key: 'attention', title: '需要处理', count: matchingIssues.length, entries: matchingIssues })
-  const allLogs = pluginItemsByTitle(logEntries(view.operations, options.onOpenLogs), options.alphabetical)
-  const matchingLogs = filterEntries(allLogs, options.query)
-  if (matchingLogs.length) {
-    const searching = Boolean(options.query.trim())
-    sections.push({
-      key: 'logs',
-      title: '最近操作',
-      count: searching ? matchingLogs.length : allLogs.length,
-      entries: previewEntries(matchingLogs, 2, options.logsExpanded, options.query),
-      expanded: options.logsExpanded,
-      ...(!searching && matchingLogs.length > 2 ? { onToggle: () => options.onToggleSection('logs') } : {}),
-    })
-  }
-  return sections
+const attentionSection = (options: PluginDirectorySectionOptions): PluginDirectorySection | null => {
+  const issues = pluginItemsByTitle(issueEntries(options.issues, options.onOpenDiagnostics), options.alphabetical)
+  const matching = filterEntries(issues, options.query)
+  return matching.length ? { key: 'attention', title: '需要处理', count: matching.length, entries: matching } : null
 }
 
 /** Compose visible directory sections in the order established by the approved workspace layout. */
@@ -202,14 +154,16 @@ export const pluginDirectorySections = (view: PluginManagerView | null, options:
     const section = builtinSection(options)
     if (section) sections.push(section)
   }
-  if (options.filter === 'all' || options.filter === 'logs') sections.push(...historySections(view, options))
+  if (options.filter === 'all') {
+    const section = attentionSection(options)
+    if (section) sections.push(section)
+  }
   return sections
 }
 
 /** Empty-state copy for search, filter and first-run directory states. */
 export const pluginDirectoryEmptyCopy = (filter: PluginDirectoryFilter, query: string): { title: string; description: string } => {
-  if (query.trim()) return { title: '没有匹配的插件', description: '没有找到与当前搜索匹配的插件、能力或记录。' }
-  if (filter === 'logs') return { title: '还没有操作记录', description: '安装、更新或启停插件后，操作结果会保留在这里。' }
+  if (query.trim()) return { title: '没有匹配的插件', description: '没有找到与当前搜索匹配的插件、能力或问题。' }
   if (filter === 'builtin') return { title: '内置能力不可用', description: '当前工作区尚未加载内置能力，请稍后刷新重试。' }
   return { title: '尚未安装外部插件', description: '从本地目录或包名@版本安装插件，安装前会先检查兼容性与将安装的内容。' }
 }
