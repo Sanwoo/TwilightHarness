@@ -93,10 +93,10 @@ export const usePluginDirectoryState = (): PluginDirectoryState => {
 export const usePluginBreadcrumbs = (navigation: PluginWorkspaceNavigation): SettingsBreadcrumbItem[] => {
   const { activeView, selectedRecord, backToDirectory } = navigation
   return useMemo(() => {
-    if (activeView === 'directory') return [{ label: '本机设置' }, { label: '插件' }]
+    if (activeView === 'directory') return [{ label: '插件' }]
     const back: SettingsBreadcrumbItem = { label: '插件', onClick: backToDirectory }
     const current = activeView === 'plugin' ? selectedRecord?.manifest.id : activeView === 'add' ? '添加插件' : activeView === 'builtin' ? '内置能力' : '错误与日志'
-    return [{ label: '本机设置' }, back, { label: current ?? '插件' }]
+    return [back, { label: current ?? '插件' }]
   }, [activeView, backToDirectory, selectedRecord?.manifest.id])
 }
 

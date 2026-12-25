@@ -1,7 +1,7 @@
 /** Presentational header, project list and footer sections for the workspace sidebar. */
 
 import type { ReactElement } from 'react'
-import { NavLink, useSearchParams } from 'react-router'
+import { matchPath, NavLink } from 'react-router'
 import { ChevronDown, FolderOpen, ListFilter, Plus, Settings } from 'lucide-react'
 import { Button } from '@workspace/ui/components/button'
 import { TooltipHint } from '@workspace/ui/composites/tooltip-hint'
@@ -20,13 +20,11 @@ type SessionProject = NonNullable<SessionSidebarController['local']>['projects']
 
 /** Header commands, search palette, plugins shortcut and more menu. */
 export const WorkspaceSidebarHeaderSection = ({ controller }: { controller: SessionSidebarController }): ReactElement => {
-  const [params] = useSearchParams()
   const { pathname, setQuery, searchOpen, setSearchOpen, creatingSession, projectId, busy, openProject, showWorkspace, range, setRange, managementError, setOpenMobile } = controller
-  const pluginsActive = pathname === '/settings' && params.get('tab') === 'plugins'
+  const pluginsActive = matchPath({ path: '/plugins', end: true }, pathname) !== null
   return (
     <>
       <WorkspaceSidebarHeader
-        pathname={pathname}
         searchOpen={searchOpen}
         onSearchOpen={(): void => setSearchOpen(true)}
         onSearchClose={(): void => {

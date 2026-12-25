@@ -88,7 +88,7 @@ const ExecutionRuntimeSettingsTab = ({
   </TabsContent>
 )
 
-/** Scoped models, web, MCP and plugin settings tabs. */
+/** Scoped models, web and MCP settings tabs. */
 const ModelsSettingsTab = ({ local, localError }: { local: LocalSnapshot | null; localError: string | null }): ReactElement => (
   <TabsContent value="models">
     <ContentBoundary>{local ? <ModelSettings key={local.scopeId} snapshot={local} busy={false} /> : <SettingsLoadingNotice localError={localError} />}</ContentBoundary>

@@ -1,6 +1,6 @@
 import axe from 'axe-core'
-import { act } from 'react'
-import { MemoryRouter } from 'react-router'
+import { act, type ReactElement } from 'react'
+import { matchRoutes, MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router'
 import { expect, test } from 'vitest'
 import { page } from 'vitest/browser'
 import type { PluginAction, PluginCatalog, PluginInspection, PluginManagerView, PluginReceipt, PluginRecord } from '@workspace/shared/capabilities'
@@ -8,7 +8,9 @@ import { defaultPreferences } from '@workspace/shared/shell'
 import { SidebarProvider } from '@workspace/ui/components/sidebar'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { PluginProvider } from '../../src/plugins/plugin-runtime.tsx'
+import { appRoutes } from '../../src/app/routes.tsx'
 import { PluginManagerPanel } from '../../src/plugins/plugin-manager.tsx'
+import { PluginsPage } from '../../src/plugins/plugin-page.tsx'
 import { SettingsBreadcrumbProvider } from '../../src/settings/settings-detail-breadcrumb.tsx'
 import { SettingsPage } from '../../src/settings/settings-page.tsx'
 import { clickButton, mountBrowserTest, settleBrowserTest, localSnapshot } from './fixture.tsx'
@@ -101,6 +103,17 @@ const clickSectionRow = async (container: HTMLElement, label: string, title: str
   await act(async () => {
     row.click()
   })
+}
+
+const toolbarBreadcrumbs = (toolbar: HTMLElement): string[] => [...toolbar.querySelectorAll('[data-slot="breadcrumb-item"]')].map((node) => node.textContent ?? '')
+
+const clickToolbarBreadcrumb = async (toolbar: HTMLElement): Promise<void> => {
+  const link = toolbar.querySelector<HTMLButtonElement>('[data-slot="breadcrumb-link"]')
+  if (!link) throw new Error('Missing toolbar breadcrumb link')
+  await act(async () => {
+    link.click()
+  })
+  await settleBrowserTest()
 }
 
 test('plugin directory filters, sorts, expands and searches across installed, built-in, issues and logs', async () => {
@@ -643,7 +656,7 @@ test('logs view retries activation failures and retryable receipts, then clears 
   }
 })
 
-test('settings shell renders the plugin workspace without category tabs and keeps toolbar breadcrumbs synchronized', async () => {
+test('plugin route renders the plugin workspace with scoped breadcrumbs and resets across scope and generation', async () => {
   const alpha = record('alpha')
   const fixture = mountBrowserTest({
     getPlugins: async () => [],
@@ -655,10 +668,10 @@ test('settings shell renders the plugin workspace without category tabs and keep
     await settleBrowserTest(() => {
       useLocalView.setState({ snapshot: local })
       fixture.root.render(
-        <MemoryRouter initialEntries={['/settings?tab=plugins']}>
+        <MemoryRouter initialEntries={['/plugins']}>
           <SidebarProvider>
             <PluginProvider>
-              <SettingsPage />
+              <PluginsPage />
             </PluginProvider>
           </SidebarProvider>
         </MemoryRouter>,
@@ -668,21 +681,23 @@ test('settings shell renders the plugin workspace without category tabs and keep
     expect(fixture.container.querySelector('.settings-layout')).toBeNull()
     expect(fixture.container.querySelector('[data-slot="tabs-list"]')).toBeNull()
     const toolbar = fixture.container.querySelector<HTMLElement>('header.workspace-toolbar')!
-    expect(toolbar.textContent).toMatch(/本机设置.*插件/u)
+    expect(toolbar.textContent).not.toContain('本机设置')
+    expect(toolbar.querySelector('[data-slot="breadcrumb"]')?.textContent).toBe('插件')
+    expect(toolbar.querySelector('[data-slot="breadcrumb-page"]')?.textContent).toBe('插件')
     await act(async () => {
       await page.getByRole('button', { name: /^alpha/u }).click()
     })
     await settleBrowserTest()
-    expect(toolbar.textContent).toMatch(/本机设置.*插件.*alpha/u)
     expect(toolbar.querySelector('[data-slot="breadcrumb-page"]')?.textContent).toBe('alpha')
     const crumbLink = toolbar.querySelector<HTMLButtonElement>('[data-slot="breadcrumb-link"]')!
     expect(crumbLink.textContent).toBe('插件')
+    expect(toolbar.textContent).not.toContain('本机设置')
     await act(async () => {
       crumbLink.click()
     })
     await settleBrowserTest()
-    expect(toolbar.textContent).toMatch(/本机设置.*插件/u)
-    expect(toolbar.querySelector('[data-slot="breadcrumb-page"]')?.textContent).toBe('插件')
+    expect(toolbar.querySelector('[data-slot="breadcrumb"]')?.textContent).toBe('插件')
+    expect(toolbar.querySelector('[data-slot="breadcrumb-link"]')).toBeNull()
     expect(fixture.container.querySelector('[data-plugin-heading]')?.textContent).toBe('插件')
     await clickSectionRow(fixture.container, '已安装', 'alpha')
     await settleBrowserTest()
@@ -690,6 +705,155 @@ test('settings shell renders the plugin workspace without category tabs and keep
     await expect.poll(() => fixture.container.querySelector('[data-plugin-heading]')?.textContent).toBe('插件')
     expect(fixture.container.querySelector('[aria-label="插件 alpha"]')).toBeNull()
     expect(fixture.container.querySelector<HTMLInputElement>('#plugin-directory-search')?.value).toBe('')
+    await clickSectionRow(fixture.container, '已安装', 'alpha')
+    await settleBrowserTest()
+    expect(fixture.container.querySelector('[data-plugin-heading]')?.textContent).toBe('alpha')
+    await settleBrowserTest(() => useLocalView.setState({ snapshot: { ...local, scopeId: 'plugin-workspace-scope-two', generation: 'three' } }))
+    await expect.poll(() => fixture.container.querySelector('[data-plugin-heading]')?.textContent).toBe('插件')
+    expect(fixture.container.querySelector('[aria-label="插件 alpha"]')).toBeNull()
+    expect(fixture.container.querySelector<HTMLInputElement>('#plugin-directory-search')?.value).toBe('')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('app router registers the lazy plugin route for matched path variants', async () => {
+  for (const path of ['/plugins', '/plugins/', '/plugins//', '/PLUGINS']) expect(matchRoutes(appRoutes, path)?.at(-1)?.route.path).toBe('plugins')
+  const RoutePage = matchRoutes(appRoutes, '/plugins')?.at(-1)?.route.Component
+  if (!RoutePage) throw new Error('Missing plugins route component')
+  const alpha = record('alpha')
+  const fixture = mountBrowserTest({
+    getPlugins: async () => [],
+    onPluginsChanged: () => () => {},
+    getPluginManager: async () => viewOf([alpha], [activeEntry('alpha')], []),
+    onPluginManagerChanged: () => () => {},
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      fixture.root.render(
+        <MemoryRouter initialEntries={['/plugins']}>
+          <SidebarProvider>
+            <PluginProvider>
+              <RoutePage />
+            </PluginProvider>
+          </SidebarProvider>
+        </MemoryRouter>,
+      )
+    })
+    await expect.poll(() => sectionRows(fixture.container, '已安装')).toEqual(['alpha'])
+    expect(fixture.container.querySelector('[data-plugin-heading]')?.textContent).toBe('插件')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('plugin route toolbar breadcrumbs cover add, built-in and logs views', async () => {
+  const alpha = record('alpha')
+  const fixture = mountBrowserTest({
+    getPlugins: async () => [],
+    onPluginsChanged: () => () => {},
+    getPluginManager: async () => viewOf([alpha], [activeEntry('alpha')], []),
+    onPluginManagerChanged: () => () => {},
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      fixture.root.render(
+        <MemoryRouter initialEntries={['/plugins']}>
+          <SidebarProvider>
+            <PluginProvider>
+              <PluginsPage />
+            </PluginProvider>
+          </SidebarProvider>
+        </MemoryRouter>,
+      )
+    })
+    await expect.poll(() => sectionRows(fixture.container, '已安装')).toEqual(['alpha'])
+    const toolbar = fixture.container.querySelector<HTMLElement>('header.workspace-toolbar')!
+    expect(toolbarBreadcrumbs(toolbar)).toEqual(['插件'])
+
+    await act(async () => {
+      await page.getByRole('button', { name: '添加插件', exact: true }).click()
+    })
+    await expect.element(page.getByRole('menuitem', { name: '从来源安装插件…', exact: true })).toBeVisible()
+    await act(async () => {
+      await page.getByRole('menuitem', { name: '从来源安装插件…', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await expect.poll(() => toolbarBreadcrumbs(toolbar)).toEqual(['插件', '添加插件'])
+    await clickToolbarBreadcrumb(toolbar)
+    await expect.poll(() => toolbarBreadcrumbs(toolbar)).toEqual(['插件'])
+
+    await act(async () => {
+      await page.getByRole('button', { name: /^浏览器操作/u }).click()
+    })
+    await settleBrowserTest()
+    await expect.poll(() => toolbarBreadcrumbs(toolbar)).toEqual(['插件', '内置能力'])
+    await clickToolbarBreadcrumb(toolbar)
+    await expect.poll(() => toolbarBreadcrumbs(toolbar)).toEqual(['插件'])
+
+    await act(async () => {
+      await page.getByRole('button', { name: '添加插件', exact: true }).click()
+    })
+    await expect.element(page.getByRole('menuitem', { name: /^查看错误与日志/u })).toBeVisible()
+    await act(async () => {
+      await page.getByRole('menuitem', { name: /^查看错误与日志/u }).click()
+    })
+    await settleBrowserTest()
+    await expect.poll(() => toolbarBreadcrumbs(toolbar)).toEqual(['插件', '错误与日志'])
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('legacy plugin settings URLs redirect to the top-level plugin route while preserving query parameters', async () => {
+  const alpha = record('alpha')
+  const fixture = mountBrowserTest({
+    getPlugins: async () => [],
+    onPluginsChanged: () => () => {},
+    getPluginManager: async () => viewOf([alpha], [activeEntry('alpha')], []),
+    onPluginManagerChanged: () => () => {},
+  })
+  const Location = (): ReactElement => {
+    const location = useLocation()
+    const navigationType = useNavigationType()
+    return (
+      <span data-testid="location" data-navigation-type={navigationType}>
+        {`${location.pathname}${location.search}`}
+      </span>
+    )
+  }
+  try {
+    for (const [entry, expected] of [
+      ['/settings?tab=plugins', '/plugins'],
+      ['/settings?tab=plugins&from=bookmark', '/plugins?from=bookmark'],
+    ] as const) {
+      await settleBrowserTest(() => {
+        useLocalView.setState({ snapshot: local })
+        fixture.root.render(
+          <MemoryRouter key={entry} initialEntries={[entry]}>
+            <SidebarProvider>
+              <PluginProvider>
+                <Routes>
+                  <Route path="/settings" element={<SettingsPage />} />
+                  <Route path="/plugins" element={<PluginsPage />} />
+                </Routes>
+                <Location />
+              </PluginProvider>
+            </SidebarProvider>
+          </MemoryRouter>,
+        )
+      })
+      await expect.poll(() => fixture.container.querySelector('[data-plugin-heading]')?.textContent).toBe('插件')
+      const probe = fixture.container.querySelector<HTMLElement>('[data-testid="location"]')
+      expect(probe?.textContent).toBe(expected)
+      expect(probe?.dataset.navigationType).toBe('REPLACE')
+      expect(fixture.container.querySelector('.settings-layout')).toBeNull()
+      const toolbar = fixture.container.querySelector<HTMLElement>('header.workspace-toolbar')!
+      expect(toolbar.querySelector('[data-slot="breadcrumb"]')?.textContent).toBe('插件')
+      expect(toolbar.textContent).not.toContain('本机设置')
+    }
   } finally {
     await fixture.dispose()
   }

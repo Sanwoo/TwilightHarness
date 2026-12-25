@@ -46,7 +46,6 @@ const SidebarMoreMenu = ({ range, onRange, busy, onOpenProject }: { range: Sessi
 )
 
 interface WorkspaceSidebarHeaderProps {
-  pathname: string
   searchOpen: boolean
   onSearchOpen: () => void
   onSearchClose: () => void
@@ -63,7 +62,6 @@ interface WorkspaceSidebarHeaderProps {
 
 /** Top command rows, search palette trigger, plugin shortcut and the global more menu. */
 export const WorkspaceSidebarHeader = ({
-  pathname,
   searchOpen,
   onSearchOpen,
   onSearchClose,
@@ -88,8 +86,8 @@ export const WorkspaceSidebarHeader = ({
         <span>搜索</span>
       </button>
       <Link
-        viewTransition={pathname !== '/settings'}
-        to="/settings?tab=plugins"
+        viewTransition={!pluginsActive}
+        to="/plugins"
         className="sidebar-command"
         aria-current={pluginsActive ? 'page' : undefined}
         onClick={(): void => {
