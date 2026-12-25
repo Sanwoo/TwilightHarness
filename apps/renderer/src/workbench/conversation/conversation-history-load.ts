@@ -7,7 +7,7 @@ import { historyRequestFor, type HistoryAction } from './conversation-history-re
 import { mergeHistoryPage } from './conversation-history-state.ts'
 import { desktopClient } from '../../app/clients/sessions.ts'
 
-const isCurrentRead = (runtime: ReaderRuntime, reader: ReaderRuntime['model'], request: number): boolean => reader === runtime.model && reader.key === runtime.model.key && request === reader.request
+const isCurrentRead = (runtime: ReaderRuntime, reader: ReaderRuntime['model'], request: number): boolean => reader === runtime.model && request === reader.request
 
 /** Request bounded pages until the incremental index is ready. */
 const fetchHistoryPage = async (runtime: ReaderRuntime, reader: ReaderRuntime['model'], request: number, pageRequest: ReturnType<typeof historyRequestFor>): Promise<TaskConversationView | null> => {

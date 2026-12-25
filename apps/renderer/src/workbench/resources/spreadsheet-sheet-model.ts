@@ -116,6 +116,8 @@ const scrollColumnIntoView = (container: HTMLDivElement, column: Axis, freeze: n
   else if (column.start + column.size > container.scrollLeft + container.clientWidth) container.scrollLeft = column.start + column.size - container.clientWidth
 }
 
+const arrowKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'])
+
 /** Handle arrow-key grid navigation, merged-cell stepping and frozen-heading scroll compensation. */
 export const handleGridKeyDown = ({
   event,
@@ -146,7 +148,7 @@ export const handleGridKeyDown = ({
   frozenWidth: number
   setSelected: (target: { row: number; column: number }) => void
 }): void => {
-  if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
+  if (!arrowKeys.has(event.key)) return
   event.preventDefault()
   const target = targetAxes(event, selected, activeMerge, rows, columns, activeRow, activeColumn)
   if (!target) return

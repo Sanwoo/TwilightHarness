@@ -9,6 +9,14 @@ export interface RetryTiming {
   wait?: (delayMs: number, signal: AbortSignal) => Promise<void>
 }
 const retryPolicy: RetryPolicy = { mode: 'normal' }
+const retryPolicyKey = JSON.stringify([
+  'normal',
+  boundedModelRetry.maxRetries,
+  [...retryableModelFailureCodes].sort(),
+  boundedModelRetry.baseDelayMs,
+  boundedModelRetry.maxDelayMs,
+  boundedModelRetry.jitter,
+])
 const isRetryableFailure = (failure: ModelFailure): boolean => (retryableModelFailureCodes as readonly ModelFailure['code'][]).includes(failure.code)
 
 /** Recover only a failed provider attempt. Main commits both facts before permitting another dispatch. */
@@ -20,21 +28,16 @@ export const recoverModelRequest = async (
   timing: RetryTiming = {},
 ): Promise<Recovery> => {
   if (input.signal.aborted) return
-  if (!input.model || !input.stepId || !input.failure) return next()
-  if (!isRetryableFailure(input.failure)) return next()
-  const policyKey = buildRetryPolicyKey()
-  const previous = input.state.agent?.execution?.retries?.find((entry) => entry.provider === input.model!.provider && entry.policyKey === policyKey)
+  if (!input.model || !input.stepId || !input.failure || !isRetryableFailure(input.failure)) return next()
+  const previous = input.state.agent?.execution?.retries?.find((entry) => entry.provider === input.model!.provider && entry.policyKey === retryPolicyKey)
   const retry = nextRetryNumber(previous?.retry ?? 0, input.failure.providerRetryAfterMs)
   if (retry === null) return next()
   const delayMs = computeRetryDelay(input.failure.providerRetryAfterMs, retry, timing)
-  const fact = buildRetryFact(input, input.failure, policyKey, previous, retry, delayMs)
+  const fact = buildRetryFact(input, input.failure, retryPolicyKey, previous, retry, delayMs)
   return waitAndPublishRetry(input, append, boundary, fact, delayMs, timing)
 }
 
 type RetryRecord = NonNullable<NonNullable<NonNullable<RequestLifecycleContext['state']['agent']>['execution']>['retries']>[number]
-
-const buildRetryPolicyKey = (): string =>
-  JSON.stringify(['normal', boundedModelRetry.maxRetries, [...retryableModelFailureCodes].sort(), boundedModelRetry.baseDelayMs, boundedModelRetry.maxDelayMs, boundedModelRetry.jitter])
 
 const nextRetryNumber = (previousRetry: number, providerDelay: number | undefined): number | null => {
   if (previousRetry >= boundedModelRetry.maxRetries) return null
@@ -71,12 +74,11 @@ const waitAndPublishRetry = async (
   timing: RetryTiming,
 ): Promise<Recovery> => {
   await boundary()
-  await append({
-    type: 'llm/retry',
+  const envelope = {
     ...(input.stepId !== undefined ? { stepId: input.stepId } : {}),
     ...(input.attemptId !== undefined ? { attemptId: input.attemptId } : {}),
-    retry: fact,
-  })
+  }
+  await append({ type: 'llm/retry', ...envelope, retry: fact })
   if (input.signal.aborted) return
   try {
     if (timing.wait) await timing.wait(delayMs, input.signal)
@@ -87,11 +89,6 @@ const waitAndPublishRetry = async (
   }
   if (input.signal.aborted) return
   await boundary()
-  await append({
-    type: 'llm/retry-started',
-    ...(input.stepId !== undefined ? { stepId: input.stepId } : {}),
-    ...(input.attemptId !== undefined ? { attemptId: input.attemptId } : {}),
-    retry: fact,
-  })
+  await append({ type: 'llm/retry-started', ...envelope, retry: fact })
   if (!input.signal.aborted) return 'retry'
 }

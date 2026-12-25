@@ -1,6 +1,6 @@
 # ADR-0012: 性能预算与本地诊断可观测性
 
-- 状态：已接受
+- 状态：已接受；性能基线执行方式部分已被 [ADR-0027](0027-trim-ci-and-nightly-jobs.md) 取代
 - 影响范围：`scripts/check-bundle-budget.mjs`、`scripts/perf/shared-logic.mjs`、`apps/desktop/scripts/performance.ts`、`apps/desktop/src/app/diagnostics*.ts`、`apps/desktop/src/app/diagnostics-menu.ts`、`apps/desktop/src/execution/runtime/otlp-exporter.ts`、`apps/desktop/src/platform/ipc/ipc-observer.ts`
 
 ## 背景

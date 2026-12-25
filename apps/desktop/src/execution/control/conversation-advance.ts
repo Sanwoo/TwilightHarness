@@ -58,10 +58,11 @@ const finishProcessingTurn = async (resources: ConversationExecutionResources, c
 }
 
 const readyConversationTask = (resources: ConversationExecutionResources, conversation: ConversationState, root: TaskState, isTurnIdle: (taskId: string) => boolean): TaskState | undefined => {
-  if (!isTurnIdle(conversation.latestTaskId) || resources.readTask(conversation.latestTaskId).phase === 'running' || conversation.held || !resources.projectSnapshot(root.projectId)) return undefined
+  if (!isTurnIdle(conversation.latestTaskId)) return undefined
+  const latest = resources.readTask(conversation.latestTaskId)
+  if (latest.phase === 'running' || conversation.held || !resources.projectSnapshot(root.projectId)) return undefined
   if (conversation.turns.some((turn): boolean => turn.status === 'processing')) return undefined
   if (!conversation.turns.some((turn): boolean => (turn.wakeup && turn.status === 'waiting') || (!!turn.taskId && turn.status === 'claimed'))) return undefined
-  const latest = resources.readTask(conversation.latestTaskId)
   if (latest.phase !== 'completed' && !hasReviewWake(conversation, latest)) return undefined
   return latest
 }

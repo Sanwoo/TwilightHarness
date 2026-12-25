@@ -14,27 +14,28 @@ const historyInput = (resources: { scope: { scopeId: string; generation: string 
   conversationId: task.conversation!.id,
 })
 
-test('history projects prompted, steered, inbox and assistant messages with stable order', async (): Promise<void> => {
+const setupHistory = async (
+  records: string,
+): Promise<{ resources: Awaited<ReturnType<typeof createPiFixture>>['resources']; task: TaskState; history: ReturnType<typeof createConversationHistory> }> => {
   const f = await createPiFixture()
   const original = f.current()
-  const log = f.resources.writeArtifact(
-    { ...f.resources.scope, projectId: original.projectId },
-    Buffer.from(
-      lines(
-        { role: 'user', steeringId: 'steer-1', content: 'Hello from user', timestamp: 100 },
-        { role: 'assistant', content: [{ type: 'text', text: 'Hello from assistant' }], timestamp: 200 },
-        { role: 'user', inboxId: 'inbox-1', source: { kind: 'user' }, content: [{ type: 'text', text: 'Queued prompt' }], timestamp: 300 },
-      ),
-    ),
-  )
+  const log = f.resources.writeArtifact({ ...f.resources.scope, projectId: original.projectId }, Buffer.from(records))
   await f.resources.updateTask(original.taskId, (task) => ({
     ...task,
     messages: [log],
     agent: { ...task.agent!, inputs: emptyDependencies() },
   }))
-  const task = f.current()
-  const resources = { ...f.resources }
-  const history = createConversationHistory()
+  return { resources: { ...f.resources }, task: f.current(), history: createConversationHistory() }
+}
+
+test('history projects prompted, steered, inbox and assistant messages with stable order', async (): Promise<void> => {
+  const { resources, task, history } = await setupHistory(
+    lines(
+      { role: 'user', steeringId: 'steer-1', content: 'Hello from user', timestamp: 100 },
+      { role: 'assistant', content: [{ type: 'text', text: 'Hello from assistant' }], timestamp: 200 },
+      { role: 'user', inboxId: 'inbox-1', source: { kind: 'user' }, content: [{ type: 'text', text: 'Queued prompt' }], timestamp: 300 },
+    ),
+  )
   try {
     const view = history.page(resources, historyInput(resources, task))
     assert.equal(view.unavailable, false)
@@ -77,29 +78,16 @@ test('history projects prompted, steered, inbox and assistant messages with stab
 })
 
 test('history pages older and newer cursors without moving committed seats', async (): Promise<void> => {
-  const f = await createPiFixture()
-  const original = f.current()
-  const log = f.resources.writeArtifact(
-    { ...f.resources.scope, projectId: original.projectId },
-    Buffer.from(
-      lines(
-        ...Array.from({ length: 45 }, (_, index) => ({
-          role: 'assistant',
-          content: [{ type: 'text', text: `message ${index}` }],
-          timestamp: index + 1,
-        })),
-      ),
+  const { resources, task, history } = await setupHistory(
+    lines(
+      ...Array.from({ length: 45 }, (_, index) => ({
+        role: 'assistant',
+        content: [{ type: 'text', text: `message ${index}` }],
+        timestamp: index + 1,
+      })),
     ),
   )
-  await f.resources.updateTask(original.taskId, (task) => ({
-    ...task,
-    messages: [log],
-    agent: { ...task.agent!, inputs: emptyDependencies() },
-  }))
-  const task = f.current()
-  const resources = { ...f.resources }
   const input = historyInput(resources, task)
-  const history = createConversationHistory()
   try {
     const latest = history.page(resources, input)
     assert.equal(latest.page?.total, 46)
@@ -136,19 +124,9 @@ test('history pages older and newer cursors without moving committed seats', asy
 })
 
 test('history truncates previews at UTF-8 boundaries and streams content chunks', async (): Promise<void> => {
-  const f = await createPiFixture()
-  const original = f.current()
   const text = '你'.repeat(6000)
-  const log = f.resources.writeArtifact({ ...f.resources.scope, projectId: original.projectId }, Buffer.from(lines({ role: 'assistant', content: [{ type: 'text', text }], timestamp: 50 })))
-  await f.resources.updateTask(original.taskId, (task) => ({
-    ...task,
-    messages: [log],
-    agent: { ...task.agent!, inputs: emptyDependencies() },
-  }))
-  const task = f.current()
-  const resources = { ...f.resources }
+  const { resources, task, history } = await setupHistory(lines({ role: 'assistant', content: [{ type: 'text', text }], timestamp: 50 }))
   const input = historyInput(resources, task)
-  const history = createConversationHistory()
   try {
     const view = history.page(resources, input)
     const message = view.messages.find((row) => row.role === 'assistant')!
@@ -178,21 +156,8 @@ test('history truncates previews at UTF-8 boundaries and streams content chunks'
 })
 
 test('history search finds public text and reports missing queries', async (): Promise<void> => {
-  const f = await createPiFixture()
-  const original = f.current()
-  const log = f.resources.writeArtifact(
-    { ...f.resources.scope, projectId: original.projectId },
-    Buffer.from(lines({ role: 'assistant', content: [{ type: 'text', text: 'alpha\n\nbeta needle gamma' }], timestamp: 10 })),
-  )
-  await f.resources.updateTask(original.taskId, (task) => ({
-    ...task,
-    messages: [log],
-    agent: { ...task.agent!, inputs: emptyDependencies() },
-  }))
-  const task = f.current()
-  const resources = { ...f.resources }
+  const { resources, task, history } = await setupHistory(lines({ role: 'assistant', content: [{ type: 'text', text: 'alpha\n\nbeta needle gamma' }], timestamp: 10 }))
   const input = historyInput(resources, task)
-  const history = createConversationHistory()
   try {
     assert.deepEqual(history.search(resources, input, 'needle', 0), { snippet: 'alpha beta needle gamma', next: null, unavailable: false })
     assert.deepEqual(history.search(resources, input, 'missing', 0), { snippet: null, next: null, unavailable: false })

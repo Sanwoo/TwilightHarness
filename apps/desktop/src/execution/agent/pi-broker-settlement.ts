@@ -155,8 +155,9 @@ export const settleBrokerBoundary = async (ctx: PiBrokerContext, operation: Boun
   let verificationFailed = false
   if (operation.kind === 'settle' && brokerState(ctx).agent.draft) verificationFailed = !(await verifyDraftAtBoundary(ctx))
   if (operation.kind === 'turn') {
-    const outcome = boundaryTurnOutcome(operation, ctx.signal.aborted, brokerCancellationOutcome(ctx), !!brokerState(ctx).agent.draft)
-    const stepId = brokerState(ctx).agent.execution?.stepId
+    const current = brokerState(ctx)
+    const outcome = boundaryTurnOutcome(operation, ctx.signal.aborted, brokerCancellationOutcome(ctx), !!current.agent.draft)
+    const stepId = current.agent.execution?.stepId
     await recordBrokerEvent(ctx, { type: 'step/end', ...(stepId !== undefined ? { stepId } : {}), outcome })
   }
   const context = operation.kind === 'turn' ? brokerSegments(ctx, JSON.stringify(committedPiTranscript(brokerTranscript(ctx, brokerState(ctx))))) : null

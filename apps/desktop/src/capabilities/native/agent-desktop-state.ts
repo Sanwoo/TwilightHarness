@@ -101,7 +101,8 @@ export const toNativeWindow = (raw: Record<string, unknown>, state: HelperState)
 export const fetchWindows = async (state: HelperState, target: Target): Promise<{ windows: NativeWindow[]; focused: number | null }> => {
   if (target.pid === null) return { windows: [], focused: null }
   const data = await runAgentDesktop(state.binary, state.session, ['list-windows'])
-  const rows = Array.isArray(data) ? data : Array.isArray(record(data)['windows']) ? (record(data)['windows'] as unknown[]) : []
+  const envelope = record(data)
+  const rows = Array.isArray(data) ? data : Array.isArray(envelope['windows']) ? (envelope['windows'] as unknown[]) : []
   const windows: NativeWindow[] = []
   let focused: number | null = null
   for (const raw of rows) {

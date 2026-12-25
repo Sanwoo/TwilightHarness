@@ -42,19 +42,13 @@ export const trimJob = (job: JobRecord, bytes: number): void => {
 }
 
 const pruneJobs = (ctx: JobRegistryContext): void => {
-  const consumed = [...ctx.records.values()]
-    .filter(
-      (job) =>
-        jobTerminal(job.view.status) &&
-        job.cleanupConfirmed &&
-        job.saved &&
-        !job.collectors &&
-        !job.notices &&
-        job.cursor === job.view.output.total &&
-        (job.result === undefined || job.resultDelivered),
-    )
-    .sort((a, b) => a.touched - b.touched)
+  const consumed = [...ctx.records.values()].filter(
+    (job) =>
+      jobTerminal(job.view.status) && job.cleanupConfirmed && job.saved && !job.collectors && !job.notices && job.cursor === job.view.output.total && (job.result === undefined || job.resultDelivered),
+  )
   let bytes = consumed.reduce((sum, job) => sum + job.buffer.length + Buffer.byteLength(job.result ?? ''), 0)
+  if (consumed.length <= 50 && bytes <= 4 * 1024 * 1024) return
+  consumed.sort((a, b) => a.touched - b.touched)
   while (consumed.length > 50 || bytes > 4 * 1024 * 1024) {
     const job = consumed.shift()!
     bytes -= job.buffer.length + Buffer.byteLength(job.result ?? '')

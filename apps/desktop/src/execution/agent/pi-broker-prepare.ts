@@ -54,7 +54,8 @@ export const prepareBroker = async (ctx: PiBrokerContext): Promise<void> => {
       await repairPiTail(ctx.resources, brokerRootState(ctx), ctx.binding)
       throw new Error(hasUnknownPiEffects(brokerState(ctx), ctx.actorId) ? 'Unknown tool effect requires review' : 'Interrupted turn requires new input')
     }
-    if (!brokerState(ctx).agent.execution || brokerState(ctx).agent.execution?.turnId !== ctx.turnId) {
+    const execution = brokerState(ctx).agent.execution
+    if (!execution || execution.turnId !== ctx.turnId) {
       await recordBrokerEvent(ctx, { type: 'turn/start' })
       await ctx.lifecycle.stage('beforeTurn', brokerRequestLifecycleContext(ctx))
     } else await recordBrokerEvent(ctx, { type: 'turn/status', status: 'running' })
@@ -70,8 +71,8 @@ export const prepareBroker = async (ctx: PiBrokerContext): Promise<void> => {
       saved = brokerState(ctx)
     }
     verifyPiInputs(ctx.registry, saved, saved.agent!, ctx.resources.projectSnapshot(ctx.task.projectId))
-    const messages = committedPiTranscript(brokerTranscript(ctx, saved))
     if (saved.agent.checkpointMessages !== saved.messages.length) {
+      const messages = committedPiTranscript(brokerTranscript(ctx, saved))
       const context = brokerSegments(ctx, JSON.stringify(messages))
       await saveBrokerState(ctx, (value): PiActorState => ({
         ...value,

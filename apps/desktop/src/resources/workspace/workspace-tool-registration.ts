@@ -102,7 +102,6 @@ const registerWorkspaceTool = (registry: Pick<ToolRegistry, 'register'>, name: W
   return registry.register(
     defineTool({
       ...tool,
-      parameters: workspaceToolSchemas[name],
       output: {
         schema: WorkspaceSearchValueSchema,
         render: (_args, value) => [{ type: 'text', text: formatWorkspaceSearch(value) }],

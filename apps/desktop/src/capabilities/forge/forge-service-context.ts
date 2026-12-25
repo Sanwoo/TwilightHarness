@@ -56,9 +56,11 @@ export const resolveForgeContext = (resources: ForgeResources, abort: AbortContr
   return { saved, task, cwd, binding }
 }
 
+type ForgeContext = ReturnType<typeof resolveForgeContext>
+
 /** Return a human-readable reason when remote PR operations are not currently allowed. */
-export const forgeOperationError = (runtime: ForgeRuntime, scope: ForgeScope): string | null => {
-  const { task } = resolveForgeContext(runtime.resources, runtime.abort, scope)
+export const forgeOperationError = (runtime: ForgeRuntime, scope: ForgeScope, resolved?: ForgeContext): string | null => {
+  const { task } = resolved ?? resolveForgeContext(runtime.resources, runtime.abort, scope)
   const policy = operationApprovals(runtime.resources).policy(task.taskId, task.agent!.sessionId)
   if (!policy) return '会话操作权限尚未初始化。'
   if (policy.preset === 'read-only') return '当前会话为只读，不能修改远端 PR。'
@@ -68,8 +70,8 @@ export const forgeOperationError = (runtime: ForgeRuntime, scope: ForgeScope): s
 }
 
 /** Ensure the cached observation matches the current conversation directory and binding. */
-export const ensureObservation = (runtime: ForgeRuntime, scope: ForgeScope): Observation => {
-  const ctx = resolveForgeContext(runtime.resources, runtime.abort, scope)
+export const ensureObservation = (runtime: ForgeRuntime, scope: ForgeScope, resolved?: ForgeContext): Observation => {
+  const ctx = resolved ?? resolveForgeContext(runtime.resources, runtime.abort, scope)
   const previous = runtime.observations.get(scope.conversationId)
   if (previous && previous.cwd === ctx.cwd && previous.bindingId === (ctx.binding?.id ?? null)) return previous
   const value: Observation = {
@@ -90,19 +92,19 @@ export const ensureObservation = (runtime: ForgeRuntime, scope: ForgeScope): Obs
 
 /** Build the current Forge view including the operation permission diagnostic. */
 export const buildForgeView = (runtime: ForgeRuntime, scope: ForgeScope): ForgeView => {
-  const { saved, binding } = resolveForgeContext(runtime.resources, runtime.abort, scope)
-  const value = ensureObservation(runtime, scope)
+  const ctx = resolveForgeContext(runtime.resources, runtime.abort, scope)
+  const value = ensureObservation(runtime, scope, ctx)
   return {
     repository: value.repository,
     branch: value.branch,
-    binding,
+    binding: ctx.binding,
     candidates: value.candidates,
     snapshot: value.snapshot,
     updatedAt: value.updatedAt,
     refreshing: value.refreshing,
     error: value.error,
-    action: saved.forge?.actions.at(-1) ?? null,
-    operationError: forgeOperationError(runtime, scope),
+    action: ctx.saved.forge?.actions.at(-1) ?? null,
+    operationError: forgeOperationError(runtime, scope, ctx),
   }
 }
 
@@ -110,16 +112,17 @@ export const buildForgeView = (runtime: ForgeRuntime, scope: ForgeScope): ForgeV
 export const applyObservation = (value: Observation, result: ForgeSnapshot | ForgeFailure): void => {
   value.snapshot = 'code' in result ? null : result
   value.error = 'code' in result ? result : null
-  value.updatedAt = Date.now()
+  const now = Date.now()
+  value.updatedAt = now
   value.refreshing = false
-  value.due = Date.now() + (value.error?.code === 'rate-limited' ? 300000 : 30000)
+  value.due = now + (value.error?.code === 'rate-limited' ? 300000 : 30000)
   if (value.diff?.headSha !== value.snapshot?.headSha || value.diff?.baseSha !== value.snapshot?.baseSha) delete value.diff
 }
 
 /** Validate a stale-bound operation target and return its current cached observation. */
 export const resolveBound = (runtime: ForgeRuntime, input: ForgeScope & { bindingId: string; headSha: string }) => {
   const ctx = resolveForgeContext(runtime.resources, runtime.abort, input)
-  const value = ensureObservation(runtime, input)
+  const value = ensureObservation(runtime, input, ctx)
   if (!ctx.binding?.ref || ctx.binding.id !== input.bindingId) throw new ForgeError('stale', 'PR 绑定已变化，请刷新。')
   if (!value.snapshot || value.snapshot.headSha !== input.headSha || value.error) throw new ForgeError('stale', 'PR 观察已失效，请刷新后重新操作。')
   return { ...ctx, ref: ctx.binding.ref, value, snapshot: value.snapshot }
@@ -129,9 +132,8 @@ export const resolveBound = (runtime: ForgeRuntime, input: ForgeScope & { bindin
 export const rereadBound = async (runtime: ForgeRuntime, input: ForgeScope & { bindingId: string; headSha: string }): Promise<ForgeSnapshot> => {
   const ctx = resolveBound(runtime, input)
   const result = (await runtime.provider.fetch([ctx.ref], ctx.cwd, runtime.abort.signal)).get(forgeReferenceKey(ctx.ref))!
-  resolveForgeContext(runtime.resources, runtime.abort, input)
-  if (runtime.observations.get(input.conversationId) !== ctx.value || resolveForgeContext(runtime.resources, runtime.abort, input).binding?.id !== input.bindingId)
-    throw new ForgeError('stale', 'PR 绑定或目录已变化。')
+  const current = resolveForgeContext(runtime.resources, runtime.abort, input)
+  if (runtime.observations.get(input.conversationId) !== ctx.value || current.binding?.id !== input.bindingId) throw new ForgeError('stale', 'PR 绑定或目录已变化。')
   applyObservation(ctx.value, result)
   runtime.listeners.notify()
   if ('code' in result) throw new ForgeError(result.code, result.message)

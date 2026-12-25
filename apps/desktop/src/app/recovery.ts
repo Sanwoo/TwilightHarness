@@ -35,6 +35,7 @@ export const installRecovery = (state: DesktopRuntimeState, options: RecoveryOpt
     app.dock?.setMenu(menu)
   }
   const updateBrowserMenu = (): void => {
+    const browserItems = desktopBrowserMenu()
     Menu.setApplicationMenu(
       Menu.buildFromTemplate([
         {
@@ -43,7 +44,7 @@ export const installRecovery = (state: DesktopRuntimeState, options: RecoveryOpt
             { label: '显示窗口', click: (): void => restoreWindow(state) },
             ...maintenanceMenu(() => state.local),
             ...diagnosticsMenu(state.diagnostics),
-            { label: '浏览器', submenu: desktopBrowserMenu(), enabled: desktopBrowserMenu().length > 0 },
+            { label: '浏览器', submenu: browserItems, enabled: browserItems.length > 0 },
             { label: '退出', accelerator: 'CommandOrControl+Q', click: (): void => app.quit() },
           ],
         },

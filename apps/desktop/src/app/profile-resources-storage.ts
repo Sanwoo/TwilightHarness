@@ -114,8 +114,7 @@ export const createProfileStorage = (input: ProfileStorageInput): OpenedProfile[
 export const cancelProfileQuestions = async (resources: ProfileResources, allowFakeModel: boolean, outcome: 'cancelled' | 'unavailable' = 'unavailable'): Promise<void> => {
   const questions = userQuestions(resources)
   const identities = resources.conversations.identities()
-  const hasReadOnlyFake = !allowFakeModel && identities.some((identity) => isReadOnlyFakeSession(resources, identity, allowFakeModel))
-  if (!hasReadOnlyFake) {
+  if (allowFakeModel || !identities.some((identity) => isReadOnlyFakeSession(resources, identity, allowFakeModel))) {
     await questions.cancel(undefined, outcome)
     return
   }
@@ -129,8 +128,7 @@ export const cancelProfileQuestions = async (resources: ProfileResources, allowF
 export const cancelProfileApprovals = async (resources: ProfileResources, allowFakeModel: boolean, outcome: 'cancelled' | 'unavailable' | 'rejected' = 'unavailable'): Promise<void> => {
   const approvals = operationApprovals(resources)
   const identities = resources.conversations.identities()
-  const hasReadOnlyFake = !allowFakeModel && identities.some((identity) => isReadOnlyFakeSession(resources, identity, allowFakeModel))
-  if (!hasReadOnlyFake) {
+  if (allowFakeModel || !identities.some((identity) => isReadOnlyFakeSession(resources, identity, allowFakeModel))) {
     await approvals.cancel(undefined, outcome)
     return
   }

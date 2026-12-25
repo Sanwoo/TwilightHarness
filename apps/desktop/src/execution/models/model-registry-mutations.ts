@@ -129,15 +129,7 @@ export const discoverRegistryModels = async (context: ModelRegistryContext, inpu
 export const closeModelRegistry = async (context: ModelRegistryContext): Promise<void> => {
   context.closed = true
   context.discoveries.forEach(({ controller }) => controller.abort())
-  await Promise.allSettled(
-    [...context.caches.values()]
-      .map((owned) => owned.dispose())
-      .concat(
-        [...context.discoveries.keys()].map(async (task): Promise<void> => {
-          await task
-        }),
-      ),
-  )
+  await Promise.allSettled([...Array.from(context.caches.values(), (owned) => owned.dispose()), ...context.discoveries.keys()])
   context.caches.clear()
   context.credentials.close()
   await context.store.close()

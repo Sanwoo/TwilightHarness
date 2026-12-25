@@ -2,7 +2,7 @@ import { expect, test, vi } from 'vitest'
 import { loadPluginClient, type ClientModule } from '../../src/plugins/plugin-client-module.ts'
 import { PluginProvider, PluginSettings } from '../../src/plugins/plugin-runtime.tsx'
 import { useLocalView } from '../../src/app/local-state.ts'
-import { mountBrowserTest, settleBrowserTest } from './fixture.tsx'
+import { mountBrowserTest, settleBrowserTest, localSnapshot } from './fixture.tsx'
 
 vi.mock('../../src/plugins/plugin-client-module.ts', async (original) => {
   const module = await original<typeof import('../../src/plugins/plugin-client-module.ts')>()
@@ -35,19 +35,7 @@ test('plugin imports start together, activate in catalog order and isolate a rej
   })
   try {
     await settleBrowserTest(() => {
-      useLocalView.setState({
-        snapshot: {
-          scopeId: 'plugins',
-          generation: 'one',
-          version: 1,
-          revision: 1,
-          sequence: 0,
-          projects: [],
-          protectedStorage: false,
-          models: { providers: [], selection: null },
-          executionSettings: { revision: 1, settings: { maxActiveSubagents: 8, maxDepth: 1 } },
-        },
-      })
+      useLocalView.setState({ snapshot: localSnapshot({ scopeId: 'plugins', generation: 'one' }) })
       fixture.root.render(
         <PluginProvider>
           <PluginSettings pluginId="first" />

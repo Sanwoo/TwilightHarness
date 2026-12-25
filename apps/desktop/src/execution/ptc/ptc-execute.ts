@@ -67,7 +67,8 @@ export const executePtcBinding = async (context: PtcHostContext, binding: PtcBin
   binding.guard()
   const startedAt = Date.now()
   const config = binding.config
-  const mode: ReturnType<typeof ptcMode> = { ...ptcMode(config), retainsState: ptcMode(config).retainsState && !binding.temporary }
+  const mode = ptcMode(config)
+  mode.retainsState &&= !binding.temporary
   const key = canonicalJson({ config, policy: binding.standing!.policy, authority: binding.authority })
   const environment = await preparePtcEnvironment(context, binding, mode, key)
   const deadline = new AbortController()

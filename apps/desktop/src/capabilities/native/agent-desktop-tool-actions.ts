@@ -5,7 +5,7 @@
  */
 import type { JsonValue } from '@workspace/shared/common'
 import { AgentDesktopError, runAgentDesktop } from './agent-desktop-cli.ts'
-import { chooseTextTarget, keyCombo, modifierArgs, secondaryActionCommand } from './agent-desktop-actions.ts'
+import { chooseTextTarget, keyCombo, modifierArgs, normalizeSecondaryAction, secondaryActionCommand } from './agent-desktop-actions.ts'
 import { clickWithHold, dragWithXa11y } from './agent-desktop-xa11y.ts'
 import { actionResult, fetchWindows, requireAdWindowId, requireObservation, requireTarget, type HelperState, type Observation, type Target } from './agent-desktop-state.ts'
 
@@ -120,8 +120,7 @@ const typeText = async (state: HelperState, target: Target, params: Record<strin
 const pressKey = async (state: HelperState, target: Target, params: Record<string, unknown>): Promise<JsonValue> => {
   const windowId = numberParam(params, 'windowId')
   const adWindowId = await requireAdWindowId(state, target, windowId)
-  const modifiers = Array.isArray(params['modifiers']) ? (params['modifiers'] as string[]) : []
-  const combo = keyCombo(String(params['key'] ?? ''), modifiers)
+  const combo = keyCombo(String(params['key'] ?? ''), pointerModifiers(params))
   if (!combo) throw new AgentDesktopError('INVALID_ARGUMENT', 'Missing key')
   await runAgentDesktop(state.binary, state.session, ['press', combo, '--app', target.name, '--window-id', adWindowId])
   return actionResult()
@@ -130,19 +129,13 @@ const pressKey = async (state: HelperState, target: Target, params: Record<strin
 const performSecondaryAction = async (state: HelperState, target: Target, params: Record<string, unknown>): Promise<JsonValue> => {
   const appHandle = String(params['appHandle'] ?? '')
   const observation = requireObservation(state, appHandle, params['snapshotId'])
-  const action = String(params['action'] ?? '')
-  const normalized = action
-    .trim()
-    .toLowerCase()
-    .replace(/^ax/u, '')
-    .replace(/[\s_-]+/gu, '')
-  if (normalized === 'raise') {
+  if (normalizeSecondaryAction(String(params['action'] ?? '')) === 'raise') {
     const windowId = observation.windowId
     const args = ['focus-window', '--app', target.name, '--headed', ...(windowId === null ? [] : ['--window-id', await requireAdWindowId(state, target, windowId)])]
     await runAgentDesktop(state.binary, state.session, args)
     return actionResult()
   }
-  const command = secondaryActionCommand(action)
+  const command = secondaryActionCommand(String(params['action'] ?? ''))
   if (!command) throw new AgentDesktopError('NATIVE_ERROR', 'Action is missing or unsupported by agent-desktop')
   const ref = observation.refs[Number(params['elementIndex'])]
   if (!ref) throw new AgentDesktopError('INVALID_ARGUMENT', 'elementIndex is absent from the selected snapshot')
@@ -170,8 +163,7 @@ const drag = async (state: HelperState, target: Target, params: Record<string, u
   const duration = Number(params['durationMs'] ?? 400)
   if (!Number.isFinite(duration) || duration < 1 || duration > 5000) throw new AgentDesktopError('INVALID_ARGUMENT', 'Drag durationMs must be 1...5000')
   const button = pointerButton(params['mouseButton'])
-  const modifiers = Array.isArray(params['modifiers']) ? (params['modifiers'] as string[]) : []
-  await dragWithXa11y(point('from'), point('to'), { button, modifiers, durationMs: duration })
+  await dragWithXa11y(point('from'), point('to'), { button, modifiers: pointerModifiers(params), durationMs: duration })
   return actionResult()
 }
 

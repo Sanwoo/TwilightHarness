@@ -195,7 +195,6 @@ const writePluginSettingOperation = async (context: PluginIpcContext, input: Plu
     if (canonicalJson(context.pluginHost.read(resources, input.pluginId, 'settings', input.id)) !== baseline) throw new LocalOperationError('插件设置已变化，请刷新后重新确认。')
     if (skillSetting && canonicalJson(normalizeSkillRoots(parseDto(SkillRootsSchema, input.value))) !== canonicalJson(next))
       throw new LocalOperationError('技能根目录真实路径已变化，请刷新后重新确认。')
-    assertPluginWindowOpen(context, lifecycle)
     return context.pluginHost.write(resources, input.pluginId, input.id, input.expectedRevision, next)
   })
 }

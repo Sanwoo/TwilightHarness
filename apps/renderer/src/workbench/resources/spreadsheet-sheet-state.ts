@@ -15,16 +15,12 @@ interface SheetViewport {
   width: number
 }
 
-const frozenExtent = (base: number, axes: Axis[], freeze: number): number => base + axes.filter((item) => item.index < freeze).reduce((sum, item) => sum + item.size, 0)
-
-const mergeAxis = (frozen: Axis[], virtual: Axis[], freeze: number): Axis[] => {
-  const seen = new Set<number>()
-  return [...frozen, ...virtual.filter((item) => item.index >= freeze)].filter((item) => {
-    if (seen.has(item.index)) return false
-    seen.add(item.index)
-    return true
-  })
+const frozenExtent = (base: number, axes: Axis[], freeze: number): number => {
+  const end = axisBoundary(axes, (item) => item.index >= freeze)
+  return base + axes.slice(0, end).reduce((sum, item) => sum + item.size, 0)
 }
+
+const mergeAxis = (frozen: Axis[], virtual: Axis[], freeze: number): Axis[] => [...frozen, ...virtual.filter((item) => item.index >= freeze)]
 
 const frozenAxis = (values: Axis[], freeze: number, visibleExtent: number): Axis[] => {
   const count = Math.min(
@@ -49,8 +45,10 @@ const projectSheet = (
   const address = `${columnName(selected.column)}${selected.row + 1}`
   const displayed = buildDisplayedCells(merged, visibleRows, visibleColumns)
   const activeMerge = merged.anchors.get(`${selected.row}:${selected.column}`)
-  const activeRow = activeMerge?.row ?? rows.find((row) => row.index === selected.row)
-  const activeColumn = activeMerge?.column ?? columns.find((column) => column.index === selected.column)
+  const row = rows[axisBoundary(rows, (item) => item.index >= selected.row)]
+  const column = columns[axisBoundary(columns, (item) => item.index >= selected.column)]
+  const activeRow = activeMerge?.row ?? (row?.index === selected.row ? row : undefined)
+  const activeColumn = activeMerge?.column ?? (column?.index === selected.column ? column : undefined)
   if (activeRow && activeColumn) displayed.set(`${selected.row}:${selected.column}`, { row: activeRow, column: activeColumn })
   return {
     selected,

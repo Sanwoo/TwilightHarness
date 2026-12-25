@@ -145,7 +145,8 @@ export const prepareStepInputs = async (ctx: ModelRequestContext, allowInbox: bo
     } catch {
       return { kind: 'blocked', reply: await ctx.blocked() }
     }
-    const delivery = await prepareInboxDelivery(ctx.resources, ctx.state(), ctx.transcript(ctx.state()), 'step')
+    const saved = ctx.state()
+    const delivery = await prepareInboxDelivery(ctx.resources, saved, ctx.transcript(saved), 'step')
     inputIds.push(...delivery.inputIds)
     ctx.pendingInboxMessages.push(...delivery.messages)
     entered.push(...delivery.incoming)

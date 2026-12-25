@@ -50,16 +50,16 @@ const claimClosingChild = async (runtime: SchedulerRuntime, child: ChildState): 
         !['running', 'requires_review', 'cancelled'].includes(row.phase) ||
         !row.work ||
         row.work.disposed ||
-        (row.phase !== 'cancelled' && (row.work?.agent.status !== 'waiting_children' || row.work.agent.execution?.outcome !== 'aborted')) ||
-        (!hasUnknownPiEffects(saved, row.id) && row.work.agent.pendingInputs.length) ||
-        runtime.activations.awaitingChildren(saved, row.id)
+        (row.phase !== 'cancelled' && (row.work.agent.status !== 'waiting_children' || row.work.agent.execution?.outcome !== 'aborted'))
       )
         return row
+      const unknownEffects = hasUnknownPiEffects(saved, row.id)
+      if ((!unknownEffects && row.work.agent.pendingInputs.length) || runtime.activations.awaitingChildren(saved, row.id)) return row
       claimed = runtime.activations.claimClose(saved, row.id, row.attempt)
       return claimed
         ? {
             ...row,
-            phase: hasUnknownPiEffects(saved, row.id) ? 'requires_review' : 'cancelled',
+            phase: unknownEffects ? 'requires_review' : 'cancelled',
             work: { ...row.work, agent: { ...row.work.agent, status: 'stopped' } },
           }
         : row
@@ -112,8 +112,9 @@ const resolveStartRejection = (
 ): string | null => {
   if (failedDependency) return 'DEPENDENCY_NOT_ADMITTED'
   if (resident) return null
-  if (child.work!.depth > schedulerSettings(runtime).maxDepth) return 'DEPTH_LIMIT_REACHED'
-  return reserve(child.id, child.work!.parentId, child.attempt, schedulerSettings(runtime).maxActiveSubagents) ? null : 'ACTIVATION_LIMIT_REACHED'
+  const settings = schedulerSettings(runtime)
+  if (child.work!.depth > settings.maxDepth) return 'DEPTH_LIMIT_REACHED'
+  return reserve(child.id, child.work!.parentId, child.attempt, settings.maxActiveSubagents) ? null : 'ACTIVATION_LIMIT_REACHED'
 }
 
 const applyChildStartUpdate = (runtime: SchedulerRuntime, saved: TaskState, child: ChildState, rejection: string | null, parked: boolean): TaskState => {
@@ -177,16 +178,12 @@ const startEligibleChildren = async (runtime: SchedulerRuntime, root: TaskState)
   for (const child of root.children.filter((row) => !!row.work && !schedulerTerminal(row))) {
     if (shouldSkipChildStart(runtime, root, child)) continue
     const started = await admitChildStart(runtime, root, child)
-    if (started.children.find((row) => row.id === child.id)!.phase === 'cancelled') {
+    const startedChild = started.children.find((row) => row.id === child.id)!
+    if (startedChild.phase === 'cancelled') {
       refused = true
       continue
     }
-    startSchedulerActor(
-      runtime,
-      started,
-      started.children.find((row) => row.id === child.id),
-      child.work!.agent.status === 'waiting_children' && !child.work!.agent.pendingInputs.length,
-    )
+    startSchedulerActor(runtime, started, startedChild, child.work!.agent.status === 'waiting_children' && !child.work!.agent.pendingInputs.length)
   }
   return refused
 }

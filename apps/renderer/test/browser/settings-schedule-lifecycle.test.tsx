@@ -210,28 +210,6 @@ test('new schedules use the local IANA zone and existing schedules retain their 
   const fixture = mountBrowserTest({
     getSchedules: async () => ({ revision: 1, tasks: [{ projectId: scope.projectId, sessionId: scope.conversationId, record, status: 'active', deliveries: [], earlierRecordsPruned: false }] }),
   })
-  const session = {
-    id: scope.conversationId,
-    projectId: scope.projectId,
-    rootTaskId: 'task',
-    taskId: 'task',
-    taskVersion: 1,
-    title: 'Session',
-    titleSource: 'manual' as const,
-    pinned: false,
-    archived: false,
-    order: 1,
-    updatedAt: 1,
-    observed: '',
-    seen: '',
-    local: true,
-    draft: false,
-    blank: false,
-    status: '',
-    completion: '',
-    unread: false,
-    needsAttention: false,
-  }
   try {
     await settleBrowserTest(() => {
       useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })

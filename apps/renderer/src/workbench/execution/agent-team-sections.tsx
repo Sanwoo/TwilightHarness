@@ -10,7 +10,7 @@ import { Textarea } from '@workspace/ui/components/textarea'
 import type { ReactElement, SubmitEvent } from 'react'
 import type { Draft } from '../../app/session-draft.ts'
 import { TeamMessageForm } from './agent-team-message-form.tsx'
-import { memberLabels, taskLabels } from './agent-team-shared.ts'
+import { memberLabels, parseWriteScopes, taskLabels } from './agent-team-shared.ts'
 import { TeamTaskDetail } from './agent-team-task-detail.tsx'
 
 type TeamAct = (action: TeamAction) => Promise<TeamReceipt | null>
@@ -162,10 +162,7 @@ export const TeamTaskCreateForm = ({ draft, revision, disabled, act }: { draft: 
           expectedRevision: revision,
           subject: draft.value.subject,
           description: draft.value.description,
-          writeScopes: draft.value.scopes
-            .split('\n')
-            .map((path) => path.trim())
-            .filter(Boolean),
+          writeScopes: parseWriteScopes(draft.value.scopes),
         }).then((receipt): void => {
           if (receipt) draft.reset(draft.value)
         })

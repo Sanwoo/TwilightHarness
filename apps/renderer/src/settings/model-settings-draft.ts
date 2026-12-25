@@ -3,6 +3,7 @@
  * Responsibility: retained provider, form and page drafts for the model settings tab.
  * Boundary: owns only local draft state; IPC mutations and feedback live in model-settings-state.
  */
+import { useMemo } from 'react'
 import type { ModelProvider } from '@workspace/shared/capabilities'
 import type { LocalSnapshot } from '@workspace/shared/shell'
 import { createSessionDraft, type Draft } from '../app/session-draft.ts'
@@ -73,14 +74,17 @@ export const useModelSettingsDraft = (snapshot: LocalSnapshot): ModelSettingsDra
   const viewDraft = modelViews.useDraft(snapshot, 'page', { view: snapshot.models.providers.length ? 'list' : 'choose' })
   const selectedId = selection.value.id !== null && snapshot.models.providers.some((provider) => provider.id === selection.value.id) ? selection.value.id : null
   const savedProvider = selectedId === null ? undefined : snapshot.models.providers.find((provider) => provider.id === selectedId)
-  const initialProvider = initialProviderFor(savedProvider)
-  const draft = modelDrafts.useDraft(snapshot, JSON.stringify(selectedId), {
-    provider: initialProvider,
-    presetKey: matchingPresetKey(initialProvider) ?? null,
-    key: '',
-    memory: savedProvider?.persistence === 'memory' || !snapshot.protectedStorage,
-    modelKeys: modelKeysFor(initialProvider),
-  })
+  const initialDraft = useMemo(() => {
+    const provider = initialProviderFor(savedProvider)
+    return {
+      provider,
+      presetKey: matchingPresetKey(provider) ?? null,
+      key: '',
+      memory: savedProvider?.persistence === 'memory' || !snapshot.protectedStorage,
+      modelKeys: modelKeysFor(provider),
+    }
+  }, [savedProvider, snapshot.protectedStorage])
+  const draft = modelDrafts.useDraft(snapshot, JSON.stringify(selectedId), initialDraft)
   const { provider, presetKey, key, memory, modelKeys } = draft.value
   const editing = savedProvider !== undefined
   const setView = (value: ModelSettingsView): void => viewDraft.change({ view: value })

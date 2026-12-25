@@ -41,9 +41,7 @@ const prepareSubmission = async (runtime: TaskSubmissionRuntime, action: TaskCom
   if (action.kind !== 'submit_turn') return { action }
   const document = currentStructuredDraft(runtime.chatScope)
   if (!runtime.draftReady || !document) throw new Error('草稿尚未恢复。')
-  const retry = runtime.pending?.find(
-    (command) => action.kind === 'submit_turn' && command.action.kind === 'submit_turn' && command.action.chatInputId === document.submissionId && command.action.text === chatText(document),
-  )
+  const retry = runtime.pending?.find((command) => command.action.kind === 'submit_turn' && command.action.chatInputId === document.submissionId && command.action.text === chatText(document))
   if (retry) return { action: retry.action, retry, sentDocument: document }
   if (attachmentSubmitState(document).pending) throw new Error('附件尚未准备完成。')
   const prepared = await prepareStructuredDraft(runtime.chatScope)
@@ -53,13 +51,14 @@ const prepareSubmission = async (runtime: TaskSubmissionRuntime, action: TaskCom
 }
 
 const finalizeSubmission = async (runtime: TaskSubmissionRuntime, prepared: PreparedSubmission, receipt: TaskReceipt): Promise<boolean> => {
-  if (useLocalView.getState().snapshot?.scopeId !== runtime.scope.scopeId || useLocalView.getState().snapshot?.generation !== runtime.scope.generation) return false
+  const snapshot = useLocalView.getState().snapshot
+  if (snapshot?.scopeId !== runtime.scope.scopeId || snapshot?.generation !== runtime.scope.generation) return false
   runtime.acknowledged.current.add(receipt.command.command_id)
-  const { acknowledgeInput, ...feedback } = submissionFeedback(prepared.action, receipt)
-  if (prepared.sentDocument && acknowledgeInput) void acknowledgeStructuredDraft(runtime.chatScope, prepared.sentDocument)
-  runtime.setPanel({ ...feedback, commandId: receipt.command.command_id, acknowledgeInput })
+  const feedback = submissionFeedback(prepared.action, receipt)
+  if (prepared.sentDocument && feedback.acknowledgeInput) void acknowledgeStructuredDraft(runtime.chatScope, prepared.sentDocument)
+  runtime.setPanel({ ...feedback, commandId: receipt.command.command_id })
   await refreshWorkbench(runtime.scope)
-  return acknowledgeInput
+  return feedback.acknowledgeInput
 }
 
 /** Submit one action against the visible task version, keeping unsent text on failure and clearing only acknowledged input. */

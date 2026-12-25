@@ -59,14 +59,12 @@ const registerSnapshotQuery = (controller: ProfileController, registration: Work
         sessions: directory,
         projects: snapshot.projects.map(({ id, name }) => ({ id, name })),
         projectAccess: Object.fromEntries(
-          snapshot.projects.map((row): [string, string] => {
-            return [
-              row.id,
-              createHash('sha256')
-                .update(JSON.stringify(projectFileAccessFields(row)))
-                .digest('hex'),
-            ]
-          }),
+          snapshot.projects.map((row): [string, string] => [
+            row.id,
+            createHash('sha256')
+              .update(JSON.stringify(projectFileAccessFields(row)))
+              .digest('hex'),
+          ]),
         ),
         connected: resources.taskControl?.confirmed() ?? false,
         control: view,
@@ -84,15 +82,21 @@ const registerDetailsQuery = (controller: ProfileController, registration: Workb
       if (task && task.projectId !== input.projectId) throw new Error('Task project mismatch')
       const localConversation = input.taskId ? resources.conversations.find(input.taskId) : undefined
       const taskIds = new Set([input.taskId, localConversation?.rootTaskId, ...(localConversation?.turns.flatMap((turn): string[] => (turn.taskId ? [turn.taskId] : [])) ?? [])])
+      const seenSubmissions = new Set<string>()
+      const failedSubmissions = [...resources.conversations.drafts(), ...(localConversation?.receipts.filter((row): boolean => row.result.status === 'rejected').map((row) => row.command) ?? [])]
+        .filter((command): boolean => {
+          if (seenSubmissions.has(command.command_id)) return false
+          seenSubmissions.add(command.command_id)
+          return taskIds.has(command.task_id)
+        })
+        .slice(-100)
       return {
         ...input,
         pi: projectPiView(task ? [task] : [], resources.readArtifact),
         ...(localConversation?.operationApprovals !== undefined ? { operationApprovals: localConversation.operationApprovals.slice(-100) } : {}),
         ...(localConversation?.approvalPolicies !== undefined ? { approvalPolicies: localConversation.approvalPolicies.slice(-100) } : {}),
         ...(task ? { conversation: history.overview(resources, task) } : {}),
-        failedSubmissions: [...resources.conversations.drafts(), ...(localConversation?.receipts.filter((row): boolean => row.result.status === 'rejected').map((row) => row.command) ?? [])]
-          .filter((command, index, all): boolean => taskIds.has(command.task_id) && all.findIndex((other): boolean => other.command_id === command.command_id) === index)
-          .slice(-100),
+        failedSubmissions,
         pendingSubmissions: resources.conversations
           .outgoing()
           .filter((command): boolean => taskIds.has(command.task_id))
@@ -105,7 +109,8 @@ const registerDetailsQuery = (controller: ProfileController, registration: Workb
 const registerTaskToolsQuery = (controller: ProfileController, registration: WorkbenchIpcRegistration): void => {
   registration.method(workbenchMethods.getTaskTools, async (input): Promise<TaskTools> =>
     controller.use((resources): TaskTools => {
-      if (input.scopeId !== resources.scope.scopeId || input.generation !== resources.scope.generation || !resources.projectSnapshot(input.projectId)) throw new Error('Stale workspace selection')
+      const project = input.scopeId === resources.scope.scopeId && input.generation === resources.scope.generation ? resources.projectSnapshot(input.projectId) : undefined
+      if (!project) throw new Error('Stale workspace selection')
       let task = input.conversationId
         ? readConversationTask(resources, { ...input, conversationId: input.conversationId }).task
         : input.taskVersion === undefined
@@ -124,7 +129,7 @@ const registerTaskToolsQuery = (controller: ProfileController, registration: Wor
       let contentAllowed = false
       try {
         if (task.agent) {
-          verifyPiInputs(resources.registry, task, task.agent, resources.projectSnapshot(task.projectId))
+          verifyPiInputs(resources.registry, task, task.agent, project)
           contentAllowed = true
         }
       } catch {

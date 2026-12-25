@@ -21,7 +21,6 @@
     "check:docs": "node scripts/check-docs.mjs",
     "check:maintainability": "node scripts/check-maintainability.mjs",
     "check:duplication": "node scripts/check-duplication.mjs",
-    "check:patch-coverage": "node scripts/check-patch-coverage.mjs",
     "check:licenses": "node scripts/check-licenses.mjs",
     "check:audit": "node scripts/check-audit.mjs",
     "check:bundle-budget": "node scripts/check-bundle-budget.mjs",

@@ -102,27 +102,13 @@ const deleteSchedule = (context: ScheduleServiceContext, binding: ScheduleBindin
     return true
   })
 
-const stopSessionSchedules = (context: ScheduleServiceContext, sessionId: string): Promise<number> =>
+/** Remove schedules bound to a session; activeOnly keeps inactive history for stopSession. */
+const removeSessionSchedules = (context: ScheduleServiceContext, sessionId: string, activeOnly: boolean): Promise<number> =>
   context.serial(async () => {
     const ids = new Set(
       context.store
         .read()
-        .tasks.filter((row) => row.sessionId === sessionId && row.status === 'active')
-        .map((row) => row.record.id),
-    )
-    if (!ids.size) return 0
-    await context.save((state) => ({ ...state, tasks: state.tasks.filter((row) => !ids.has(row.record.id)) }))
-    context.runtime.requestDrive()
-    return ids.size
-  })
-
-/** Remove every schedule bound to a session that is being permanently deleted. */
-const removeSessionSchedules = (context: ScheduleServiceContext, sessionId: string): Promise<number> =>
-  context.serial(async () => {
-    const ids = new Set(
-      context.store
-        .read()
-        .tasks.filter((row) => row.sessionId === sessionId)
+        .tasks.filter((row) => row.sessionId === sessionId && (!activeOnly || row.status === 'active'))
         .map((row) => row.record.id),
     )
     if (!ids.size) return 0
@@ -169,8 +155,8 @@ export const createScheduleService = (store: DurableStore<ScheduleState>, option
     create: (binding, request, signal) => createSchedule(context, binding, request, signal),
     update: (binding, request, signal) => updateSchedule(context, binding, request, signal),
     delete: (binding, id, signal) => deleteSchedule(context, binding, id, signal),
-    stopSession: (sessionId) => stopSessionSchedules(context, sessionId),
-    removeSession: (sessionId) => removeSessionSchedules(context, sessionId),
+    stopSession: (sessionId) => removeSessionSchedules(context, sessionId, true),
+    removeSession: (sessionId) => removeSessionSchedules(context, sessionId, false),
     requestDrive: runtime.requestDrive,
     suspend: runtime.suspend,
     dispose: async (): Promise<void> => {

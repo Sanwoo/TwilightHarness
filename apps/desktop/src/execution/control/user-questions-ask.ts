@@ -43,14 +43,9 @@ export const askUserQuestion = async (resources: QuestionResources, waits: Map<s
   const session = await resources.conversations.ensure(task)
   const questionId = randomUUID()
   const question = buildQuestionState(task, session.id, request, questions, callId, questionId, timeout)
-  let resolve: QuestionWait['resolve'] = (): void => {}
-  let reject: QuestionWait['reject'] = (): void => {}
-  const result = new Promise<UserQuestionResult>((done, fail) => {
-    resolve = done
-    reject = fail
-  })
+  const { promise, resolve, reject } = Promise.withResolvers<UserQuestionResult>()
   // Attach rejection handling before an abort can arrive during the opening disk writes.
-  void result.catch((): void => {})
+  void promise.catch((): void => {})
   waits.set(questionId, { sessionId: session.id, signal, resolve, reject })
   let timer: ReturnType<typeof setTimeout> | undefined
   let continued = false
@@ -62,7 +57,7 @@ export const askUserQuestion = async (resources: QuestionResources, waits: Map<s
     await persistOpenedQuestion(resources, task, signal, question, callId, questionId)
     if (signal.aborted) abort()
     else if (question.deadline !== undefined) timer = scheduleQuestionTimeout(resources, session.id, questionId, callId, question.deadline, resolve, reject)
-    const answer = await result
+    const answer = await promise
     continued = true
     return answer
   } finally {

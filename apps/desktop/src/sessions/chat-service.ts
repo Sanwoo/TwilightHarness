@@ -77,9 +77,11 @@ const folderReferenceCandidates = (project: NonNullable<ReturnType<ChatServiceRe
 /** Add other completed local sessions with matching catalog titles. */
 const sessionReferenceCandidates = (resources: ChatServiceResources, input: ChatScope & { query: string }, query: string): ChatReference[] => {
   const rows: ChatReference[] = []
+  const titles = new Map<string, string>()
+  for (const entry of resources.conversations.catalog().entries) if (!titles.has(entry.id)) titles.set(entry.id, entry.title)
   for (const session of resources.conversations.identities()) {
     if (session.projectId !== input.projectId || session.id === input.conversationId) continue
-    const label = resources.conversations.catalog().entries.find((entry): boolean => entry.id === session.id)?.title ?? `会话 ${session.id.slice(0, 8)}`
+    const label = titles.get(session.id) ?? `会话 ${session.id.slice(0, 8)}`
     if (!label.toLocaleLowerCase().includes(query)) continue
     const task = resources.findTask(session.latestTaskId)
     if (task?.phase === 'completed') rows.push({ kind: 'session', id: session.id, label, taskId: task.taskId, version: task.version, attempt: task.attempt })

@@ -18,7 +18,7 @@ import {
 import { escapedText, jsonText } from '../src/kernel/policy/shared.ts'
 import { createLocalTaskGuarded, createScheduleGuarded, sendTaskCommandGuarded, setLocalPermissionsGuarded, updateScheduleGuarded } from '../src/app/privileged-actions/index.ts'
 import { bindPluginManagement } from '../src/extensions/plugins/plugin-tools.ts'
-import { loadMainIpcBundle, createFakeIpcMain, createFakeWindow, createTrustedRecorder } from './fixtures/authorization.ts'
+import { loadMainIpcBundle, createFakeIpcMain, createFakeWindow, createTrustedRecorder, emptyModelCatalog } from './fixtures/authorization.ts'
 
 const benignProvider = (baseURL: string) => ({
   id: 'benign',
@@ -28,7 +28,7 @@ const benignProvider = (baseURL: string) => ({
   models: [],
   hasKey: true,
   persistence: 'protected' as const,
-  catalog: { revision: 0, status: 'disabled' as const, updatedAt: null, error: null, models: [] },
+  catalog: emptyModelCatalog,
 })
 
 test('retargeting a skill root symlink during trusted confirmation rejects the stale write', async (): Promise<void> => {
@@ -267,6 +267,10 @@ test('real-model follow-up, child, answer and wake commands bind route through t
   const requests: TrustedConfirmationRequest[] = []
   let gate = Promise.withResolvers<boolean>()
   let started = Promise.withResolvers<void>()
+  const resetGate = (): void => {
+    started = Promise.withResolvers<void>()
+    gate = Promise.withResolvers<boolean>()
+  }
   const trusted: TrustedConfirmation = {
     confirm: async (request): Promise<boolean> => {
       requests.push(request)
@@ -292,8 +296,7 @@ test('real-model follow-up, child, answer and wake commands bind route through t
   await assert.rejects(pendingFollowUp, /会话或模型端点已变化/)
   assert.equal(submits.length, 0, 'endpoint drift during follow-up confirmation must not dispatch')
   providers = [benignProvider('https://benign.invalid/v1')]
-  started = Promise.withResolvers<void>()
-  gate = Promise.withResolvers<boolean>()
+  resetGate()
   const acceptedFollowUp = sendTaskCommandGuarded(controller, trusted, followUp)
   await started.promise
   gate.resolve(true)
@@ -301,8 +304,7 @@ test('real-model follow-up, child, answer and wake commands bind route through t
   assert.equal(submits.length, 1)
   assert.equal(requests.at(-1)?.kind, 'real-model-turn')
 
-  started = Promise.withResolvers<void>()
-  gate = Promise.withResolvers<boolean>()
+  resetGate()
   const pendingEdit = sendTaskCommandGuarded(controller, trusted, command({ kind: 'edit_turn', turn_id: 'turn-1', turn_revision: 1, text: 'edited prompt' }, 'cmd-2'))
   await started.promise
   assert.equal(requests.at(-1)?.kind, 'real-model-turn')
@@ -333,8 +335,7 @@ test('real-model follow-up, child, answer and wake commands bind route through t
   await assert.rejects(pendingChild, /会话或模型端点已变化/)
   assert.equal(submits.length, 2, 'endpoint drift during child continuation must not dispatch')
   providers = [benignProvider('https://benign.invalid/v1')]
-  started = Promise.withResolvers<void>()
-  gate = Promise.withResolvers<boolean>()
+  resetGate()
   const acceptedChild = sendTaskCommandGuarded(
     controller,
     trusted,
@@ -350,8 +351,7 @@ test('real-model follow-up, child, answer and wake commands bind route through t
 
   task.phase = 'waiting'
   question.status = 'open'
-  started = Promise.withResolvers<void>()
-  gate = Promise.withResolvers<boolean>()
+  resetGate()
   const pendingAnswer = sendTaskCommandGuarded(
     controller,
     trusted,
@@ -371,8 +371,7 @@ test('real-model follow-up, child, answer and wake commands bind route through t
   await assert.rejects(pendingAnswer, /会话或模型端点已变化/)
   assert.equal(submits.length, 3, 'endpoint drift during form answer confirmation must not dispatch')
   providers = [benignProvider('https://benign.invalid/v1')]
-  started = Promise.withResolvers<void>()
-  gate = Promise.withResolvers<boolean>()
+  resetGate()
   const acceptedAnswer = sendTaskCommandGuarded(
     controller,
     trusted,
@@ -388,8 +387,7 @@ test('real-model follow-up, child, answer and wake commands bind route through t
 
   question.status = 'pending'
   task.phase = 'completed'
-  started = Promise.withResolvers<void>()
-  gate = Promise.withResolvers<boolean>()
+  resetGate()
   const acceptedPendingAnswer = sendTaskCommandGuarded(
     controller,
     trusted,
@@ -408,8 +406,7 @@ test('real-model follow-up, child, answer and wake commands bind route through t
 
   const acceptConfirmed = async (action: Record<string, unknown>, id: string, kind: string, title: RegExp, detail: RegExp[]): Promise<void> => {
     const before = submits.length
-    started = Promise.withResolvers<void>()
-    gate = Promise.withResolvers<boolean>()
+    resetGate()
     const pending = sendTaskCommandGuarded(controller, trusted, command(action, id))
     await started.promise
     assert.equal(requests.at(-1)?.kind, kind)
@@ -444,8 +441,7 @@ test('real-model follow-up, child, answer and wake commands bind route through t
   await acceptConfirmed({ kind: 'steer_turn', turn_id: 'queued-1', turn_revision: 1 }, 'cmd-steer-1', 'real-model-wake', /立即投递真实模型排队消息/, [/queued prompt/, /https:\/\/benign\.invalid\/v1/])
 
   project.files[0]!.name = 'old.txt'
-  started = Promise.withResolvers<void>()
-  gate = Promise.withResolvers<boolean>()
+  resetGate()
   const pendingChatTurn = sendTaskCommandGuarded(
     controller,
     trusted,
@@ -461,8 +457,7 @@ test('real-model follow-up, child, answer and wake commands bind route through t
   assert.equal(submits.length, 9, 'context summary drift during confirmation must not dispatch')
 
   project.files[0]!.name = 'old.txt'
-  started = Promise.withResolvers<void>()
-  gate = Promise.withResolvers<boolean>()
+  resetGate()
   const pendingChatCreate = createLocalTaskGuarded(controller, trusted, {
     ...scope,
     projectId: 'project-1',

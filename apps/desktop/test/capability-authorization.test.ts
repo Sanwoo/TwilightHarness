@@ -37,7 +37,7 @@ import {
   saveModelProviderGuarded,
   setLocalPermissionsGuarded,
 } from '../src/app/privileged-actions/index.ts'
-import { baseSettings, createTrustedRecorder } from './fixtures/authorization.ts'
+import { baseSettings, createTrustedRecorder, emptyModelCatalog } from './fixtures/authorization.ts'
 import { createTestProject } from './fixtures/projects.ts'
 
 test('authority expansion rules are monotonic and fail closed', (): void => {
@@ -122,7 +122,7 @@ test('authority expansion rules are monotonic and fail closed', (): void => {
     models: [modelDefinition()],
     hasKey: true,
     persistence: 'protected' as const,
-    catalog: { revision: 0, status: 'disabled' as const, updatedAt: null, error: null, models: [] },
+    catalog: emptyModelCatalog,
   }
   const summaryNext = { ...providerView, models: [modelDefinition({ provider: 'other', model: 'summary-model' })] }
   assert.equal(requiresModelProviderConfirmation(providerView, { ...providerView }), false)
@@ -487,8 +487,6 @@ test('remote PR actions and plugin host activation require main-owned confirmati
   allow = false
   requests.length = 0
   // Install confirmation must not display renderer-supplied pluginId or old installed-record metadata.
-  requests.length = 0
-  allow = false
   const benignRecord = {
     packageName: 'benign',
     source: 'file:/trusted/benign',
@@ -731,7 +729,7 @@ test('operation approval confirmation shows untruncated arguments and command; l
     models: [],
     hasKey: true,
     persistence: 'protected' as const,
-    catalog: { revision: 0, status: 'disabled' as const, updatedAt: null, error: null, models: [] },
+    catalog: emptyModelCatalog,
   }
   const providerState = {
     scope: { scopeId: 'scope', generation: 'generation' },

@@ -15,13 +15,17 @@ interface PreferencesProps {
   updatePreferences: (next: Preferences) => Promise<void>
 }
 
+const themeOptions = [
+  { value: 'light', label: '日间' },
+  { value: 'dark', label: '夜间' },
+  { value: 'system', label: '跟随系统' },
+]
+
 /** Horizontal preference row with its control aligned to the trailing edge. */
-const PreferenceRow = ({ id, label, description, control }: { id: string; label: string; description: string; control: ReactElement }): ReactElement => (
+const PreferenceRow = ({ label, description, control }: { label: string; description: string; control: ReactElement }): ReactElement => (
   <div className="settings-item-row">
     <span className="settings-item-copy">
-      <span className="settings-row-name" id={`${id}-label`}>
-        {label}
-      </span>
+      <span className="settings-row-name">{label}</span>
       <span className="settings-item-desc">{description}</span>
     </span>
     {control}
@@ -30,7 +34,6 @@ const PreferenceRow = ({ id, label, description, control }: { id: string; label:
 
 const ThemePreferenceRow = ({ preferences, disabled, updatePreferences }: Pick<PreferencesProps, 'preferences' | 'updatePreferences'> & { disabled: boolean }): ReactElement => (
   <PreferenceRow
-    id="theme-preference"
     label="外观"
     description="跟随系统或固定使用日间 / 夜间"
     control={
@@ -40,11 +43,7 @@ const ThemePreferenceRow = ({ preferences, disabled, updatePreferences }: Pick<P
         triggerClassName="settings-compact-select"
         value={preferences.theme ?? 'system'}
         disabled={disabled}
-        options={[
-          { value: 'light', label: '日间' },
-          { value: 'dark', label: '夜间' },
-          { value: 'system', label: '跟随系统' },
-        ]}
+        options={themeOptions}
         onValueChange={(theme): void => {
           if (theme === 'light' || theme === 'dark' || theme === 'system') void updatePreferences({ ...preferences, theme })
         }}
@@ -67,9 +66,7 @@ const TogglePreferenceRow = ({
   checked: boolean
   disabled: boolean
   onCheckedChange: (checked: boolean) => void
-}): ReactElement => (
-  <PreferenceRow id={id} label={label} description={description} control={<Switch id={id} aria-label={label} checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />} />
-)
+}): ReactElement => <PreferenceRow label={label} description={description} control={<Switch id={id} aria-label={label} checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />} />
 
 /** Interface preference controls and save feedback. */
 export const GeneralSettingsSections = ({ preferences, hydrated, saving, preferenceError, updatePreferences }: PreferencesProps): ReactElement => {

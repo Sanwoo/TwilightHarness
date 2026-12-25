@@ -97,7 +97,7 @@ const collectImages = (ctx: BackupCollectContext, project: string, value: unknow
 }
 
 const collectChatFileImages = (ctx: BackupCollectContext, project: string, value: object): boolean => {
-  if (!(matchesSchema(ChatFileSchema, value) && value.image)) return false
+  if (!('image' in value) || !value.image || !matchesSchema(ChatFileSchema, value)) return false
   collectImages(ctx, project, value.image)
   if (value.imageSource) {
     const source = ctx.images.exportSource(value.image, value.imageSource)
@@ -207,27 +207,28 @@ const collectJournalFiles = (ctx: BackupCollectContext, projects: ProjectsState,
     ? parseDto(Type.Object({ version: Type.Literal(2), compression: Type.Enum(['none', 'zstd']) }, exact), JSON.parse(readBounded(root, 'storage.json', 1024).toString('utf8')) as unknown).compression
     : 'zstd'
   const journal = openSessionJournal(ctx.directory, undefined, { root, compression: encoding })
+  const projectIds = new Set(projects.projects.map((project) => project.id))
   journal.visit((key, value): void => {
     if (key === 'fork:seed') {
       const fork = parseDto(ForkRecordSchema, value)
       collectBackupValue(ctx, fork.task.projectId, fork)
     } else if (key.startsWith('task:')) {
       const task = parseDto(PersistedTaskSchema, value)
-      if (key !== `task:${task.taskId}/${task.version}` || !projects.projects.some((project): boolean => project.id === task.projectId)) throw new Error('Backup task ownership mismatch')
+      if (key !== `task:${task.taskId}/${task.version}` || !projectIds.has(task.projectId)) throw new Error('Backup task ownership mismatch')
       collectBackupValue(ctx, task.projectId, task)
     } else if (key.startsWith('actor:')) {
       const actor = parseDto(ActorCheckpointSchema, value)
-      if (!projects.projects.some((project) => project.id === actor.projectId)) throw new Error('Backup actor ownership mismatch')
+      if (!projectIds.has(actor.projectId)) throw new Error('Backup actor ownership mismatch')
       collectBackupValue(ctx, actor.projectId, actor)
     } else if (key.startsWith('draft:') || key.startsWith('input:')) {
       const saved = key.startsWith('input:') ? (value as { input: unknown }).input : value
       const checked = key.startsWith('input:') ? parseDto(SavedChatInputSchema, saved) : parseDto(SavedChatDraftSchema, saved)
-      if (!projects.projects.some((project): boolean => project.id === checked.projectId)) throw new Error('Backup chat ownership mismatch')
+      if (!projectIds.has(checked.projectId)) throw new Error('Backup chat ownership mismatch')
       collectBackupValue(ctx, checked.projectId, checked.blob, false)
       collectImages(ctx, checked.projectId, parseChatDocument(JSON.parse(readBackupBlob(ctx, checked.projectId, checked.blob).toString('utf8')) as unknown))
     } else if (key.startsWith('conversation:')) {
       const conversation = parseDto(ConversationStateSchema, value)
-      if (!projects.projects.some((project): boolean => project.id === conversation.projectId)) throw new Error('Backup conversation ownership mismatch')
+      if (!projectIds.has(conversation.projectId)) throw new Error('Backup conversation ownership mismatch')
     }
   })
   if (existsSync(join(journal.root, 'storage.json'))) retainBackupFile(ctx, 'sessions-v2/storage.json', readBounded(journal.root, 'storage.json', 1024))

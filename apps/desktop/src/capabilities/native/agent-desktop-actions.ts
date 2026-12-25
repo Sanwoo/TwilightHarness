@@ -131,26 +131,29 @@ export const normalizeScreenshot = (data: unknown): { data: string; pixelWidth: 
 /** Map Twilight modifier names to agent-desktop CLI flags. */
 export const modifierArgs = (modifiers: unknown): string[] => {
   if (!Array.isArray(modifiers)) return []
-  const mapped = modifiers.flatMap((value): string[] => {
+  return modifiers.flatMap((value): string[] => {
     const name = value === 'command' ? 'cmd' : value === 'control' ? 'ctrl' : value === 'option' ? 'alt' : value === 'shift' ? 'shift' : value === 'fn' ? '' : String(value)
     return name ? ['--modifiers', name] : []
   })
-  return mapped
 }
 
 /** Compose a normalized Twilight key and modifier list into an agent-desktop key combo. */
 export const keyCombo = (key: string, modifiers: readonly string[]): string => {
   const mapped = modifiers.flatMap((name) => (name === 'command' ? ['cmd'] : name === 'control' ? ['ctrl'] : name === 'option' ? ['alt'] : name === 'shift' ? ['shift'] : name === 'fn' ? [] : [name]))
-  return [...mapped, key === 'plus' ? 'plus' : key].join('+')
+  return [...mapped, key].join('+')
 }
 
-/** Resolve semantic secondary actions into supported agent-desktop commands. */
-export const secondaryActionCommand = (action: string): string | undefined => {
-  const normalized = action
+/** Normalize a semantic secondary action name before matching agent-desktop commands. */
+export const normalizeSecondaryAction = (action: string): string =>
+  action
     .trim()
     .toLowerCase()
     .replace(/^ax/u, '')
     .replace(/[\s_-]+/gu, '')
+
+/** Resolve semantic secondary actions into supported agent-desktop commands. */
+export const secondaryActionCommand = (action: string): string | undefined => {
+  const normalized = normalizeSecondaryAction(action)
   if (normalized === 'press' || normalized === 'pick') return 'click'
   if (normalized === 'showmenu' || normalized === 'rightclick') return 'right-click'
   if (normalized === 'scrolltovisible' || normalized === 'scrollto') return 'scroll-to'

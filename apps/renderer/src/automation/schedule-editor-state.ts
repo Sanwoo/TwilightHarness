@@ -2,7 +2,7 @@
 import type { LocalScopeInput } from '@workspace/shared/shell'
 import { type ScheduleTask, formatScheduleLocalDateTime, resolveScheduleTiming, scheduleSelector, type ScheduleTimingIntent } from '@workspace/shared/schedules'
 import type { SessionEntry } from '@workspace/shared/sessions'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { createSessionDraft, type Draft } from '../app/session-draft.ts'
 import { useReadingVisible } from '../hooks/reading-visibility.ts'
 import { previewOccurrence, scheduleTiming, errorText, type ScheduleDraft } from './schedule-utils.ts'
@@ -53,12 +53,13 @@ export const useScheduleEditorState = ({ scope, sessions, task, selected }: { sc
     weekdays: record?.kind === 'weekly' ? record.weekdays : [1],
     expression: record?.kind === 'cron' ? record.expression : '0 9 * * 1-5',
   }))
+  const initialTimingKey = useMemo(() => JSON.stringify(scheduleTiming(initial)), [initial])
   const draft = scheduleDrafts.useDraft(scope, JSON.stringify([task?.sessionId ?? selected, task?.record.id ?? null]), initial)
   const { sessionId, title, prompt, kind, seconds, zone, time, at, weekdays, expression } = draft.value
   const timing = scheduleTiming(draft.value)
   const timingKey = JSON.stringify(timing)
   // An unchanged local clock reading may denote either instant during a DST overlap.
-  const change = record && timing.kind !== 'after' && timingKey !== JSON.stringify(scheduleTiming(initial)) ? timing : undefined
+  const change = record && timing.kind !== 'after' && timingKey !== initialTimingKey ? timing : undefined
   const intent: ScheduleTimingIntent = record ? { current: record, ...(change ? { change } : {}) } : { timing }
   const preview = previewOccurrence(intent, previewNow)
   useSchedulePreviewClock(visible, preview, previewNow, setPreviewNow)

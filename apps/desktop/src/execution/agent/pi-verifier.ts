@@ -32,15 +32,14 @@ export const verifyPiInputs = (registry: ToolRegistry, task: TaskState, agent: P
 /** Completion requires a saved reply, consumed input and resolved effects, independently of model termination. */
 export const verifyPiCompletion = (registry: ToolRegistry, task: TaskState, actorId: string | null, project: LocalProject | undefined, readBlob: (ref: PiState['prompt']) => string): void => {
   const agent = task.agent!
+  const actor = actorId ? task.children.find((child) => child.id === actorId) : undefined
   const owned = task.children.filter(
-    (row) =>
-      !row.work?.subagent &&
-      ((!row.work && !actorId) || (row.work?.parentId === (actorId ?? task.taskId) && (!actorId || row.work.parentAttempt === task.children.find((child) => child.id === actorId)?.attempt))),
+    (row) => !row.work?.subagent && ((!row.work && !actorId) || (row.work?.parentId === (actorId ?? task.taskId) && (!actorId || row.work.parentAttempt === actor?.attempt))),
   )
   verifyPiInputs(registry, task, agent, project)
   if (!agent.draft || !readBlob(agent.draft).trim()) throw new Error('Missing final reply')
   if (agent.pendingInputs.length) throw new Error('Unconsumed user input')
-  const schema = task.children.find((child) => child.id === actorId)?.work?.activation?.outputSchema
+  const schema = actor?.work?.activation?.outputSchema
   if (schema && !matchesSchema(schema as TSchema, JSON.parse(readBlob(agent.draft)))) throw new Error('Child output does not match this activation schema')
   if (owned.some((child): boolean => !!child.work?.required && !child.work.startRejection && child.phase !== 'completed') || owned.some((child): boolean => !taskTerminal(child.phase)))
     throw new Error('Required subtasks incomplete')

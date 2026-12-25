@@ -28,6 +28,7 @@ const complete = ({ workspace, projectId, target, signal }: PreviewRead, limit: 
   signal.throwIfAborted()
   return readWorkspaceBytes(target, () => workspace.check(projectId, target), limit)
 }
+const pngSignature = '\x89PNG\r\n\x1a\n'
 const checkSourceVersion = (read: PreviewRead, version: string): void => {
   read.workspace.check(read.projectId, read.target)
   const current = probeWorkspaceFile(read.target.path)
@@ -39,7 +40,7 @@ const imagePreview: FilePreview = {
   read: async (read) => {
     const { bytes } = complete(read)
     const extension = extname(read.target.path).toLowerCase()
-    const png = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+    const png = bytes.toString('latin1', 0, 8) === pngSignature
     const mediaType =
       extension === '.svg'
         ? 'image/svg+xml'

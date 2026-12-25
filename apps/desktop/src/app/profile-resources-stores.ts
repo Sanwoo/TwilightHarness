@@ -80,8 +80,8 @@ export const openProfileProjectStore = async (directory: string, artifacts: stri
   for (const row of projects.read().projects) {
     if (row.files.reduce((sum: number, file): number => sum + file.bytes, 0) > importLimits.total) throw new Error('Stored import exceeds quota')
     if (row.draft) readBlob(join(artifacts, row.id), row.draft)
-    for (const file of row.files)
-      if (row.permissions.fileAccess && file.readable && row.grants.some((grant): boolean => grant.id === file.grantId && grant.active)) readBlob(join(artifacts, row.id), file.blob)
+    const activeGrants = new Set(row.grants.filter((grant) => grant.active).map((grant) => grant.id))
+    for (const file of row.files) if (row.permissions.fileAccess && file.readable && activeGrants.has(file.grantId)) readBlob(join(artifacts, row.id), file.blob)
   }
   return projects
 }

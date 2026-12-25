@@ -12,6 +12,9 @@ export interface GoalDraft {
 /** Display labels for goal lifecycle phases. */
 export const phases: Record<GoalView['phase'], string> = { active: '进行中', paused: '已暂停', blocked: '受阻', complete: '已完成' }
 
+/** Draft values populated for a revision-bound edit of the current goal. */
+export const goalEditDraft = (goal: GoalView): Partial<GoalDraft> => ({ editor: { id: goal.id, revision: goal.revision }, objective: goal.objective, maxRounds: String(goal.maxGoalRounds) })
+
 /** Resolve editor identity, revision conflict and create mode for the current goal draft. */
 export const resolveGoalMode = (goal: GoalView | undefined, draft: Draft<GoalDraft>) => {
   const { editor } = draft.value

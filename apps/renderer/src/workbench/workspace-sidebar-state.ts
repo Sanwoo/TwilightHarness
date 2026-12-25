@@ -1,6 +1,6 @@
 /** Session sidebar selection, search, watermark and navigation state. */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { useShallow } from 'zustand/react/shallow'
 import { useSidebar } from '@workspace/ui/components/sidebar'
@@ -87,7 +87,7 @@ interface SessionSearchOptions {
 
 const useSessionSearch = ({ scopeId, generation, needle, range, access, directory, search, setSearch }: SessionSearchOptions) => {
   // Body results are invalidated by access and membership changes, not harmless polling revisions.
-  const membership = JSON.stringify(directory?.entries.map((row) => [row.id, row.taskId, row.taskVersion]))
+  const membership = useMemo(() => JSON.stringify(directory?.entries.map((row) => [row.id, row.taskId, row.taskVersion])), [directory?.entries])
   const searchKey = JSON.stringify([scopeId, generation, needle, range, access, membership])
   useEffect((): (() => void) => {
     const searcher = createSessionSearchController(
@@ -117,14 +117,17 @@ interface SessionListingOptions {
 }
 
 const useSessionSidebarListing = ({ local, view, directory, pendingDeletes, range, projectId, scopeId, generation, revealId, watermarks, setWatermarks }: SessionListingOptions) => {
-  const hidden = new Set(pendingDeletes.map((entry) => entry.id))
-  const entries = (directory?.entries ?? []).filter((entry) => !hidden.has(entry.id) && (range === 'all' || entry.archived === (range === 'archived')))
-  const entriesByProject = entries.reduce((groups, entry) => {
-    const rows = groups.get(entry.projectId)
-    if (rows) rows.push(entry)
-    else groups.set(entry.projectId, [entry])
-    return groups
-  }, new Map<string, SessionEntry[]>())
+  const entriesByProject = useMemo(() => {
+    const hidden = new Set(pendingDeletes.map((entry) => entry.id))
+    return (directory?.entries ?? [])
+      .filter((entry) => !hidden.has(entry.id) && (range === 'all' || entry.archived === (range === 'archived')))
+      .reduce((groups, entry) => {
+        const rows = groups.get(entry.projectId)
+        if (rows) rows.push(entry)
+        else groups.set(entry.projectId, [entry])
+        return groups
+      }, new Map<string, SessionEntry[]>())
+  }, [directory?.entries, pendingDeletes, range])
   const projects = local?.projects ?? []
   const raisedWatermarks = projects.reduce((marks, project) => {
     if (project.id !== projectId) return marks
@@ -225,7 +228,7 @@ export const useSessionSidebarController = () => {
     setSearchOpen: ui.setSearchOpen,
     setManagementError: ui.setManagementError,
   })
-  const resultsById = new Map(search.results.map((result) => [result.id, result]))
+  const resultsById = useMemo(() => new Map(search.results.map((result) => [result.id, result])), [search.results])
   const deleteEntry = (entry: SessionEntry): void => {
     const hidden = new Set(usePendingSessionDeletes.getState().pending.map((row) => row.id))
     if (hidden.has(entry.id)) return

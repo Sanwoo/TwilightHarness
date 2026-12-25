@@ -34,6 +34,8 @@ export const parseDevUrl = (value: string | undefined, packaged: boolean): strin
 /** Install the existing renderer request, media and navigation policies on its own session. */
 export const installWindowPolicy = (window: BrowserWindow, { documentUrl, rendererPath, devUrl }: { documentUrl: string; rendererPath: string; devUrl?: string }): void => {
   const session = window.webContents.session
+  const rendererRoot = resolve(rendererPath, '..') + sep
+  const devOrigin = devUrl ? new URL(devUrl).origin : undefined
   /** Keep preload failures visible in local diagnostics rather than leaving a silent bridge failure. */
   window.webContents.on('preload-error', (_event: Event, path: string, error: Error): void => {
     console.error('Preload failure:', path, error)
@@ -63,8 +65,8 @@ export const installWindowPolicy = (window: BrowserWindow, { documentUrl, render
   /** Restrict renderer requests to its own files or the explicit local dev server. */
   session.webRequest.onBeforeRequest((details, callback): void => {
     const url = new URL(details.url)
-    const fileAllowed = url.protocol === 'file:' && fileURLToPath(url).startsWith(resolve(rendererPath, '..') + sep)
-    const devAllowed = !!devUrl && (url.origin === new URL(devUrl).origin || url.origin === 'ws://127.0.0.1:5173')
+    const fileAllowed = url.protocol === 'file:' && fileURLToPath(url).startsWith(rendererRoot)
+    const devAllowed = devOrigin !== undefined && (url.origin === devOrigin || url.origin === 'ws://127.0.0.1:5173')
     const previewAllowed = url.protocol === 'twilight-preview:' || (url.protocol === 'chrome-extension:' && url.hostname === 'mhjfbmdgcfjbbpaeojofohoefgiehjai')
     const nativePdf = details.frame?.url.startsWith('chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/') || details.referrer.startsWith('chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/')
     const pdfResource = nativePdf && url.protocol === 'chrome:' && url.hostname === 'resources'

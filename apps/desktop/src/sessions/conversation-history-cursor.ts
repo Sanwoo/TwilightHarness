@@ -27,8 +27,9 @@ export const encodeHistoryCursor = (secret: Buffer, value: HistoryCursor): strin
 
 /** Validate the signature before decoding a cursor and recheck its scope and task versions. */
 export const decodeHistoryCursor = (secret: Buffer, token: string, binding: string, tasks: TaskState[]): HistoryCursor => {
-  const [payload, signature] = token.split('.')
-  if (token.split('.').length !== 2 || !payload || signature !== createHmac('sha256', secret).update(payload).digest('base64url')) throw new Error('Invalid history cursor')
+  const parts = token.split('.')
+  const [payload, signature] = parts
+  if (parts.length !== 2 || !payload || signature !== createHmac('sha256', secret).update(payload).digest('base64url')) throw new Error('Invalid history cursor')
   const value = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as HistoryCursor
   if (value.binding !== binding) throw new Error('History cursor scope changed')
   if (value.turns > tasks.length || value.history !== versions(tasks.slice(0, value.turns))) throw new Error('History cursor task versions changed')

@@ -48,9 +48,10 @@ const projectPermissionBaseline = (resources: Pick<ProfileScopeResources, 'proje
 }
 
 const fileAccessReenableContext = (project: Pick<LocalProject, 'grants' | 'files'>): FileAccessReenableContext => {
-  const activeGrants = new Set(project.grants.filter((grant) => grant.active).map((grant) => grant.id))
+  const active = project.grants.filter((grant) => grant.active)
+  const activeGrants = new Set(active.map((grant) => grant.id))
   return {
-    activeGrants: project.grants.filter((grant) => grant.active).map((grant) => grant.name),
+    activeGrants: active.map((grant) => grant.name),
     files: project.files.filter((file) => activeGrants.has(file.grantId)).map((file) => file.name),
   }
 }
@@ -118,13 +119,10 @@ export const openProjectFolderGuarded = async (
   input: LocalInput<'openProjectFolder'>,
   choose: () => Promise<string | undefined>,
 ): Promise<LocalOutput<'openProjectFolder'>> => {
-  const scopeCheck = async (): Promise<void> => {
-    await controller.use((resources) => {
-      resources.assertScope(input)
-      if (resources.revision() !== input.expectedRevision) throw new LocalOperationError('项目列表已变化，请重新选择文件夹。')
-    })
-  }
-  await scopeCheck()
+  await controller.use((resources) => {
+    resources.assertScope(input)
+    if (resources.revision() !== input.expectedRevision) throw new LocalOperationError('项目列表已变化，请重新选择文件夹。')
+  })
   const selected = await choose()
   if (!selected)
     return controller.use((resources) => {

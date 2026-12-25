@@ -28,7 +28,7 @@ export const compactableEnd = (messages: AgentMessage[], retainTokens: number, p
   let accumulated = 0
   let keep = messages.length
   for (let index = messages.length - 1; index >= 0; index--) {
-    accumulated += contextTokens([messages[index]!])
+    accumulated += estimateMessageTokens(messages[index]! as Message)
     keep = index
     if (accumulated >= retainTokens) break
   }
@@ -57,7 +57,8 @@ export const publishContext = async (
   references: NonNullable<PiActorState['agent']['contextResources']> = [],
 ): Promise<void> => {
   pendingPiCalls(next)
-  if (contextTokens(next) >= contextTokens(tx.messages)) throw new LocalOperationError('上下文压缩无进展，未提交替换。')
+  const nextTokens = contextTokens(next)
+  if (nextTokens >= contextTokens(tx.messages)) throw new LocalOperationError('上下文压缩无进展，未提交替换。')
   await ctx.boundary()
   const context = ctx.segments(JSON.stringify(next))
   const saved = await ctx.save((current) => {
@@ -71,7 +72,7 @@ export const publishContext = async (
         contextVersion: current.agent.contextVersion + 1,
         contextGeneration: (current.agent.contextGeneration ?? 0) + 1,
         contextResources: [...(current.agent.contextResources ?? []), ...references],
-        compaction: { ...tx.event, afterTokens: contextTokens(next), generation: (current.agent.contextGeneration ?? 0) + 1 },
+        compaction: { ...tx.event, afterTokens: nextTokens, generation: (current.agent.contextGeneration ?? 0) + 1 },
       },
     }
   }, ctx.check)
@@ -96,7 +97,7 @@ export const offloadContext = (
     if (message.role !== 'user' && message.role !== 'toolResult') return message
     if (typeof message.content === 'string') return message
     const originalText = message.role === 'toolResult' ? message.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('') : ''
-    const totalChars = Array.from(originalText).length
+    const totalChars = originalText.length > 8192 ? Array.from(originalText).length : originalText.length
     const textId = totalChars > 8192 ? randomUUID() : undefined
     if (textId) {
       references.push({ id: textId, kind: 'text', content: segments(originalText) })

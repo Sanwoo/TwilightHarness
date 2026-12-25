@@ -57,8 +57,9 @@ export const restoreTaskContext = async (
   guard?: () => void,
 ): Promise<void> => {
   const expectedModel = canonicalJson(input.expectedModel ?? null)
+  const expectedContext = taskContextKey(snapshot)
   const sameModel = (agent: AgentState): boolean => canonicalJson(agent.model ?? null) === expectedModel
-  const sameContext = (agent: AgentState): boolean => taskContextKey(agent) === taskContextKey(snapshot)
+  const sameContext = (agent: AgentState): boolean => taskContextKey(agent) === expectedContext
   const current = resources.readTask(input.taskId)
   if (!current.agent || !sameModel(current.agent) || sameContext(current.agent)) return
   await resources.updateTask(
@@ -79,13 +80,15 @@ export const commitTaskModelSelection = async (
   guards: { commit: () => void; rollback: () => void },
 ): Promise<ModelSettings> => {
   if (!resources.taskControl) throw new LocalOperationError('会话维护不可用。')
+  const expectedModel = canonicalJson(input.expectedModel ?? null)
+  const selection = canonicalJson(input.selection)
   const commit = async (): Promise<ModelSettings> => {
     let taskUpdated = false
     try {
       await resources.updateTask(
         input.taskId,
         (saved) => {
-          if (!saved.agent || canonicalJson(saved.agent.model ?? null) !== canonicalJson(input.expectedModel ?? null)) throw new LocalOperationError('模型选择已改变，请刷新。')
+          if (!saved.agent || canonicalJson(saved.agent.model ?? null) !== expectedModel) throw new LocalOperationError('模型选择已改变，请刷新。')
           return { ...saved, agent: { ...saved.agent, model: input.selection } }
         },
         guards.commit,
@@ -98,7 +101,7 @@ export const commitTaskModelSelection = async (
         await resources.updateTask(
           input.taskId,
           (saved) => {
-            if (!saved.agent || canonicalJson(saved.agent.model ?? null) !== canonicalJson(input.selection)) throw new LocalOperationError('任务模型在回滚前已变化，请刷新后核对。')
+            if (!saved.agent || canonicalJson(saved.agent.model ?? null) !== selection) throw new LocalOperationError('任务模型在回滚前已变化，请刷新后核对。')
             const agent = { ...saved.agent }
             delete agent.model
             return { ...saved, agent: input.expectedModel ? { ...agent, model: input.expectedModel } : agent }

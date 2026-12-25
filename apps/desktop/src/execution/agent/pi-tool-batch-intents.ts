@@ -18,16 +18,19 @@ export const ensureToolIntent = async (state: ToolBatchState, call: Call): Promi
     if (existing.name !== call.name || !samePiArguments(existing.args, call.arguments)) throw new Error('Tool call identity reused')
     return existing
   }
-  const previous = options.state().tools.find((tool) => {
-    if (tool.actorId !== options.actorId || tool.attempt !== options.actorAttempt) return false
+  let match: { row: TaskState['tools'][number]; old: Extract<PiOperation, { kind: 'intent' }> } | undefined
+  for (const tool of options.state().tools) {
+    if (tool.actorId !== options.actorId || tool.attempt !== options.actorAttempt) continue
     const old = JSON.parse(options.resources.readArtifact(options.task.projectId, tool.intent)) as PiOperation
-    return old.kind === 'intent' && old.callId === call.id
-  })
+    if (old.kind !== 'intent' || old.callId !== call.id) continue
+    match = { row: tool, old }
+    break
+  }
   const args = JSON.stringify(call.arguments)
-  if (previous) {
-    const old = JSON.parse(options.resources.readArtifact(options.task.projectId, previous.intent)) as Extract<PiOperation, { kind: 'intent' }>
+  if (match) {
+    const { row, old } = match
     if (old.name !== call.name || !samePiArguments(old.args, call.arguments)) throw new Error('Tool call identity reused')
-    const intent = { id: previous.id, name: call.name, args }
+    const intent = { id: row.id, name: call.name, args }
     state.intents.set(call.id, intent)
     return intent
   }

@@ -54,12 +54,10 @@ const normalizeBaseURL = (value: string, label: string): string => {
 }
 
 /** Validate and canonicalize the user-editable provider endpoint before any trusted confirmation. */
-export const normalizeWebSearchConfig = (config: WebSearchConfig): WebSearchConfig => {
-  if (config.kind === 'anthropic-messages') return { ...config, baseURL: normalizeBaseURL(config.baseURL, '搜索 API Base URL') }
-  if (config.kind === 'openai-responses') return { ...config, baseURL: normalizeBaseURL(config.baseURL, '搜索 API Base URL') }
-  if (config.kind === 'custom-http') return { ...config, baseURL: normalizeBaseURL(config.baseURL, '自定义搜索服务') }
-  return config
-}
+export const normalizeWebSearchConfig = (config: WebSearchConfig): WebSearchConfig =>
+  config.kind === 'anthropic-messages' || config.kind === 'openai-responses' || config.kind === 'custom-http'
+    ? { ...config, baseURL: normalizeBaseURL(config.baseURL, config.kind === 'custom-http' ? '自定义搜索服务' : '搜索 API Base URL') }
+    : config
 
 export interface ResolvedWebSearchConfig {
   config: WebSearchConfig
@@ -119,15 +117,17 @@ const webSettingsView = (state: WebSettingsState): WebSettings => {
   const saved = state.store.read()
   const config = currentConfig(saved)
   const binding = webSearchCredentialBinding(saved.config)
+  const own = config.kind !== 'keyless'
+  const memory = own && state.credentials.hasMemory(binding)
   return {
     revision: saved.revision,
     config,
-    hasKey: config.kind !== 'keyless' && (state.credentials.hasMemory(binding) || !!saved.encrypted),
+    hasKey: own && (memory || !!saved.encrypted),
     ready: true,
     activeMode: state.activeMode,
     reason: state.reason,
     protectedStorage: state.credentials.protectedStorage,
-    persistence: config.kind !== 'keyless' && state.credentials.hasMemory(binding) ? 'memory' : state.credentials.protectedStorage ? 'protected' : 'unavailable',
+    persistence: memory ? 'memory' : state.credentials.protectedStorage ? 'protected' : 'unavailable',
   }
 }
 
@@ -139,7 +139,9 @@ const saveWebSettings = async (state: WebSettingsState, input: WebInput<'saveWeb
   if (input.key && input.persistence === 'protected' && !state.credentials.protectedStorage) throw new LocalOperationError('系统安全存储不可用，请选择仅本次会话。')
   const previous = state.store.read()
   const previousConfig = currentConfig(previous)
-  const changed = webSearchCredentialBinding(previousConfig) !== webSearchCredentialBinding(config)
+  const previousBinding = webSearchCredentialBinding(previousConfig)
+  const nextBinding = webSearchCredentialBinding(config)
+  const changed = previousBinding !== nextBinding
   const encrypted = input.key ? await state.credentials.encode(input.key, input.persistence) : changed || input.clearKey ? null : previous.encrypted
   await state.store.commit(
     input.expectedRevision,
@@ -148,8 +150,8 @@ const saveWebSettings = async (state: WebSettingsState, input: WebInput<'saveWeb
     },
     (current) => ({ revision: current.revision + 1, config, encrypted }),
   )
-  if (changed || input.clearKey) state.credentials.remove(webSearchCredentialBinding(previousConfig))
-  if (input.key) state.credentials.remember(webSearchCredentialBinding(config), input.key, input.persistence)
+  if (changed || input.clearKey) state.credentials.remove(previousBinding)
+  if (input.key) state.credentials.remember(nextBinding, input.key, input.persistence)
   state.reason = '搜索配置尚未就绪。'
   await refreshWebReadiness(state)
   return webSettingsView(state)

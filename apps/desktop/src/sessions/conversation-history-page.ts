@@ -103,15 +103,17 @@ const buildPageResponse = (view: TaskConversationView, index: Index, messages: M
   const messageTurns = new Set(messages.flatMap((message) => (message.turnId === undefined ? [] : [message.turnId])))
   const turns = view.turns
     ? (() => {
+        const selected = view.turns.filter((turn, position, turns) => messageTurns.has(turn.id) || position >= turns.length - 20).slice(-100)
         const previews = new Map<string, string>()
-        for (const entry of index.entries) {
-          const turnId = entry.message.turnId
-          if (turnId !== undefined && entry.preview !== undefined && !previews.has(turnId)) previews.set(turnId, entry.preview)
-        }
-        return view.turns
-          .filter((turn, position, turns) => messageTurns.has(turn.id) || position >= turns.length - 20)
-          .slice(-100)
-          .map((turn) => ({ ...turn, preview: previews.get(turn.id) ?? '' }))
+        const needed = new Set(selected.map((turn) => turn.id))
+        if (needed.size)
+          for (const entry of index.entries) {
+            const turnId = entry.message.turnId
+            if (turnId === undefined || entry.preview === undefined || !needed.has(turnId) || previews.has(turnId)) continue
+            previews.set(turnId, entry.preview)
+            if (previews.size === needed.size) break
+          }
+        return selected.map((turn) => ({ ...turn, preview: previews.get(turn.id) ?? '' }))
       })()
     : undefined
   return {

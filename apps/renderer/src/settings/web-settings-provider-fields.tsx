@@ -137,12 +137,13 @@ export const WebAdvancedFields = ({
   if (config.kind === 'keyless') return null
   const disabled = busy || !saved
   const credentialHidden = isCustomHttpNoAuth(config)
+  const hosted = config.kind === 'anthropic-messages' || config.kind === 'openai-responses'
   return (
     <SettingsDetails summary="高级选项">
       <div className="settings-field-grid">
-        {config.kind === 'anthropic-messages' || config.kind === 'openai-responses' ? <WebBaseUrlField config={config} saved={saved} busy={busy} setConfig={setConfig} /> : null}
+        {hosted ? <WebBaseUrlField config={config} saved={saved} busy={busy} setConfig={setConfig} /> : null}
         {credentialHidden ? null : <WebCredentialRefField config={config} saved={saved} busy={busy} setConfig={setConfig} />}
-        {config.kind === 'anthropic-messages' || config.kind === 'openai-responses' ? (
+        {hosted ? (
           <>
             <ModelField value={config.model} disabled={disabled} onChange={(model) => setConfig({ ...config, model })} />
             <TokenField value={config.maxTokens} disabled={disabled} onChange={(maxTokens) => setConfig({ ...config, maxTokens })} />

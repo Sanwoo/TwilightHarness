@@ -53,8 +53,9 @@ const buildSummaryPlan = (ctx: CompactionExecutionContext, tx: CompactionTransac
   const route = models.resolve(config.summaryTarget).model
   if (config.pinned && !matchesConfirmedRoute(route, config.pinned.summary)) throw new LocalOperationError('摘要模型配置已改变。')
   const summaryModel = { ...route, maxTokens: config.maxTokens }
+  const routeJson = canonicalJson(route)
   const assertSummaryRoute = (): void => {
-    if (canonicalJson(models.resolve(config.summaryTarget).model) !== canonicalJson(route)) throw new LocalOperationError('摘要模型配置已改变。')
+    if (canonicalJson(models.resolve(config.summaryTarget).model) !== routeJson) throw new LocalOperationError('摘要模型配置已改变。')
   }
   const system = getCurrentSystemMessage(tx.messages as Message[])
   const summaryContext = normalizeContext({

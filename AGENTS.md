@@ -47,7 +47,7 @@
   2. `pnpm typecheck`
   3. `pnpm test`
   4. `pnpm build`
-- 质量门禁：PR 必跑 `pnpm lint`、`pnpm check:architecture`、`pnpm typecheck`、`pnpm build`、`pnpm check:bundle-budget`、三平台 `test`/`test:storage`/`test:workbench` 与 Linux `test:coverage`/`check:patch-coverage`；`check:docs`、`check:licenses`、`check:audit`、`test:scripts` 按变更路径触发；Nightly 追加 `check:unused`、`check:comments`、`check:maintainability`、`check:duplication`、`pnpm test:perf`、`pnpm test:mutation`；文档入口见 [docs/README.md](docs/README.md)，测试与门禁说明见 [docs/architecture/testing.md](docs/architecture/testing.md)、[性能预算](docs/architecture/performance.md)、[许可证策略](docs/reference/license-policy.md) 与 [依赖漏洞审计策略](docs/reference/audit-policy.md)。新增 `eslint-disable` 等豁免必须在 `scripts/comment-allowlist.json` 登记原因与清理条件，不得用禁用手段绕过新门禁。
+- 质量门禁：PR 必跑 `pnpm lint`、`pnpm check:architecture`、`pnpm typecheck`、`pnpm build`、`pnpm check:bundle-budget`、三平台 `test`（Linux 以 `test:coverage` 替代）与 Linux `test:storage`/`test:workbench`；push 到 `master` 或 `workflow_dispatch` 追加三平台 `test:storage`/`test:workbench`；`check:docs`、`check:licenses`、`test:scripts` 按变更路径触发；`check:unused`、`check:comments`、`check:maintainability`、`check:duplication`、`pnpm test:perf`、`pnpm test:mutation` 保留为本地/发布前手动检查；文档入口见 [docs/README.md](docs/README.md)，测试与门禁说明见 [docs/architecture/testing.md](docs/architecture/testing.md)、[性能预算](docs/architecture/performance.md)、[许可证策略](docs/reference/license-policy.md) 与 [依赖漏洞审计策略](docs/reference/audit-policy.md)。新增 `eslint-disable` 等豁免必须在 `scripts/comment-allowlist.json` 登记原因与清理条件，不得用禁用手段绕过新门禁。
 - 涉及信任边界、存储格式、IPC、生命周期、测试策略或打包的改动必须同步新增/更新 ADR（模板见 `docs/adr/0000-template.md`）与受影响模块文档。
 - 纯文档修改或只读任务可跳过不适用的检查；未执行或失败的检查须如实说明。
 - 交付前检查最终 Diff，移除无关修改、调试代码和临时文件；未经要求不得提交或推送 Git 改动。

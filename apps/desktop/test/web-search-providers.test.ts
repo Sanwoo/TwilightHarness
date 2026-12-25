@@ -254,6 +254,20 @@ test('router uses keyless by default, prefers own API, and falls back to keyless
     close: async () => {},
   })
   const ownConfig: WebSearchConfig = { kind: 'anthropic-messages', baseURL: 'https://own.invalid/v1', credentialRef: 'KEY', model: 'm', maxTokens: 1, maxUses: 1 }
+  const failingExaEngine = () =>
+    createOpenCodeSearchEngine(
+      [
+        {
+          id: 'exa',
+          name: 'Exa',
+          env: 'EXA_API_KEY',
+          execute: async () => {
+            throw new WebSearchHttpError(403, new Headers() as unknown as import('undici').Headers)
+          },
+        },
+      ],
+      recorder(() => new Response('')).http,
+    )
 
   const defaultRouter = createWebSearchProvider(settings({ config: { kind: 'keyless' }, key: null }), { engine, ownSearch })
   const defaultResult = await defaultRouter.search(['q1'], signal(), 's1')
@@ -283,19 +297,7 @@ test('router uses keyless by default, prefers own API, and falls back to keyless
   assert.deepEqual(keylessCalls, ['q1', 'q3', 'q4'])
 
   const failedRouter = createWebSearchProvider(settings({ config: ownConfig, key: 'own-key' }), {
-    engine: createOpenCodeSearchEngine(
-      [
-        {
-          id: 'exa',
-          name: 'Exa',
-          env: 'EXA_API_KEY',
-          execute: async () => {
-            throw new WebSearchHttpError(403, new Headers() as unknown as import('undici').Headers)
-          },
-        },
-      ],
-      recorder(() => new Response('')).http,
-    ),
+    engine: failingExaEngine(),
     ownSearch: async () => {
       throw new Error('own unavailable')
     },
@@ -315,19 +317,7 @@ test('router uses keyless by default, prefers own API, and falls back to keyless
     },
   ]
   const usageRouter = createWebSearchProvider(settings({ config: ownConfig, key: 'own-key' }), {
-    engine: createOpenCodeSearchEngine(
-      [
-        {
-          id: 'exa',
-          name: 'Exa',
-          env: 'EXA_API_KEY',
-          execute: async () => {
-            throw new WebSearchHttpError(403, new Headers() as unknown as import('undici').Headers)
-          },
-        },
-      ],
-      recorder(() => new Response('')).http,
-    ),
+    engine: failingExaEngine(),
     ownSearch: async () => {
       throw new WebSearchError(new ToolExecutionError('WEB_PROVIDER_ERROR', 'own unavailable'), ownUsage, 'anthropic-messages')
     },

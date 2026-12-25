@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, renameSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { Type, type Static } from 'typebox'
+import { Type } from 'typebox'
 import { type ImageAttachmentRef, type ModelRoute, ImageAttachmentRefSchema } from '@workspace/shared/capabilities'
 import { type ImagePolicy, imageNormalization, requestImageDimensions } from '@workspace/shared/resources'
 import { canonicalJson, parseDto, waitWithAbort } from '@workspace/shared/common'
@@ -42,9 +42,6 @@ const computeRequestImageKey = async (ref: ImageAttachmentRef, route: ModelRoute
     }),
   )
 
-const matchesCachedMetadata = (record: Static<typeof CacheRecordSchema>, data: Buffer, facts: ProbeFacts): boolean =>
-  digest(data) === record.hash && data.length === record.bytes && facts.mediaType === record.mediaType && facts.width === record.width && facts.height === record.height
-
 const matchesRequestedFacts = (facts: ProbeFacts, policy: ImagePolicy, target: { width: number; height: number }, sourceFacts: ProbeFacts): boolean =>
   facts.width <= target.width &&
   facts.height <= target.height &&
@@ -67,8 +64,10 @@ const loadCachedRequestImage = async (
     const record = parseDto(CacheRecordSchema, JSON.parse(readBounded(directory, `${key}.json`, 1024).toString()) as unknown)
     // The quality target is soft; the recorded size and digest verify an exhausted ladder too.
     const data = readBounded(directory, key, record.bytes)
+    if (data.length !== record.bytes || digest(data) !== record.hash) return undefined
     const facts = await probeChatImage(data)
-    if (matchesCachedMetadata(record, data, facts) && matchesRequestedFacts(facts, policy, target, sourceFacts)) return { data, mediaType: facts.mediaType, width: facts.width, height: facts.height }
+    if (facts.mediaType === record.mediaType && facts.width === record.width && facts.height === record.height && matchesRequestedFacts(facts, policy, target, sourceFacts))
+      return { data, mediaType: facts.mediaType, width: facts.width, height: facts.height }
   } catch {
     /* Cache entries are disposable; a miss or integrity failure regenerates them. */
   }

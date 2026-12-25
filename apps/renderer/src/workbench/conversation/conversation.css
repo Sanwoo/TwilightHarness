@@ -250,7 +250,6 @@
   align-items: center;
   display: flex;
   flex-shrink: 0;
-  align-items: center;
   flex-wrap: wrap;
   gap: 8px;
   padding: 8px 24px;
@@ -475,9 +474,6 @@
 .message-actions svg {
   width: 16px;
   height: 16px;
-}
-.conversation-scroll[data-following='true'] {
-  overflow-anchor: none;
 }
 
 @media (hover: hover) and (pointer: fine) {

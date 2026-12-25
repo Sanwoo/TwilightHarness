@@ -52,6 +52,11 @@ const closePreviewWindow = (previews: Map<string, BrowserWindow>, previewUrl: st
   if (!preview.isDestroyed()) preview.destroy()
 }
 
+const destroyPreviews = (context: ResourceIpcContext): void => {
+  for (const preview of context.previews.values()) if (!preview.isDestroyed()) preview.destroy()
+  context.previews.clear()
+}
+
 const openPreviewWindow = async (context: ResourceIpcContext, requestedUrl: string): Promise<void> => {
   if (!context.reader.hasPreview(requestedUrl)) throw new FilePreviewError('预览文档已失效或不属于当前授权范围，请重新加载。')
   await context.reader.authorizePreview(requestedUrl)
@@ -155,8 +160,7 @@ const registerResourceLayoutMethods = (context: ResourceIpcContext): void => {
 
 const resetPreviewState = (context: ResourceIpcContext): void => {
   context.reader.reset()
-  for (const preview of context.previews.values()) if (!preview.isDestroyed()) preview.destroy()
-  context.previews.clear()
+  destroyPreviews(context)
 }
 
 const attachResourceIpcLifecycle = (context: ResourceIpcContext): (() => Promise<void>) => {
@@ -171,8 +175,7 @@ const attachResourceIpcLifecycle = (context: ResourceIpcContext): (() => Promise
     context.contents.removeListener('destroyed', destroyed)
     context.contents.removeListener('did-start-navigation', navigating)
     context.contents.removeListener('render-process-gone', renderGone)
-    for (const preview of context.previews.values()) if (!preview.isDestroyed()) preview.destroy()
-    context.previews.clear()
+    destroyPreviews(context)
     return (disposal = context.reader.close())
   }
   const destroyed = (): void => {

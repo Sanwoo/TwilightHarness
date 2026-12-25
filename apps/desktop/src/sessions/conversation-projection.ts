@@ -26,15 +26,16 @@ const collectLogChunks = (task: TaskState, read: (projectId: string, ref: BlobRe
       result.truncated = true
       break
     }
-    chunks.unshift(read(task.projectId, ref))
+    chunks.push(read(task.projectId, ref))
     bytes += ref.bytes
   }
-  return chunks
+  return chunks.reverse()
 }
 
 /** Decode persisted user and assistant history without exposing raw tool payloads. */
 const appendLogMessages = (task: TaskState, result: TaskConversationView, messages: Message[], chunks: string[]): void => {
   // Each persisted message is NDJSON and may span blobs; a partial first line is never exposed.
+  const ids = new Set(messages.map((message) => message.id))
   for (const [index, line] of chunks.join('').split('\n').entries()) {
     if (!line.trim()) continue
     let input: ReturnType<typeof decodeHistoryMessage>
@@ -43,10 +44,11 @@ const appendLogMessages = (task: TaskState, result: TaskConversationView, messag
       const user = projectUserMessage(input)
       if (user) {
         // The Turn's first message is already represented by its prompt; Step input is additional history.
-        if (!messages.some((message) => message.id === user.id) && (!user.source || user.id !== `command-${task.conversation?.turnId}`)) {
+        if (!ids.has(user.id) && (!user.source || user.id !== `command-${task.conversation?.turnId}`)) {
           const limit = user.source ? 16000 : 2000
           result.truncated ||= user.text.length > limit
           messages.push({ ...user, role: 'user', text: user.text.slice(0, limit) })
+          ids.add(user.id)
         }
         continue
       }
@@ -64,7 +66,7 @@ const appendLogMessages = (task: TaskState, result: TaskConversationView, messag
     if (!value) continue
     result.truncated ||= value.text.length > 10000
     const id = assistantMessageId(line, task)
-    if (messages.some((message): boolean => message.id === id)) continue
+    if (ids.has(id)) continue
     messages.push({
       id,
       role: 'assistant',
@@ -72,6 +74,7 @@ const appendLogMessages = (task: TaskState, result: TaskConversationView, messag
       at: value.at,
       interrupted: value.interrupted,
     })
+    ids.add(id)
   }
 }
 

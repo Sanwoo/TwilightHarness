@@ -6,6 +6,7 @@ import { useLocalView } from '../../src/app/local-state.ts'
 import { PluginProvider } from '../../src/plugins/plugin-runtime.tsx'
 import { loadPluginClient } from '../../src/plugins/plugin-client-module.ts'
 import { PluginManagerPanel } from '../../src/plugins/plugin-manager.tsx'
+import { SettingsBreadcrumbProvider } from '../../src/settings/settings-detail-breadcrumb.tsx'
 import { clickButton, mountBrowserTest, settleBrowserTest, localSnapshot } from './fixture.tsx'
 import '../../src/styles/globals.css'
 
@@ -52,16 +53,22 @@ test('plugin catalog and activation failures are visible, retryable, and leave u
     await settleBrowserTest(() => {
       useLocalView.setState({ snapshot: local })
       fixture.root.render(
-        <PluginProvider>
-          <PluginManagerPanel />
-        </PluginProvider>,
+        <SettingsBreadcrumbProvider>
+          <PluginProvider>
+            <PluginManagerPanel />
+          </PluginProvider>
+        </SettingsBreadcrumbProvider>,
       )
     })
     expect(fixture.container.querySelector('[role="alert"]')?.textContent).toContain('插件目录读取失败')
     await clickButton('刷新插件')
     expect(catalogReads).toBe(2)
     expect(managerReads).toBe(2)
-    expect(fixture.container.textContent).not.toContain('插件目录读取失败')
+    await expect.poll(() => fixture.container.textContent).not.toContain('插件目录读取失败')
+    const issues = fixture.container.querySelector('section[aria-label="需要处理"]')
+    expect(issues?.textContent).toContain('retry')
+    expect(issues?.querySelector('.plugin-count-chip')?.textContent).toBe('1')
+
     await act(async () => {
       await page.getByRole('button', { name: /^stable/u }).click()
     })
@@ -70,16 +77,24 @@ test('plugin catalog and activation failures are visible, retryable, and leave u
     expect(editor).not.toBeNull()
     expect(settingReads).toEqual(['stable'])
     await clickButton('插件')
+    const retryRow = [...fixture.container.querySelectorAll<HTMLButtonElement>('section[aria-label="已安装"] .plugin-row')].find(
+      (node) => node.querySelector('.plugin-row-title')?.textContent === 'retry',
+    )
+    expect(retryRow).toBeDefined()
     await act(async () => {
-      await page.getByRole('button', { name: /^retry/u }).click()
+      retryRow!.click()
     })
     await settleBrowserTest()
     expect(fixture.container.querySelector('[aria-label="插件 retry"] [role="alert"]')?.textContent).toContain('客户端加载失败')
-    expect(fixture.container.querySelector('[aria-label="插件 retry"] h3')?.textContent).toBe('插件管理')
     expect(fixture.container.querySelector('[aria-label="插件 retry"] section[aria-label="插件设置"]')).toBeNull()
     failActivation = false
     await clickButton('重试插件 retry')
-    expect(fixture.container.textContent).not.toContain('客户端加载失败')
+    await expect
+      .poll(async () => {
+        await settleBrowserTest()
+        return fixture.container.textContent
+      })
+      .not.toContain('客户端加载失败')
     expect(settingReads).toEqual(['stable'])
     await act(async () => {
       await page.getByText('插件资源（1）', { exact: true }).click()
@@ -106,9 +121,11 @@ test('plugin catalog errors appear once and scope changes cannot publish the pre
     await settleBrowserTest(() => {
       useLocalView.setState({ snapshot: local })
       fixture.root.render(
-        <PluginProvider>
-          <PluginManagerPanel />
-        </PluginProvider>,
+        <SettingsBreadcrumbProvider>
+          <PluginProvider>
+            <PluginManagerPanel />
+          </PluginProvider>
+        </SettingsBreadcrumbProvider>,
       )
     })
     await settleBrowserTest(() => useLocalView.setState({ snapshot: { ...local, generation: 'two' } }))

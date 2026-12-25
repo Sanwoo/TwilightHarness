@@ -51,7 +51,8 @@ export const acquireSessionLease = async (directory: string): Promise<() => void
 
 const ensureSessionDirectory = async (path: string): Promise<void> => {
   if (existsSync(path)) {
-    if (!lstatSync(path).isDirectory() || lstatSync(path).isSymbolicLink()) throw new Error('Invalid session directory')
+    const stat = lstatSync(path)
+    if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Invalid session directory')
     return
   }
   await ensureSessionDirectory(dirname(path))

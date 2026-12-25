@@ -15,6 +15,12 @@ import type { SpeechSettingsController } from './speech-settings-state.ts'
 import { SettingsQuietButton, SettingsTextButton } from './settings-feedback.tsx'
 
 const labels = { auto: '自动', zh: '普通话', en: '英语', ja: '日语', ko: '韩语', yue: '粤语' } as const
+const sourceOptions = [
+  { value: 'huggingface', label: 'Hugging Face · huggingface.co' },
+  { value: 'mirror', label: '镜像 · hf-mirror.com' },
+  { value: 'offline', label: '离线目录 · 不访问网络' },
+]
+const languageOptions = Object.entries(labels).map(([value, label]) => ({ value, label }))
 
 /** Speech resource source row with network and offline options. */
 export const SpeechSourceField = ({ config, disabled, setConfig }: { config: SpeechConfig; disabled: boolean; setConfig: (config: SpeechConfig) => void }): ReactElement => (
@@ -31,11 +37,7 @@ export const SpeechSourceField = ({ config, disabled, setConfig }: { config: Spe
       triggerClassName="settings-row-select"
       disabled={disabled}
       value={config.source}
-      options={[
-        { value: 'huggingface', label: 'Hugging Face · huggingface.co' },
-        { value: 'mirror', label: '镜像 · hf-mirror.com' },
-        { value: 'offline', label: '离线目录 · 不访问网络' },
-      ]}
+      options={sourceOptions}
       onValueChange={(source): void => setConfig({ ...config, source: source as SpeechConfig['source'] })}
     />
   </div>
@@ -94,7 +96,7 @@ export const SpeechLanguageField = ({ config, disabled, setConfig }: { config: S
       triggerClassName="settings-row-select"
       value={config.language}
       disabled={disabled}
-      options={Object.entries(labels).map(([value, label]) => ({ value, label }))}
+      options={languageOptions}
       onValueChange={(language): void => setConfig({ ...config, language: language as SpeechConfig['language'] })}
     />
   </div>

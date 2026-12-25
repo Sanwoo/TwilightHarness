@@ -25,6 +25,7 @@ const route = (provider: string, id: string, contextWindow: number, maxTokens: n
 const createSummaryHarness = (
   routes: Map<string, ModelRoute>,
   runtimeKey: (selection: { provider: string; model: string }) => Promise<string>,
+  requestModel?: ModelRoute,
 ): { compactor: ReturnType<typeof createContextCompactor>; messages: AgentMessage[] } => {
   const resources = {
     scope: { scopeId: 'scope', generation: 'generation' },
@@ -59,6 +60,7 @@ const createSummaryHarness = (
     agent: {
       mode: 'real',
       model: { provider: 'agent-b', model: 'b' },
+      ...(requestModel ? { requestModel } : {}),
       context: [],
       contextVersion: 0,
       checkpointMessages: 0,
@@ -101,14 +103,7 @@ const summaryTarget = { thresholdRatio: 0.8, headroomTokens: 100, retainTokens: 
 test('context compaction uses the current confirmed target summary route when requestModel differs', async (): Promise<void> => {
   const routeA = route('agent-a', 'a', 1000, 100, { summaryTarget: { provider: 'summary-a', model: 'sa' }, maxTokens: 32 })
   const routeB = route('agent-b', 'b', 1000, 100, { summaryTarget: { provider: 'summary-b', model: 'sb' }, maxTokens: 32 })
-  const routeC = route('agent-c', 'c', 1000, 100, {
-    thresholdRatio: 0.8,
-    headroomTokens: 100,
-    retainTokens: 50,
-    maxTokens: 64,
-    compactionRetries: 0,
-    summaryTarget: { provider: 'summary-c', model: 'sc' },
-  })
+  const routeC = route('agent-c', 'c', 1000, 100, summaryTarget)
   const routeCUpdated = route('agent-c', 'c', 1000, 100, {
     thresholdRatio: 0.8,
     headroomTokens: 100,
@@ -127,71 +122,17 @@ test('context compaction uses the current confirmed target summary route when re
     ['summary-d/sd', route('summary-d', 'sd', 100000, 1000)],
   ])
   const summarySelections: { provider: string; model: string }[] = []
-  const resources = {
-    scope: { scopeId: 'scope', generation: 'generation' },
-    readArtifact: (): string => '',
-    writeArtifact: (_input: unknown, bytes: Buffer) => ({ id: randomUUID(), bytes: bytes.length, hash: '0'.repeat(64) }),
-    models: {
-      resolve: (selection?: { provider: string; model: string }) => {
-        const resolved = selection ? routes.get(`${selection.provider}/${selection.model}`) : undefined
-        if (!resolved) throw new Error(`Unknown model ${selection?.provider}/${selection?.model}`)
-        return { model: resolved }
-      },
-    },
-    runtimeKey: async (_scope: unknown, _projectId: string, selection: { provider: string; model: string }): Promise<string> => {
+  const harness = createSummaryHarness(
+    routes,
+    async (selection): Promise<string> => {
       summarySelections.push(selection)
       throw new Error(`CAPTURED ${selection.provider}/${selection.model}`)
     },
-  }
-  let state = {
-    projectId: 'project-1',
-    attempt: 1,
-    phase: 'completed',
-    messages: [],
-    usage: { requests: 0, outputTokens: 0 },
-    children: [],
-    tools: [],
-    agent: {
-      mode: 'real',
-      model: { provider: 'agent-b', model: 'b' },
-      requestModel: routeA,
-      context: [],
-      contextVersion: 0,
-      checkpointMessages: 0,
-      contextGeneration: 0,
-      inputIds: [],
-      sources: [],
-      pendingInputs: [],
-      draft: null,
-      corrections: 0,
-      elapsedMs: 0,
-      notice: '',
-      sessionId: 'session-1',
-      status: 'idle',
-      prompt: { id: 'prompt', bytes: 0, hash: '0'.repeat(64) },
-    },
-  }
-  const compactor = createContextCompactor({
-    resources: resources as never,
-    state: () => state as never,
-    save: async (update) => {
-      state = update(state as never) as typeof state
-      return state as never
-    },
-    boundary: async (): Promise<void> => {},
-    signal: new AbortController().signal,
-    sessionId: 'session-1',
-    turnId: 'turn-1',
-    actorId: 'task-1',
-  })
-  const messages = Array.from({ length: 20 }, (_, index): AgentMessage => ({
-    role: 'user',
-    content: `${index}:${'x'.repeat(400)}`,
-    timestamp: index + 1,
-  }))
+    routeA,
+  )
   // Provider settings can change after a run loaded its target route snapshot.
   routes.set('agent-c/c', routeCUpdated)
-  await assert.rejects(compactor.compact(messages, routeC, 'manual'), (error: unknown) => {
+  await assert.rejects(harness.compactor.compact(harness.messages, routeC, 'manual'), (error: unknown) => {
     assert.ok(error instanceof ContextCompactionError)
     assert.match(error.message, /CAPTURED summary-d\/sd/)
     assert.doesNotMatch(error.message, /summary-a|summary-c/)
@@ -399,31 +340,7 @@ test('context compaction keeps github-copilot Anthropic Bearer authentication', 
     authorization.push(request.headers.authorization)
     apiKeys.push(request.headers['x-api-key'])
     request.resume()
-    response.writeHead(200, { 'content-type': 'text/event-stream' })
-    const events: [string, unknown][] = [
-      [
-        'message_start',
-        {
-          type: 'message_start',
-          message: {
-            id: 'msg-summary',
-            type: 'message',
-            role: 'assistant',
-            content: [],
-            model: 'sc',
-            stop_reason: null,
-            stop_sequence: null,
-            usage: { input_tokens: 10, output_tokens: 0 },
-          },
-        },
-      ],
-      ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }],
-      ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'compact summary' } }],
-      ['content_block_stop', { type: 'content_block_stop', index: 0 }],
-      ['message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 2 } }],
-      ['message_stop', { type: 'message_stop' }],
-    ]
-    response.end(events.map(([event, data]): string => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join(''))
+    anthropicSummaryResponse(response, 'compact summary')
   })
   const summaryRoute: ModelRoute = { ...route('github-copilot', 'sc', 100000, 1000), api: 'anthropic-messages', baseURL }
   const target = route('agent-c', 'c', 1000, 100, { ...summaryTarget, summaryTarget: { provider: 'github-copilot', model: 'sc' } })

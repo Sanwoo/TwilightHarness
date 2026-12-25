@@ -45,9 +45,11 @@ const useForkSession = ({ scope, projectId, conversationId, turn, atSeq }: ForkT
     setError('')
     try {
       const entry = await desktopClient.forkSession(request.current)
-      if (useLocalView.getState().snapshot?.scopeId !== scope.scopeId || useLocalView.getState().snapshot?.generation !== scope.generation) return
+      const snapshot = useLocalView.getState().snapshot
+      if (snapshot?.scopeId !== scope.scopeId || snapshot.generation !== scope.generation) return
       await refreshWorkbench(scope)
-      if (useLocalView.getState().snapshot?.scopeId !== scope.scopeId || useLocalView.getState().snapshot?.generation !== scope.generation) return
+      const latest = useLocalView.getState().snapshot
+      if (latest?.scopeId !== scope.scopeId || latest.generation !== scope.generation) return
       selectWorkbench(projectId, entry.taskId)
       navigated.current = true
       useWorkspaceShell.setState({ creating: true, sessionId: entry.id, draft: '', sessionError: '' })

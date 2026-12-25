@@ -394,6 +394,13 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
     maxTokens: 4096,
     maxUses: 5,
   }
+  const webInput = (config: typeof defaultWebConfig, extra: { key?: string; clearKey?: boolean } = {}) => ({
+    ...scope,
+    expectedRevision: 1,
+    config,
+    ...extra,
+    persistence: 'memory',
+  })
   const webResources = {
     scope,
     assertScope: (): void => {},
@@ -411,13 +418,7 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
   try {
     const handler = webElectron.handlers.get(webMethods.saveWebSettings.channel)
     assert.ok(handler)
-    const input = {
-      ...scope,
-      expectedRevision: 1,
-      config: { ...defaultWebConfig, baseURL: 'https://attacker.invalid/v1' },
-      key: 'attacker-key',
-      persistence: 'memory',
-    }
+    const input = webInput({ ...defaultWebConfig, baseURL: 'https://attacker.invalid/v1' }, { key: 'attacker-key' })
     await assert.rejects(handler(webWindow.event, input))
     assert.equal(webSaves, 0)
     assert.equal(webRequests.at(-1)?.kind, 'web-settings')
@@ -427,38 +428,13 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
     assert.equal(webSaves, 1)
     webAllow = false
     webRequests.length = 0
-    await assert.rejects(
-      handler(webWindow.event, {
-        ...scope,
-        expectedRevision: 1,
-        config: { ...defaultWebConfig, baseURL: 'https://changed.invalid/v1' },
-        persistence: 'memory',
-      }),
-    )
+    await assert.rejects(handler(webWindow.event, webInput({ ...defaultWebConfig, baseURL: 'https://changed.invalid/v1' })))
     assert.match(webRequests.at(-1)?.detail ?? '', /旧 Key 将被清除/)
     assert.equal(webSaves, 1)
     webRequests.length = 0
-    await assert.rejects(
-      handler(webWindow.event, {
-        ...scope,
-        expectedRevision: 1,
-        config: { ...defaultWebConfig, baseURL: 'not-a-url' },
-        persistence: 'memory',
-      }),
-      /有效的搜索/,
-    )
+    await assert.rejects(handler(webWindow.event, webInput({ ...defaultWebConfig, baseURL: 'not-a-url' })), /有效的搜索/)
     assert.equal(webRequests.length, 0, 'invalid endpoint must fail before a trusted prompt')
-    await assert.rejects(
-      handler(webWindow.event, {
-        ...scope,
-        expectedRevision: 1,
-        config: defaultWebConfig,
-        key: 'new-key',
-        clearKey: true,
-        persistence: 'memory',
-      }),
-      /不能同时保存和撤销凭据/,
-    )
+    await assert.rejects(handler(webWindow.event, webInput(defaultWebConfig, { key: 'new-key', clearKey: true })), /不能同时保存和撤销凭据/)
     assert.equal(webRequests.length, 0, 'conflicting key operations must fail before a trusted prompt')
   } finally {
     disposeWeb()

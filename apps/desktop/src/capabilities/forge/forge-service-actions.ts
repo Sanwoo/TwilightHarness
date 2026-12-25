@@ -19,7 +19,7 @@ type ForgeActionOutcome = 'succeeded' | 'stale' | 'failed' | 'unknown' | 'denied
 export const bindForge = async (runtime: ForgeRuntime, poller: ForgePoller, input: ForgeBind): Promise<ForgeView> => {
   const ctx = resolveForgeContext(runtime.resources, runtime.abort, input)
   if ((ctx.binding?.id ?? null) !== input.expectedBindingId) throw new ForgeError('stale', 'PR 绑定已变化，请刷新。')
-  const reference = input.reference === null ? null : forgeReference(input.reference.trim(), ensureObservation(runtime, input).repository)
+  const reference = input.reference === null ? null : forgeReference(input.reference.trim(), ensureObservation(runtime, input, ctx).repository)
   if (reference && !(await configuredForgeHosts()).has(reference.host)) throw new ForgeError('host-unconfigured', '企业主机未在宿主 gh 中配置，未发起访问。')
   await operationApprovals(runtime.resources).initialize(ctx.task, ctx.task.agent!.sessionId, false)
   await runtime.resources.conversations.update(
@@ -91,7 +91,7 @@ const createActionGuard = (runtime: ForgeRuntime, input: ForgeAction, ctx: Retur
     if (
       current.cwd !== ctx.cwd ||
       current.binding?.id !== input.bindingId ||
-      forgeOperationError(runtime, input) ||
+      forgeOperationError(runtime, input, current) ||
       operationApprovals(runtime.resources).policy(current.task.taskId, current.task.agent!.sessionId)?.id !== policy.id
     )
       throw new ForgeError('denied', 'PR 操作许可或绑定已变化。')
@@ -178,7 +178,7 @@ const runForgeAction = async (runtime: ForgeRuntime, poller: ForgePoller, input:
   if (ctx.saved.forge?.actions.some((action) => action.outcome === 'pending' && runtime.actions.has(`${input.conversationId}:${action.id}`)))
     throw new ForgeError('denied', '此会话的 PR 操作尚未完成。')
   await operationApprovals(runtime.resources).initialize(ctx.task, ctx.task.agent!.sessionId, false)
-  const denial = forgeOperationError(runtime, input)
+  const denial = forgeOperationError(runtime, input, ctx)
   if (denial) throw new ForgeError('denied', denial)
   const initial = resolveBound(runtime, input)
   const policy = operationApprovals(runtime.resources).policy(ctx.task.taskId, ctx.task.agent!.sessionId)!

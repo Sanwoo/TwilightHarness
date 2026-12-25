@@ -17,6 +17,18 @@ interface BrowserOperationContext {
   setOperationError: (message: string) => void
 }
 
+const runBrowserOperation = async ({ setBusy, setOperationError }: Pick<BrowserOperationContext, 'setBusy' | 'setOperationError'>, run: () => Promise<void>): Promise<void> => {
+  setBusy(true)
+  setOperationError('')
+  try {
+    await run()
+  } catch (failure: unknown) {
+    setOperationError(resourceFailureMessage(failure))
+  } finally {
+    setBusy(false)
+  }
+}
+
 const controlBrowser = async ({
   scope,
   owner,
@@ -29,19 +41,12 @@ const controlBrowser = async ({
   action: BrowserControl['action']
   setView: (view: BrowserView) => void
   version: { current: number }
-}): Promise<void> => {
-  setBusy(true)
-  setOperationError('')
-  try {
+}): Promise<void> =>
+  runBrowserOperation({ setBusy, setOperationError }, async () => {
     const next = await desktopClient.controlBrowser({ ...scope, ...(owner ? { owner } : {}), action })
     version.current++
     setView(next)
-  } catch (failure: unknown) {
-    setOperationError(resourceFailureMessage(failure))
-  } finally {
-    setBusy(false)
-  }
-}
+  })
 
 const showBrowserImage = async ({
   scope,
@@ -55,17 +60,10 @@ const showBrowserImage = async ({
   id: string
   key: string
   setPreview: (preview: { id: string; key: string; image: BrowserImage }) => void
-}): Promise<void> => {
-  setBusy(true)
-  setOperationError('')
-  try {
+}): Promise<void> =>
+  runBrowserOperation({ setBusy, setOperationError }, async () => {
     setPreview({ id, key, image: await desktopClient.getBrowserImage({ ...scope, ...(owner ? { owner } : {}), id }) })
-  } catch (failure: unknown) {
-    setOperationError(resourceFailureMessage(failure))
-  } finally {
-    setBusy(false)
-  }
-}
+  })
 
 const useBrowserViewPolling = ({
   scope,

@@ -150,11 +150,8 @@ const finishBatch = (pending: RefreshBatch): void => {
 const readBatch = async (pending: RefreshBatch): Promise<void> => {
   let accessChanged = false
   try {
-    const received = await desktopClient.getWorkbenchSnapshot({
-      ...pending.scope,
-      ...(useWorkbench.getState().projectId ? { projectId: useWorkbench.getState().projectId } : {}),
-      ...(useWorkbench.getState().taskId ? { taskId: useWorkbench.getState().taskId } : {}),
-    })
+    const { projectId, taskId } = useWorkbench.getState()
+    const received = await desktopClient.getWorkbenchSnapshot({ ...pending.scope, ...(projectId ? { projectId } : {}), ...(taskId ? { taskId } : {}) })
     if (!isCurrentBatch(pending)) return
     const target = publishSnapshot(pending, received)
     if (!target) return

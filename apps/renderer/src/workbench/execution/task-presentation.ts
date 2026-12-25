@@ -50,8 +50,8 @@ export const conversationEntries = (conversation: TaskConversationView | undefin
   const entries = messagesWithSteering(conversation, steering)
   const ids = new Set(entries.map((message): string => message.id))
   // Committed receipts are newest first.
-  for (const receipt of receipts.toReversed()) {
-    const entry = receiptEntry(receipt, conversation, entries, ids, mailbox)
+  for (let index = receipts.length - 1; index >= 0; index--) {
+    const entry = receiptEntry(receipts[index]!, conversation, entries, ids, mailbox)
     if (entry) entries.push(entry)
   }
   return entries
@@ -107,4 +107,4 @@ export const childPhaseLabels: Record<ConversationTurnDisplay['phase'], string> 
 }
 
 /** Cancelled tool calls use the same presentation in summaries and result cards. */
-export const isCancelledToolError = (code: string | undefined): boolean => ['WEB_ABORTED', 'ABORTED', 'ABORTED_BEFORE_DISPATCH'].includes(code ?? '')
+export const isCancelledToolError = (code: string | undefined): boolean => code === 'WEB_ABORTED' || code === 'ABORTED' || code === 'ABORTED_BEFORE_DISPATCH'

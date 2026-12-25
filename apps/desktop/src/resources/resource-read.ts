@@ -4,6 +4,7 @@
  * Boundary: file text is paged and pinned resources never accept renderer paths or execute content.
  */
 import type { Resource, ResourceContent, ResourceReadRequest, ResourceScope, WorkspaceChangesSummary } from '@workspace/shared/resources'
+import type { TaskState } from '@workspace/shared/tasks'
 import { basename } from 'node:path'
 import { readConversationTask } from '../sessions/history-pin.ts'
 import type { ResourceResources } from './resource-types.ts'
@@ -19,12 +20,15 @@ export const authorizeTurnChanges = (
   input: ResourceScope,
   resource: Extract<Resource, { kind: 'turn-changes' }>,
 ): WorkspaceChangesSummary | Extract<ResourceContent, { kind: 'turn-changes-unavailable' }> | undefined => {
-  const issuedId = [...resourceTaskIds(resources, input)].find((taskId) => {
-    if (!resources.findTask(taskId)) return false
+  let issued: TaskState | undefined
+  for (const taskId of resourceTaskIds(resources, input)) {
+    if (!resources.findTask(taskId)) continue
     const task = readConversationTask(resources, { ...input, taskId }).task
-    return task.agent?.workspaceChanges?.sessionId === resource.sessionId && task.agent.workspaceChanges.turnId === resource.id
-  })
-  const issued = issuedId ? readConversationTask(resources, { ...input, taskId: issuedId }).task : undefined
+    if (task.agent?.workspaceChanges?.sessionId === resource.sessionId && task.agent.workspaceChanges.turnId === resource.id) {
+      issued = task
+      break
+    }
+  }
   if (!issued) throw new Error('本轮文件变化资源不属于当前会话')
   if (issued.authorization?.fileAccess === false || !resources.projectSnapshot(input.projectId)?.permissions.fileAccess)
     return { kind: 'turn-changes-unavailable', reason: '本轮未启用文件访问，或文件访问许可已撤销。' }

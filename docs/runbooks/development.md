@@ -203,7 +203,7 @@ Jobs 与 Workflow 通过作用域通知更新摘要，只在活动面板展开�
 | `pnpm test:storage`                                                                     | 使用隔离 Electron Profile 验证真实持久化与重启                   |
 | `pnpm test:workbench`                                                                   | Electron 工作台交互检查（脚本先构建独立 `.harness`；含 B01–B05） |
 | `pnpm test:live`                                                                        | 可选真实 Provider 冒烟（需 `PI_LIVE=1` 及目标地址、模型、Key）   |
-| `pnpm check:unused`                                                                     | Knip 未使用代码检查，CI 也会执行                                 |
+| `pnpm check:unused`                                                                     | Knip 未使用代码检查，本地/发布前按需执行                         |
 
 ### 开发中先检查受影响部分
 

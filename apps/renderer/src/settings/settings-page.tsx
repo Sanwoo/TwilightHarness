@@ -4,7 +4,9 @@ import type { ReactElement } from 'react'
 import { SidebarTrigger } from '@workspace/ui/components/sidebar'
 import { useMediaQuery } from '@workspace/ui/hooks/use-media-query'
 import { useSearchParams } from 'react-router'
+import { ContentBoundary } from '../app/content-boundary.tsx'
 import { useLocalView } from '../app/local-state.ts'
+import { PluginManagerPanel } from '../plugins/plugin-manager.tsx'
 import { usePreferences, usePreferencesReady } from './preferences.ts'
 import { SettingsBreadcrumbProvider, SettingsPageBreadcrumb } from './settings-detail-breadcrumb.tsx'
 import { SettingsPageTabs } from './settings-page-tabs.tsx'
@@ -24,41 +26,48 @@ const categories = [
 /** Render the offline desktop shell and its fixed Runtime health probe. */
 export const SettingsPage = (): ReactElement => {
   const [params, setParams] = useSearchParams()
-  const tab = categories.find((category) => category.id === params.get('tab'))?.id ?? 'resources'
+  const activeCategory = categories.find((category) => category.id === params.get('tab'))
+  const tab = activeCategory?.id ?? 'resources'
   const local = useLocalView((state) => state.snapshot)
   const localError = useLocalView((state) => state.error)
   const preferences = usePreferences()
   const hydrated = usePreferencesReady()
   const vertical = useMediaQuery('(min-width: 1100px)')
-  const categoryTitle = categories.find((category) => category.id === tab)?.title ?? '本地资源'
+  const categoryTitle = activeCategory?.title ?? '本地资源'
   const { saving, preferenceError, status, error, readError, updatePreferences, startProbe } = useSettingsPageState(tab)
   return (
     <SettingsBreadcrumbProvider>
-      <div className="settings-page">
+      <div className={tab === 'plugins' ? 'settings-page plugin-settings-page' : 'settings-page'}>
         <header className="workspace-toolbar">
           <SidebarTrigger />
           <h1 className="sr-only">本机设置</h1>
           <SettingsPageBreadcrumb categoryTitle={categoryTitle} />
         </header>
-        <div className="settings-content">
-          <SettingsPageTabs
-            categories={categories}
-            tab={tab}
-            vertical={vertical}
-            onTabChange={(value: string): void => void setParams({ tab: value }, { replace: true })}
-            local={local}
-            localError={localError}
-            hydrated={hydrated}
-            saving={saving}
-            preferences={preferences}
-            status={status}
-            preferenceError={preferenceError}
-            error={error}
-            readError={readError}
-            updatePreferences={updatePreferences}
-            startProbe={startProbe}
-          />
-        </div>
+        {tab === 'plugins' ? (
+          <ContentBoundary label="插件">
+            <PluginManagerPanel key={JSON.stringify([local?.scopeId, local?.generation])} />
+          </ContentBoundary>
+        ) : (
+          <div className="settings-content">
+            <SettingsPageTabs
+              categories={categories}
+              tab={tab}
+              vertical={vertical}
+              onTabChange={(value: string): void => void setParams({ tab: value }, { replace: true })}
+              local={local}
+              localError={localError}
+              hydrated={hydrated}
+              saving={saving}
+              preferences={preferences}
+              status={status}
+              preferenceError={preferenceError}
+              error={error}
+              readError={readError}
+              updatePreferences={updatePreferences}
+              startProbe={startProbe}
+            />
+          </div>
+        )}
       </div>
     </SettingsBreadcrumbProvider>
   )

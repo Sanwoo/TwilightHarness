@@ -87,8 +87,9 @@ const resolveConversationInputs = (
   const context = committedPiTranscript(restorePiTranscript(previous.agent!, previous.messages, (ref) => resources.readArtifact(base.projectId, ref)))
   if (pendingPiCalls(context).length || previous.tools.some((tool) => !tool.result && (!tool.actorId || tool.actorId === previous.taskId)))
     throw new Error('Unresolved Session tool effects require review')
-  if (Buffer.byteLength(JSON.stringify(context)) > piLimits.contextBytes) throw new Error('Conversation context limit reached')
-  const historyContext = resources.writeArtifact({ ...resources.scope, projectId: base.projectId }, Buffer.from(JSON.stringify(context)))
+  const serialized = JSON.stringify(context)
+  if (Buffer.byteLength(serialized) > piLimits.contextBytes) throw new Error('Conversation context limit reached')
+  const historyContext = resources.writeArtifact({ ...resources.scope, projectId: base.projectId }, Buffer.from(serialized))
   return { inputIds, historyContext }
 }
 

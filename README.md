@@ -27,11 +27,10 @@ pnpm check:architecture
 pnpm check:licenses
 pnpm check:audit
 pnpm test:coverage
-pnpm check:patch-coverage
 pnpm check:bundle-budget
 ```
 
-额外质量门禁、Nightly 性能/变异命令与完整命令见 [AGENTS.md](AGENTS.md)、[docs/architecture/testing.md](docs/architecture/testing.md)、[性能预算](docs/architecture/performance.md)、[许可证策略](docs/reference/license-policy.md) 与 [依赖漏洞审计策略](docs/reference/audit-policy.md)。
+额外质量门禁、手动性能/变异命令与完整命令见 [AGENTS.md](AGENTS.md)、[docs/architecture/testing.md](docs/architecture/testing.md)、[性能预算](docs/architecture/performance.md)、[许可证策略](docs/reference/license-policy.md) 与 [依赖漏洞审计策略](docs/reference/audit-policy.md)。
 
 ## 关键约束
 

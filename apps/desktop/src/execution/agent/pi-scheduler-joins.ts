@@ -14,9 +14,10 @@ type JoinBatch = NonNullable<PiActorState['delegation']>['batches'][number]
 const findJoinBatch = (root: TaskState, child?: ChildState): { actor: PiActor; batch: JoinBatch | undefined } => {
   const actor = schedulerBinding(child)
   const value = projectPiActor(root, actor)
-  const batch = value.delegation?.batches.find(
-    (batch) => !batch.join && (!batch.children.length || batch.children.some((id) => !batch.delivered?.includes(id) && root.children.some((row) => row.id === id && schedulerTerminal(row)))),
-  )
+  const batches = value.delegation?.batches
+  if (!batches) return { actor, batch: undefined }
+  const terminal = new Set(root.children.filter((row) => schedulerTerminal(row)).map((row): string => row.id))
+  const batch = batches.find((batch) => !batch.join && (!batch.children.length || batch.children.some((id) => !batch.delivered?.includes(id) && terminal.has(id))))
   return { actor, batch }
 }
 
@@ -30,22 +31,27 @@ const selectJoinChildren = (runtime: SchedulerRuntime, root: TaskState, child: C
   return { children, inbox }
 }
 
+const sendChildSteer = async (runtime: SchedulerRuntime, inbox: ConversationState, childId: string, id: string, text: string): Promise<void> => {
+  await runtime.resources.taskControl!.send(inbox.id, {
+    id,
+    requestId: id,
+    source: { kind: 'child', id: childId },
+    content: [{ kind: 'text', text }],
+    ...inboxDelivery('steer'),
+  })
+}
+
 const sendJoinInbox = async (runtime: SchedulerRuntime, inbox: ConversationState | undefined, batch: JoinBatch, children: ChildState[]): Promise<void> => {
   if (!inbox) return
   for (const item of children) {
     const id = createHash('sha256').update(`${runtime.task.taskId}/${runtime.task.version}/${batch.key}/${item.id}/${item.attempt}`).digest('hex')
-    await runtime.resources.taskControl!.send(inbox.id, {
+    await sendChildSteer(
+      runtime,
+      inbox,
+      item.id,
       id,
-      requestId: id,
-      source: { kind: 'child', id: item.id },
-      content: [
-        {
-          kind: 'text',
-          text: JSON.stringify({ event: 'children_joined', children: [{ id: item.id, attempt: item.attempt, role: item.work!.role, phase: item.phase, summary: item.work!.summary }] }),
-        },
-      ],
-      ...inboxDelivery('steer'),
-    })
+      JSON.stringify({ event: 'children_joined', children: [{ id: item.id, attempt: item.attempt, role: item.work!.role, phase: item.phase, summary: item.work!.summary }] }),
+    )
   }
 }
 
@@ -147,13 +153,7 @@ const sendFollowupInbox = async (
   if (!inbox) return
   for (const input of inputs) {
     const id = createHash('sha256').update(`${runtime.task.taskId}/${child.id}/${child.attempt}/${input.messageId}`).digest('hex')
-    await runtime.resources.taskControl!.send(inbox.id, {
-      id,
-      requestId: id,
-      source: { kind: 'child', id: child.id },
-      content: [{ kind: 'text', text: runtime.resources.readArtifact(runtime.task.projectId, payload) }],
-      ...inboxDelivery('steer'),
-    })
+    await sendChildSteer(runtime, inbox, child.id, id, runtime.resources.readArtifact(runtime.task.projectId, payload))
   }
 }
 

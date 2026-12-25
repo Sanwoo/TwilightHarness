@@ -49,7 +49,7 @@ export const ChatInput = (input: ChatInputProps): ReactElement => {
               aria-multiline="true"
               onKeyDownCapture={(event): void => {
                 const id = (event.target as HTMLElement).dataset.chatReference
-                if (id && ['Enter', ' '].includes(event.key)) {
+                if (id && (event.key === 'Enter' || event.key === ' ')) {
                   event.preventDefault()
                   event.stopPropagation()
                   const reference = props.document.parts.find((part): part is ChatReference => part.kind !== 'text' && part.id === id)

@@ -93,13 +93,14 @@ export const restoreDesktopBrowser = async (resources: BrowserDesktopResources):
 /** Resource operations can address only this authenticated conversation's already-owned context. */
 export const desktopBrowserOwner = (resources: BrowserDesktopResources, input: BrowserScope): BrowserOwner | undefined => {
   if (input.scopeId !== resources.scope.scopeId || input.generation !== resources.scope.generation) throw new BrowserError('Browser resource Session mismatch')
-  if (resources.conversations.find(input.taskId)?.id !== input.conversationId) return undefined
+  const conversation = resources.conversations.find(input.taskId)
+  if (conversation?.id !== input.conversationId) return undefined
   const task = resources.readTask(input.taskId)
   if (task.projectId !== input.projectId) throw new BrowserError('Browser project mismatch')
   const childId = input.owner && input.owner !== task.taskId ? input.owner : undefined
   if (childId && !task.children.some((child) => child.id === childId)) throw new BrowserError('Browser owner unavailable')
   const owner = owners.get(browserOwnerKey(resources, task, childId))
-  const latestId = resources.conversations.find(input.taskId)?.latestTaskId
+  const latestId = conversation.latestTaskId
   if (owner && !childId && latestId) owner.task = resources.readTask(latestId)
   return owner
 }

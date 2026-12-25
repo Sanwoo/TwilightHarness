@@ -39,8 +39,9 @@ const activeScopes = (state: PollerState): ForgeScope[] => {
 const collectDueObservations = (runtime: ForgeRuntime, scopes: ForgeScope[], now: number): DueObservation[] =>
   scopes.flatMap((scope) => {
     try {
-      const value = ensureObservation(runtime, scope)
-      return value.due <= now ? [{ scope, value, ctx: resolveForgeContext(runtime.resources, runtime.abort, scope) }] : []
+      const ctx = resolveForgeContext(runtime.resources, runtime.abort, scope)
+      const value = ensureObservation(runtime, scope, ctx)
+      return value.due <= now ? [{ scope, value, ctx }] : []
     } catch {
       return []
     }
@@ -61,9 +62,10 @@ const refreshDueObservation = async (runtime: ForgeRuntime, due: DueObservation)
     value.candidates = []
   }
   if (!ctx.binding?.ref) {
+    const now = Date.now()
     value.refreshing = false
-    value.updatedAt = Date.now()
-    value.due = Date.now() + (value.error?.code === 'rate-limited' ? 300000 : 30000)
+    value.updatedAt = now
+    value.due = now + (value.error?.code === 'rate-limited' ? 300000 : 30000)
   }
 }
 

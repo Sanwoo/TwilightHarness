@@ -1,6 +1,6 @@
 # ADR-0021: CI 三平台全量测试先于安装包构建
 
-- 状态：已接受
+- 状态：已接受；Ubuntu 补丁覆盖率步骤部分已被 [ADR-0026](0026-remove-patch-coverage-gate.md) 取代，PR 三平台冒烟范围已由 [ADR-0027](0027-trim-ci-and-nightly-jobs.md) 收窄
 - 日期：2026-12-23
 - 影响范围：`.github/workflows/delivery.yml`、`docs/architecture/testing.md`、`docs/runbooks/build-and-package.md`、`docs/runbooks/release-checklist.md`
 

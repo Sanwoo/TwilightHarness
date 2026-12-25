@@ -137,7 +137,6 @@ const useMcpResourceRead = (scopeId: string, generation: string, editing: string
   const requestId = useRef<{ key: string; id: string } | null>(null)
   const readKey = JSON.stringify([scopeId, generation, editing])
   const reading = readingKey === readKey
-  const scope = { scopeId, generation }
   useEffect(
     () => () => {
       const pending = requestId.current
@@ -156,7 +155,7 @@ const useMcpResourceRead = (scopeId: string, generation: string, editing: string
     setResource({ key: '', value: '' })
   }
   const cancelActive = (): void => {
-    if (requestId.current) void desktopClient.cancelMcpResource({ ...scope, requestId: requestId.current.id })
+    if (requestId.current) void desktopClient.cancelMcpResource({ scopeId, generation, requestId: requestId.current.id })
   }
   const read = (method: McpResourceRequest['method']): Promise<void> => {
     if (!editing || reading) return Promise.resolve()

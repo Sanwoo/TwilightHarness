@@ -71,10 +71,8 @@ test('OTLP exporter counts delivered and failed spans while redacting identity f
 
 test('OTLP exporter counts network failures and bounded queue drops without throwing', async () => {
   const { server, endpoint } = await listen((_request: IncomingMessage, response: ServerResponse) => {
-    setTimeout(() => {
-      response.writeHead(200)
-      response.end()
-    }, 120)
+    response.writeHead(200)
+    response.end()
   })
   try {
     const exporter = createOtlpExporter({ consent: 'redacted-metadata-only', endpoint })

@@ -11,7 +11,7 @@ export const applyTheme = (preference: NonNullable<Preferences['theme']>): void 
 }
 
 /** Observe only the theme preference; system changes never rewrite the saved selection. */
-export const useTheme = (): void => {
+export const useTheme = (): NonNullable<Preferences['theme']> => {
   const theme = usePreferenceView((state) => state.preferences.theme ?? 'system')
   useLayoutEffect((): (() => void) | undefined => {
     applyTheme(theme)
@@ -21,4 +21,5 @@ export const useTheme = (): void => {
     media.addEventListener('change', update)
     return (): void => media.removeEventListener('change', update)
   }, [theme])
+  return theme
 }

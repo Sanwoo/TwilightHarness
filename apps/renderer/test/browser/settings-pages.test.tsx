@@ -13,20 +13,10 @@ import { PluginProvider } from '../../src/plugins/plugin-runtime.tsx'
 import { RuntimeResourcesPanel } from '../../src/workbench/resources/runtime-resources.tsx'
 import { SpeechSettings } from '../../src/settings/speech-settings.tsx'
 import { SettingsPage } from '../../src/settings/settings-page.tsx'
-import { clickButton, mountBrowserTest, settleBrowserTest } from './fixture.tsx'
+import { clickButton, mountBrowserTest, settleBrowserTest, localSnapshot } from './fixture.tsx'
 import '../../src/styles/globals.css'
 
-const base: LocalSnapshot = {
-  scopeId: 'settings-pages',
-  generation: 'one',
-  version: 1,
-  revision: 1,
-  sequence: 0,
-  projects: [],
-  protectedStorage: false,
-  models: { providers: [], selection: null },
-  executionSettings: { revision: 1, settings: { maxActiveSubagents: 8, maxDepth: 1 } },
-}
+const base = localSnapshot({ scopeId: 'settings-pages', generation: 'one' })
 
 const project = {
   id: 'project',

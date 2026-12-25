@@ -112,9 +112,7 @@ export const ConversationDock = ({ controller }: { controller: TaskConversationC
           disabled={disabled}
           projectVersion={row.current_project_version}
           send={send}
-          restore={(value, id): void => {
-            restore(value, id)
-          }}
+          restore={restore}
         />
         <ConversationComposer row={row} archived={!!session?.archived} disabled={disabled} readOnly={legacyFakeReadOnly} status={status} submission={submission} />
       </div>

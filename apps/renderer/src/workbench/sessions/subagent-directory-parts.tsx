@@ -30,46 +30,40 @@ const SubagentChildActions = ({
   canMutate: boolean
   disabled: boolean
   send: (action: TaskCommand['action']) => Promise<boolean>
-}): ReactElement => (
-  <div className="flex flex-wrap gap-1">
-    <Button variant="outline" size="sm" data-child-opener={resourceKeyForChild(turn, child)} onClick={(): void => openResource(workspace, resourceForChild(turn, child))}>
-      查看{roleLabels[child.role]}对话
-    </Button>
-    {canMutate && !['completed', 'cancelled'].includes(child.phase) ? (
-      <Button
-        variant="ghost"
-        size="sm"
-        disabled={disabled}
-        onClick={(): void => {
-          void send({ kind: 'cancel_child', childId: child.id, childAttempt: child.attempt, parentAttempt: child.capability.parentAttempt })
-        }}
-      >
-        停止{roleLabels[child.role]}子任务
+}): ReactElement => {
+  const resource = { kind: 'subagent' as const, taskId: turn.taskId, taskVersion: turn.taskVersion, id: child.id, attempt: child.attempt }
+  return (
+    <div className="flex flex-wrap gap-1">
+      <Button variant="outline" size="sm" data-child-opener={resourceKey(resource)} onClick={(): void => openResource(workspace, resource)}>
+        查看{roleLabels[child.role]}对话
       </Button>
-    ) : null}
-    {canMutate && !child.mode && ['cancelled', 'requires_review'].includes(child.phase) ? (
-      <Button
-        variant="ghost"
-        size="sm"
-        disabled={disabled}
-        onClick={(): void => {
-          void send({ kind: 'retry_child', childId: child.id, childAttempt: child.attempt, parentAttempt: child.capability.parentAttempt })
-        }}
-      >
-        重试{roleLabels[child.role]}子任务
-      </Button>
-    ) : null}
-  </div>
-)
-
-const resourceForChild = (turn: ConversationTurnDisplay, child: SubagentChild) => ({
-  kind: 'subagent' as const,
-  taskId: turn.taskId,
-  taskVersion: turn.taskVersion,
-  id: child.id,
-  attempt: child.attempt,
-})
-const resourceKeyForChild = (turn: ConversationTurnDisplay, child: SubagentChild): string => resourceKey(resourceForChild(turn, child))
+      {canMutate && child.phase !== 'completed' && child.phase !== 'cancelled' ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={disabled}
+          onClick={(): void => {
+            void send({ kind: 'cancel_child', childId: child.id, childAttempt: child.attempt, parentAttempt: child.capability.parentAttempt })
+          }}
+        >
+          停止{roleLabels[child.role]}子任务
+        </Button>
+      ) : null}
+      {canMutate && !child.mode && (child.phase === 'cancelled' || child.phase === 'requires_review') ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={disabled}
+          onClick={(): void => {
+            void send({ kind: 'retry_child', childId: child.id, childAttempt: child.attempt, parentAttempt: child.capability.parentAttempt })
+          }}
+        >
+          重试{roleLabels[child.role]}子任务
+        </Button>
+      ) : null}
+    </div>
+  )
+}
 
 const SubagentDirectoryItem = ({
   child,

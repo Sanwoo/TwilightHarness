@@ -14,8 +14,9 @@ const StreamingContext = createContext(false)
 const plugins = [remarkGfm, remarkMath]
 
 /** Read the parser's code value, removing only the newline added by mdast-to-hast (never trim user whitespace). */
+const nodeText = (node: ExtraProps['node']): string => node?.children.map((child): string => (child.type === 'text' ? child.value : '')).join('') ?? ''
 const codeSource = (node: ExtraProps['node']): string => {
-  const text = node?.children.map((child): string => (child.type === 'text' ? child.value : '')).join('') ?? ''
+  const text = nodeText(node)
   return text.endsWith('\n') ? text.slice(0, -1) : text
 }
 
@@ -36,7 +37,7 @@ const MarkdownPre = ({ node }: ExtraProps): ReactElement => {
 /** Inline code and inline TeX share the parser's vocabulary, without interpreting arbitrary HTML. */
 const MarkdownInlineCode = ({ node, className, children }: ComponentProps<'code'> & ExtraProps): ReactElement => {
   const pending = useContext(StreamingContext)
-  const source = node?.children.map((child): string => (child.type === 'text' ? child.value : '')).join('') ?? ''
+  const source = nodeText(node)
   return className?.split(' ').includes('math-inline') ? <MarkdownMath source={source} display={false} pending={pending} /> : <code>{children}</code>
 }
 
@@ -54,21 +55,23 @@ const components: Components = {
 }
 
 /** Render the entire supplied document using maintained grammars; all truncation belongs to the authorized reading layer. */
-const MarkdownDocument = memo(({ text, pending }: { text: string; pending: boolean }): ReactElement => {
+const MarkdownDocument = memo(({ text }: { text: string }): ReactElement => {
   const file = useContext(MarkdownFileContext)
   return (
-    <StreamingContext.Provider value={pending}>
-      <div className="markdown-preview">
-        <Markdown skipHtml remarkPlugins={plugins} components={components} urlTransform={(value): string => (markdownTarget(value) || (file && previewRelativePath(value)) ? value : '')}>
-          {text}
-        </Markdown>
-      </div>
-    </StreamingContext.Provider>
+    <div className="markdown-preview">
+      <Markdown skipHtml remarkPlugins={plugins} components={components} urlTransform={(value): string => (markdownTarget(value) || (file && previewRelativePath(value)) ? value : '')}>
+        {text}
+      </Markdown>
+    </div>
   )
 })
 
 /** Stream parsing yields to input; durable and interrupted messages always publish their final text immediately. */
 export const SafeMarkdown = memo(({ text, pending = false }: { text: string; pending?: boolean }): ReactElement => {
   const deferred = useDeferredValue(text)
-  return <MarkdownDocument text={pending ? deferred : text} pending={pending} />
+  return (
+    <StreamingContext.Provider value={pending}>
+      <MarkdownDocument text={pending ? deferred : text} />
+    </StreamingContext.Provider>
+  )
 })

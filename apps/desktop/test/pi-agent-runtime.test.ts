@@ -8,6 +8,9 @@ import { parsePiTranscript } from '../src/execution/agent/pi-recovery.ts'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { TaskState } from '@workspace/shared/tasks'
 
+const isUserInputMessage = (message: AgentMessage): boolean =>
+  message.role === 'user' && !('source' in message && message.source && typeof message.source === 'object' && 'kind' in message.source && message.source.kind === 'skill-catalog')
+
 test('a fresh Agent resumes a paused Turn without submitting its user input again', async (): Promise<void> => {
   const f = await createPiFixture()
   let paused: Promise<void> | undefined
@@ -38,9 +41,7 @@ test('a fresh Agent resumes a paused Turn without submitting its user input agai
         .trim()
         .split('\n')
         .join(',')}]`,
-    ).filter(
-      (message) => message.role === 'user' && !('source' in message && message.source && typeof message.source === 'object' && 'kind' in message.source && message.source.kind === 'skill-catalog'),
-    )
+    ).filter(isUserInputMessage)
   const inputs = userMessages(checkpoint)
   assert.equal(inputs.length, 1)
   releasePiAgent(checkpoint.agent!.sessionId)
@@ -59,10 +60,7 @@ test('a fresh Agent resumes a paused Turn without submitting its user input agai
         {
           text: 'Resumed reply',
           inspect: (context): void => {
-            requestedInputs = context.messages.filter(
-              (message) =>
-                message.role === 'user' && !('source' in message && message.source && typeof message.source === 'object' && 'kind' in message.source && message.source.kind === 'skill-catalog'),
-            )
+            requestedInputs = context.messages.filter(isUserInputMessage)
           },
         },
       ]),

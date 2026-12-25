@@ -1,34 +1,189 @@
-/** Local settings panel for installing, inspecting and managing external plugins. */
-
-import type { ReactElement } from 'react'
-import { useState } from 'react'
+/**
+ * Module: renderer/plugins/plugin-manager
+ * Responsibility: plugin workspace shell composing directory, detail, add, built-in and logs views.
+ * Boundary: orchestration only; catalog/action hooks and main-process authority remain outside this module.
+ */
+import { useEffect, useRef, type ReactElement, type ReactNode } from 'react'
+import { SettingsStatusLine } from '../settings/settings-feedback.tsx'
+import { SettingsDetailBreadcrumb } from '../settings/settings-detail-breadcrumb.tsx'
+import { PluginCatalogStatus } from './plugin-runtime.tsx'
+import { PluginManagerAdd } from './plugin-manager-add.tsx'
+import { PluginManagerBuiltin } from './plugin-manager-builtin.tsx'
 import { PluginManagerDetail } from './plugin-manager-detail.tsx'
-import { PluginManagerHome } from './plugin-manager-home.tsx'
-import { usePluginManagerController, pluginRestartRequired } from './plugin-manager-state.ts'
+import { PluginManagerDirectory } from './plugin-manager-directory.tsx'
+import { PluginManagerLogs } from './plugin-manager-logs.tsx'
+import { PluginOperationStatus } from './plugin-manager-parts.tsx'
+import { pluginRestartRequired, usePluginManagerController } from './plugin-manager-state.ts'
+import {
+  usePluginBreadcrumbs,
+  usePluginDirectoryState,
+  usePluginWorkspaceCommands,
+  usePluginWorkspaceNavigation,
+  type PluginDirectoryState,
+  type PluginWorkspaceCommands,
+  type PluginWorkspaceNavigation,
+} from './plugin-manager-workspace.ts'
 
-/** Coordinate plugin source drafts, catalog refresh and operation feedback. */
+type PluginController = ReturnType<typeof usePluginManagerController>
+
+interface PluginPaneProps {
+  controller: PluginController
+  navigation: PluginWorkspaceNavigation
+}
+
+const WorkspaceStatus = ({ controller, scope }: { controller: PluginController; scope: string }): ReactElement | null => {
+  const { catalog, actions } = controller
+  const actionError = actions.errorView === scope ? actions.error : null
+  if (!catalog.clients.loading && !catalog.clients.catalogError && !catalog.readError && !actionError && !actions.activeOperation) return null
+  return (
+    <div className="plugin-status-region">
+      {actions.activeOperation ? <PluginOperationStatus operationId={actions.activeOperation} onCancel={(operationId) => actions.cancel(operationId, scope)} /> : null}
+      <PluginCatalogStatus />
+      {actionError || catalog.readError ? <SettingsStatusLine error>{actionError || catalog.readError}</SettingsStatusLine> : null}
+    </div>
+  )
+}
+
+const DirectoryPane = ({ controller, navigation, directory }: PluginPaneProps & { directory: PluginDirectoryState }): ReactElement => {
+  const { catalog, actions } = controller
+  return (
+    <PluginManagerDirectory
+      view={catalog.view}
+      activationErrors={catalog.clients.activationErrors}
+      filter={directory.filter}
+      query={directory.query}
+      alphabetical={directory.alphabetical}
+      installedExpanded={directory.installedExpanded}
+      logsExpanded={directory.logsExpanded}
+      highlightId={navigation.highlightId}
+      refreshing={catalog.clients.loading}
+      busy={actions.disabled}
+      loadFailed={catalog.readError !== null}
+      onQueryChange={directory.setQuery}
+      onFilterChange={directory.setFilter}
+      onToggleSort={directory.toggleSort}
+      onRefresh={catalog.refreshCatalog}
+      onToggleSection={directory.toggleSection}
+      onOpenPlugin={(record) => {
+        navigation.setSelectedId(record.manifest.id)
+        navigation.setView('plugin')
+      }}
+      onOpenBuiltin={(capability) => {
+        navigation.setBuiltin(capability)
+        navigation.setView('builtin')
+      }}
+      onOpenAdd={() => navigation.setView('add')}
+      onOpenLogs={() => navigation.setView('logs')}
+    />
+  )
+}
+
+const DetailPane = ({ controller, navigation }: PluginPaneProps): ReactElement | null => {
+  const { catalog, actions } = controller
+  const { selectedRecord } = navigation
+  if (!selectedRecord || !catalog.view) return null
+  const activePlugin = catalog.view.active.find((entry) => entry.id === selectedRecord.manifest.id)
+  const scope = `plugin:${selectedRecord.manifest.id}`
+  return (
+    <PluginManagerDetail
+      record={selectedRecord}
+      view={catalog.view}
+      active={activePlugin}
+      restartRequired={pluginRestartRequired(catalog.view, selectedRecord, activePlugin)}
+      disabled={actions.disabled}
+      onAction={(request) => actions.run(request, scope)}
+      onUpdate={(record) => actions.update(record, scope)}
+      onRetry={(receipt) => actions.retry(receipt, scope)}
+      onBack={navigation.backToDirectory}
+      onRemoved={navigation.backToDirectory}
+    />
+  )
+}
+
+const AddPane = ({ controller, navigation, commands }: PluginPaneProps & { commands: PluginWorkspaceCommands }): ReactElement => (
+  <PluginManagerAdd
+    source={controller.actions.source}
+    inspection={controller.actions.inspection}
+    disabled={controller.actions.disabled}
+    onSourceChange={commands.changeSource}
+    onInspect={commands.inspectSource}
+    onInstall={() => void commands.installFromInspection()}
+    onBack={navigation.backToDirectory}
+  />
+)
+
+const BuiltinPane = ({ navigation }: Pick<PluginPaneProps, 'navigation'>): ReactElement => <PluginManagerBuiltin capability={navigation.builtin} onBack={navigation.backToDirectory} />
+
+const LogsPane = ({ controller, navigation }: PluginPaneProps): ReactElement => (
+  <PluginManagerLogs
+    view={controller.catalog.view}
+    activationErrors={controller.catalog.clients.activationErrors}
+    activationLoading={controller.catalog.clients.loading}
+    disabled={controller.actions.disabled}
+    onRetryActivation={controller.catalog.clients.refresh}
+    onRetryReceipt={(receipt) => controller.actions.retry(receipt, 'logs')}
+    onBack={navigation.backToDirectory}
+  />
+)
+
+const PluginScroll = ({
+  activeView,
+  builtin,
+  selectedId,
+  children,
+}: {
+  activeView: PluginWorkspaceNavigation['activeView']
+  builtin: PluginWorkspaceNavigation['builtin']
+  selectedId: string | null
+  children: ReactNode
+}): ReactElement => {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const previousView = useRef<PluginWorkspaceNavigation['activeView'] | null>(null)
+  useEffect(() => {
+    const previous = previousView.current
+    previousView.current = activeView
+    scrollRef.current?.scrollTo({ top: 0 })
+    if (previous === null || previous === activeView) return
+    const frame = window.requestAnimationFrame(() => {
+      scrollRef.current?.querySelector<HTMLElement>('[data-plugin-heading]')?.focus({ preventScroll: true })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [activeView, builtin, selectedId])
+  return (
+    <div className="plugin-scroll" ref={scrollRef}>
+      {children}
+    </div>
+  )
+}
+
+/** Plugin workspace shell reached from the sidebar; owns only renderer view state and delegates authority to main. */
 export const PluginManagerPanel = (): ReactElement => {
-  const { snapshot, catalog, actions, logsOpen, setLogsOpen } = usePluginManagerController()
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const selected = selectedId ? catalog.view?.plugins.find((record) => record.manifest.id === selectedId) : undefined
-  if (selected && catalog.view) {
-    const active = catalog.view.active.find((row) => row.id === selected.manifest.id)
-    return (
-      <PluginManagerDetail
-        record={selected}
-        view={catalog.view}
-        active={active}
-        restartRequired={pluginRestartRequired(catalog.view, selected, active)}
-        disabled={actions.disabled}
-        logsOpen={logsOpen}
-        setLogsOpen={setLogsOpen}
-        onAction={actions.run}
-        onUpdate={actions.update}
-        onRetry={actions.retry}
-        onBack={(): void => setSelectedId(null)}
-        onRemoved={(): void => setSelectedId(null)}
-      />
-    )
-  }
-  return <PluginManagerHome snapshot={snapshot} catalog={catalog} actions={actions} logsOpen={logsOpen} setLogsOpen={setLogsOpen} onOpen={(record): void => setSelectedId(record.manifest.id)} />
+  const controller = usePluginManagerController()
+  const navigation = usePluginWorkspaceNavigation(controller.catalog.view)
+  const directory = usePluginDirectoryState()
+  const commands = usePluginWorkspaceCommands({
+    source: controller.actions.source,
+    inspection: controller.actions.inspection,
+    setSource: controller.actions.setSource,
+    setInspection: controller.actions.setInspection,
+    run: (request) => controller.actions.run(request, 'add'),
+    resetDirectoryForInstall: directory.resetForInstall,
+    showInstalledPlugin: navigation.showInstalledPlugin,
+  })
+  const breadcrumbItems = usePluginBreadcrumbs(navigation)
+  const { activeView } = navigation
+  const actionScope = activeView === 'plugin' && navigation.selectedId ? `plugin:${navigation.selectedId}` : activeView
+  return (
+    <div className="plugin-workspace">
+      <SettingsDetailBreadcrumb items={breadcrumbItems} />
+      <PluginScroll activeView={activeView} builtin={navigation.builtin} selectedId={navigation.selectedId}>
+        <WorkspaceStatus controller={controller} scope={actionScope} />
+        {activeView === 'directory' ? <DirectoryPane controller={controller} navigation={navigation} directory={directory} /> : null}
+        {activeView === 'plugin' ? <DetailPane controller={controller} navigation={navigation} /> : null}
+        {activeView === 'add' ? <AddPane controller={controller} navigation={navigation} commands={commands} /> : null}
+        {activeView === 'builtin' ? <BuiltinPane navigation={navigation} /> : null}
+        {activeView === 'logs' ? <LogsPane controller={controller} navigation={navigation} /> : null}
+      </PluginScroll>
+    </div>
+  )
 }

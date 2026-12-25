@@ -84,6 +84,13 @@ const useNativeSelector = () => {
   return { selector, setSelector, selection, setSelection }
 }
 
+const NativeNotice = ({ message }: { message: string }): ReactElement | null =>
+  message ? (
+    <Alert variant="destructive" className="settings-notice">
+      <AlertDescription>{message}</AlertDescription>
+    </Alert>
+  ) : null
+
 /** OS trust and identity consent are intentionally separate user decisions. */
 export const NativeSettings = (): ReactElement => {
   const { status, setStatus, readError, refreshStatus } = useNativeStatusState()
@@ -102,11 +109,7 @@ export const NativeSettings = (): ReactElement => {
             <p className="settings-page-subtitle">原生应用 · {platformLabel(status?.platform)}</p>
           </header>
           <NativeSelectionDetail selection={selection} busy={busy} run={run} setStatus={setStatus} setSelection={setSelection} />
-          {error || readError ? (
-            <Alert variant="destructive" className="settings-notice">
-              <AlertDescription>{error || readError}</AlertDescription>
-            </Alert>
-          ) : null}
+          <NativeNotice message={error || readError} />
         </section>
       ) : (
         <section aria-label="原生应用权限" className="settings-view">
@@ -118,11 +121,7 @@ export const NativeSettings = (): ReactElement => {
           <NativeApplicationList applications={status?.applications ?? []} busy={busy} run={run} setStatus={setStatus} />
           <NativeDiscoverySection selectorId={selectorId} selector={selector} apps={apps} ready={ready} busy={busy} run={run} setSelector={setSelector} setApps={setApps} setSelection={setSelection} />
           <NativeTroubleshooting details={status?.os.details} />
-          {error || readError ? (
-            <Alert variant="destructive" className="settings-notice">
-              <AlertDescription>{error || readError}</AlertDescription>
-            </Alert>
-          ) : null}
+          <NativeNotice message={error || readError} />
         </section>
       )}
     </div>

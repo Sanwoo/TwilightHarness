@@ -8,6 +8,11 @@ import { Field, FieldLabel } from '@workspace/ui/components/field'
 import { SelectControl } from '@workspace/ui/composites/select-control'
 import { desktopClient } from '../../app/clients/sessions.ts'
 
+const workspaceOptions = [
+  { value: 'directory', label: '原工作目录' },
+  { value: 'worktree', label: '新 Git worktree' },
+]
+
 export const WorktreeSelection = ({ value, onChange, disabled }: { value: CreateWorktree | undefined; onChange: (value: CreateWorktree | undefined) => void; disabled: boolean }): ReactElement => (
   <div className="mb-4 flex min-w-0 flex-col gap-4">
     <Field>
@@ -16,10 +21,7 @@ export const WorktreeSelection = ({ value, onChange, disabled }: { value: Create
         id="session-workspace"
         value={value ? 'worktree' : 'directory'}
         disabled={disabled}
-        options={[
-          { value: 'directory', label: '原工作目录' },
-          { value: 'worktree', label: '新 Git worktree' },
-        ]}
+        options={workspaceOptions}
         onValueChange={(kind): void => onChange(kind === 'worktree' ? { repository: '', from: 'HEAD' } : undefined)}
       />
     </Field>

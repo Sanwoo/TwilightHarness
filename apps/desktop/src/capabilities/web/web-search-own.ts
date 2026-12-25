@@ -12,7 +12,7 @@ import { createOpenCodeSearchEngine, OpenCodeRequestError } from './opencode/eng
 import { mcpHttp } from './opencode/http.ts'
 import { openCodeSearchProviders, type OpenCodeCredential } from './opencode/providers.ts'
 import { runOwnSearchBatch } from './web-search-batch.ts'
-import { combineSearchValues, openCodeHitToSource, addSource } from './web-search-results.ts'
+import { combineSearchValues, openCodeHitsToSources, addSource } from './web-search-results.ts'
 import { searchAnthropicMessages } from './web-search-anthropic.ts'
 import type { ResolvedOwnSearch, WebSearchOwnFn } from './web-search-own-types.ts'
 import { abortedWebSearchError, WebSearchError } from './web-search-error.ts'
@@ -145,19 +145,16 @@ const customHttp = async (options: ResolvedOwnSearch, queries: string[], signal:
 
 const searchVendorKeyed = async (options: ResolvedOwnSearch, queries: string[], signal: AbortSignal): Promise<WebSearchResult> => {
   const config = options.config
-  if (!('kind' in config) || !openCodeSearchProviders.some((provider) => provider.id === config.kind)) throw new ToolExecutionError('WEB_PROVIDER_ERROR', '搜索配置不是内置搜索 provider。')
+  if (!('kind' in config)) throw new ToolExecutionError('WEB_PROVIDER_ERROR', '搜索配置不是内置搜索 provider。')
+  const provider = openCodeSearchProviders.find((row) => row.id === config.kind)
+  if (!provider) throw new ToolExecutionError('WEB_PROVIDER_ERROR', '搜索配置不是内置搜索 provider。')
   if (!options.key) throw new ToolExecutionError('WEB_PROVIDER_CREDENTIAL_MISSING', '未配置搜索凭据。')
-  const provider = openCodeSearchProviders.find((row) => row.id === config.kind)!
   const credential: OpenCodeCredential = { type: 'key', key: options.key }
   const engine = createOpenCodeSearchEngine([provider], mcpHttp())
   const unique = [...new Set(queries)]
   try {
     const response = await engine.searchMany(unique, { selection: provider.id, credential: () => credential, signal })
-    const results = response.results.map((hits) => {
-      const sources = new Map<string, WebSource>()
-      for (const hit of hits) openCodeHitToSource(hit, sources)
-      return { sources: [...sources.values()], truncated: false }
-    })
+    const results = response.results.map(openCodeHitsToSources)
     return combineSearchValues(results, unique, provider.id, [])
   } catch (error: unknown) {
     if (signal.aborted) throw abortedWebSearchError(provider.id)

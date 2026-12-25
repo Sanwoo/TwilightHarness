@@ -18,7 +18,7 @@ const catalogLabel = (provider: ModelProviderView, error: string): string => {
   if (catalog.status === 'loading') return '正在刷新目录…'
   if (catalog.status === 'error') return '目录刷新失败'
   if (catalog.status === 'idle' || catalog.status === 'disabled') return '尚未读取模型目录'
-  if (catalog.updatedAt !== null) return `已同步 ${provider.catalog.models.length} 个模型`
+  if (catalog.updatedAt !== null) return `已同步 ${catalog.models.length} 个模型`
   return '目录已更新'
 }
 

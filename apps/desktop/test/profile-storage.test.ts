@@ -7,6 +7,11 @@ import { createCredentials } from '../src/storage/credential-storage.ts'
 import { openDurableStore } from '../src/storage/durable-store.ts'
 import { createTestProject } from './fixtures/projects.ts'
 
+const validateStoreValue = (value: unknown): { revision: number; value: string } => {
+  assert.ok(value && typeof value === 'object' && 'revision' in value && typeof value.revision === 'number' && 'value' in value && typeof value.value === 'string')
+  return { revision: value.revision, value: value.value }
+}
+
 test('project drafts round-trip through owned blobs, including empty text and retired scope rejection', async (context): Promise<void> => {
   const { initializeProfile } = await import('../src/profile/directory.ts')
   const { openProfileResources } = await import('../src/app/profile-resources.ts')
@@ -53,11 +58,7 @@ test('DurableStore removes only its own stale partial files when opened', async 
   const stale = join(directory, 'existing.json.00000000-0000-4000-8000-000000000000.partial')
   const unrelated = join(directory, 'other.json.00000000-0000-4000-8000-000000000000.partial')
   await Promise.all([writeFile(stale, 'stale'), writeFile(unrelated, 'keep')])
-  const validate = (value: unknown): { revision: number; value: string } => {
-    assert.ok(value && typeof value === 'object' && 'revision' in value && typeof value.revision === 'number' && 'value' in value && typeof value.value === 'string')
-    return { revision: value.revision, value: value.value }
-  }
-  const store = await openDurableStore({ directory, name: 'existing', limit: 4096, initial: { revision: 0, value: '' }, validate })
+  const store = await openDurableStore({ directory, name: 'existing', limit: 4096, initial: { revision: 0, value: '' }, validate: validateStoreValue })
   try {
     assert.deepEqual(await readdir(directory), ['other.json.00000000-0000-4000-8000-000000000000.partial'])
   } finally {
@@ -92,11 +93,7 @@ test('DurableStore reads the existing envelope and retains verified writes, free
   const path = join(directory, 'existing.json')
   const saved = { snapshot: { state: { revision: 1, value: 'existing' }, version: 1 } }
   await writeFile(path, JSON.stringify(saved))
-  const validate = (value: unknown): { revision: number; value: string } => {
-    assert.ok(value && typeof value === 'object' && 'revision' in value && typeof value.revision === 'number' && 'value' in value && typeof value.value === 'string')
-    return { revision: value.revision, value: value.value }
-  }
-  const store = await openDurableStore({ directory, name: 'existing', limit: 4096, initial: { revision: 0, value: '' }, validate })
+  const store = await openDurableStore({ directory, name: 'existing', limit: 4096, initial: { revision: 0, value: '' }, validate: validateStoreValue })
   assert.deepEqual(store.read(), saved.snapshot.state)
   await store.commit(
     1,

@@ -73,7 +73,6 @@ interface CreateTaskInput {
   onCreated: () => void
 }
 
-/** A saved selection is usable only while its provider, key and catalog model still exist. */
 /** Create from the prepared draft and clear only the input acknowledged by this profile. */
 const createNewTask = async ({ scope, projectId, sessionId, draft, harnessTask, worktree, workspace, setPanel, onCreated }: CreateTaskInput): Promise<void> => {
   const navigation = workbenchNavigation()

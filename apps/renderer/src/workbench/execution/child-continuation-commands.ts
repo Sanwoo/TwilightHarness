@@ -1,6 +1,6 @@
 /** Parent read and command payload builders for child continuation operations. */
 import type { ResourceScope } from '@workspace/shared/resources'
-import type { TaskInput, TaskViewRow } from '@workspace/shared/tasks'
+import type { TaskCommand, TaskInput, TaskViewRow } from '@workspace/shared/tasks'
 import type { ContinuationChild, ContinuationChildRow } from './child-continuation-operations.ts'
 import { createTaskCommand } from './task-submission.ts'
 import { desktopClient } from '../../app/clients/sessions.ts'
@@ -13,6 +13,18 @@ export const readParentTask = async (scope: ResourceScope, resource: Continuatio
   return row
 }
 
+const childCommand = (scope: ResourceScope, resource: ContinuationChild, child: ContinuationChildRow, row: TaskViewRow, action: TaskCommand['action']): TaskInput<'sendTaskCommand'> => ({
+  scopeId: scope.scopeId,
+  generation: scope.generation,
+  command: createTaskCommand({
+    task_id: resource.taskId,
+    task_version: resource.taskVersion,
+    expected_revision: child.capability.revision,
+    expected_state: row.task.phase,
+    action,
+  }),
+})
+
 /** Build the revision-bound continue-child command for the addressed child attempt. */
 export const continueInput = (
   scope: ResourceScope,
@@ -21,36 +33,18 @@ export const continueInput = (
   row: TaskViewRow,
   delivery: 'queue' | 'steer',
   text: string,
-): TaskInput<'sendTaskCommand'> => ({
-  scopeId: scope.scopeId,
-  generation: scope.generation,
-  command: createTaskCommand({
-    task_id: resource.taskId,
-    task_version: resource.taskVersion,
-    expected_revision: child.capability.revision,
-    expected_state: row.task.phase,
-    action: {
-      kind: 'continue_child',
-      requestId: crypto.randomUUID(),
-      delivery,
-      childId: child.id,
-      childAttempt: resource.attempt,
-      parentAttempt: child.capability.parentAttempt,
-      project_version: row.current_project_version,
-      text,
-    },
-  }),
-})
+): TaskInput<'sendTaskCommand'> =>
+  childCommand(scope, resource, child, row, {
+    kind: 'continue_child',
+    requestId: crypto.randomUUID(),
+    delivery,
+    childId: child.id,
+    childAttempt: resource.attempt,
+    parentAttempt: child.capability.parentAttempt,
+    project_version: row.current_project_version,
+    text,
+  })
 
 /** Build the revision-bound cancel-child command for the addressed child attempt. */
-export const cancelInput = (scope: ResourceScope, resource: ContinuationChild, child: ContinuationChildRow, row: TaskViewRow): TaskInput<'sendTaskCommand'> => ({
-  scopeId: scope.scopeId,
-  generation: scope.generation,
-  command: createTaskCommand({
-    task_id: resource.taskId,
-    task_version: resource.taskVersion,
-    expected_revision: child.capability.revision,
-    expected_state: row.task.phase,
-    action: { kind: 'cancel_child', childId: child.id, childAttempt: resource.attempt, parentAttempt: child.capability.parentAttempt },
-  }),
-})
+export const cancelInput = (scope: ResourceScope, resource: ContinuationChild, child: ContinuationChildRow, row: TaskViewRow): TaskInput<'sendTaskCommand'> =>
+  childCommand(scope, resource, child, row, { kind: 'cancel_child', childId: child.id, childAttempt: resource.attempt, parentAttempt: child.capability.parentAttempt })

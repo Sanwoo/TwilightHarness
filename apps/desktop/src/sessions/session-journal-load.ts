@@ -74,8 +74,9 @@ const readJournalFile = (fd: number, state: LoadState, compressed: boolean): voi
       const end = compressed ? frameEnd(state.pending) : state.pending.indexOf(10) < 0 ? undefined : state.pending.indexOf(10) + 1
       if (end === undefined) break
       const plain = compressed ? zstdDecompressSync(state.pending.subarray(0, end), { maxOutputLength: frameLimit }) : state.pending.subarray(0, end)
-      if (!plain.toString('utf8').endsWith('\n')) throw new Error('Incomplete committed session record')
-      for (const line of plain.toString('utf8').trimEnd().split('\n')) {
+      const text = plain.toString('utf8')
+      if (!text.endsWith('\n')) throw new Error('Incomplete committed session record')
+      for (const line of text.trimEnd().split('\n')) {
         applyJournalLine(state, line)
         if (state.stopped) break
       }

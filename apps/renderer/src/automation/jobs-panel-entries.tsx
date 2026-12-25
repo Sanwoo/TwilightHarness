@@ -8,6 +8,8 @@ import { useResourceAccess } from '../workbench/resources/resource-catalog.ts'
 import { useReadingVisible } from '../hooks/reading-visibility.ts'
 import { desktopClient } from '../app/clients/automation.ts'
 
+const jobTitle = (job: JobView): string => `${job.label.slice(0, 120)}${job.label.length > 120 ? '…' : ''}`
+
 const statuses: Record<JobView['status'], string> = { running: '运行中', stopping: '正在停止', completed: '已完成', killed: '已取消', failed: '失败' }
 
 const JobOutputView = ({ input, job, visible }: { input: JobListRequest; job: JobView; visible: boolean }): ReactElement => {
@@ -80,8 +82,7 @@ const JobRow = ({ input, job, refresh, readOnly }: { input: JobListRequest; job:
       data-job-id={job.id}
       summary={
         <>
-          {statuses[job.status]} · {job.kind} · {job.label.slice(0, 120)}
-          {job.label.length > 120 ? '…' : ''}
+          {statuses[job.status]} · {job.kind} · {jobTitle(job)}
         </>
       }
     >
@@ -159,8 +160,7 @@ export const JobDirectorySection = ({
             <h3 className="mt-3 text-sm font-medium">历史记录 · 不恢复进程</h3>
             {directory.history.map(({ job, event }) => (
               <p key={job.id} className="my-2 text-xs break-all">
-                {event === 'job/registered' ? '结束状态未记录' : statuses[job.status]} · {job.kind} · {job.label.slice(0, 120)}
-                {job.label.length > 120 ? '…' : ''} · {job.id}
+                {event === 'job/registered' ? '结束状态未记录' : statuses[job.status]} · {job.kind} · {jobTitle(job)} · {job.id}
                 {job.resourcesMayRemain ? ' · 清理未确认' : ''} · 输出已释放或不属于当前 Host
               </p>
             ))}

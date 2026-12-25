@@ -9,6 +9,14 @@ import { SchedulesDirectoryList, ScheduleEditorDialog, ScheduleRemoveConfirm, Sc
 import { useScheduleMutations, useSchedulesDirectory } from './schedules-dialog-state.ts'
 import { desktopClient } from '../app/clients/automation.ts'
 
+const useScheduleDialogLookups = (sessionId: string | undefined) => {
+  const snapshot = useWorkbench((state) => state.snapshot)
+  const sessions = useMemo(() => (snapshot?.sessions.entries ?? []).filter((entry) => !entry.archived && (!sessionId || entry.id === sessionId)), [snapshot?.sessions.entries, sessionId])
+  const sessionsById = useMemo(() => new Map(sessions.map((entry) => [entry.id, entry])), [sessions])
+  const turnsById = useMemo(() => new Map(snapshot?.control?.tasks.flatMap((row) => row.task.conversation?.turns.map((turn) => [turn.id, turn] as const) ?? [])), [snapshot?.control?.tasks])
+  return { sessions, sessionsById, turnsById }
+}
+
 /** Receipt history and execution are independent facts, read through production main/preload. */
 export const SchedulesContent = ({ scope, sessionId, close }: { scope: LocalScopeInput; sessionId?: string | undefined; close: () => void }): ReactElement => {
   const focus = useDialogReturnFocus()
@@ -16,12 +24,9 @@ export const SchedulesContent = ({ scope, sessionId, close }: { scope: LocalScop
   const [editor, setEditor] = useState<ScheduleTask | 'new' | null>(null)
   const { revision, busy, error, setError, mutate, refresh } = useScheduleMutations()
   const { directory, readError } = useSchedulesDirectory(scope, sessionId, revision)
-  const snapshot = useWorkbench((state) => state.snapshot)
-  const sessionsById = useMemo(() => new Map(snapshot?.sessions.entries.map((entry) => [entry.id, entry])), [snapshot?.sessions.entries])
-  const turnsById = useMemo(() => new Map(snapshot?.control?.tasks.flatMap((row) => row.task.conversation?.turns.map((turn) => [turn.id, turn] as const) ?? [])), [snapshot?.control?.tasks])
+  const { sessions, sessionsById, turnsById } = useScheduleDialogLookups(sessionId)
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const sessions = snapshot?.sessions.entries.filter((entry) => !entry.archived && (!sessionId || entry.id === sessionId)) ?? []
   const canStopSession = !!sessionId && !!directory?.tasks.some((task) => task.status === 'active')
   const openTask = (task: ScheduleTask): void => {
     const session = sessionsById.get(task.sessionId)
