@@ -32,7 +32,7 @@ catalog:
   '@turbo/gen': ^2.11.14
   '@types/hast': 3.0.5
   # Match the Node 24 runtime; @types/node 26 describes Node 26 APIs.
-  '@types/node': ^24.19.4
+  '@types/node': ^26.6.12
   '@types/papaparse': 5.5.2
   '@types/react': ^19.3.3
   '@types/react-dom': ^19.3.0
