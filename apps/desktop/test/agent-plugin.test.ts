@@ -4,11 +4,11 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { refreshCapabilityCatalog, initialCapabilities } from '../src/execution/agent/pi-capabilities.ts'
-import { createToolRegistry } from '../src/execution/tools/tool-registry.ts'
+import { createToolRegistry, registryToolPin } from '../src/execution/tools/tool-registry.ts'
 import { prepareSkillContext } from '../src/extensions/skills/skill-context.ts'
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { test } from 'node:test'
 import {
   PluginActionSchema,
@@ -16,6 +16,7 @@ import {
   PluginManifestSchema,
   PluginReceiptSchema,
   PluginRecordSchema,
+  ToolSummarySchema,
   type McpServer,
   type McpSettings,
   type PluginInspection,
@@ -24,6 +25,7 @@ import { parseDto } from '@workspace/shared/common'
 import { openPluginManager } from '../src/extensions/plugins/plugin-manager.ts'
 import { bindPluginMcpServer, pluginCacheTarget, pluginDataDirectory } from '../src/extensions/plugins/agent-plugin-package.ts'
 import { parseGitMarketplaceSource } from '../src/extensions/plugins/agent-plugin-marketplace.ts'
+import { registerPluginManagerTool } from '../src/extensions/plugins/plugin-tools.ts'
 import { pluginActionConfirmation, pluginMcpSecretConfirmation, requiresPluginActionConfirmation } from '../src/kernel/policy/plugins.ts'
 import { createTrustedSkills } from '../src/extensions/skills/trusted-skills.ts'
 import { openMcpSettings } from '../src/capabilities/mcp/mcp-settings.ts'
@@ -31,6 +33,7 @@ import { writeJsonFile } from '../src/storage/atomic-json.ts'
 import type { PluginOperationAuthority } from '../src/extensions/plugins/plugin-manager-types.ts'
 
 const portableSchema = 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json'
+const normalizedPath = (value: string): string => value.replaceAll('\\', '/')
 const mcpSchema = 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json'
 
 const authority = (extra: Partial<PluginOperationAuthority> = {}): PluginOperationAuthority => ({
@@ -237,10 +240,10 @@ test('install registers skills, applies MCP servers, and disable/remove withdraw
     assert.equal(mode.value, 'strict')
     const pluginRoot = servers[0].env.PLUGIN_ROOT
     assert.ok(pluginRoot && 'value' in pluginRoot)
-    assert.equal(pluginRoot.value.includes('/plugins/cache/local/review-tools/1.2.0/'), true)
+    assert.equal(normalizedPath(pluginRoot.value).includes('/plugins/cache/local/review-tools/1.2.0/'), true)
     const pluginData = servers[0].env.PLUGIN_DATA
     assert.ok(pluginData && 'value' in pluginData)
-    assert.equal(servers[0].args[1]?.endsWith('plugins/data/' + pluginData.value.split('/').at(-1) + '/state'), true)
+    assert.equal(normalizedPath(servers[0].args[1] ?? '').endsWith('plugins/data/' + pluginData.value.split(/[\\/]/).at(-1) + '/state'), true)
 
     const disabled = await manager.operate(randomUUID(), { action: 'disable', pluginId: record!.id! }, authority({ expectedRecord: record }))
     assert.equal(disabled.error, null)
@@ -521,6 +524,18 @@ test('v2 records and receipt inspections without id are normalized to canonical 
     assert.equal(view.operations[0]?.plugins?.[0]?.id, 'demo@local')
   } finally {
     await manager.close()
+  }
+})
+
+test('plugin_manager tool declaration fits persisted capability summary limits', (): void => {
+  const registry = createToolRegistry()
+  const release = registerPluginManagerTool(registry)
+  try {
+    const tool = registry.get('plugin_manager')!
+    assert.ok(tool.description.length <= 500)
+    assert.doesNotThrow(() => parseDto(ToolSummarySchema, registryToolPin(tool)))
+  } finally {
+    release()
   }
 })
 
@@ -814,7 +829,7 @@ test('plugin skills expose bounded reference files and persist withdrawal pins a
     assert.equal(receipt.error, null)
     const skillRead = trusted.read('main', 'review')
     assert.deepEqual(skillRead.references, ['references/checklist.md'])
-    assert.match(skillRead.text, new RegExp(`Plugin root \\(read-only; scripts can be run with authorized tools\\): .*plugins/cache/local/skill-files/1\\.0\\.0/`))
+    assert.match(normalizedPath(skillRead.text), new RegExp(`Plugin root \\(read-only; scripts can be run with authorized tools\\): .*plugins/cache/local/skill-files/1\\.0\\.0/`))
     assert.equal(existsSync(join(skillRead.text.match(/Plugin root[^:]*: (.+)/)?.[1]?.trim() ?? '', 'skills', 'review', 'references', 'checklist.md')), true)
     const reference = trusted.read('main', 'review', 'references/checklist.md')
     assert.match(reference.text, /verify tests/)
@@ -877,7 +892,10 @@ test('local Codex marketplace resolves a named plugin, preserves marketplace ide
     const record = manager.view().plugins[0]
     assert.equal(record?.id, 'review-tools@local-example-plugins')
     assert.equal(record?.source, source)
-    assert.equal(pluginCacheTarget(base, 'local-example-plugins', 'review-tools', '1.2.0', record?.contentDigest ?? '').includes('/cache/local-example-plugins/review-tools/1.2.0/'), true)
+    assert.equal(
+      normalizedPath(pluginCacheTarget(base, 'local-example-plugins', 'review-tools', '1.2.0', record?.contentDigest ?? '')).includes('/cache/local-example-plugins/review-tools/1.2.0/'),
+      true,
+    )
 
     await writeFile(join(marketRoot, 'plugins', 'review-tools', 'skills', 'review', 'SKILL.md'), skill('review', 'Marketplace update'))
     const updatedInspection = await manager.inspectSource(randomUUID(), record!.source, authority())
@@ -1830,8 +1848,8 @@ test('plugin cache target sanitizes dot-only version segments', (): void => {
   const pluginRoot = join(base, 'plugins', 'cache', 'local', 'demo')
   for (const version of ['..', '.', '...', '../escape', '.hidden']) {
     const target = pluginCacheTarget(base, 'local', 'demo', version, 'a'.repeat(64))
-    assert.equal(target.startsWith(`${pluginRoot}/`), true, `cache target must stay inside the plugin directory: ${target}`)
-    assert.equal(target.includes('/../'), false)
+    assert.equal(target.startsWith(`${pluginRoot}${sep}`), true, `cache target must stay inside the plugin directory: ${target}`)
+    assert.equal(normalizedPath(target).includes('/../'), false)
   }
 })
 

@@ -680,10 +680,10 @@ test('Phase 3D supports commandWindows selection, async background hooks and out
     const scheduled = await manager2.runHooks('SessionStart', { session_id: 's1', cwd: asyncRoot })
     assert.equal(scheduled.executed, 1)
     assert.ok(Date.now() - startedAt < 200, 'async hook must not block the event')
-    await manager2.runHooks('UserPromptSubmit', { session_id: 's1', cwd: asyncRoot, turn_id: 't1' })
-    await manager2.operate(randomUUID(), { action: 'disable', pluginId: record.id! }, authority({ expectedRecord: manager2.view().plugins.find((row) => row.id === record.id)! }))
     for (let attempt = 0; attempt < 100 && !(await import('node:fs').then(({ existsSync }) => existsSync(marker))); attempt++) await new Promise<void>((resolve) => setTimeout(resolve, 20))
     assert.equal(await import('node:fs').then(({ existsSync }) => existsSync(marker)), true)
+    await manager2.runHooks('UserPromptSubmit', { session_id: 's1', cwd: asyncRoot, turn_id: 't1' })
+    await manager2.operate(randomUUID(), { action: 'disable', pluginId: record.id! }, authority({ expectedRecord: manager2.view().plugins.find((row) => row.id === record.id)! }))
     await new Promise<void>((resolve) => setTimeout(resolve, 650))
     assert.equal(await import('node:fs').then(({ existsSync }) => existsSync(cancelledMarker)), false, 'disabling a plugin must abort its background hook processes')
   } finally {

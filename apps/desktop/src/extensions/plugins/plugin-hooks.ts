@@ -416,8 +416,11 @@ const runCommand = async (input: {
         }
         overflow = true
         spill = stdout + chunk.toString('utf8')
-        if (Buffer.byteLength(spill) > maxSpillBytes) spillOverflow = true
-        kill()
+        stdout = ''
+        if (Buffer.byteLength(spill) > maxSpillBytes) {
+          spillOverflow = true
+          kill()
+        }
         return
       }
       if (Buffer.byteLength(spill) + chunk.byteLength > maxSpillBytes) {

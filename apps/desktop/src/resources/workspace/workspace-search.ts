@@ -82,10 +82,12 @@ const authorizeSearchRoot = (root: WorkspaceTarget, check: (target: WorkspaceTar
   if (!stat.isFile() && !stat.isDirectory()) throw new ToolExecutionError('FS_NOT_REGULAR_FILE', 'Search target must be a regular file or directory')
 }
 
+const posixPath = (value: string): string => value.split(sep).join('/')
+
 const displaySearchPath = (path: string, cwd: string): string => {
-  if (!isAbsolute(path)) return path
+  if (!isAbsolute(path)) return posixPath(path)
   const part = relative(cwd, path)
-  return part === '..' || part.startsWith(`..${sep}`) ? path : part || '.'
+  return part === '..' || part.startsWith(`..${sep}`) ? path : posixPath(part) || '.'
 }
 
 const resolveSearchTarget = (

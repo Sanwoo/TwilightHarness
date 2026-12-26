@@ -44,6 +44,11 @@ const approvalCancelled = (error: unknown): boolean => {
   return true
 }
 
+test('plugin ipc methods use distinct channels', (): void => {
+  const channels = Object.values(pluginMethods).map((method) => method.channel)
+  assert.equal(new Set(channels).size, channels.length, 'each plugin ipc method must own a unique channel')
+})
+
 test('bridge surface removes self-approval and native consent decisions; main registers no decide channel', async (): Promise<void> => {
   assert.deepEqual(Object.keys(operationApprovalMethods), ['setApprovalPolicy'])
   assert.equal('decideNativeConsent' in nativeMethods, false)

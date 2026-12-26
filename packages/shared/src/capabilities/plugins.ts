@@ -292,6 +292,7 @@ export const pluginChannels = {
   managerChanged: 'plugins:manager-changed',
   secret: 'plugins:secret',
   oauth: 'plugins:oauth',
+  oauthClear: 'plugins:oauth:clear',
 } as const
 export const builtinMethods = {
   getBuiltinCatalog: { channel: builtinChannels.catalog, input: ScopeInput, output: BuiltinCatalogSchema },
@@ -324,7 +325,7 @@ export const pluginMethods = {
     output: McpSettingsSchema,
   },
   clearPluginMcpAuth: {
-    channel: pluginChannels.oauth,
+    channel: pluginChannels.oauthClear,
     input: Type.Object({ ...ScopeInput.properties, pluginId: pluginId, serverName: Type.String({ minLength: 1, maxLength: 80, pattern: '\\S' }) }, exact),
     output: McpSettingsSchema,
   },

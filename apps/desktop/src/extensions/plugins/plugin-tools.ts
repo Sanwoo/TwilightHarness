@@ -42,7 +42,7 @@ export const registerPluginManagerTool = (registry: Pick<ToolRegistry, 'register
     roles: ['main'],
     initial: false,
     description:
-      'Manage this Profile’s Agent Plugins/Codex packages. Every action requires danger-full-access or exact-call approval. Plugins contribute skills, MCP servers and reviewed Hooks; no plugin JavaScript runs in the host process. Hook trust runs external commands with user privileges. Sources are absolute local package directories or marketplace:<absolute-root>#<plugin> selectors. Updates are explicit. Receipts report operationId, changed, application, stage and error; failures may have disk effects. Never replay unknown effects.',
+      'Manage this Profile’s Agent Plugins/Codex packages. Every action requires danger-full-access or exact-call approval. Plugins contribute skills, MCP servers and reviewed Hooks; no plugin JavaScript runs in the host process. Sources are local package directories or marketplace:<root>#<plugin> selectors. Receipts report operationId, changed, application, stage and error; failures may have disk effects. Never replay unknown effects.',
     authorize: async (_args, context) => {
       if (!context.plugins) throw new Error('Plugin manager unavailable')
     },
