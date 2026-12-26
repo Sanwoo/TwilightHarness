@@ -1,5 +1,6 @@
 import { nativeChannels, runtimeResourceChannels, speechChannels } from '@workspace/shared/capabilities'
 import { join } from 'node:path'
+import { shell } from 'electron'
 import { installOutboundProxy, outboundProxyEnvironment, resolveOutboundProxy } from '../platform/network/outbound-proxy.ts'
 import { configureBrowserBinary } from '../capabilities/browser/browser-binary.ts'
 import { openNativeService, type NativeService } from '../capabilities/native/native-service.ts'
@@ -42,8 +43,8 @@ export const startMainServices = async (options: MainServicesOptions): Promise<M
   lifecycle.registerFinalizer('outbound-proxy', closeOutboundProxy)
 
   const pluginRuntime = createBuiltinPlugins()
-  const { registry: toolRegistry, pluginHost } = pluginRuntime
-  lifecycle.register(quitOrder.pluginHostDispose, 'plugin-host-dispose', () => pluginHost.dispose())
+  const { registry: toolRegistry, builtin } = pluginRuntime
+  lifecycle.register(quitOrder.pluginHostDispose, 'plugin-host-dispose', () => builtin.dispose())
   if (options.packaged) configureBrowserBinary(options.resourcesPath)
   const primaryRuntime = createRuntimeResolver({
     source: options.primaryRuntimeSource,
@@ -67,7 +68,11 @@ export const startMainServices = async (options: MainServicesOptions): Promise<M
     publish: (status): void => publish(speechChannels.changed, status),
   })
   lifecycle.register(quitOrder.speechClose, 'speech-close', () => speech.close())
-  const plugins = await openPluginManager({ directory: options.profileDirectory, host: pluginHost, processes, runtime: primaryRuntime })
+  const plugins = await openPluginManager({
+    directory: options.profileDirectory,
+    trustedSkills: pluginRuntime.trustedSkills,
+    openExternal: (url) => shell.openExternal(url),
+  })
   lifecycle.register(quitOrder.pluginsClose, 'plugins-close', () => plugins.close())
   const releasePluginTool = registerPluginManagerTool(toolRegistry)
   lifecycle.register(quitOrder.pluginToolRelease, 'plugin-tool-release', () => releasePluginTool())

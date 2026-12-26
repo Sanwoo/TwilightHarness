@@ -6,6 +6,7 @@ import { ImageAttachmentError } from '../../resources/attachments/chat-image.ts'
 import { projectRequestImages } from '../../resources/attachments/request-images.ts'
 import { inboxSkillText, recordInboxRequest } from '../../sessions/inbox-execution.ts'
 import { prepareSkillContext } from '../../extensions/skills/skill-context.ts'
+import { PluginHookError } from '../../extensions/plugins/plugin-hooks.ts'
 import { webCapabilities } from '../../capabilities/web/web-tools.ts'
 import { piLimits } from '../agent/pi-policy.ts'
 import { parsePiTranscript, pendingPiCalls } from '../agent/pi-recovery.ts'
@@ -186,7 +187,13 @@ export const admitRequest = async (ctx: ModelRequestContext, operation: RequestO
   if (Buffer.byteLength(operation.context) > piLimits.contextBytes) return await ctx.blocked()
   const visible = assembleVisibleContext(ctx, saved, operation)
   const withMcp = applyMcpInstructions(ctx, visible)
-  const payload = await prepareAdmittedPayload(ctx, operation, requestCapabilities, saved, withMcp)
+  let payload: PreparedPayload
+  try {
+    payload = await prepareAdmittedPayload(ctx, operation, requestCapabilities, saved, withMcp)
+  } catch (error: unknown) {
+    if (error instanceof PluginHookError) return reply(error.message, true, true)
+    throw error
+  }
   if (payload.kind === 'blocked') return await ctx.blocked()
   assertClaimedInboxPresent(ctx.pendingInboxMessages, payload.messages)
   await verifyModelConsent(ctx, saved, operation)

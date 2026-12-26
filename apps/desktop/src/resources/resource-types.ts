@@ -12,7 +12,7 @@ export type ResourceResources = Pick<ProfileScopeResources, 'scope' | 'projectSn
     readChatImage?: WorkspaceResources['readChatImage']
     workspace?: WorkspaceResources['workspace']
     workspaceChanges?: WorkspaceResources['workspaceChanges']
-    pluginHost: PluginRuntime['pluginHost']
+    builtin: PluginRuntime['builtin']
     conversations: ConversationResources['conversations']
   }
 

@@ -11,7 +11,7 @@ import type { PiResources } from './pi-resources.ts'
 /** Minimal storage, model and runtime resource surface required by context compaction. */
 export type CompactionResources = Pick<
   PiResources,
-  'readArtifact' | 'writeArtifact' | 'scope' | 'models' | 'runtimeKey' | 'readImageAttachment' | 'requestImageAttachment' | 'registry' | 'projectSnapshot'
+  'readArtifact' | 'writeArtifact' | 'scope' | 'models' | 'runtimeKey' | 'readImageAttachment' | 'requestImageAttachment' | 'registry' | 'projectSnapshot' | 'plugins'
 >
 
 /** Resolved token budgets and retry limits for one model route. */

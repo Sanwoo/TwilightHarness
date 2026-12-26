@@ -29,7 +29,7 @@ const booleanField = (data: Record<string, unknown>, key: string): boolean | und
   throw new Error(`${key} 必须是布尔值`)
 }
 
-const validSkillName = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value)
+const validSkillName = (value: unknown): value is string => typeof value === 'string' && /^[a-z][a-z0-9_-]{0,63}$/.test(value)
 const nonEmptyString = (value: unknown): value is string => typeof value === 'string' && value.length > 0
 const skillVersion = (metadata: unknown): string => (metadata && typeof metadata === 'object' && 'version' in metadata && typeof metadata.version === 'string' ? metadata.version : 'local')
 
@@ -59,7 +59,7 @@ const parseSkillMetadata = (fields: Record<string, unknown>, name: string, descr
 export const parseSkill = (raw: string): { metadata: Omit<SkillSummary, 'hash' | 'source'>; body: string } => {
   const { fields, body } = readFrontmatter(raw)
   assertSupportedSkillFields(fields)
-  if (!validSkillName(fields.name)) throw new Error('name 必须为小写字母、数字及连字符')
+  if (!validSkillName(fields.name)) throw new Error('name 必须以小写字母开头，仅包含小写字母、数字、下划线或连字符，最多 64 字符')
   if (!nonEmptyString(fields.description)) throw new Error('需要 description')
   const metadata = parseSkillMetadata(fields, fields.name, fields.description)
   return { metadata, body }

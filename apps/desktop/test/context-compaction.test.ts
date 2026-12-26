@@ -8,6 +8,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { test, type TestContext } from 'node:test'
 import { compactTaskContext } from '../src/execution/agent/context-maintenance.ts'
 import { ContextCompactionError, createContextCompactor, transcriptHasImages } from '../src/execution/agent/context-compaction.ts'
+import { contextTokens } from '../src/execution/agent/context-compaction-helpers.ts'
 
 const route = (provider: string, id: string, contextWindow: number, maxTokens: number, compaction?: ModelRoute['compaction']): ModelRoute => ({
   id,
@@ -26,11 +27,17 @@ const createSummaryHarness = (
   routes: Map<string, ModelRoute>,
   runtimeKey: (selection: { provider: string; model: string }) => Promise<string>,
   requestModel?: ModelRoute,
-): { compactor: ReturnType<typeof createContextCompactor>; messages: AgentMessage[] } => {
+  plugins?: unknown,
+  artifacts?: Map<string, string>,
+): { compactor: ReturnType<typeof createContextCompactor>; messages: AgentMessage[]; state: () => { agent: { context: { id: string }[]; compaction?: { afterTokens: number } } } } => {
   const resources = {
     scope: { scopeId: 'scope', generation: 'generation' },
     readArtifact: (): string => '',
-    writeArtifact: (_input: unknown, bytes: Buffer) => ({ id: randomUUID(), bytes: bytes.length, hash: '0'.repeat(64) }),
+    writeArtifact: (_input: unknown, bytes: Buffer) => {
+      const id = randomUUID()
+      artifacts?.set(id, bytes.toString('utf8'))
+      return { id, bytes: bytes.length, hash: '0'.repeat(64) }
+    },
     models: {
       resolve: (selection?: { provider: string; model: string }) => {
         const resolved = selection ? routes.get(`${selection.provider}/${selection.model}`) : undefined
@@ -48,6 +55,7 @@ const createSummaryHarness = (
     requestImageAttachment: (): never => {
       throw new Error('Not used')
     },
+    ...(plugins ? { plugins } : {}),
   }
   let state = {
     projectId: 'project-1',
@@ -95,7 +103,7 @@ const createSummaryHarness = (
     content: `${index}:${'x'.repeat(400)}`,
     timestamp: index + 1,
   }))
-  return { compactor, messages }
+  return { compactor, messages, state: () => state as never }
 }
 
 const summaryTarget = { thresholdRatio: 0.8, headroomTokens: 100, retainTokens: 50, maxTokens: 64, compactionRetries: 0, summaryTarget: { provider: 'summary-c', model: 'sc' } }
@@ -270,6 +278,43 @@ test('context compaction dispatches the summary request with a freshly resolved 
   const compacted = await harness.compactor.compact(harness.messages, target, 'manual')
   assert.ok(compacted.some((message) => typeof message.content === 'string' && message.content.includes('compact summary')))
   assert.deepEqual(received, ['Bearer fresh-key'])
+})
+
+test('context compaction invokes PreCompact/PostCompact hooks and appends hook context', async (context: TestContext): Promise<void> => {
+  const baseURL = await startSummaryServer(context, (request, response) => {
+    request.resume()
+    response.writeHead(200, { 'content-type': 'text/event-stream' })
+    const chunk = { id: 'chatcmpl-hook', object: 'chat.completion.chunk', created: 1, model: 'sc', choices: [{ index: 0, delta: { content: 'hook summary' }, finish_reason: null }] }
+    const stop = { id: 'chatcmpl-hook', object: 'chat.completion.chunk', created: 1, model: 'sc', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }
+    response.end(`data: ${JSON.stringify(chunk)}\n\ndata: ${JSON.stringify(stop)}\n\ndata: [DONE]\n\n`)
+  })
+  const { routes, target } = createSummaryRoutes(baseURL)
+  const events: string[] = []
+  const plugins = {
+    runHooks: async (event: string): Promise<{ additionalContext: string[]; diagnostics: string[]; executed: number }> => {
+      events.push(event)
+      return { additionalContext: [event === 'PreCompact' ? 'pre compact context' : 'post compact context'], diagnostics: [], executed: 1 }
+    },
+  }
+  const artifacts = new Map<string, string>()
+  const harness = createSummaryHarness(routes, async (): Promise<string> => 'key', undefined, plugins, artifacts)
+  const compacted = await harness.compactor.compact(harness.messages, target, 'manual')
+  assert.deepEqual(events, ['PreCompact', 'PostCompact'])
+  assert.equal(
+    compacted.some((message) => message.role === 'user' && typeof message.content === 'string' && message.content.includes('pre compact context')),
+    true,
+  )
+  assert.equal(
+    compacted.some((message) => message.role === 'user' && typeof message.content === 'string' && message.content.includes('post compact context')),
+    true,
+  )
+  const persistedText = harness
+    .state()
+    .agent.context.map((ref) => artifacts.get(ref.id) ?? '')
+    .join('')
+  assert.match(persistedText, /pre compact context/)
+  assert.match(persistedText, /post compact context/)
+  assert.equal(harness.state().agent.compaction?.afterTokens, contextTokens(JSON.parse(persistedText) as AgentMessage[]))
 })
 
 const anthropicSummaryResponse = (response: ServerResponse, text: string): void => {

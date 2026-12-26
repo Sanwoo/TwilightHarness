@@ -17,6 +17,7 @@ export type SubagentHostResources = Pick<
   | 'models'
   | 'projectSnapshot'
   | 'ptc'
+  | 'plugins'
   | 'readArtifact'
   | 'readTask'
   | 'readTaskVersion'

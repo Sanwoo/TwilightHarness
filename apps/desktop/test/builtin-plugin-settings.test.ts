@@ -12,12 +12,12 @@ test('builtin PTC settings slot stores user controls and canonicalizes legacy fu
   const opened = await openInboxProfile(directory)
   try {
     const { resources } = opened
-    assert.deepEqual(resources.pluginHost.read(resources, 'general', 'settings', 'ptc'), { revision: 0, value: defaultPtcUserSettings() })
+    assert.deepEqual(resources.builtin.readSetting(resources, 'ptc'), { revision: 0, value: defaultPtcUserSettings() })
     const legacy = { ...defaultPtcSettings(), executionMode: 'vm-script' as const, scriptPersistence: true, timeoutMs: 1000 }
-    const saved = await resources.pluginHost.write(resources, 'general', 'ptc', 0, legacy)
+    const saved = await resources.builtin.writeSetting(resources, 'ptc', 0, legacy)
     assert.deepEqual(saved, { revision: 1, value: { executionMode: 'vm-script', scriptPersistence: true } })
     assert.deepEqual(resources.executionSettings().settings.ptc, { executionMode: 'vm-script', scriptPersistence: true })
-    const reset = await resources.pluginHost.write(resources, 'general', 'ptc', 1, defaultPtcUserSettings())
+    const reset = await resources.builtin.writeSetting(resources, 'ptc', 1, defaultPtcUserSettings())
     assert.deepEqual(reset, { revision: 2, value: defaultPtcUserSettings() })
   } finally {
     await opened.close()

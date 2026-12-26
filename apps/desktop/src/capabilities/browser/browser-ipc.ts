@@ -9,7 +9,7 @@ import { readConversationTask } from '../../sessions/history-pin.ts'
 import { desktopBrowserOwner, emptyBrowserView, type BrowserDesktopResources } from './browser-desktop.ts'
 import type { BrowserExecution } from './browser-session.ts'
 
-type BrowserIpcResources = BrowserDesktopResources & Pick<PluginRuntime, 'pluginHost'> & Pick<WorkspaceResources, 'importChatImages'>
+type BrowserIpcResources = BrowserDesktopResources & Pick<PluginRuntime, 'builtin'> & Pick<WorkspaceResources, 'importChatImages'>
 
 /** Reuse the tool broker's committed facts for history entries; persisted page refs never recreate a live browser. */
 const browserHistory = (resources: BrowserIpcResources, input: BrowserScope): Pick<BrowserView, 'screenshots' | 'downloads'> => {

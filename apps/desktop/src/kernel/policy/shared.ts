@@ -14,7 +14,6 @@ export type TrustedConfirmationKind =
   | 'external-link'
   | 'forge-action'
   | 'plugin-management'
-  | 'plugin-builds'
   | 'plugin-settings'
   | 'mcp-settings'
   | 'real-model-task'

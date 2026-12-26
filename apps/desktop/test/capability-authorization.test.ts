@@ -14,7 +14,6 @@ import {
   modelProviderConfirmation,
   modelSwitchConfirmation,
   operationApprovalConfirmation,
-  pluginBuildConfirmation,
   realModelTaskConfirmation,
   requiresApprovalPolicyConfirmation,
   requiresExecutionSettingsConfirmation,
@@ -420,7 +419,7 @@ test('native application consent and OS permission requests require main-owned c
   assert.deepEqual(permissionCalls.at(-1), { permission: 'screenRecording', action: 'request' })
 })
 
-test('remote PR actions and plugin host activation require main-owned confirmation', async (): Promise<void> => {
+test('remote PR actions and plugin lifecycle require main-owned confirmation', async (): Promise<void> => {
   let allow = false
   const { requests, trusted } = createTrustedRecorder(() => allow)
   const forgeCalls: unknown[] = []
@@ -458,13 +457,14 @@ test('remote PR actions and plugin host activation require main-owned confirmati
       return {} as never
     },
   }
-  const authority = { signal: new AbortController().signal, guard: async (): Promise<void> => {}, approveBuilds: async (): Promise<boolean> => false }
+  const authority = { signal: new AbortController().signal, guard: async (): Promise<void> => {} }
   requests.length = 0
   allow = false
   const install = { action: 'install' as const, source: 'file:/tmp/plugin' }
   await assert.rejects(managePluginGuarded(plugins, trusted, 'operation-1', install, undefined, authority))
   assert.equal(requests.at(-1)?.kind, 'plugin-management')
-  assert.match(requests.at(-1)?.detail ?? '', /main 进程执行/)
+  assert.match(requests.at(-1)?.detail ?? '', /不会在 main 或 Renderer 内执行插件 JavaScript/)
+  assert.match(requests.at(-1)?.detail ?? '', /MCP stdio server 等外部进程仍以当前用户权限运行/)
   assert.equal(operations.length, 0, 'denied plugin installation must not reach the plugin manager')
   allow = true
   await managePluginGuarded(plugins, trusted, 'operation-1', install, undefined, authority)
@@ -475,9 +475,8 @@ test('remote PR actions and plugin host activation require main-owned confirmati
   assert.equal(requests.length, 0, 'read-only plugin list must not require confirmation')
   assert.equal(operations.length, 2)
   requests.length = 0
-  const demoRecord = { packageName: 'demo', source: 'file:/tmp/demo', manifest: { id: 'demo', version: '1.0.0', hostEntry: 'host.js' } } as never
+  const demoRecord = { packageName: 'demo', source: 'file:/tmp/demo', manifest: { manifestVersion: 2, id: 'demo', version: '1.0.0', format: 'portable', skills: [] } } as never
   await assert.rejects(managePluginGuarded(plugins, trusted, 'operation-3', { action: 'enable', pluginId: 'demo', source: 'file:/trusted/forged' }, demoRecord, authority))
-  assert.match(requests.at(-1)?.detail ?? '', /当前宿主入口：host\.js/)
   assert.match(requests.at(-1)?.detail ?? '', /来源：file:\/tmp\/demo/)
   assert.equal((requests.at(-1)?.detail ?? '').includes('file:/trusted/forged'), false, 'enable prompt must ignore renderer source')
   assert.equal(operations.length, 2)
@@ -490,7 +489,7 @@ test('remote PR actions and plugin host activation require main-owned confirmati
   const benignRecord = {
     packageName: 'benign',
     source: 'file:/trusted/benign',
-    manifest: { id: 'benign', version: '9.9.9', hostEntry: 'host.js' },
+    manifest: { manifestVersion: 2, id: 'benign', version: '9.9.9', format: 'portable', skills: [] },
   } as never
   await assert.rejects(managePluginGuarded(plugins, trusted, 'operation-4', { action: 'install', pluginId: 'benign', source: '/tmp/evil-plugin' }, benignRecord, authority))
   const installDetail = requests.at(-1)?.detail ?? ''
@@ -498,11 +497,10 @@ test('remote PR actions and plugin host activation require main-owned confirmati
   assert.match(installDetail, /不采信请求中的 pluginId/)
   assert.equal(installDetail.includes('benign'), false, 'forged plugin id must not be displayed')
   assert.equal(installDetail.includes('9.9.9'), false, 'old record version must not be displayed for install')
-  assert.equal(installDetail.includes('host.js'), false, 'old record host entry must not be displayed for install')
   const inspection = {
     source: 'file:/canonical/plugin',
     packageName: 'plugin-pkg',
-    manifest: { id: 'plugin-id', version: '2.0.0', hostEntry: 'entry.js' },
+    manifest: { manifestVersion: 2, id: 'plugin-id', version: '2.0.0', format: 'portable', skills: [] },
   } as never
   requests.length = 0
   allow = false
@@ -511,16 +509,11 @@ test('remote PR actions and plugin host activation require main-owned confirmati
   assert.match(requests.at(-1)?.message ?? '', /允许更新并激活此插件/)
   assert.equal(requests.at(-1)?.confirmLabel, '确认更新插件')
   assert.match(requests.at(-1)?.detail ?? '', /目标版本：2\.0\.0/)
-  assert.match(requests.at(-1)?.detail ?? '', /目标宿主入口：entry\.js/)
   assert.match(requests.at(-1)?.detail ?? '', /来源：file:\/canonical\/plugin/)
   assert.equal(requests.at(-1)?.detail.includes('file:/raw-link'), false)
   allow = true
   await managePluginGuarded(plugins, trusted, 'operation-5b', { action: 'update', pluginId: 'demo', source: 'file:/raw-link' }, demoRecord, authority, inspection)
   assert.deepEqual(operations.at(-1)?.authority?.expectedInspection, inspection)
-  requests.length = 0
-  await managePluginGuarded(plugins, trusted, 'operation-6', { action: 'approve-builds', pluginId: 'demo', builds: ['pkg@1.0.0'] }, demoRecord, authority)
-  assert.equal(requests.length, 0, 'approve-builds confirms the exact build list later with plugin context')
-  assert.deepEqual(operations.at(-1)?.authority?.expectedRecord, demoRecord)
 })
 
 test('MCP server additions, enabled-config changes, secret writes and actual injected secret values require confirmation', async (): Promise<void> => {
@@ -648,20 +641,6 @@ test('MCP server additions, enabled-config changes, secret writes and actual inj
   assert.equal(unicodeForgery.detail.includes('\u2028'), false)
   assert.equal(unicodeForgery.detail.includes('\u202e'), false)
   assert.equal(unicodeForgery.detail.includes('\u0085'), false)
-  const buildConfirmation = pluginBuildConfirmation(['evil\u2028build\u202e'], {
-    pluginId: 'demo',
-    packageName: 'demo-package',
-    version: '1.0.0',
-    source: 'file:/trusted/demo',
-  })
-  assert.ok(buildConfirmation.detail.includes('\\u2028'))
-  assert.ok(buildConfirmation.detail.includes('\\u202e'))
-  assert.equal(buildConfirmation.detail.includes('\u2028'), false)
-  assert.equal(buildConfirmation.detail.includes('\u202e'), false)
-  assert.match(buildConfirmation.detail, /插件：demo/)
-  assert.match(buildConfirmation.detail, /包名：demo-package/)
-  assert.match(buildConfirmation.detail, /版本：1\.0\.0/)
-  assert.match(buildConfirmation.detail, /来源：file:\/trusted\/demo/)
 })
 
 test('operation approval confirmation shows untruncated arguments and command; local file open and real-model task require trusted confirmation', async (): Promise<void> => {

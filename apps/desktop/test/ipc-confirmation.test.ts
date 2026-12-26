@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { forgeMethods, mcpMethods, modelMethods, pluginMethods, webMethods } from '@workspace/shared/capabilities'
+import { builtinMethods, forgeMethods, mcpMethods, modelMethods, pluginMethods, webMethods } from '@workspace/shared/capabilities'
 import { taskMethods } from '@workspace/shared/tasks'
 import { type TrustedConfirmation, type TrustedConfirmationRequest } from '../src/kernel/policy/index.ts'
 import { escapedText } from '../src/kernel/policy/shared.ts'
@@ -161,24 +161,24 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
       return pluginAllow
     },
   }
-  const pluginOperations: { request: { source?: string; pluginId?: string }; authority?: { expectedInspection?: unknown; expectedRecord?: unknown } }[] = []
+  const pluginOperations: { request: { action?: string; source?: string; pluginId?: string }; authority?: { expectedInspection?: unknown; expectedRecord?: unknown } }[] = []
   const inspectedSources: { operationId: string; source: string; aborted: boolean }[] = []
-  const benignRecord = { packageName: 'benign', source: 'file:/trusted/benign', manifest: { id: 'benign', version: '9.9.9', hostEntry: 'host.js' } }
+  const benignRecord = {
+    packageName: 'benign',
+    source: 'file:/trusted/benign',
+    manifest: { manifestVersion: 2, id: 'benign', name: 'benign', version: '9.9.9', format: 'portable', skills: [] },
+  }
   const inspectedPlugin = {
     source: 'file:/canonical/inspected-plugin',
     kind: 'local' as const,
     packageName: 'inspected-package',
     manifest: {
-      manifestVersion: 1,
-      abiVersion: 1,
+      manifestVersion: 2,
       id: 'inspected-plugin',
+      name: 'inspected-plugin',
       version: '1.2.3',
-      platforms: ['darwin', 'win32', 'linux'],
-      hostEntry: 'inspected-host.js',
-      tools: [],
+      format: 'portable' as const,
       skills: [],
-      settings: [],
-      resources: [],
     },
     compatible: true,
     reason: null,
@@ -201,16 +201,8 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
         inspectedSources.push({ operationId, source, aborted: authority.signal.aborted })
         return inspectedPlugin
       },
-      operate: async (
-        operationId: string,
-        request: { action?: string; source?: string; builds?: string[] },
-        authority?: { expectedInspection?: unknown; approveBuilds?: (builds: string[], signal: AbortSignal) => Promise<boolean>; signal?: AbortSignal },
-      ) => {
+      operate: async (operationId: string, request: { action?: string; source?: string; pluginId?: string }, authority?: { expectedInspection?: unknown; signal?: AbortSignal }) => {
         pluginOperations.push({ request, ...(authority === undefined ? {} : { authority }) })
-        if (request.action === 'approve-builds') {
-          if (!authority?.approveBuilds || !authority.signal) throw new Error('Missing build approval surface')
-          if (!(await authority.approveBuilds(request.builds ?? [], authority.signal))) throw new Error('Build scripts were not approved')
-        }
         return { operationId, request, phase: 'settled' }
       },
       subscribe: () => () => {},
@@ -218,11 +210,12 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
     },
   }
   const pluginController = {
-    pluginHost: {
+    builtin: {
       subscribe: () => () => {},
       catalog: () => [],
-      read: (_resources: unknown, _pluginId: string, _slot: string, id: string) => (id === 'skills' ? { revision: 1, roots: skillRoots } : { revision: 1, value: [] }),
-      write: async (_resources: unknown, _pluginId: string, _id: string, _revision: number, value: unknown) => {
+      readSetting: (_resources: unknown, id: string) => (id === 'skills' ? { revision: 1, roots: skillRoots } : { revision: 1, value: [] }),
+      readResource: () => [],
+      writeSetting: async (_resources: unknown, _id: string, _revision: number, value: unknown) => {
         pluginSettingWrites++
         lastSkillWrite = value
         return value
@@ -246,7 +239,6 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
     assert.match(installationDetail, /插件 ID：inspected-plugin/)
     assert.match(installationDetail, /目标包名：inspected-package/)
     assert.match(installationDetail, /目标版本：1\.2\.3/)
-    assert.match(installationDetail, /目标宿主入口：inspected-host\.js/)
     assert.match(installationDetail, /来源：file:\/canonical\/inspected-plugin/)
     assert.equal(installationDetail.includes('benign'), false)
     assert.equal(installationDetail.includes('/tmp/evil-plugin'), false)
@@ -261,24 +253,11 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
       ['/tmp/evil-plugin', '/tmp/evil-plugin'],
     )
     assert.ok(inspectedSources.every(({ operationId }) => operationId.length > 0))
-    pluginAllow = false
-    pluginConfirmations.length = 0
-    const buildInput = { ...scope, operationId: crypto.randomUUID(), action: 'approve-builds', pluginId: 'benign', builds: ['dep@1.0.0'] }
-    await assert.rejects(handler(pluginWindow.event, buildInput), /Build scripts were not approved/)
-    const buildPrompt = pluginConfirmations.at(-1)
-    assert.equal(buildPrompt?.kind, 'plugin-builds')
-    assert.match(buildPrompt?.detail ?? '', /插件：benign/)
-    assert.match(buildPrompt?.detail ?? '', /包名：benign/)
-    assert.match(buildPrompt?.detail ?? '', /来源：file:\/trusted\/benign/)
-    assert.match(buildPrompt?.detail ?? '', /dep@1\.0\.0/)
-    assert.deepEqual(pluginOperations.at(-1)?.authority?.expectedRecord, benignRecord)
-    pluginAllow = true
-    await handler(pluginWindow.event, { ...buildInput, operationId: crypto.randomUUID() })
-    const settingHandler = pluginElectron.handlers.get(pluginMethods.writePluginSetting.channel)
+    const settingHandler = pluginElectron.handlers.get(builtinMethods.writeBuiltinSetting.channel)
     assert.ok(settingHandler)
     pluginAllow = false
     pluginConfirmations.length = 0
-    const skillSetting = (value: unknown[]) => ({ ...scope, pluginId: 'general', id: 'skills', expectedRevision: 1, value })
+    const skillSetting = (value: unknown[]) => ({ ...scope, id: 'skills', expectedRevision: 1, value })
     await settingHandler(pluginWindow.event, skillSetting([{ ...existingSkillRoot, enabled: false }]))
     assert.equal(pluginSettingWrites, 1)
     assert.equal(pluginConfirmations.length, 0, 'disabling an existing skill root does not expand authority')
@@ -301,15 +280,15 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
     assert.equal(pluginSettingWrites, 4)
     const savedRoots = lastSkillWrite as { id: string; path: string }[]
     assert.equal(savedRoots.find((root) => root.id === 'root-1')?.path, canonicalNewSkillPath)
-    const originalRead = pluginController.pluginHost.read
+    const originalRead = pluginController.builtin.readSetting
     let readCount = 0
-    pluginController.pluginHost.read = (...args: Parameters<typeof originalRead>) => {
+    pluginController.builtin.readSetting = (...args: Parameters<typeof originalRead>) => {
       readCount++
       return readCount === 2 ? { revision: 2, roots: [...skillRoots] } : originalRead(...args)
     }
     await assert.rejects(settingHandler(pluginWindow.event, skillSetting([existingSkillRoot])), /插件设置已变化/)
     assert.equal(pluginSettingWrites, 4, 'stale plugin setting writes must not overwrite a concurrent change')
-    pluginController.pluginHost.read = originalRead
+    pluginController.builtin.readSetting = originalRead
     const confirmationsBeforeMissing = pluginConfirmations.length
     await assert.rejects(handler(pluginWindow.event, { ...scope, operationId: crypto.randomUUID(), action: 'enable', pluginId: 'missing' }), /Installed plugin required/)
     await assert.rejects(handler(pluginWindow.event, { ...scope, operationId: crypto.randomUUID(), action: 'update', pluginId: 'missing', source: 'file:/tmp/evil' }), /Installed plugin required/)

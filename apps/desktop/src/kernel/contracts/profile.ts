@@ -42,13 +42,13 @@ import type { TaskApi } from '../../sessions/task-checkpoints.ts'
 import type { DurableStore } from '../../storage/durable-store.ts'
 import type { DirectoryGrantTarget } from '../../storage/local-files.ts'
 import type { ToolRegistry } from '../../execution/tools/tool-registry.ts'
-import type { PluginHost } from '../../extensions/plugins/plugin-host.ts'
+import type { BuiltinRuntime } from '../../extensions/builtin/builtin-runtime.ts'
 import type { TrustedSkills } from '../../extensions/skills/trusted-skills.ts'
 
 /** Built-in tool registry, plugin host and trusted skills owned by the application or a test. */
 export interface PluginRuntime {
   registry: ToolRegistry
-  pluginHost: PluginHost
+  builtin: BuiltinRuntime
   trustedSkills: TrustedSkills
 }
 

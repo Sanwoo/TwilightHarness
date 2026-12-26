@@ -59,12 +59,10 @@ const readPreviewResource = (
   return readFilePreview(resources.workspace!, input.projectId, resourceFileTarget(resources, input, resource, facts), input, signal, previews, knownImage)
 }
 
-const readPluginResource = (resources: ResourceResources, resource: Extract<Resource, { kind: 'plugin' }>): ResourceContent => ({
-  kind: 'plugin',
-  pluginId: resource.pluginId,
-  id: resource.id,
-  value: resources.pluginHost.readResource(resource.pluginId, resource.id),
-})
+const readPluginResource = (resources: ResourceResources, resource: Extract<Resource, { kind: 'plugin' }>): ResourceContent => {
+  if (resource.pluginId !== 'general') throw new Error('Plugin resource unavailable')
+  return { kind: 'plugin', pluginId: resource.pluginId, id: resource.id, value: resources.builtin.readResource(resource.id) }
+}
 
 const readFileChangeResource = (resources: ResourceResources, input: ResourceReadRequest, resource: Extract<Resource, { kind: 'file-change' }>): ResourceContent => {
   if (!resources.workspace) throw new Error('Workspace service unavailable')

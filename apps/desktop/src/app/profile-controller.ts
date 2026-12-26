@@ -39,7 +39,7 @@ export const createProfileController = (options: ProfileControllerOptions): Prof
     })
   const services = createProfileServices({ options: context.options, profileState: context.profileState, stopped: context.stopped, verify })
   const controller: ProfileController = {
-    pluginHost: options.pluginHost,
+    builtin: options.builtin,
     onModelCatalogChange: createModelCatalogAction(context),
     serial,
     readTransient: createReadTransientAction(context, serial, verify),

@@ -17,7 +17,6 @@ const config: KnipConfig = {
       entry: [
         'src/preload.ts',
         'src/execution/runtime/runtime-worker.ts',
-        'src/app/builtin-plugin.ts',
         'src/platform/process/process-worker.ts',
         'src/execution/ptc/ptc-worker.ts',
         'src/execution/ptc/codemode-worker.ts',

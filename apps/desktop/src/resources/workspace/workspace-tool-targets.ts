@@ -7,18 +7,22 @@ import { type WorkspaceTarget, imageAdmissionLimits, imageMediaTypeForName } fro
 import { basename, dirname, isAbsolute } from 'node:path'
 import { imageFacts, type ChatImageType } from '../attachments/chat-image.ts'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
-import { canonicalWorkspacePath, inspectWorkspaceFile, probeWorkspaceFile, readWorkspaceBytes, readWorkspaceWindow, resolveWorkspaceTarget } from './workspace-fs.ts'
+import { containsPath } from '../../storage/path-containment.ts'
+import { canonicalWorkspacePath, inspectWorkspaceFile, probeWorkspaceFile, readWorkspaceBytes, readWorkspaceWindow, resolveReadableWorkspaceTarget, resolveWorkspaceTarget } from './workspace-fs.ts'
 import type { WorkspaceHost, WorkspaceToolContext } from './workspace-tool-context.ts'
+
+const readableRootsFor = (host: WorkspaceHost): readonly { pluginId: string; root: string }[] => host.readableRoots?.() ?? []
 
 /** Reauthorize a cached search source against current project and grant state before exposing cache output. */
 export const authorizeSearchOutputSource = (host: WorkspaceHost, projectId: string, source: WorkspaceTarget, grantIds?: readonly string[]): void => {
   const project = host.project(projectId)
   if (!project.permissions.fileAccess) throw new ToolExecutionError('FS_ACCESS_DENIED', 'Project file access is revoked')
-  const current = resolveWorkspaceTarget(
+  const current = resolveReadableWorkspaceTarget(
     projectId,
     source.path,
     source.path,
     project.grants.filter((grant) => grant.id === source.grantId && (!grantIds || grantIds.includes(grant.id))),
+    readableRootsFor(host),
   )
   if (current.id !== source.id || current.path !== source.path) throw new ToolExecutionError('FS_ACCESS_DENIED', 'Search source authority changed')
 }
@@ -41,8 +45,18 @@ export const imageTarget = (host: WorkspaceHost, projectId: string, path: string
   return undefined
 }
 
-/** Resolve a requested path through images, cached search outputs and finally authorized project grants. */
+/** Resolve a requested path through images, cached search outputs and finally authorized project grants or read-only plugin roots. */
 export const resolveWorkspaceToolTarget = (context: WorkspaceToolContext, projectId: string, base: string, path: string, grantIds?: readonly string[]): WorkspaceTarget => {
+  const attachment = imageTarget(context.host, projectId, path, base)
+  if (attachment) return attachment
+  const output = context.outputs?.resolve(projectId, base, path, grantIds)
+  if (output) return output
+  const project = context.host.project(projectId)
+  return resolveReadableWorkspaceTarget(projectId, base, path, grantIds ? project.grants.filter((grant) => grantIds.includes(grant.id)) : project.grants, readableRootsFor(context.host))
+}
+
+/** Resolve writable workspace resources (present/resources) without exposing read-only plugin package roots. */
+const resolveGrantWorkspaceToolTarget = (context: WorkspaceToolContext, projectId: string, base: string, path: string, grantIds?: readonly string[]): WorkspaceTarget => {
   const attachment = imageTarget(context.host, projectId, path, base)
   if (attachment) return attachment
   const output = context.outputs?.resolve(projectId, base, path, grantIds)
@@ -58,7 +72,8 @@ export const checkWorkspaceToolTarget = (context: WorkspaceToolContext, projectI
     if (current.id !== target.id || current.grantId !== target.grantId) throw new ToolExecutionError('FS_ACCESS_DENIED', 'Image attachment identity changed')
     return
   }
-  if (current.id !== target.id || canonicalWorkspacePath(target.path, target.path).path !== target.path) throw new ToolExecutionError('FS_ACCESS_DENIED', 'File target changed after authorization')
+  if (current.id !== target.id || current.readOnly !== target.readOnly || current.pluginId !== target.pluginId || canonicalWorkspacePath(target.path, target.path).path !== target.path)
+    throw new ToolExecutionError('FS_ACCESS_DENIED', 'File target changed after authorization')
 }
 
 /** Read bounded image bytes for an authorized target and validate declared extension/media signature. */
@@ -80,7 +95,7 @@ export const authorizeWorkspaceFile = (context: WorkspaceToolContext, projectId:
     if (attachment) return attachment
     const base = workspaceCwd(context.host, projectId, taskId, sessionId)
     if (!base) throw new ToolExecutionError('FS_ACCESS_DENIED', 'Select and authorize a Session working directory first')
-    const target = resolveWorkspaceToolTarget(context, projectId, base, path, context.host.grantIds?.(taskId, sessionId))
+    const target = resolveGrantWorkspaceToolTarget(context, projectId, base, path, context.host.grantIds?.(taskId, sessionId))
     inspectWorkspaceFile(target)
     return target
   } catch (error: unknown) {
@@ -130,14 +145,16 @@ export const workspaceProcessPolicy = (
   directory?: string,
 ): { cwd: string; policy: import('@workspace/shared/capabilities').ProcessPolicy } => {
   const grantIds = context.host.grantIds?.(taskId, sessionId)
-  const base = directory && isAbsolute(directory) ? directory : workspaceCwd(context.host, projectId, taskId, sessionId)
+  const sessionCwd = workspaceCwd(context.host, projectId, taskId, sessionId)
+  const base = directory && isAbsolute(directory) ? directory : sessionCwd
   if (!base) throw new ToolExecutionError('FS_ACCESS_DENIED', 'Select and authorize a workspace directory first')
   const target = resolveWorkspaceToolTarget(context, projectId, base, directory ?? '.', grantIds)
   if (!probeWorkspaceFile(target.path)?.isDirectory()) throw new ToolExecutionError('FS_NOT_DIRECTORY', 'Process cwd must be an authorized existing directory')
   const grants = context.host.project(projectId).grants.filter((grant) => grant.active && grant.kind === undefined && (!grantIds || grantIds.includes(grant.id)))
   // Reuse workspace's physical directory and device/inode checks for every requested process grant.
   grants.forEach((grant) => resolveWorkspaceToolTarget(context, projectId, grant.root, '.'))
-  const workspace = grants.find((grant) => grant.id === target.grantId)!
+  const workspace = grants.find((grant) => grant.id === target.grantId) ?? (target.readOnly ? (grants.find((grant) => !!sessionCwd && containsPath(grant.root, sessionCwd)) ?? grants[0]) : undefined)
+  if (!workspace) throw new ToolExecutionError('FS_ACCESS_DENIED', 'Select and authorize a workspace directory first')
   return {
     cwd: target.path,
     policy: { mode: context.host.preset(taskId, sessionId), workspaceRoot: workspace.root, additionalWritableRoots: grants.filter((grant) => grant !== workspace).map((grant) => grant.root) },

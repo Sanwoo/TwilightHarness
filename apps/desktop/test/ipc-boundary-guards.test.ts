@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
 import type { IpcMainInvokeEvent } from 'electron'
-import { nativeMethods, pluginMethods } from '@workspace/shared/capabilities'
+import { builtinMethods, nativeMethods, pluginMethods } from '@workspace/shared/capabilities'
 import { operationApprovalMethods, type ApprovalPolicyFact } from '@workspace/shared/tasks'
 import { type TrustedConfirmation, type TrustedConfirmationRequest } from '../src/kernel/policy/index.ts'
 import { LocalOperationError } from '../src/storage/local-error.ts'
@@ -28,16 +28,12 @@ const pluginInspection = {
   kind: 'local' as const,
   packageName: 'plugin-pkg',
   manifest: {
-    manifestVersion: 1,
-    abiVersion: 1,
+    manifestVersion: 2,
     id: 'plugin-id',
+    name: 'plugin-pkg',
     version: '1.0.0',
-    platforms: ['darwin', 'win32', 'linux'],
-    hostEntry: 'host.js',
-    tools: [],
+    format: 'portable' as const,
     skills: [],
-    settings: [],
-    resources: [],
   },
   compatible: true,
   reason: null,
@@ -234,11 +230,12 @@ test('cancelling a plugin operation aborts its pending trusted confirmation befo
   }
   const resources = { scope, plugins }
   const controller = {
-    pluginHost: {
+    builtin: {
       subscribe: () => () => {},
       catalog: () => [],
-      read: () => null,
-      write: async () => null,
+      readSetting: () => null,
+      readResource: () => [],
+      writeSetting: async () => null,
     },
     use: async <T>(operation: (value: typeof resources) => T | Promise<T>): Promise<T> => {
       if (useUnavailable) throw new LocalOperationError('Profile lifecycle requires recovery or shutdown retry')
@@ -692,11 +689,12 @@ test('closing the management window aborts a pending plugin confirmation and cle
   }
   const resources = { scope, plugins }
   const controller = {
-    pluginHost: {
+    builtin: {
       subscribe: () => () => {},
       catalog: () => [],
-      read: () => null,
-      write: async () => {
+      readSetting: () => null,
+      readResource: () => [],
+      writeSetting: async () => {
         writeCalls++
         return null
       },
@@ -747,10 +745,10 @@ test('closing the management window aborts a pending plugin confirmation and cle
     assert.equal(confirmSignal?.aborted, true, 'navigation to another document must abort the pending confirmation')
     assert.equal(operateCalls, 0)
     assert.equal(pluginWindow.contentsListenerCount('did-start-navigation'), 0)
-    const settingHandler = pluginElectron.handlers.get(pluginMethods.writePluginSetting.channel)
+    const settingHandler = pluginElectron.handlers.get(builtinMethods.writeBuiltinSetting.channel)
     assert.ok(settingHandler)
     started = Promise.withResolvers<void>()
-    const pendingSetting = settingHandler(pluginWindow.event, { ...scope, pluginId: 'general', id: 'browser', expectedRevision: 1, value: true })
+    const pendingSetting = settingHandler(pluginWindow.event, { ...scope, id: 'browser', expectedRevision: 1, value: true })
     await started.promise
     pluginWindow.emitContents('render-process-gone', {}, 1, 'crashed')
     await assert.rejects(pendingSetting, /操作已取消/)

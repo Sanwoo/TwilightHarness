@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { pluginMethods } from '@workspace/shared/capabilities'
+import { builtinMethods } from '@workspace/shared/capabilities'
 import {
   directoryGrantConfirmation,
   localPermissionsConfirmation,
@@ -48,11 +48,12 @@ test('retargeting a skill root symlink during trusted confirmation rejects the s
   const scope = { scopeId: 'scope', generation: 'generation' }
   let writes = 0
   const controller = {
-    pluginHost: {
+    builtin: {
       subscribe: () => () => {},
       catalog: () => [],
-      read: (_resources: unknown, pluginId: string, slot: string) => (pluginId === 'general' && slot === 'settings' ? { revision: 1, roots: [] } : null),
-      write: async () => {
+      readSetting: (_resources: unknown, id: string) => (id === 'skills' ? { revision: 1, roots: [] } : null),
+      readResource: () => [],
+      writeSetting: async () => {
         writes++
         return null
       },
@@ -75,7 +76,7 @@ test('retargeting a skill root symlink during trusted confirmation rejects the s
   const registerPluginIpc = module.registerPluginIpc as (controller: never, window: never, url: string, trusted: TrustedConfirmation) => () => void
   const dispose = registerPluginIpc(controller as never, pluginWindow.window as never, url, trusted)
   try {
-    const settingHandler = pluginElectron.handlers.get(pluginMethods.writePluginSetting.channel)
+    const settingHandler = pluginElectron.handlers.get(builtinMethods.writeBuiltinSetting.channel)
     assert.ok(settingHandler)
     retarget = async (): Promise<void> => {
       await rm(link, { force: true })
@@ -84,7 +85,6 @@ test('retargeting a skill root symlink during trusted confirmation rejects the s
     await assert.rejects(
       settingHandler(pluginWindow.event, {
         ...scope,
-        pluginId: 'general',
         id: 'skills',
         expectedRevision: 1,
         value: [{ id: 'drift-root', path: link, scope: 'user', enabled: true }],
@@ -763,7 +763,11 @@ test('confirmations disclose restored file access and match MCP and web settings
   assert.equal(requiresMcpSettingsConfirmation([stdioServer], [serverWithUndefinedCwd]), false, 'undefined optional cwd must not look like a change')
   assert.equal(requiresMcpSettingsConfirmation([stdioServer], [{ ...stdioServer, cwd: '/tmp' }]), true)
 
-  const record = { packageName: 'demo', source: 'file:/tmp/demo', manifest: { id: 'demo', version: '1.0.0', hostEntry: 'host.js' } }
+  const record = {
+    packageName: 'demo',
+    source: 'file:/tmp/demo',
+    manifest: { manifestVersion: 2 as const, id: 'demo', version: '1.0.0' as const, format: 'portable' as const, skills: [] },
+  }
   const registryInspection = { source: 'demo@1.0.0', packageName: 'demo', manifest: record.manifest }
   const registryPrompt = pluginActionConfirmation({ action: 'update', pluginId: 'demo', source: 'demo@1.0.0' }, record as never, registryInspection as never)
   assert.doesNotMatch(registryPrompt.detail, /内容摘要将按来源包核验/)
@@ -773,13 +777,14 @@ test('confirmations disclose restored file access and match MCP and web settings
 
 test('plugin_manager tool inspects sources before approval and binds record and digest', async (): Promise<void> => {
   const record = {
+    id: 'plugin-package@local',
+    marketplace: 'local',
     packageName: 'plugin-package',
     source: 'file:/tmp/plugin-package',
-    manifest: { id: 'plugin-id', version: '1.0.0', hostEntry: 'host.js' },
+    manifest: { manifestVersion: 2 as const, id: 'plugin-id', version: '1.0.0' as const, format: 'portable' as const, skills: [] },
     enabled: true,
     compatible: true,
     reason: null,
-    pendingBuilds: [],
   }
   const inspection = {
     source: 'file:/canonical/plugin-package',
@@ -830,7 +835,7 @@ test('plugin_manager tool inspects sources before approval and binds record and 
   })
   assert.equal(operations[0]?.hasRecord, false, 'install must not bind renderer-supplied pluginId to an old record')
 
-  const enable = { action: 'enable' as const, pluginId: 'plugin-id' }
+  const enable = { action: 'enable' as const, pluginId: 'plugin-package@local' }
   const enableApproval = await context.approval(enable)
   assert.ok(enableApproval)
   assert.match(enableApproval.reason, /当前已安装：plugin-package@1\.0\.0/)

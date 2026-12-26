@@ -51,15 +51,17 @@ export const managePluginGuarded = async (
   record: PluginRecord | undefined,
   authority: PluginOperationAuthority,
   inspection?: Pick<PluginInspection, 'source' | 'packageName' | 'manifest' | 'contentDigest'>,
+  retained?: { secretRefCount: number; oauthKeyCount: number },
 ): Promise<PluginReceipt> => {
   const boundAuthority: PluginOperationAuthority = {
     ...authority,
-    ...((request.action === 'enable' || request.action === 'update' || request.action === 'approve-builds') && authority.expectedRecord === undefined
+    ...((request.action === 'enable' || request.action === 'update' || request.action === 'remove' || request.action === 'trust-hooks' || request.action === 'revoke-hooks') &&
+    authority.expectedRecord === undefined
       ? { expectedRecord: record ? structuredClone(record) : null }
       : {}),
     ...(inspection && (request.action === 'install' || request.action === 'update') ? { expectedInspection: structuredClone(inspection) } : {}),
   }
-  if (requiresPluginActionConfirmation(request.action)) await requireConfirmation(trusted, pluginActionConfirmation(request, record, inspection), { signal: authority.signal })
+  if (requiresPluginActionConfirmation(request.action)) await requireConfirmation(trusted, pluginActionConfirmation(request, record, inspection, retained), { signal: authority.signal })
   return plugins.operate(operationId, request, boundAuthority)
 }
 

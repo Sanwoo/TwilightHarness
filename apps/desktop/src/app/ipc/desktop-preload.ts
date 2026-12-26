@@ -3,7 +3,7 @@
  * Responsibility: compose the product DesktopBridge, seed the initial theme and allow the test harness preload to extend one frozen bridge.
  * Boundary: Electron preload composition; exposes named operations only and never raw ipcRenderer channels.
  */
-import { pluginChannels } from '@workspace/shared/capabilities'
+import { builtinChannels, pluginChannels } from '@workspace/shared/capabilities'
 import { channels, parseStatus, type DesktopBridge, type RuntimeStatus } from '@workspace/shared/shell'
 import {
   browserBridge,
@@ -78,7 +78,7 @@ export const createDesktopBridge = (extension: Partial<DesktopBridge> = {}): Des
     ...jobBridge,
     ...scheduleBridge,
     ...runtimeResourcesBridge,
-    onPluginsChanged: validatedSubscribe(pluginChannels.changed, () => undefined),
+    onBuiltinChanged: validatedSubscribe(builtinChannels.changed, () => undefined),
     onPluginManagerChanged: validatedSubscribe(pluginChannels.managerChanged, () => undefined),
     ...modelBridge,
     ...webBridge,

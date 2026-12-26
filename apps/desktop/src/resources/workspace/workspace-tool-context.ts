@@ -23,6 +23,7 @@ export interface WorkspaceHost {
   setCwd: (taskId: string, cwd: string, sessionId?: string) => Promise<void>
   grantIds?: (taskId: string, sessionId: string) => readonly string[] | undefined
   preset: (taskId: string, sessionId: string) => PermissionPreset
+  readableRoots?: () => readonly { pluginId: string; root: string }[]
   artifact: (projectId: string, bytes: Buffer) => BlobRef
   saveImage: (projectId: string, target: WorkspaceTarget, bytes: Buffer, mediaType: ChatImageType) => Promise<ImageAttachmentRef>
   attachment: (projectId: string, path: string) => { ref: ImageAttachmentRef; data: Buffer } | undefined

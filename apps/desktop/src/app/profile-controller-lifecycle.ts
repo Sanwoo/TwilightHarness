@@ -26,6 +26,20 @@ export const activateProfile = async (context: ProfileControllerContext, service
   context.options.startRuntime()
   context.stopped.delete('task-disconnect')
   await resources.taskControl?.reconnect()
+  await context.options.plugins?.attachMcp(resources.mcp)
+  await context.options.plugins?.attachSkills(
+    async () => {
+      const roots = resources.skills.view().roots.filter((root) => root.enabled)
+      const projectIds = [...new Set(roots.flatMap((root) => (root.scope === 'workspace' && root.projectId ? [root.projectId] : [])))]
+      const names = new Set<string>()
+      for (const projectId of [undefined, ...projectIds]) {
+        const catalog = await resources.skills.filesystem.catalog(projectId)
+        catalog.skills.forEach((skill) => names.add(skill.name))
+      }
+      return names
+    },
+    (listener) => resources.skills.filesystem.subscribe(listener),
+  )
   services.schedules.create(resources)
   await reconcileSessionDeletions(resources)
   context.stopped.delete('native')
@@ -62,6 +76,8 @@ export const detachProfile = async (context: ProfileControllerContext, services:
     await context.current.storage.seal()
     context.profileState.send({ type: 'release-start' })
   }
+  await context.options.plugins?.attachMcp(undefined)
+  await context.options.plugins?.attachSkills(undefined)
   await context.current.storage.release()
   context.current = undefined
   context.recoveryScope = undefined

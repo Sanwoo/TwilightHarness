@@ -5,9 +5,9 @@
 import { UriTemplate } from '@modelcontextprotocol/client'
 import type { Client, Transport } from '@modelcontextprotocol/client'
 import { type JsonValue, snapshotJsonValue } from '@workspace/shared/common'
-import type { McpConnection, McpResourceRequest, McpServer } from '@workspace/shared/capabilities'
+import type { McpConnection, McpResourceRequest, McpServer, ToolCapabilityPin } from '@workspace/shared/capabilities'
 import type { ProcessHost } from '../../platform/process/process-host.ts'
-import { ToolExecutionError, type ToolDefinition, type ToolRegistry } from '../../execution/tools/tool-registry.ts'
+import { registryToolPin, ToolExecutionError, type ToolDefinition, type ToolRegistry } from '../../execution/tools/tool-registry.ts'
 import type { McpCatalogStore } from './mcp-catalog.ts'
 import type { McpSettingsStore } from './mcp-settings.ts'
 import { mcpMaxBytes } from './mcp-transport.ts'
@@ -18,8 +18,10 @@ export interface McpLiveConnection {
   readonly view: McpConnection
   readonly instructions: string
   readonly ready: Promise<void>
+  readonly toolPins: ToolCapabilityPin[]
   refresh: () => Promise<void>
   resource: (request: McpResourceRequest, signal: AbortSignal) => Promise<JsonValue>
+  callTool: (toolName: string, args: Record<string, unknown>, signal: AbortSignal) => Promise<{ texts: string[]; isError: boolean }>
   dispose: () => Promise<void>
 }
 
@@ -101,6 +103,23 @@ const readConnectionResource = async (state: ConnectionState, request: McpResour
   }
 }
 
+const callConnectionTool = async (state: ConnectionState, toolName: string, args: Record<string, unknown>, signal: AbortSignal): Promise<{ texts: string[]; isError: boolean }> => {
+  const generation = requireActiveGeneration(state)
+  const listed = state.view.tools.find((entry) => entry.wireName === toolName || entry.name === toolName)
+  if (!listed) throw new ToolExecutionError('MCP_TOOL_NOT_FOUND', 'mcp_tool hook 目标工具不在当前连接公开目录中。')
+  try {
+    const result = await generation.client.callTool({ name: listed.wireName, arguments: args }, { signal: AbortSignal.any([signal, generation.abort.signal]), timeout: 60000 })
+    boundedJson(result)
+    const content = Array.isArray(result.content) ? result.content : []
+    const texts = content.slice(0, 100).flatMap((item) => (item.type === 'text' && typeof item.text === 'string' ? [item.text] : []))
+    if (texts.some((text) => text.length > mcpMaxBytes)) throw new ToolExecutionError('MCP_SIZE_LIMIT', 'MCP 结果超过 8 MiB。')
+    return { texts, isError: result.isError === true }
+  } catch (error: unknown) {
+    if (signal.aborted) throw new ToolExecutionError('ABORTED', 'MCP 调用已取消。')
+    throw sanitizeConnectionError(state, error)
+  }
+}
+
 const disposeConnection = async (state: ConnectionState): Promise<void> => {
   state.disposed = true
   state.view.phase = 'closing'
@@ -129,7 +148,11 @@ export const createConnectionSurface = (state: ConnectionState, refresh: () => P
   get ready() {
     return state.ready
   },
+  get toolPins() {
+    return state.definitions.map(registryToolPin)
+  },
   refresh,
   resource: (request, signal) => readConnectionResource(state, request, signal),
+  callTool: (toolName, args, signal) => callConnectionTool(state, toolName, args, signal),
   dispose: () => disposeConnection(state),
 })

@@ -19,5 +19,4 @@ export const staticResources = {
 /** Entry points compiled as standalone runtime or plugin modules. */
 export const moduleResources = {
   runtime: { source: 'src/execution/runtime/runtime-worker.ts', file: 'runtime.js' },
-  plugin: { source: 'src/app/builtin-plugin.ts', file: 'plugins/general-host.js' },
 } as const

@@ -3,12 +3,13 @@
  * A generation must close before its successor starts; one outage owns a bounded retry budget.
  */
 import { Client, SdkError, SdkErrorCode, type CallToolResult, type Tool } from '@modelcontextprotocol/client'
-import type { McpServer } from '@workspace/shared/capabilities'
+import { mcpLimits, type McpServer } from '@workspace/shared/capabilities'
 import type { ProcessHost } from '../../platform/process/process-host.ts'
 import { registryToolPin, ToolExecutionError, type ToolContext, type ToolRegistry } from '../../execution/tools/tool-registry.ts'
 import type { McpCatalogStore } from './mcp-catalog.ts'
 import type { McpSettingsStore } from './mcp-settings.ts'
 import { createMcpTool } from './mcp-tools.ts'
+import { createMcpOAuthProvider } from './mcp-oauth.ts'
 import { createMcpTransport } from './mcp-transport.ts'
 import { boundedJson, createConnectionSurface, requireActiveGeneration, sanitizeConnectionError, type ConnectionState, type Generation, type McpLiveConnection } from './mcp-connection-state.ts'
 
@@ -23,7 +24,8 @@ const refreshGeneration = (state: ConnectionState, generation: Generation): Prom
       : { tools: [] }
     boundedJson(response)
     const tools: Tool[] = response.tools
-    if (tools.length > 64 || new Set(tools.map((tool) => tool.name)).size !== tools.length) throw new Error('MCP tool catalog contains duplicate names or exceeds 64 tools')
+    if (tools.length > mcpLimits.serverTools || new Set(tools.map((tool) => tool.name)).size !== tools.length)
+      throw new Error(`MCP tool catalog contains duplicate names or exceeds ${mcpLimits.serverTools} tools`)
     const definitions = tools.map((tool) =>
       createMcpTool(state.config.serverName, tool, async (args: Record<string, unknown>, context: ToolContext): Promise<CallToolResult> => {
         const current = requireActiveGeneration(state)
@@ -187,7 +189,11 @@ const connectGeneration = async (state: ConnectionState, legacy = false): Promis
     const client = createConnectionClient(legacy, () => {
       if (generation && !state.disposed && state.active === generation) void refreshGeneration(state, generation).catch((): void => {})
     })
-    const transport = createMcpTransport(state.config, state.values, state.host)
+    const authProvider =
+      state.config.transport === 'streamable-http' && state.config.oauth
+        ? createMcpOAuthProvider(state.settings, state.config.authScope ? `${state.config.authScope}\0${state.config.serverName}` : state.config.serverName, state.config.oauth)
+        : undefined
+    const transport = createMcpTransport(state.config, state.values, state.host, authProvider)
     generation = { client, transport, abort: new AbortController(), ready: false, closed: false }
     state.active = generation
     const current = generation

@@ -1,5 +1,6 @@
 /** Turn and settle boundary verification, commit projection and post-boundary lifecycle transitions. */
 import type { BlobRef } from '@workspace/shared/common'
+import { randomUUID } from 'node:crypto'
 import { taskTerminal } from '@workspace/shared/tasks'
 import type { PiOperation, PiReply, PiResponse } from '../runtime/runtime-protocol.ts'
 import { toolReply as reply } from '../tools/pi-content-tools.ts'
@@ -146,12 +147,44 @@ const finalizeSettleBoundary = async (ctx: PiBrokerContext, saved: PiActorState)
   } else await recordBrokerEvent(ctx, { type: 'turn/status', status: 'idle' })
 }
 
+/** Run Stop hooks at a turn boundary; a continue decision injects one steering round per turn. */
+export const applyStopHookContinuation = async (
+  ctx: PiBrokerContext,
+  operation: Extract<PiOperation, { kind: 'turn' }>,
+  entered: NonNullable<PiReply['steering']>,
+  hasDraft = false,
+): Promise<void> => {
+  if (operation.stopReason !== 'stop' || operation.failed || ctx.signal.aborted || entered.length || ctx.flags.stopContinuedTurn === ctx.turnId || !ctx.resources.plugins) return
+  const cwd = ctx.resources.conversations.find(ctx.task.taskId)?.cwd ?? ctx.resources.projectSnapshot(ctx.task.projectId)?.folder?.path ?? ''
+  try {
+    const stop = await ctx.resources.plugins.runHooks(
+      'Stop',
+      {
+        session_id: ctx.sessionId,
+        cwd,
+        turn_id: ctx.turnId,
+        outcome: boundaryTurnOutcome(operation, ctx.signal.aborted, brokerCancellationOutcome(ctx), hasDraft),
+        stop_hook_active: false,
+      },
+      { signal: ctx.signal },
+    )
+    if (stop.continueReason !== undefined && !ctx.signal.aborted) {
+      ctx.flags.stopContinuedTurn = ctx.turnId
+      entered.push({ id: randomUUID(), text: `插件 Stop Hook 要求继续：${stop.continueReason}`.slice(0, 2000), timestamp: Date.now() })
+    }
+  } catch (error: unknown) {
+    if (ctx.signal.aborted) throw error
+    // Stop hook failure is fail-open and must not break settlement.
+  }
+}
+
 /** Save one turn or settle boundary after verification, then finalize the matched settle lifecycle. */
 export const settleBrokerBoundary = async (ctx: PiBrokerContext, operation: BoundaryOperation): Promise<PiResponse> => {
   const entered: NonNullable<PiReply['steering']> = []
   const enteredInputIds: string[] = []
   const blocked = await collectBoundarySteering(ctx, operation, entered, enteredInputIds)
   if (blocked) return blocked
+  if (operation.kind === 'turn') await applyStopHookContinuation(ctx, operation, entered, !!brokerState(ctx).agent.draft)
   let verificationFailed = false
   if (operation.kind === 'settle' && brokerState(ctx).agent.draft) verificationFailed = !(await verifyDraftAtBoundary(ctx))
   if (operation.kind === 'turn') {

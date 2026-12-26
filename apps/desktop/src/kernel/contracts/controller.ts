@@ -11,7 +11,7 @@ import type { LocalIdentity, PluginRuntime, ProfileResourceSet, ProfileScopeReso
 export type TransientResources = Pick<ProfileScopeResources, 'scope' | 'projectSnapshot'> & Pick<TaskApi, 'findTask'>
 
 /** Domain-facing profile lifecycle port; the app composition root provides the implementation. */
-export interface ProfileController extends Pick<PluginRuntime, 'pluginHost'> {
+export interface ProfileController extends Pick<PluginRuntime, 'builtin'> {
   onModelCatalogChange: (listener: (change: ModelCatalogChange) => void) => () => void
   readTransient: <T>(scope: LocalScopeInput, read: (resources: TransientResources) => T) => Promise<T>
   serial: <T>(operation: () => Promise<T>) => Promise<T>

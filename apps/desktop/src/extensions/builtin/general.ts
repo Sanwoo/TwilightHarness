@@ -1,79 +1,33 @@
-import {
-  jobToolSchemas,
-  ptcUserSettings,
-  PtcSettingsInputSchema,
-  resolvePtcSettings,
-  shellToolSchemas,
-  SkillRootsSchema,
-  validatePtcSettings,
-  webToolSchemas,
-  type PluginManifest,
-} from '@workspace/shared/capabilities'
+import { ptcUserSettings, PtcSettingsInputSchema, resolvePtcSettings, SkillRootsSchema, validatePtcSettings } from '@workspace/shared/capabilities'
 import { parseDto } from '@workspace/shared/common'
 
-import { workspaceToolSchemas } from '@workspace/shared/resources'
-import { worktreeToolSchemas } from '@workspace/shared/sessions'
-import { piToolSchemas } from '@workspace/shared/tasks'
 import { Type } from 'typebox'
-import { closeDesktopBrowser } from '../capabilities/browser/browser-desktop.ts'
-import { registerBrowserTools } from '../capabilities/browser/browser-tools.ts'
-import { moduleResources } from '../platform/resources/packaged-resources.ts'
-import { registerNativeTools } from '../capabilities/native/native-tools.ts'
-import { disposeFilesystemSkills } from '../extensions/skills/filesystem-skills.ts'
-import { registerWebTools } from '../capabilities/web/web-tools.ts'
-import { registerWorkflowTool } from '../automation/workflows/workflow-tool.ts'
-import { registerWorktreeTools } from '../capabilities/worktrees/worktree-tools.ts'
+import { closeDesktopBrowser } from '../../capabilities/browser/browser-desktop.ts'
+import { registerBrowserTools } from '../../capabilities/browser/browser-tools.ts'
+import { registerNativeTools } from '../../capabilities/native/native-tools.ts'
+import { disposeFilesystemSkills } from '../../extensions/skills/filesystem-skills.ts'
+import { registerWebTools } from '../../capabilities/web/web-tools.ts'
+import { registerWorkflowTool } from '../../automation/workflows/workflow-tool.ts'
+import { registerWorktreeTools } from '../../capabilities/worktrees/worktree-tools.ts'
 
-import { registerProcessTools } from '../platform/process/process-tools.ts'
-import { disposePtcHosts } from '../execution/ptc/ptc-host.ts'
-import { registerPtcTool } from '../execution/ptc/ptc-tools.ts'
-import { registerJobTools } from '../automation/jobs/job-tools.ts'
+import { registerProcessTools } from '../../platform/process/process-tools.ts'
+import { disposePtcHosts } from '../../execution/ptc/ptc-host.ts'
+import { registerPtcTool } from '../../execution/ptc/ptc-tools.ts'
+import { registerJobTools } from '../../automation/jobs/job-tools.ts'
 
-import { registerPlanModeTool } from '../execution/control/plan-mode.ts'
-import { registerBuiltinTools, renderJson } from '../execution/tools/builtin-tools.ts'
-import { registerGoalTools } from '../automation/goals/goal-tools.ts'
-import { registerPresentTool } from '../resources/present-tool.ts'
-import { registerTodoTool } from '../execution/tools/todo-tool.ts'
-import { defineTool } from '../execution/tools/tool-registry.ts'
-import { registerWorkspaceTools } from '../resources/workspace/workspace-tools.ts'
-import type { HostPluginContext } from '../extensions/plugins/plugin-host.ts'
+import { registerPlanModeTool } from '../../execution/control/plan-mode.ts'
+import { registerBuiltinTools, renderJson } from '../../execution/tools/builtin-tools.ts'
+import { registerGoalTools } from '../../automation/goals/goal-tools.ts'
+import { registerPresentTool } from '../../resources/present-tool.ts'
+import { registerTodoTool } from '../../execution/tools/todo-tool.ts'
+import { defineTool } from '../../execution/tools/tool-registry.ts'
+import { registerWorkspaceTools } from '../../resources/workspace/workspace-tools.ts'
+import type { BuiltinPluginContext } from './builtin-runtime.ts'
 
 const builtinSkillNames = ['tool-usage', 'office-xlsx', 'office-pptx', 'office-export-pdf'] as const
 
-export const manifest: PluginManifest = {
-  manifestVersion: 1,
-  abiVersion: 1,
-  id: 'general',
-  version: '1.0.0',
-  platforms: ['darwin', 'win32', 'linux'],
-  hostEntry: moduleResources.plugin.file,
-  clientEntry: 'general/client.js',
-  tools: [
-    'browser',
-    'native',
-    ...Object.keys(piToolSchemas),
-    ...Object.keys(webToolSchemas),
-    ...Object.keys(workspaceToolSchemas),
-    ...Object.keys(worktreeToolSchemas),
-    ...Object.keys(shellToolSchemas),
-    ...Object.keys(jobToolSchemas),
-    'run_code',
-    'workflow',
-    'present',
-    'todo_write',
-    'exit_plan_mode',
-    'get_goal',
-    'create_goal',
-    'update_goal',
-    'inspect_project',
-  ],
-  skills: [...builtinSkillNames],
-  settings: ['skills', 'ptc', 'browser'],
-  resources: ['skills'],
-}
-
 /** Register the built-in tool surfaces owned by the general module. */
-const registerBuiltinToolSurface = (context: HostPluginContext): (() => void)[] => [
+const registerBuiltinToolSurface = (context: BuiltinPluginContext): (() => void)[] => [
   registerBuiltinTools(context.tools),
   registerBrowserTools(context.tools),
   registerNativeTools(context.tools),
@@ -91,10 +45,10 @@ const registerBuiltinToolSurface = (context: HostPluginContext): (() => void)[] 
 ]
 
 /** Register the built-in skills shipped with the general module. */
-const registerBuiltinSkills = (context: HostPluginContext): (() => void)[] => builtinSkillNames.map((name) => context.skills.register(name))
+const registerBuiltinSkills = (context: BuiltinPluginContext): (() => void)[] => builtinSkillNames.map((name) => context.skills.register(name))
 
 /** Register the project inventory tool without reading file bodies. */
-const registerInspectProjectTool = (context: HostPluginContext): (() => void) =>
+const registerInspectProjectTool = (context: BuiltinPluginContext): (() => void) =>
   context.tools.register(
     defineTool({
       name: 'inspect_project',
@@ -125,7 +79,7 @@ const registerInspectProjectTool = (context: HostPluginContext): (() => void) =>
   )
 
 /** Register built-in execution settings with their confirmation and persistence rules. */
-const registerBuiltinSettings = (context: HostPluginContext): (() => void)[] => [
+const registerBuiltinSettings = (context: BuiltinPluginContext): (() => void)[] => [
   context.settings.register('skills', {
     schema: SkillRootsSchema,
     read: (resources) => resources.skills.view(),
@@ -162,7 +116,7 @@ const registerBuiltinSettings = (context: HostPluginContext): (() => void)[] => 
 ]
 
 /** Register the built-in skill catalog resource. */
-const registerBuiltinSkillsResource = (context: HostPluginContext): (() => void) =>
+const registerBuiltinSkillsResource = (context: BuiltinPluginContext): (() => void) =>
   context.resources.register('skills', {
     read: () => {
       const skills = context.skills
@@ -171,7 +125,7 @@ const registerBuiltinSkillsResource = (context: HostPluginContext): (() => void)
   })
 
 /** One built-in module exercises the same activation/disposal contract reserved for approved modules. */
-export const activate = (context: HostPluginContext): { dispose: () => Promise<void> } => {
+export const activate = (context: BuiltinPluginContext): { dispose: () => Promise<void> } => {
   const release = [
     ...registerBuiltinToolSurface(context),
     ...registerBuiltinSkills(context),

@@ -15,6 +15,7 @@ export interface TrustedSkill extends SkillSummary {
 }
 export interface TrustedSkills {
   register: (name: string, input?: PluginSkill) => () => void
+  isPluginSkill: (name: string) => boolean
   pin: (name: string) => CapabilityPin
   setWithdrawn: (pins: readonly CapabilityPin[]) => void
   isWithdrawn: (pin: CapabilityPin) => boolean
@@ -29,6 +30,10 @@ export interface PluginSkill {
   version: string
   text: string
   roles: readonly CapabilityRole[]
+  /** Optional bounded text files shipped with the skill; SKILL.md is represented by `text`. */
+  files?: Readonly<Record<string, string>>
+  /** Read-only installed package root exposed to the model for running skill scripts. */
+  root?: string
 }
 
 /** Hash exact resource bytes; neither user content nor remote configuration contributes trust. */
@@ -117,19 +122,30 @@ const createSkillRegistryState = () => {
   const register = (name: string, input?: PluginSkill): (() => void) => {
     if (registeredSkills.has(name) || (!input && !trustedSkillManifest.some((skill) => skill.name === name))) throw new Error('Unregistered or duplicate trusted skill')
     if (input) {
+      const files = input.files ?? {}
+      const fileEntries = Object.entries(files)
       if (
         trustedSkillManifest.some((skill) => skill.name === name) ||
         !/^[a-z][a-z0-9_-]{0,63}$/.test(name) ||
         !input.text ||
-        input.text.length > 16384 ||
+        Buffer.byteLength(input.text, 'utf8') > 65536 ||
         !input.description ||
         input.description.length > 1000 ||
         !input.version ||
         input.version.length > 40 ||
-        !input.roles.every((role) => ['main', 'agent', 'browser'].includes(role))
+        !input.roles.every((role) => ['main', 'agent', 'browser'].includes(role)) ||
+        fileEntries.length > 64 ||
+        fileEntries.some(
+          ([file, text]) =>
+            !/^(?:references|scripts|assets)\/(?:(?!\.\.?\/|\.\.?$)[A-Za-z0-9._-]+\/)*(?!\.\.?\/|\.\.?$)[A-Za-z0-9._-]+$/.test(file) ||
+            typeof text !== 'string' ||
+            !text ||
+            Buffer.byteLength(text, 'utf8') > 65536,
+        ) ||
+        fileEntries.reduce((sum, [, text]) => sum + (typeof text === 'string' ? Buffer.byteLength(text, 'utf8') : 0), 0) > 262144
       )
         throw new Error('Invalid plugin skill')
-      pluginSkills.set(name, structuredClone(input))
+      pluginSkills.set(name, structuredClone({ ...input, files }))
     }
     registeredSkills.add(name)
     return (): void => {
@@ -146,6 +162,7 @@ export const createTrustedSkills = (root = trustedRoot, manifest: readonly Trust
   if (new Set(manifest.map((skill): string => skill.name)).size !== manifest.length) throw new Error('Duplicate trusted skill name')
   return {
     register: state.register,
+    isPluginSkill: (name) => manifest === trustedSkillManifest && state.pluginSkills.has(name),
     pin: state.pin,
     setWithdrawn: state.setWithdrawn,
     isWithdrawn: state.isWithdrawn,
@@ -171,12 +188,21 @@ export const createTrustedSkills = (root = trustedRoot, manifest: readonly Trust
     read: (role, name, file = 'SKILL.md'): ReturnType<TrustedSkills['read']> => {
       const plugin = manifest === trustedSkillManifest ? state.pluginSkills.get(name) : undefined
       if (plugin) {
-        if (!plugin.roles.includes(role) || file !== 'SKILL.md') throw new Error('Plugin skill is unavailable for this role or file')
+        if (!plugin.roles.includes(role)) throw new Error('Plugin skill is unavailable for this role or file')
+        if (file === 'SKILL.md')
+          return {
+            summary: { ...state.pin(name), description: plugin.description, available: true, reason: '' },
+            file,
+            text: plugin.root ? `${plugin.text}\n\nPlugin root (read-only; scripts can be run with authorized tools): ${plugin.root}\n` : plugin.text,
+            references: Object.keys(plugin.files ?? {}),
+          }
+        const text = Object.hasOwn(plugin.files ?? {}, file) ? plugin.files![file] : undefined
+        if (text === undefined) throw new Error('Plugin skill is unavailable for this role or file')
         return {
           summary: { ...state.pin(name), description: plugin.description, available: true, reason: '' },
           file,
-          text: plugin.text,
-          references: [],
+          text,
+          references: Object.keys(plugin.files ?? {}).filter((path) => path !== file),
         }
       }
       const skill = manifest.find(

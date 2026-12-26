@@ -1,4 +1,5 @@
 import type { PluginManager } from './plugin-manager.ts'
+import { pluginExecutionSummary } from '../../kernel/policy/plugins.ts'
 import { type PluginAction, PluginActionSchema, PluginReceiptSchema, type PluginInspection, type PluginRecord } from '@workspace/shared/capabilities'
 import type { OperationApprovalScope } from '@workspace/shared/tasks'
 import { canonicalJson } from '@workspace/shared/common'
@@ -13,15 +14,17 @@ const pluginManagementApproval = (args: PluginAction, binding?: PluginToolBindin
   const inspected = binding?.inspection
   const record = binding?.record
   const reason = [
-    'Host 插件是受信任应用代码，在应用宿主权限下执行，不受工作区沙箱隔离。此次许可不包含依赖构建脚本或插件工具操作。',
+    '外部插件只提供 Skills、MCP servers、Hooks 与元数据，不会在 main 或 Renderer 内执行插件 JavaScript。MCP stdio server 与 command hook 等外部进程仍以当前用户权限运行，不受工作区沙箱隔离；Hooks 需显式审核信任后才执行。',
     ...(inspected
       ? [
-          `目标插件：${inspected.manifest.id} · 包名：${inspected.packageName} · 版本：${inspected.manifest.version} · 宿主入口：${inspected.manifest.hostEntry}${
+          `目标插件：${inspected.manifest.name ?? inspected.manifest.id} · 包名：${inspected.packageName} · 版本：${inspected.manifest.version} · 格式：${inspected.manifest.format}${
             inspected.contentDigest ? ` · 内容摘要：${inspected.contentDigest}` : ' · 来源包未提供内容摘要'
           }`,
+          ...pluginExecutionSummary(inspected.manifest),
         ]
       : []),
-    ...(record ? [`当前已安装：${record.packageName}@${record.manifest.version}`] : []),
+    ...(record ? [`当前已安装：${record.packageName}@${record.manifest.version}`, `当前格式：${record.manifest.format}`, ...pluginExecutionSummary(record.manifest)] : []),
+    ...(args.action === 'remove' ? [args.removeData === true ? '将删除插件的缓存与 PLUGIN_DATA 数据目录。' : '将删除插件的缓存；PLUGIN_DATA 数据目录默认保留。'] : []),
   ].join('；')
   return {
     operation: `插件管理 · ${args.action}`,
@@ -39,7 +42,7 @@ export const registerPluginManagerTool = (registry: Pick<ToolRegistry, 'register
     roles: ['main'],
     initial: false,
     description:
-      'Manage this Profile’s Twilight ABI plugins. Every action requires danger-full-access or exact-call approval. Host code runs with app privileges outside the workspace sandbox. Build scripts need separate approval. Sources: absolute local directories or registry specs. Updates are explicit. Receipts report operationId, changed, application, stage, error, packageResult and pendingBuilds; failures may have disk effects. Never replay unknown effects.',
+      'Manage this Profile’s Agent Plugins/Codex packages. Every action requires danger-full-access or exact-call approval. Plugins contribute skills, MCP servers and reviewed Hooks; no plugin JavaScript runs in the host process. Hook trust runs external commands with user privileges. Sources are absolute local package directories or marketplace:<absolute-root>#<plugin> selectors. Updates are explicit. Receipts report operationId, changed, application, stage and error; failures may have disk effects. Never replay unknown effects.',
     authorize: async (_args, context) => {
       if (!context.plugins) throw new Error('Plugin manager unavailable')
     },
@@ -61,8 +64,20 @@ const preparePluginToolBinding = async (manager: PluginManager, options: PluginM
   const inspects = args.action === 'install' || args.action === 'update'
   if (inspects && !args.source) throw new Error('Installation source required')
   const inspection = inspects && args.source ? await manager.inspectSource(options.operationId, args.source, { signal: options.signal, guard }) : undefined
-  const record =
-    args.action === 'enable' || args.action === 'update' || args.action === 'approve-builds' ? (manager.view().plugins.find((row) => row.manifest.id === args.pluginId) ?? null) : undefined
+  const tracked =
+    args.action === 'enable' ||
+    args.action === 'update' ||
+    args.action === 'remove' ||
+    args.action === 'disable' ||
+    args.action === 'trust-hooks' ||
+    args.action === 'revoke-hooks' ||
+    args.action === 'clear-retained-credentials'
+  const record = tracked
+    ? (() => {
+        if (!args.pluginId) return null
+        return manager.view().plugins.find((row) => row.id === args.pluginId) ?? null
+      })()
+    : undefined
   return {
     ...(inspection
       ? {
@@ -97,18 +112,6 @@ export const bindPluginManagement = (manager: PluginManager, options: PluginMana
       return manager.operate(options.operationId, args, {
         signal: options.signal,
         guard,
-        approveBuilds: (builds, signal) =>
-          options.approve(
-            args,
-            {
-              operation: '运行指定依赖安装脚本',
-              target: builds.join(', '),
-              scope: '仅本次插件构建',
-              permissions: ['plugin:build-scripts'],
-              reason: '构建脚本具有应用宿主权限；管理操作许可不能授权这些脚本。此次批准完成后清除。',
-            },
-            signal,
-          ),
         ...(binding.record !== undefined ? { expectedRecord: binding.record } : {}),
         ...(binding.inspection ? { expectedInspection: binding.inspection } : {}),
       })

@@ -170,6 +170,10 @@ export const brokerEndTurn = async (ctx: PiBrokerContext, outcome: TurnOutcome):
   const execution = brokerState(ctx).agent.execution
   if (execution?.turnId !== ctx.turnId || execution?.outcome) return
   await recordBrokerEvent(ctx, { type: 'turn/end', outcome })
+  if ((outcome === 'aborted' || outcome === 'cancelled') && ctx.resources.plugins) {
+    const cwd = ctx.resources.conversations.find(ctx.task.taskId)?.cwd ?? ctx.resources.projectSnapshot(ctx.task.projectId)?.folder?.path ?? ''
+    await ctx.resources.plugins.runHooks('Interrupt', { session_id: ctx.sessionId, cwd, turn_id: ctx.turnId, outcome }, { signal: AbortSignal.timeout(3000) }).catch((): void => {})
+  }
   if (!ctx.childId && ['error', 'length', 'empty'].includes(outcome)) {
     const session = ctx.resources.conversations.find(ctx.task.taskId)
     if (session) goalHost(ctx.resources.conversations).disarm(session.id)

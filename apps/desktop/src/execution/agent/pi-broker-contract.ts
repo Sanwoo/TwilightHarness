@@ -53,6 +53,7 @@ export interface BrokerFlags {
   concluded: boolean
   prepared: boolean
   lastTime: number
+  stopContinuedTurn?: string | undefined
 }
 
 /** Derived identity, configuration and latches bound to one broker lifetime. */

@@ -65,15 +65,46 @@ export const canonicalWorkspacePath = (cwd: string, input: string): { path: stri
   return { path: resolveWorkspaceAncestor(displayPath), displayPath }
 }
 
+const validateGrantRoot = (grant: DirectoryGrant): void => {
+  const root = lstatSync(grant.root, { bigint: true })
+  if (!root.isDirectory() || root.isSymbolicLink() || realpathSync.native(grant.root) !== grant.root || String(root.dev) !== grant.device || String(root.ino) !== grant.inode)
+    throw new ToolExecutionError('FS_ACCESS_DENIED', 'Authorized directory identity changed')
+}
+
+const targetIdentity = (projectId: string, grantId: string, path: string): string => createHash('sha256').update(`${projectId}\0${grantId}\0${path}`).digest('hex')
+
 /** User filesystem policy is independent of private blob rules and does not exclude hidden/code files. */
 export const resolveWorkspaceTarget = (projectId: string, cwd: string, input: string, grants: readonly DirectoryGrant[]): WorkspaceTarget => {
   const resolved = canonicalWorkspacePath(cwd, input)
   const grant = grants.find((grant) => grant.active && grant.kind === undefined && containsPath(grant.root, resolved.path))
   if (!grant) throw new ToolExecutionError('FS_ACCESS_DENIED', `File access denied: ${resolved.path}`)
-  const root = lstatSync(grant.root, { bigint: true })
-  if (!root.isDirectory() || root.isSymbolicLink() || realpathSync.native(grant.root) !== grant.root || String(root.dev) !== grant.device || String(root.ino) !== grant.inode)
-    throw new ToolExecutionError('FS_ACCESS_DENIED', 'Authorized directory identity changed')
-  return { id: createHash('sha256').update(`${projectId}\0${grant.id}\0${resolved.path}`).digest('hex'), grantId: grant.id, ...resolved }
+  validateGrantRoot(grant)
+  return { id: targetIdentity(projectId, grant.id, resolved.path), grantId: grant.id, ...resolved }
+}
+
+/** Resolve writable directory grants first, then enabled plugin cache roots as read-only targets. */
+export const resolveReadableWorkspaceTarget = (
+  projectId: string,
+  cwd: string,
+  input: string,
+  grants: readonly DirectoryGrant[],
+  readableRoots: readonly { pluginId: string; root: string }[] = [],
+): WorkspaceTarget => {
+  const resolved = canonicalWorkspacePath(cwd, input)
+  const readable = readableRoots.find((entry) => containsPath(entry.root, resolved.path))
+  if (readable) {
+    const root = lstatSync(readable.root, { bigint: true })
+    if (!root.isDirectory() || root.isSymbolicLink() || realpathSync.native(readable.root) !== readable.root)
+      throw new ToolExecutionError('FS_ACCESS_DENIED', 'Authorized plugin root identity changed')
+    const grantId = `plugin_${targetIdentity(projectId, readable.pluginId, readable.root).slice(0, 40)}`
+    return { id: targetIdentity(projectId, grantId, resolved.path), grantId, ...resolved, readOnly: true, pluginId: readable.pluginId }
+  }
+  const grant = grants.find((grant) => grant.active && grant.kind === undefined && containsPath(grant.root, resolved.path))
+  if (grant) {
+    validateGrantRoot(grant)
+    return { id: targetIdentity(projectId, grant.id, resolved.path), grantId: grant.id, ...resolved }
+  }
+  throw new ToolExecutionError('FS_ACCESS_DENIED', `File access denied: ${resolved.path}`)
 }
 
 export const probeWorkspaceFile = (path: string): BigIntStats | null => {
@@ -90,6 +121,7 @@ export const inspectWorkspaceFile = (target: WorkspaceTarget): void => {
   try {
     const entry = lstatSync(target.displayPath)
     if (!entry.isFile() || entry.isSymbolicLink()) throw new ToolExecutionError('FS_NOT_REGULAR_FILE', 'Source must be a regular file, not a directory or final symbolic link')
+    if (target.readOnly && entry.nlink > 1) throw new ToolExecutionError('FS_ACCESS_DENIED', 'Hard-linked files are not readable from plugin package roots')
     const fd = openSync(target.path, constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0))
     try {
       if (!fstatSync(fd).isFile()) throw new ToolExecutionError('FS_NOT_REGULAR_FILE', 'Source must be a regular file')
@@ -122,6 +154,7 @@ export const readWorkspaceBytes = (target: WorkspaceTarget, check: () => void, m
   try {
     const before = fstatSync(fd, { bigint: true })
     if (!before.isFile()) throw new ToolExecutionError('FS_NOT_REGULAR_FILE', `cannot read "${target.path}": not a regular file`)
+    if (target.readOnly && before.nlink > 1n) throw new ToolExecutionError('FS_ACCESS_DENIED', 'Hard-linked files are not readable from plugin package roots')
     if (before.size > BigInt(maxBytes)) throw new ToolExecutionError('FS_SIZE_LIMIT', `File exceeds ${maxBytes} bytes`)
     const bytes = Buffer.alloc(Number(before.size) + 1)
     let length = 0
@@ -153,6 +186,7 @@ export const readWorkspaceWindow = async (target: WorkspaceTarget, offset: numbe
   try {
     const before = await handle.stat({ bigint: true })
     if (!before.isFile()) throw new ToolExecutionError('FS_NOT_REGULAR_FILE', `cannot read "${target.path}": not a regular file`)
+    if (target.readOnly && before.nlink > 1n) throw new ToolExecutionError('FS_ACCESS_DENIED', 'Hard-linked files are not readable from plugin package roots')
     const accumulator = createWorkspaceLineAccumulator(offset, limit)
     const decoder = new TextDecoder('utf-8', { fatal: true })
     const buffer = Buffer.alloc(65536)

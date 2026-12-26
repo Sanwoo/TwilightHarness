@@ -28,7 +28,7 @@ const ignoredLocalPackageEntries = new Set(['.git', 'node_modules'])
 const localPackageFileLimit = 10_000
 const localPackageDirectoryLimit = 10_000
 const localPackageEntryLimit = localPackageFileLimit + localPackageDirectoryLimit
-const localPackageByteLimit = 512 * 1024 * 1024
+const localPackageByteLimit = 128 * 1024 * 1024
 const localPackageManifestLimit = 4 * 1024 * 1024
 const packageReadChunkBytes = 1024 * 1024
 const packageOpenFlags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)
@@ -75,16 +75,6 @@ export const readPackageEntry = async (path: string, limit: number, capture: boo
   }
 }
 
-/** Read the package manifest with directory-missing errors normalized for local package inspection. */
-export const readLocalPackageManifest = async (root: string, signal?: AbortSignal): Promise<Buffer> => {
-  const preflight = await readPackageEntry(join(root, 'package.json'), localPackageManifestLimit, true, signal).catch((error: unknown): never => {
-    if (error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')) throw new Error('Invalid package entry')
-    throw error
-  })
-  if (!preflight.content) throw new Error('Invalid package entry')
-  return preflight.content
-}
-
 interface LocalPackageScanState {
   canonicalRoot: string
   capturePackageJson: boolean
@@ -118,6 +108,7 @@ const listLocalPackageEntries = async (state: LocalPackageScanState, directory: 
 
 const recordLocalPackageFile = async (state: LocalPackageScanState, relativePath: string, path: string, stat: Awaited<ReturnType<typeof lstat>>): Promise<void> => {
   if (!stat.isFile()) throw new Error('Local plugin package contains unsupported file entries')
+  if (stat.nlink > 1) throw new Error('Local plugin package contains hard-linked file entries')
   if (state.files.size >= localPackageFileLimit) throw new Error('Local plugin package exceeds inspection limits')
   const remaining = localPackageByteLimit - state.bytes
   if (remaining <= 0) throw new Error('Local plugin package exceeds inspection limits')
@@ -170,11 +161,4 @@ const scanLocalPackage = async (root: string, capturePackageJson: boolean, signa
 export const readLocalPackageTree = async (root: string, signal?: AbortSignal): Promise<LocalPackageTree> => {
   const { digest, files } = await scanLocalPackage(root, false, signal)
   return { digest, files }
-}
-
-/** Inspect every local package file and optionally capture the parsed manifest candidate. */
-export const inspectLocalPackageTree = async (root: string, signal?: AbortSignal): Promise<LocalPackageTree & { packageJson: Buffer }> => {
-  const scan = await scanLocalPackage(root, true, signal)
-  if (!scan.packageJson) throw new Error('Invalid package entry')
-  return { digest: scan.digest, files: scan.files, packageJson: scan.packageJson }
 }

@@ -117,5 +117,22 @@ export const settleSubagents = async (context: SubagentHostContext, task: TaskSt
     ),
   }))
   context.actors.notify()
+  if (context.resources.plugins) {
+    const cwd = child.work!.subagent?.cwd ?? context.resources.projectSnapshot(task.projectId)?.folder?.path ?? ''
+    await context.resources.plugins
+      .runHooks(
+        'SubagentStop',
+        {
+          session_id: child.work!.agent?.sessionId ?? child.id,
+          parent_session_id: child.work!.subagent?.parentSessionId ?? task.agent?.sessionId ?? '',
+          cwd,
+          child_id: child.id,
+          attempt,
+          phase,
+        },
+        { signal: AbortSignal.timeout(3000) },
+      )
+      .catch((): void => {})
+  }
   return true
 }

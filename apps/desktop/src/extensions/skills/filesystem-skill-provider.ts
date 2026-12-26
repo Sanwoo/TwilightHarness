@@ -59,7 +59,8 @@ const catalogContext = (state: FilesystemSkillsState): SkillCatalogContext => ({
 const mergeSkillSummaries = (observation: SkillCatalog, builtin: TrustedSkills, role: CapabilityRole): SkillSummary[] => {
   const values = new Map(builtin.summaries(role).map((skill) => [skill.name, skill]))
   observation.skills.forEach((skill) => {
-    if (!values.has(skill.name) || skill.source?.scope === 'workspace') values.set(skill.name, skill)
+    // User/workspace skills always outrank plugin-owned skills; builtin skills still outrank ordinary user roots.
+    if (!values.has(skill.name) || skill.source?.scope === 'workspace' || builtin.isPluginSkill(skill.name)) values.set(skill.name, skill)
   })
   return [...values.values()].toSorted(compareSkillNames)
 }

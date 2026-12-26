@@ -119,6 +119,23 @@ export const commitMessage = async (ctx: ModelRequestContext, operation: Extract
     (saved): PiActorState => updateCommitState(ctx.actorId, saved, facts),
     !committed && previousReservation?.status === 'failed' ? undefined : buildCommitEvent(ctx, operation, message, committed, outcome, messageId, inputSource),
   )
+  if (message.role === 'assistant' && ctx.resources.plugins) {
+    const cwd = ctx.resources.conversations.find(ctx.task.taskId)?.cwd ?? ctx.resources.projectSnapshot(ctx.task.projectId)?.folder?.path ?? ''
+    await ctx.resources.plugins
+      .runHooks(
+        'PostModelRequest',
+        {
+          session_id: ctx.sessionId,
+          cwd,
+          turn_id: ctx.turnId,
+          ...(operation.requestId ? { request_id: operation.requestId } : {}),
+          outcome,
+          committed,
+        },
+        { signal: ctx.signal },
+      )
+      .catch((): void => {})
+  }
   return committed
 }
 

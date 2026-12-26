@@ -23,6 +23,7 @@ export type ModelRequestResources = Pick<
   | 'conversations'
   | 'web'
   | 'mcp'
+  | 'plugins'
   | 'readImageAttachment'
   | 'requestImageAttachment'
   | 'registry'

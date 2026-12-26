@@ -1,11 +1,11 @@
-import { ReadBuffer, serializeMessage, StreamableHTTPClientTransport, type JSONRPCMessage, type Transport } from '@modelcontextprotocol/client'
+import { ReadBuffer, serializeMessage, StreamableHTTPClientTransport, type AuthProvider, type JSONRPCMessage, type OAuthClientProvider, type Transport } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
-import type { McpServer } from '@workspace/shared/capabilities'
+import { mcpLimits, type McpServer } from '@workspace/shared/capabilities'
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import type { ManagedProcess, ProcessHost } from '../../platform/process/process-host.ts'
 
-export const mcpMaxBytes = 8 * 1024 * 1024
+export const mcpMaxBytes = mcpLimits.maxMessageBytes
 
 /** Keep the SDK's stdio identity/codec; the process host owns spawn, scrubbed environment and tree teardown. */
 class ManagedStdioTransport extends StdioClientTransport {
@@ -96,10 +96,11 @@ class ManagedStdioTransport extends StdioClientTransport {
   }
 }
 
-export const createMcpTransport = (config: McpServer, values: Record<string, string>, host: ProcessHost): Transport => {
+export const createMcpTransport = (config: McpServer, values: Record<string, string>, host: ProcessHost, authProvider?: AuthProvider | OAuthClientProvider): Transport => {
   if (config.transport === 'stdio') return new ManagedStdioTransport(host, config, values)
   return new StreamableHTTPClientTransport(new URL(config.url), {
     requestInit: { headers: values, redirect: 'error' },
+    ...(authProvider ? { authProvider } : {}),
     fetch: async (input, init): Promise<Response> => {
       const response = await fetch(input, { ...init, redirect: 'error' })
       if (!response.body) return response

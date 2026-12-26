@@ -12,6 +12,7 @@ import {
   type WebBridge,
   type WorkflowBridge,
   pluginMethods,
+  builtinMethods,
   type PluginBridge,
 } from '@workspace/shared/capabilities'
 
@@ -35,7 +36,7 @@ export const resourceBridge: ResourceBridge = validatedMethods(resourceMethods)
 
 export const workbenchBridge: Pick<WorkbenchBridge, keyof typeof workbenchMethods> = validatedMethods(workbenchMethods)
 
-export const pluginBridge: Omit<PluginBridge, 'onPluginsChanged' | 'onPluginManagerChanged'> = validatedMethods(pluginMethods)
+export const pluginBridge: Omit<PluginBridge, 'onBuiltinChanged' | 'onPluginManagerChanged'> = validatedMethods({ ...builtinMethods, ...pluginMethods })
 
 export const operationApprovalBridge: OperationApprovalBridge = validatedMethods(operationApprovalMethods)
 

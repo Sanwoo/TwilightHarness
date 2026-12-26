@@ -7,6 +7,7 @@ import type { BlobRef, JsonValue } from '@workspace/shared/common'
 import type { ToolResult } from '@workspace/shared/capabilities'
 import type { OperationApprovalScope } from '@workspace/shared/tasks'
 import { type WorkspaceMutationResult, type WorkspaceReadResult, type WorkspaceSearchValue, type WorkspaceTarget } from '@workspace/shared/resources'
+import { isAbsolute } from 'node:path'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
 import { decodeWorkspaceText, missingFile, probeWorkspaceFile, readWorkspaceBytes, readWorkspaceWindow, workspaceLimits, workspaceVersion, writeWorkspaceAtomic } from './workspace-fs.ts'
 import { workspaceFileSecurity } from './windows-file-security.ts'
@@ -49,6 +50,8 @@ const bindingGuard = (context: WorkspaceToolContext, input: BindingInput, state:
   if (target.grantId === 'image-attachment' && name !== 'read_image')
     throw new ToolExecutionError('FS_READ_ONLY', 'Image attachments are immutable; read with read_image and copy bytes to a workspace file before editing')
   if (target.grantId === 'search-output' && name !== 'read' && name !== 'grep') throw new ToolExecutionError('FS_READ_ONLY', 'Search output is read-only; use read or grep on the exact output file')
+  if (target.readOnly && name !== 'read' && name !== 'read_image' && name !== 'glob' && name !== 'grep' && name !== 'working_directory')
+    throw new ToolExecutionError('FS_READ_ONLY', 'Plugin package roots are read-only; write files inside an authorized workspace directory instead')
   if ((name === 'write' || name === 'edit') && context.host.preset(input.taskId, input.sessionId) === 'read-only')
     throw new ToolExecutionError('FS_ACCESS_DENIED', 'The Session permission preset is read-only')
 }
@@ -78,7 +81,8 @@ const authorizeBinding = async (context: WorkspaceToolContext, input: BindingInp
   const [name, args] = call
   const path = 'file_path' in args ? args.file_path : (args.path ?? '.')
   const current = workspaceCwd(context.host, input.projectId, input.taskId, input.sessionId)
-  if (!current && !imageTarget(context.host, input.projectId, path)) throw new ToolExecutionError('FS_ACCESS_DENIED', 'Select and authorize a workspace directory in project settings first')
+  if (!current && !imageTarget(context.host, input.projectId, path) && !isAbsolute(path))
+    throw new ToolExecutionError('FS_ACCESS_DENIED', 'Select and authorize a workspace directory in project settings first')
   state.base = current ?? ''
   state.target = resolveWorkspaceToolTarget(context, input.projectId, state.base, path, context.host.grantIds?.(input.taskId, input.sessionId))
   bindingGuard(context, input, state)

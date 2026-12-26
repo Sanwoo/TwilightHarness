@@ -55,7 +55,7 @@ const startPiAttempt = async (state: PiRunState, session: PiStreamSession): Prom
     context: JSON.stringify(session.context.messages),
     model: state.route,
   })
-  if (admitted.stop || state.options.signal.aborted) throw new Error('Request denied')
+  if (admitted.stop || state.options.signal.aborted) throw new Error(admitted.stop && admitted.text ? admitted.text : 'Request denied')
   session.providerError = undefined
   session.partial = undefined
   return { ...session.context, messages: parsePiTranscript('context' in admitted ? (admitted.context ?? '') : '') as typeof session.context.messages }

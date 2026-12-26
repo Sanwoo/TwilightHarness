@@ -49,7 +49,7 @@ const appendChangeFactRow = (rows: ResourceList, change: WorkspaceFactChange, in
 }
 
 const appendPluginRows = (rows: ResourceList, resources: ResourceResources): void => {
-  for (const module of resources.pluginHost.catalog()) for (const id of module.resources) rows.push({ resource: { kind: 'plugin', pluginId: module.id, id }, title: id === 'skills' ? '内置技能' : id })
+  for (const module of resources.builtin.catalog()) for (const id of module.resources) rows.push({ resource: { kind: 'plugin', pluginId: module.id, id }, title: id === 'skills' ? '内置技能' : id })
 }
 
 /** List finite resource identities; listing never reads raw input or sends it to a model/cloud. */

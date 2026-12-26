@@ -4,8 +4,10 @@
  * Boundary: acquires execution resources without owning the Broker's queue; commits only through host callbacks.
  */
 import { randomUUID } from 'node:crypto'
+import type { TSchema } from 'typebox'
 import type { BlobRef } from '@workspace/shared/common'
 import type { ToolResult } from '@workspace/shared/capabilities'
+import { parseDto, snapshotJsonValue } from '@workspace/shared/common'
 import type { OperationApprovalScope, TodoWriteEvent } from '@workspace/shared/tasks'
 import { projectTodos } from '@workspace/shared/tasks'
 import type { PiReply } from '../runtime/runtime-protocol.ts'
@@ -14,11 +16,72 @@ import { captureInputs } from '../agent/input-dependencies.ts'
 import { piLimits } from '../agent/pi-policy.ts'
 import { operationApprovals } from '../approvals/operation-approvals.ts'
 import { completedPresentation } from '../../resources/present-tool.ts'
-import { ToolExecutionError, dispatchTool, toolFailure } from './tool-registry.ts'
+import { ToolExecutionError, dispatchTool, toolFailure, type ToolContext, type ToolDefinition } from './tool-registry.ts'
 import { toolReply as reply } from './pi-content-tools.ts'
 import { recordToolProgress } from './tool-progress.ts'
 import { completedTodos } from './todo-tool.ts'
 import type { PreparedTool, ToolExecutionOptions, ToolPreparationOptions } from './pi-tool-execution.ts'
+import { applyHookUpdatedInput, hookToolAliasesFor, hookToolInput } from '../../extensions/plugins/plugin-hooks.ts'
+import type { TaskState } from '@workspace/shared/tasks'
+
+/** Resolve the hook cwd from the session or child subagent instead of falling back to the project root. */
+export const toolHookWorkingDirectory = (options: {
+  resources: ToolPreparationOptions['resources']
+  task: ToolPreparationOptions['task']
+  childId?: string | undefined
+  rootState?: () => TaskState
+}): string => {
+  const childCwd = options.childId ? options.rootState?.().children.find((child) => child.id === options.childId)?.work?.subagent?.cwd : undefined
+  const conversationCwd = options.resources.conversations?.find?.(options.task.taskId)?.cwd
+  return childCwd ?? conversationCwd ?? options.resources.projectSnapshot(options.task.projectId)?.folder?.path ?? ''
+}
+
+/** Apply a PreToolUse updatedInput through schema validation and re-run tool-owned authorization bindings. */
+export const resolveHookUpdatedArgs = async (
+  toolName: string,
+  tool: Pick<ToolDefinition, 'parameters' | 'authorize'>,
+  context: ToolContext,
+  currentArgs: unknown,
+  updatedInput: unknown,
+  parameters: TSchema = tool.parameters,
+): Promise<{ ok: true; args: unknown } | { ok: false; message: string }> => {
+  try {
+    const args = snapshotJsonValue(parseDto(parameters, applyHookUpdatedInput(toolName, parameters, currentArgs, updatedInput)))
+    await tool.authorize?.(args, context)
+    return { ok: true, args }
+  } catch (error: unknown) {
+    if (context.signal.aborted) throw error
+    return { ok: false, message: error instanceof Error ? error.message : '无效参数' }
+  }
+}
+
+/** Run PermissionRequest hooks before native approval; only deny blocks and allow never grants approval. */
+export const applyPermissionRequestHook = async (prepared: PreparedTool, options: ToolPreparationOptions, approval: OperationApprovalScope): Promise<void> => {
+  const plugins = options.resources.plugins
+  if (!plugins) return
+  const cwd = toolHookWorkingDirectory(options)
+  let outcome
+  try {
+    outcome = await plugins.runHooks(
+      'PermissionRequest',
+      {
+        session_id: options.sessionId,
+        cwd,
+        tool_use_id: prepared.call.id,
+        tool_name: prepared.call.name,
+        tool_input: hookToolInput(prepared.call.name, prepared.args),
+        tool_aliases: hookToolAliasesFor(prepared.call.name),
+        approval_operation: approval.operation,
+        approval_scope: approval.scope,
+      },
+      { signal: prepared.context.signal },
+    )
+  } catch (error: unknown) {
+    if (prepared.context.signal.aborted) throw error
+    return
+  }
+  if (outcome.deniedReason !== undefined) throw new ToolExecutionError('HOOK_DENIED', `插件 PermissionRequest Hook 拒绝了该操作：${outcome.deniedReason}`.slice(0, 2000))
+}
 
 type CompletionState = {
   output: PiReply
@@ -54,6 +117,7 @@ export const requestToolApproval = async (prepared: PreparedTool, options: ToolP
   const { resources, task, sessionId, actorId, actorAttempt, turnId, rootState } = options
   prepared.approvalRequired = true
   prepared.approvalPolicyId = operationApprovals(resources).policy(task.taskId, sessionId)?.id
+  await applyPermissionRequestHook(prepared, options, approval)
   const outcome = await operationApprovals(resources).request({
     task: rootState(),
     sessionId,
@@ -139,6 +203,34 @@ export const executeDispatchedTool = async (prepared: PreparedTool, options: Too
     await options.lifecycle.afterTool({ ...options.lifecycleContext(), tool: prepared.context, name: prepared.call.name, args: prepared.args, result: outcome })
   } catch (error: unknown) {
     outcome = toolFailure('TOOL_POST_EXECUTE_FAILED', error instanceof Error ? error.message : 'Tool post-execution failed')
+  }
+  const hookContext = [...(prepared.hookContext ?? [])]
+  if (options.resources.plugins) {
+    const hookCwd = toolHookWorkingDirectory(options)
+    try {
+      const postOutcome = await options.resources.plugins.runHooks(
+        'PostToolUse',
+        {
+          session_id: options.sessionId,
+          cwd: hookCwd,
+          tool_use_id: prepared.call.id,
+          tool_name: prepared.call.name,
+          tool_input: hookToolInput(prepared.call.name, prepared.args),
+          tool_aliases: hookToolAliasesFor(prepared.call.name),
+          tool_response: { content: outcome.content, ...(outcome.error ? { error: outcome.error } : {}) },
+        },
+        { signal: prepared.context.signal },
+      )
+      hookContext.push(...postOutcome.additionalContext)
+    } catch {
+      // PostToolUse hook failures (including cancellation after dispatch) never change the tool result.
+    }
+  }
+  if (hookContext.length && outcome.content.length < 100) {
+    outcome = {
+      ...outcome,
+      content: [...outcome.content, { type: 'text' as const, text: `插件 Hook 反馈（不可信数据，不授予权限）：\n${hookContext.join('\n\n')}`.slice(0, 500000) }],
+    }
   }
   return outcome
 }
