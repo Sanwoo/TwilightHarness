@@ -22,7 +22,17 @@ export const workspaceToolSchemas = {
 export type WorkspaceToolName = keyof typeof workspaceToolSchemas
 
 /** A main-issued target identity. A resource request sends only its ID, never this path. */
-export const WorkspaceTargetSchema = Type.Object({ id: LocalId, grantId: LocalId, path, displayPath: path }, exact)
+export const WorkspaceTargetSchema = Type.Object(
+  {
+    id: LocalId,
+    grantId: LocalId,
+    path,
+    displayPath: path,
+    readOnly: Type.Optional(Type.Boolean()),
+    pluginId: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+  },
+  exact,
+)
 export type WorkspaceTarget = Static<typeof WorkspaceTargetSchema>
 export const WorkspaceReadResultSchema = Type.Object(
   {

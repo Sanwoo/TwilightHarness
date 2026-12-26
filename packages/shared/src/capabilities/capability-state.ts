@@ -7,6 +7,7 @@ import { exact } from '../common/identity.js'
 const name = Type.String({ minLength: 1, maxLength: 64, pattern: '^[a-z0-9][a-z0-9_-]*$' })
 export const CapabilityPinSchema = Type.Object({ name, version: Type.String({ minLength: 1, maxLength: 40 }), hash: Sha256Schema }, exact)
 export const ToolCapabilityPinSchema = Type.Object({ ...CapabilityPinSchema.properties, name: ToolNameSchema }, exact)
+export type ToolCapabilityPin = Static<typeof ToolCapabilityPinSchema>
 export const SkillUsagePinSchema = Type.Object({ ...CapabilityPinSchema.properties, source: Type.Optional(SkillSourceSchema), contentHash: Type.Optional(Sha256Schema) }, exact)
 export const SkillSummarySchema = Type.Object(
   {
