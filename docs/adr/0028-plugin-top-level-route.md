@@ -1,6 +1,6 @@
 # ADR-0028: 插件工作区独立为顶级路由
 
-- 状态：已接受
+- 状态：已接受；外部插件契约与数据模型部分由 [ADR-0030](0030-agent-plugins-portable-runtime.md) 取代
 - 日期：2026-12-25
 - 影响范围：`apps/renderer/src/app/router.tsx`、`apps/renderer/src/app/routes.tsx`、`apps/renderer/src/plugins/plugin-page.tsx`、`apps/renderer/src/plugins/plugin-manager*.{ts,tsx,css}`、`apps/renderer/src/settings/settings-page*.tsx`、`apps/renderer/src/settings/settings-detail-breadcrumb.tsx`、`apps/renderer/src/workbench/workspace-sidebar*.tsx`、`docs/modules/renderer.md` 与相关浏览器测试；部分取代 [ADR-0025](0025-plugin-directory-workspace.md) 的入口约定。
 

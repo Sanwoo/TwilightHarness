@@ -37,6 +37,6 @@
 - `packages/shared/test/ptc-settings.test.ts`、`settings-simplification.test.ts`：PTC 用户/部署分离、旧完整对象可读、执行设置归一化、有界重试与历史策略可读。
 - `apps/desktop/test/model-request-retry.test.ts`、`mcp-concurrency.test.ts`：五次上限、鉴权/4xx 不重试、MCP 注解并行准入。
 - `apps/desktop/test/model-registry.test.ts`：旧 Provider 字段归一化、精确状态校验与首次写回清理。
-- `apps/desktop/test/capability-authorization.test.ts`、`builtin-plugin-settings.test.ts`、`plugin-host.test.ts`：PTC 权限确认、插件槽与设置写入边界、旧完整 PTC 规范化写回。
-- `apps/renderer/test/browser/{settings-panels,model-settings,draft-forms,settings-pages,plugin-settings}.test.tsx`：高级选项折叠、PTC/模型设置简化、执行设置高级区、schema 驱动表单与 JSON 回退、冲突与读取重试。
+- `apps/desktop/test/capability-authorization.test.ts`、`builtin-plugin-settings.test.ts`：PTC 权限确认、插件槽与设置写入边界、旧完整 PTC 规范化写回。
+- `apps/renderer/test/browser/{settings-panels,model-settings,draft-forms,settings-pages,plugin-workspace,plugin-runtime-regressions}.test.tsx`：高级选项折叠、PTC/模型设置简化、执行设置高级区、内置目录读取失败重试与过期 scope 结果丢弃、声明式设置表单与 JSON 回退、冲突与读取重试；`apps/renderer/test/plugin-client-module.test.ts`：内建客户端白名单拒绝外部 clientEntry。
 - 运行 `pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build` 与相关质量门禁。

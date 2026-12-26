@@ -25,6 +25,10 @@
 - `BrowserError` / `ForgeError` / `FilePreviewError` / `RuntimeResourceError` / `Win32Error` 由对应适配器转换为可公开消息后再跨越 IPC。
 - `ScheduleInputError` / `TeamError` / `WorkflowError` / `ValidationError` 位于 `packages/shared`，由 DTO 校验/共享逻辑抛出。
 
+## 插件兼容与安装错误
+
+外部 Agent Plugins 操作在 main 产生可公开消息并以 `PluginReceipt.error.code`（如 `inspect-failed`、`install-failed`、`interrupted`）或结构化兼容性报告（`unsupported` / `ignored` / `conflict`）呈现；路径穿越、符号链接、硬链接、未知 schema 版本、包内容漂移与技能重名直接拒绝，不进入组件发现。插件 MCP 名称冲突（手动/插件）同时拒绝安装、启用或保存并列出冲突名称。具体契约见 [ADR-0030](../adr/0030-agent-plugins-portable-runtime.md)。
+
 ## 日志字段约定
 
 main 日志记录 `domainCategory`、操作名与上下文；不记录凭据、密钥、完整外部路径或未脱敏用户文本。`domainErrorCode(error)` 返回稳定分类。

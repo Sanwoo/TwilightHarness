@@ -16,6 +16,13 @@
 │   ├── storage.json           # 日志/索引元数据
 │   ├── *.jsonl / 日志分片     # 会话事实日志
 │   └── ...                    # 可重建索引
+├── plugins/
+│   ├── manager.json           # DurableStore v1 envelope：v2 插件记录、收据、marketplaces 名称→根目录绑定（最多 32 项）、hookDiagnostics（最多 64 条）与保留凭据归属
+│   ├── cache/.staging/        # 原子写入临时目录；启动清理
+│   ├── cache/git/.staging/    # Git 克隆临时目录；启动清理
+│   ├── cache/git/<urlHash>/<commitSha>/  # 本地 marketplace Git 条目解析缓存（禁用 hooks/LFS/子模块）
+│   ├── cache/<marketplace>/<name>/<version|unversioned>/<digest16>/  # 不可变 Agent Plugins 包快照（版本段仅保留安全字符，纯点号/前导点号被下划线替换；打开与安装/更新/移除后清理无记录引用的孤儿快照）
+│   └── data/<hash(pluginId)>/ # PLUGIN_DATA 可写目录（卸载默认保留）
 └── cache/                     # 可重建缓存（attachments/request-images、search-output 等）
 ```
 
@@ -42,4 +49,4 @@
 ## 备份范围
 
 包含：项目/偏好/执行设置、Blob、图片对象与来源、会话日志、已发送输入/草稿中引用图片与必要来源记录。
-不包含：模型凭据、可重建缓存、外部授权目录原始文件。
+不包含：模型凭据、可重建缓存、外部授权目录原始文件、插件缓存与插件数据目录（`plugins/` 单独保留，跨 Profile 不共享）。
