@@ -100,7 +100,7 @@ catalog:
   typescript: ^6.0.3
   'typescript-eslint': ^8.74.0
   # Security-patched undici 7 line aligned with Node 24's runtime family.
-  undici: 7.30.5
+  undici: 8.14.1
   vite: ^8.4.1
   vitest: 5.1.2
   yaml: 2.9.1
