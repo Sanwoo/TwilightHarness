@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PluginAction, PluginInspection, PluginManagerView, PluginReceipt, PluginRecord } from '@workspace/shared/capabilities'
 import type { SettingsBreadcrumbItem } from '@workspace/ui/composites/settings-breadcrumb'
-import type { PluginBuiltinCapability, PluginDirectoryFilter, PluginWorkspaceView } from './plugin-manager-model.ts'
+import { pluginRecordId, type PluginBuiltinCapability, type PluginDirectoryFilter, type PluginWorkspaceView } from './plugin-manager-model.ts'
 
 export interface PluginWorkspaceNavigation {
   activeView: PluginWorkspaceView
@@ -28,7 +28,7 @@ export const usePluginWorkspaceNavigation = (view: PluginManagerView | null): Pl
   const [builtin, setBuiltin] = useState<PluginBuiltinCapability>('browser')
   const [highlightId, setHighlightId] = useState<string | null>(null)
   const activeViewRef = useRef<PluginWorkspaceView>('directory')
-  const selectedRecord = useMemo(() => (selectedId && view ? view.plugins.find((record) => record.manifest.id === selectedId) : undefined), [selectedId, view])
+  const selectedRecord = useMemo(() => (selectedId && view ? view.plugins.find((record) => pluginRecordId(record) === selectedId) : undefined), [selectedId, view])
   const activeView: PluginWorkspaceView = currentView === 'plugin' && (!view || !selectedRecord) ? 'directory' : currentView
 
   useLayoutEffect(() => {
@@ -127,7 +127,7 @@ export const usePluginWorkspaceCommands = (options: PluginCommandOptions): Plugi
     const receipt = await run({ action: 'install', source: inspection.source })
     if (!receipt || receipt.error) return
     setInspection(null)
-    if (showInstalledPlugin(inspection.manifest.id)) resetDirectoryForInstall()
+    if (showInstalledPlugin(inspection.id)) resetDirectoryForInstall()
   }
   return { changeSource, inspectSource, installFromInspection }
 }

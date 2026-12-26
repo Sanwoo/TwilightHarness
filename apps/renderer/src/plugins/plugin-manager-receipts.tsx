@@ -1,10 +1,10 @@
 /**
  * Module: renderer/plugins/plugin-manager-receipts
- * Responsibility: expandable operation receipts with package output, errors and retry controls.
+ * Responsibility: expandable operation receipts with source, errors and retry controls.
  * Boundary: presentation and local disclosure state; retry callbacks remain owned by the workspace controller.
  */
 import type { ReactElement } from 'react'
-import { Package, Power, RefreshCw, Search, Trash2, Wrench } from 'lucide-react'
+import { Package, Power, RefreshCw, Search, Trash2 } from 'lucide-react'
 import type { PluginReceipt } from '@workspace/shared/capabilities'
 import type { LucideIcon } from 'lucide-react'
 import { Button } from '@workspace/ui/components/button'
@@ -14,7 +14,6 @@ import { pluginReceiptApplicationLabel, pluginReceiptApplicationTone, pluginRece
 const actionIcons: Record<string, LucideIcon> = {
   install: Package,
   update: RefreshCw,
-  'approve-builds': Wrench,
   remove: Trash2,
   enable: Power,
   disable: Power,
@@ -26,7 +25,6 @@ const receiptSource = (receipt: PluginReceipt): string | undefined => receipt.re
 
 const ReceiptDetail = ({ receipt, disabled, onRetry }: { receipt: PluginReceipt; disabled: boolean; onRetry: (receipt: PluginReceipt) => void }): ReactElement => {
   const source = receiptSource(receipt)
-  const packageResult = receipt.packageResult
   return (
     <div className="plugin-receipt-detail">
       <p className="plugin-receipt-operation">{receipt.operationId}</p>
@@ -40,15 +38,6 @@ const ReceiptDetail = ({ receipt, disabled, onRetry }: { receipt: PluginReceipt;
         <p role="alert" className="plugin-receipt-error">
           <strong>{receipt.error.code}</strong> {receipt.error.message}
         </p>
-      ) : null}
-      {packageResult ? (
-        <div>
-          <p className="plugin-receipt-output-label">包管理器输出</p>
-          <pre className="plugin-code-block">
-            {packageResult.output || `进程 ${packageResult.status} · exit ${packageResult.exitCode}`}
-            {packageResult.truncated ? '\n（日志已截断）' : ''}
-          </pre>
-        </div>
       ) : null}
       {pluginReceiptRetryable(receipt) ? (
         <div className="plugin-receipt-actions">

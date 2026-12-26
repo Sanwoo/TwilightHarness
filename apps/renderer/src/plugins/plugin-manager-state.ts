@@ -8,7 +8,7 @@ import { usePluginClientState } from './plugin-client-state.ts'
 import { useLocalView } from '../app/local-state.ts'
 import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { desktopClient, getDesktopBridge } from '../app/clients/plugins.ts'
-import type { PluginStatusTone } from './plugin-manager-model.ts'
+import { pluginInspectionId, pluginRecordId, type PluginStatusTone } from './plugin-manager-model.ts'
 
 const sourceDrafts = createSessionDraft<{ source: string }>()
 
@@ -81,7 +81,7 @@ export const usePluginManagerCatalog = (scopeId: string | undefined, generation:
         })
     }
     const unsubscribe = desktopClient.onPluginManagerChanged(refresh)
-    const unsubscribeHost = desktopClient.onPluginsChanged(refresh)
+    const unsubscribeHost = desktopClient.onBuiltinChanged(refresh)
     refresh()
     return () => {
       active = false
@@ -109,9 +109,9 @@ export const usePluginManagerActions = (snapshot: LocalSnapshot | null, scopeId:
   const run = (request: PluginAction, view: string): Promise<PluginReceipt | null> => performPluginAction(context, request, view)
   const activeOperation = catalog.view?.operations.findLast((row) => row.phase === 'started')?.operationId ?? busy
   const disabled = !!activeOperation || !getDesktopBridge()
-  const update = (record: { manifest: { id: string }; source: string }, view: string): void => {
+  const update = (record: Pick<PluginRecord, 'id' | 'source'>, view: string): void => {
     // Detail updates use the installed record's source; the add-view draft must not redirect an installed plugin.
-    void run({ action: 'update', pluginId: record.manifest.id, source: record.source }, view)
+    void run({ action: 'update', pluginId: pluginRecordId(record), source: record.source }, view)
   }
   const cancel = (operationId: string, view: string): void => {
     if (scopeId && generation)
@@ -123,14 +123,14 @@ export const usePluginManagerActions = (snapshot: LocalSnapshot | null, scopeId:
         })
   }
   const retry = (receipt: { request: PluginAction; stage: string; inspection?: PluginInspection }, view: string): void => {
-    void run(receipt.stage === 'activate' && receipt.inspection ? { action: 'enable', pluginId: receipt.inspection.manifest.id } : receipt.request, view)
+    void run(receipt.stage === 'activate' && receipt.inspection ? { action: 'enable', pluginId: pluginInspectionId(receipt.inspection) } : receipt.request, view)
   }
   return { source, setSource, inspection, setInspection, busy, error, errorView, activeOperation, disabled, run, update, cancel, retry }
 }
 
 /** Whether a saved plugin differs from the running client or requires an application restart. */
 export const pluginRestartRequired = (view: PluginManagerView, record: PluginRecord, active: PluginManagerView['active'][number] | undefined): boolean =>
-  view.restartRequired.includes(record.manifest.id) || (!!active && (!record.enabled || active.version !== record.manifest.version))
+  view.restartRequired.includes(pluginRecordId(record)) || (!!active && (!record.enabled || active.version !== record.manifest.version))
 
 /** One-line saved/runtime status for plugin inventory rows and the detail heading. */
 export const pluginStatusLabel = (record: PluginRecord, active: PluginManagerView['active'][number] | undefined, restartRequired: boolean): string => {

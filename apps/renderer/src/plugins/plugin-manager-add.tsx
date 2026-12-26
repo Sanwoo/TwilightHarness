@@ -4,7 +4,7 @@
  * Boundary: presentational form and inspection summary only; inspect/install IPC and confirmation stay with the controller.
  */
 import type { ReactElement } from 'react'
-import { BookOpen, Folder, LayoutGrid, Package, Plug, Shield, SlidersHorizontal, Wrench } from 'lucide-react'
+import { BookOpen, Folder, Package, Plug, Shield, SlidersHorizontal, Wrench } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { PluginInspection } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
@@ -28,14 +28,40 @@ interface ComponentGroup {
   items: string[]
 }
 
+const safeAssetDataUrl = (value: string | undefined): string | undefined => (value && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value) ? value : undefined)
+
 const componentGroups = (inspection: PluginInspection): ComponentGroup[] => {
   const { manifest } = inspection
   return [
-    { key: 'tools', label: '工具', icon: Wrench, items: manifest.tools },
     { key: 'skills', label: '技能', icon: BookOpen, items: manifest.skills },
-    { key: 'settings', label: '设置', icon: SlidersHorizontal, items: manifest.settings },
-    { key: 'resources', label: '资源', icon: LayoutGrid, items: manifest.resources },
+    { key: 'mcp', label: 'MCP servers', icon: Wrench, items: (manifest.mcpServers ?? []).map((server) => server.serverName) },
+    { key: 'hooks', label: 'Hooks（需审核信任后执行）', icon: SlidersHorizontal, items: manifest.hooks?.events ?? [] },
   ].filter((group) => group.items.length)
+}
+
+const InspectionExecutionSurface = ({ inspection }: { inspection: PluginInspection }): ReactElement | null => {
+  const { mcpServers, hooks } = inspection.manifest
+  const lines = [
+    ...(mcpServers ?? []).map((server) =>
+      server.transport === 'stdio'
+        ? `MCP ${server.serverName}（stdio）：${server.command ?? ''}${server.args?.length ? ` ${server.args.join(' ')}` : ''}；cwd=${server.cwd ?? '插件根'}；env 键=${Object.keys(server.env ?? {}).join('、') || '无'}`
+        : `MCP ${server.serverName}（HTTP）：${server.url ?? ''}；headers 键=${Object.keys(server.headers ?? {}).join('、') || '无'}`,
+    ),
+    ...(hooks ? [`Hooks：${hooks.files.join('、') || '内联声明'}；事件=${hooks.events.join('、') || '未知'}（需审核信任后执行）`] : []),
+  ]
+  if (!lines.length) return null
+  return (
+    <div className="plugin-source-box" aria-label="运行配置">
+      <span>运行配置</span>
+      <ul className="plugin-flow-list">
+        {lines.map((line) => (
+          <li key={line}>
+            <span>{line}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
 }
 
 const InspectionComponents = ({ groups }: { groups: readonly ComponentGroup[] }): ReactElement => (
@@ -64,22 +90,26 @@ const InspectionComponents = ({ groups }: { groups: readonly ComponentGroup[] })
         })}
       </div>
     ) : (
-      <p className="plugin-field-help">此来源未声明工具、技能、设置或资源。</p>
+      <p className="plugin-field-help">此来源未声明可用组件。</p>
     )}
   </div>
 )
 
 const InspectionHead = ({ inspection }: { inspection: PluginInspection }): ReactElement => {
   const { manifest } = inspection
-  const kind = inspection.kind === 'local' ? '本地目录' : '包注册源'
+  const kind = inspection.kind === 'local' ? '本地目录' : 'Marketplace / Git 来源'
   return (
     <div className="plugin-inspect-head">
       <span className="plugin-avatar">
-        <Package aria-hidden="true" />
+        {safeAssetDataUrl(manifest.interface?.logoDataUrl) || safeAssetDataUrl(manifest.interface?.composerIconDataUrl) ? (
+          <img className="plugin-avatar-image" src={safeAssetDataUrl(manifest.interface?.logoDataUrl) ?? safeAssetDataUrl(manifest.interface?.composerIconDataUrl)} alt="" />
+        ) : (
+          <Package aria-hidden="true" />
+        )}
       </span>
       <div className="plugin-inspect-title">
         <div className="plugin-title-row">
-          <h2 className="plugin-inspect-name">{manifest.id}</h2>
+          <h2 className="plugin-inspect-name">{manifest.interface?.displayName || manifest.id}</h2>
           <span className="plugin-chip">v{manifest.version}</span>
           <span className="plugin-status-line">
             <i className={`plugin-dot is-${inspection.compatible ? 'ok' : 'danger'}`} aria-hidden="true" />
@@ -87,8 +117,12 @@ const InspectionHead = ({ inspection }: { inspection: PluginInspection }): React
           </span>
         </div>
         <div className="plugin-inspect-sub">
-          {kind} · {inspection.packageName} · ABI {manifest.abiVersion} · {manifest.platforms.join(' / ')}
+          {kind} · {inspection.packageName}
+          {` · ${manifest.format}`}
+          {` · ${inspection.id}`}
+          {manifest.interface?.category ? ` · ${manifest.interface.category}` : ''}
         </div>
+        {manifest.interface?.shortDescription || manifest.description ? <div className="plugin-inspect-sub">{manifest.interface?.shortDescription || manifest.description}</div> : null}
       </div>
     </div>
   )
@@ -150,12 +184,27 @@ const InspectionCard = ({
           <span>来源</span>
           <code>{inspection.source}</code>
         </div>
+        <InspectionExecutionSurface inspection={inspection} />
         <InspectionComponents groups={componentGroups(inspection)} />
+        {(inspection.compatibility ?? []).length ? (
+          <div className="plugin-inspect-compatibility" role="status">
+            <p className="plugin-component-title">兼容性提示</p>
+            <ul className="plugin-flow-list">
+              {(inspection.compatibility ?? []).map((item, index) => (
+                <li key={`${item.component}:${index}`}>
+                  <span>
+                    <strong>{item.component}</strong>：{item.message}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         <p className="plugin-entry-line">
-          宿主入口 <code>{inspection.manifest.hostEntry}</code>
-          {inspection.manifest.clientEntry ? (
+          只包含 Skills、MCP servers 与元数据，不执行插件 JavaScript
+          {inspection.contentDigest ? (
             <>
-              {' · '}客户端入口 <code>{inspection.manifest.clientEntry}</code>
+              {' · '}内容摘要 <code>{inspection.contentDigest.slice(0, 16)}…</code>
             </>
           ) : null}
         </p>
@@ -195,7 +244,7 @@ const AddSourceColumn = ({
           className="plugin-input plugin-mono-input"
           value={source}
           onChange={(event) => onSourceChange(event.target.value)}
-          placeholder="绝对目录或包名@版本"
+          placeholder="本地插件绝对目录，marketplace:<目录>#<插件>，git:<url>?ref=<ref>#<插件> 或 owner/repo#<插件>"
           aria-label="插件安装来源"
           disabled={disabled}
           autoComplete="off"
@@ -208,22 +257,25 @@ const AddSourceColumn = ({
         检查来源
       </Button>
     </div>
-    <p className="plugin-field-help">本地绝对目录，或 npm 包名@版本。检查来源不会安装插件，也不会执行安装脚本。</p>
+    <p className="plugin-field-help">
+      本地插件绝对目录（portable Agent Plugins 或兼容的 .codex-plugin 布局）、{'marketplace:<绝对目录>#<插件名>'}（.agents/plugins/marketplace.json / .claude-plugin/marketplace.json），或 Git
+      marketplace {'git:<url>?ref=<ref>#<插件名>'} / {'owner/repo#<插件名>'}（克隆固定提交并读取 catalog）。检查来源不会安装或执行任何内容。
+    </p>
     <PluginNotice icon="shield">
-      <strong>宿主权限提示</strong>
-      <p>插件可读取本机文件、运行命令并访问应用宿主能力，不受工作区沙箱隔离。只安装你信任的来源。</p>
+      <strong>运行边界提示</strong>
+      <p>插件不在 main 或 Renderer 内执行 JavaScript；其 Skills 提供指令，MCP stdio server 等外部进程仍以当前用户权限运行。只安装你信任的来源。</p>
     </PluginNotice>
     <ol className="plugin-flow-list" aria-label="安装流程">
       <li>
         <span className="plugin-flow-step">1</span>
         <span>
-          <strong>检查来源。</strong>读取清单并校验 ABI、平台与入口。
+          <strong>检查来源。</strong>读取清单并校验格式、固定路径与包内文件。
         </span>
       </li>
       <li>
         <span className="plugin-flow-step">2</span>
         <span>
-          <strong>核对安装内容。</strong>确认版本和将安装的工具、技能、设置与资源。
+          <strong>核对安装内容。</strong>确认版本、Skills、MCP servers 与不支持的组件。
         </span>
       </li>
       <li>
@@ -241,7 +293,7 @@ export const PluginManagerAdd = ({ source, inspection, disabled, onSourceChange,
   const canInspect = Boolean(source.trim())
   return (
     <div className="plugin-page">
-      <PluginViewHeader title="添加插件" subtitle="从本地绝对目录或 npm 包名@版本安装。安装前先检查兼容性与将安装的内容。" onBack={onBack} />
+      <PluginViewHeader title="添加插件" subtitle="从本地绝对目录或 marketplace / Git 来源安装。安装前先检查兼容性与将安装的内容。" onBack={onBack} />
       <div className="plugin-add-layout">
         <AddSourceColumn source={source} disabled={disabled} canInspect={canInspect} onSourceChange={onSourceChange} onInspect={onInspect} />
         <div aria-live="polite">

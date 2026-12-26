@@ -14,6 +14,7 @@ import { PluginManagerDirectory } from './plugin-manager-directory.tsx'
 import { PluginManagerDiagnostics } from './plugin-manager-diagnostics.tsx'
 import { PluginOperationStatus } from './plugin-manager-parts.tsx'
 import { pluginRestartRequired, usePluginManagerController } from './plugin-manager-state.ts'
+import { pluginRecordId } from './plugin-manager-model.ts'
 import {
   usePluginBreadcrumbs,
   usePluginDirectoryState,
@@ -64,7 +65,7 @@ const DirectoryPane = ({ controller, navigation, directory }: PluginPaneProps & 
       onRefresh={catalog.refreshCatalog}
       onToggleInstalled={directory.toggleInstalled}
       onOpenPlugin={(record) => {
-        navigation.setSelectedId(record.manifest.id)
+        navigation.setSelectedId(pluginRecordId(record))
         navigation.setView('plugin')
       }}
       onOpenBuiltin={(capability) => {
@@ -81,8 +82,9 @@ const DetailPane = ({ controller, navigation }: PluginPaneProps): ReactElement |
   const { catalog, actions } = controller
   const { selectedRecord } = navigation
   if (!selectedRecord || !catalog.view) return null
-  const activePlugin = catalog.view.active.find((entry) => entry.id === selectedRecord.manifest.id)
-  const scope = `plugin:${selectedRecord.manifest.id}`
+  const recordId = pluginRecordId(selectedRecord)
+  const activePlugin = catalog.view.active.find((entry) => entry.id === recordId)
+  const scope = `plugin:${recordId}`
   return (
     <PluginManagerDetail
       record={selectedRecord}
@@ -119,6 +121,9 @@ const DiagnosticsPane = ({ controller, navigation }: PluginPaneProps): ReactElem
     disabled={controller.actions.disabled}
     onRetryActivation={controller.catalog.clients.refresh}
     onRetryReceipt={(receipt) => controller.actions.retry(receipt, 'diagnostics')}
+    onAction={(request) => {
+      void controller.actions.run(request, 'diagnostics')
+    }}
     onBack={navigation.backToDirectory}
   />
 )

@@ -3,7 +3,7 @@ import { act, type ReactElement } from 'react'
 import { matchRoutes, MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router'
 import { expect, test } from 'vitest'
 import { page } from 'vitest/browser'
-import type { PluginAction, PluginCatalog, PluginInspection, PluginManagerView, PluginReceipt, PluginRecord } from '@workspace/shared/capabilities'
+import type { BuiltinCatalog, PluginAction, PluginCatalog, PluginInspection, PluginManagerView, PluginReceipt, PluginRecord } from '@workspace/shared/capabilities'
 import { defaultPreferences } from '@workspace/shared/shell'
 import { SidebarProvider } from '@workspace/ui/components/sidebar'
 import { useLocalView } from '../../src/app/local-state.ts'
@@ -18,37 +18,36 @@ import '../../src/styles/globals.css'
 
 const local = localSnapshot({ scopeId: 'plugin-workspace', generation: 'one' })
 
-const record = (
-  id: string,
-  options: { version?: string; enabled?: boolean; settings?: string[]; resources?: string[]; tools?: string[]; skills?: string[]; pendingBuilds?: string[]; source?: string } = {},
-): PluginRecord => ({
+const record = (id: string, options: { version?: string; enabled?: boolean; skills?: string[]; source?: string } = {}): PluginRecord => ({
+  id: `${id}@local`,
+  marketplace: 'local',
   packageName: `@acme/${id}`,
   source: options.source ?? `/plugins/${id}`,
   enabled: options.enabled ?? true,
   compatible: true,
   reason: null,
-  pendingBuilds: options.pendingBuilds ?? [],
   manifest: {
     id,
+    name: id,
     version: options.version ?? '1.0.0',
-    manifestVersion: 1,
-    abiVersion: 1,
-    platforms: ['darwin'],
-    hostEntry: 'host.js',
-    tools: options.tools ?? [],
+    manifestVersion: 2,
+    format: 'portable',
     skills: options.skills ?? [],
-    settings: options.settings ?? [],
-    resources: options.resources ?? [],
   },
 })
 
-const activeEntry = (id: string, version = '1.0.0', settings: string[] = [], resources: string[] = []): PluginCatalog[number] => ({
-  id,
-  version,
-  settings,
-  resources,
-  ...(settings.length ? { settingSchemas: settings.map((slot) => ({ id: slot, schema: {} })) } : {}),
-})
+const activeEntry = (id: string, version = '1.0.0'): PluginCatalog[number] => ({ id, version })
+
+const builtinCatalog = (): BuiltinCatalog => [
+  {
+    id: 'general',
+    version: '1',
+    clientEntry: 'general/client.js',
+    settings: ['browser', 'skills', 'ptc'],
+    resources: ['skills'],
+    settingSchemas: ['browser', 'skills', 'ptc'].map((slot) => ({ id: slot, schema: {} })),
+  },
+]
 
 const viewOf = (plugins: PluginRecord[], active: PluginCatalog = [], operations: PluginReceipt[] = [], restartRequired: string[] = []): PluginManagerView => ({
   revision: 1,
@@ -69,8 +68,6 @@ const receipt = (operationId: string, request: PluginAction, overrides: Partial<
   application: 'applied',
   stage: 'list',
   error: null,
-  packageResult: null,
-  pendingBuilds: [],
   ...overrides,
 })
 
@@ -117,23 +114,17 @@ const clickToolbarBreadcrumb = async (toolbar: HTMLElement): Promise<void> => {
 }
 
 test('plugin directory filters, sorts, expands and searches across installed, built-in and issues', async () => {
-  const plugins = [
-    record('gamma', { resources: ['status'] }),
-    record('alpha', { tools: ['check'], skills: ['skills/guard.js'] }),
-    record('beta'),
-    record('delta', { enabled: false }),
-    record('epsilon'),
-  ]
+  const plugins = [record('gamma'), record('alpha', { skills: ['guard'] }), record('beta'), record('delta', { enabled: false }), record('epsilon')]
   const operations = [
     receipt('op-install', { action: 'install', source: '/plugins/gamma' }, { stage: 'install', changed: true }),
     receipt('op-update', { action: 'update', pluginId: 'alpha', source: '/plugins/alpha' }, { stage: 'update', application: 'restart-required', changed: true }),
     receipt('op-failed', { action: 'install', source: 'bad-source' }, { stage: 'install', application: 'failed', error: { code: 'install-failed', message: '安装失败' } }),
     receipt('op-list', { action: 'list' }, { stage: 'list', application: 'unchanged' }),
   ]
-  let currentView = viewOf(plugins, [activeEntry('gamma', '1.0.0', [], ['status']), activeEntry('alpha', '1.0.0', ['config']), activeEntry('beta'), activeEntry('epsilon')], operations)
+  let currentView = viewOf(plugins, [activeEntry('gamma@local'), activeEntry('alpha@local'), activeEntry('beta@local'), activeEntry('epsilon@local')], operations)
   const fixture = mountBrowserTest({
-    getPlugins: async () => [],
-    onPluginsChanged: () => () => {},
+    getBuiltinCatalog: async () => [],
+    onBuiltinChanged: () => () => {},
     getPluginManager: async () => currentView,
     onPluginManagerChanged: () => () => {},
   })
@@ -230,6 +221,8 @@ test('add menu inspects sources, previews components and returns to the director
   let currentView = viewOf([], [], [])
   const requests: PluginAction[] = []
   const inspection: PluginInspection = {
+    id: 'sample@local',
+    marketplace: 'local',
     source: '/plugins/sample',
     kind: 'local',
     packageName: '@acme/sample',
@@ -237,29 +230,25 @@ test('add menu inspects sources, previews components and returns to the director
     reason: null,
     manifest: {
       id: 'sample',
+      name: 'sample',
+      format: 'portable',
       version: '1.2.0',
-      manifestVersion: 1,
-      abiVersion: 1,
-      platforms: ['darwin', 'win32'],
-      hostEntry: 'host.js',
-      clientEntry: 'client.js',
-      tools: ['check'],
-      skills: ['skills/guard.js'],
-      settings: ['config'],
-      resources: ['panel'],
+      manifestVersion: 2,
+      skills: ['guard'],
     },
   }
   const legacyInspection: PluginInspection = {
     ...inspection,
+    id: 'legacy-sync@local',
     source: 'legacy-source',
     packageName: 'legacy-sync',
     compatible: false,
     reason: '仅支持 win32',
-    manifest: { ...inspection.manifest, id: 'legacy-sync', tools: [], skills: [], settings: [], resources: [] },
+    manifest: { ...inspection.manifest, id: 'legacy-sync', name: 'legacy-sync', skills: [] },
   }
   const fixture = mountBrowserTest({
-    getPlugins: async () => [],
-    onPluginsChanged: () => () => {},
+    getBuiltinCatalog: async () => [],
+    onBuiltinChanged: () => () => {},
     getPluginManager: async () => currentView,
     onPluginManagerChanged: () => () => {},
     managePlugin: async (input) => {
@@ -267,7 +256,6 @@ test('add menu inspects sources, previews components and returns to the director
         action: input.action,
         ...(input.source ? { source: input.source } : {}),
         ...(input.pluginId ? { pluginId: input.pluginId } : {}),
-        ...(input.builds ? { builds: input.builds } : {}),
       }
       requests.push(request)
       if (input.action === 'inspect' && input.source === 'broken-source') {
@@ -281,9 +269,9 @@ test('add menu inspects sources, previews components and returns to the director
         return receipt(input.operationId, request, { stage: 'install', application: 'failed', error: { code: 'install-failed', message: '安装失败' } })
       }
       if (input.action === 'install') {
-        const installed = record('sample', { version: '1.2.0', tools: ['check'], skills: ['skills/guard.js'], settings: ['config'], resources: ['panel'], source: input.source ?? '/plugins/sample' })
+        const installed = record('sample', { version: '1.2.0', skills: ['guard'], source: input.source ?? '/plugins/sample' })
         const done = receipt(input.operationId, request, { stage: 'install', changed: true })
-        currentView = viewOf([installed], [activeEntry('sample', '1.2.0', ['config'], ['panel'])], [done])
+        currentView = viewOf([installed], [activeEntry('sample@local', '1.2.0')], [done])
         return done
       }
       return receipt(input.operationId, request)
@@ -330,8 +318,8 @@ test('add menu inspects sources, previews components and returns to the director
     await expect.poll(() => fixture.container.textContent).toContain('将安装')
     expect(fixture.container.textContent).toContain('sample')
     expect(fixture.container.textContent).toContain('兼容')
-    expect(fixture.container.textContent).toContain('skills/guard.js')
-    expect(fixture.container.textContent).toContain('宿主入口 host.js · 客户端入口 client.js')
+    expect(fixture.container.textContent).toContain('guard')
+    expect(fixture.container.textContent).toContain('只包含 Skills、MCP servers 与元数据，不执行插件 JavaScript')
 
     await act(async () => {
       await source.fill('legacy-source')
@@ -372,7 +360,7 @@ test('add menu inspects sources, previews components and returns to the director
     expect(sectionRows(fixture.container, '已安装')).toEqual(['sample'])
     expect(fixture.container.querySelector('section[aria-label="已安装"] .plugin-row.is-highlight')).not.toBeNull()
     expect(sectionRows(fixture.container, '已安装')).toHaveLength(1)
-    expect(fixture.container.textContent).toContain('1 个工具 · 1 个技能 · 设置 · 1 个资源')
+    expect(fixture.container.textContent).toContain('1 个技能')
     expect(requests.map((request) => request.action)).toEqual(['inspect', 'inspect', 'inspect', 'inspect', 'install', 'inspect', 'install'])
     expect(requests.at(-1)).toMatchObject({ action: 'install', source: '/plugins/sample' })
   } finally {
@@ -380,149 +368,17 @@ test('add menu inspects sources, previews components and returns to the director
   }
 })
 
-test('plugin detail exposes settings, resources, pending builds, restart state and removal', async () => {
-  const alpha = record('alpha', { settings: ['config'], resources: ['status'] })
-  const beta = record('beta', { pendingBuilds: ['esbuild@0.25.1'] })
-  const gamma = record('gamma', { version: '2.0.0' })
-  const delta = record('delta', { enabled: false, settings: ['config'] })
-  let currentView = viewOf(
-    [alpha, beta, gamma, delta],
-    [activeEntry('alpha', '1.0.0', ['config'], ['status']), activeEntry('gamma', '1.0.0')],
-    [receipt('op-update', { action: 'update', pluginId: 'alpha', source: '/plugins/alpha' }, { stage: 'update' })],
-    [],
-  )
-  const requests: PluginAction[] = []
-  const fixture = mountBrowserTest({
-    getPlugins: async () => [{ ...activeEntry('alpha', '1.0.0', ['config'], ['status']) }],
-    onPluginsChanged: () => () => {},
-    getPluginManager: async () => currentView,
-    onPluginManagerChanged: () => () => {},
-    readPluginSlot: async ({ pluginId, slot, id }) => (slot === 'settings' ? { revision: 1, value: { label: `${pluginId}-${id}` } } : { content: 'resource-ok' }),
-    managePlugin: async (input) => {
-      const request: PluginAction = {
-        action: input.action,
-        ...(input.source ? { source: input.source } : {}),
-        ...(input.pluginId ? { pluginId: input.pluginId } : {}),
-        ...(input.builds ? { builds: input.builds } : {}),
-      }
-      requests.push(request)
-      if (input.action === 'disable' || input.action === 'enable') {
-        const target = currentView.plugins.find((plugin) => plugin.manifest.id === input.pluginId)!
-        const nextPlugins = currentView.plugins.map((plugin) => (plugin.manifest.id === target.manifest.id ? { ...plugin, enabled: input.action === 'enable' } : plugin))
-        const nextActive = currentView.active.filter((entry) => entry.id !== target.manifest.id)
-        if (input.action === 'enable') nextActive.push(activeEntry(target.manifest.id, target.manifest.version, target.manifest.settings, target.manifest.resources))
-        currentView = { ...currentView, plugins: nextPlugins, active: nextActive }
-        return receipt(input.operationId, request, { stage: input.action })
-      }
-      if (input.action === 'update') {
-        const done = receipt(input.operationId, request, { stage: 'update', changed: true })
-        currentView = { ...currentView, operations: [...currentView.operations, done] }
-        return done
-      }
-      if (input.action === 'approve-builds') {
-        const nextPlugins = currentView.plugins.map((plugin) => (plugin.manifest.id === 'beta' ? { ...plugin, pendingBuilds: [] } : plugin))
-        const nextActive = [...currentView.active, activeEntry('beta', '1.0.0')]
-        currentView = { ...currentView, plugins: nextPlugins, active: nextActive }
-        return receipt(input.operationId, request, { stage: 'build' })
-      }
-      if (input.action === 'remove') {
-        const done = receipt(input.operationId, request, { stage: 'remove', changed: true })
-        currentView = { ...currentView, plugins: currentView.plugins.filter((plugin) => plugin.manifest.id !== input.pluginId), operations: [...currentView.operations, done] }
-        return done
-      }
-      return receipt(input.operationId, request)
-    },
-  })
-  try {
-    await renderPanel(fixture)
-    await expect.poll(() => sectionRows(fixture.container, '已安装')).toEqual(['alpha', 'beta', 'gamma', 'delta'])
-    await act(async () => {
-      await page.getByRole('button', { name: '添加插件', exact: true }).click()
-    })
-    await expect.element(page.getByRole('menuitem', { name: '从来源安装插件…', exact: true })).toBeVisible()
-    await act(async () => {
-      await page.getByRole('menuitem', { name: '从来源安装插件…', exact: true }).click()
-    })
-    await settleBrowserTest()
-    await act(async () => {
-      await page.getByRole('textbox', { name: '插件安装来源', exact: true }).fill('/plugins/other-source')
-    })
-    await clickButton('插件')
-    await clickSectionRow(fixture.container, '已安装', 'alpha')
-    await settleBrowserTest()
-    await expect.poll(() => fixture.container.querySelector('textarea')).not.toBeNull()
-    expect(fixture.container.querySelector('[data-plugin-heading]')?.textContent).toBe('alpha')
-    expect(fixture.container.textContent).toContain('运行中')
-    await act(async () => {
-      await page.getByText('插件资源（1）', { exact: true }).click()
-    })
-    await clickButton('查看资源 status')
-    expect(fixture.container.textContent).toContain('资源模块不可用')
-    expect(fixture.container.textContent).not.toContain('操作记录与日志')
-    expect(fixture.container.textContent).not.toContain('update · settled')
-
-    await act(async () => {
-      await page.getByRole('switch', { name: '启用插件 alpha', exact: true }).click()
-    })
-    await settleBrowserTest()
-    expect(requests.at(-1)).toMatchObject({ action: 'disable', pluginId: 'alpha' })
-    expect(fixture.container.querySelector('[data-plugin-heading]')?.closest('section')?.textContent).toContain('已停用')
-    await expect.poll(() => fixture.container.textContent).toContain('插件未运行，无法加载设置')
-    await act(async () => {
-      await page.getByRole('switch', { name: '启用插件 alpha', exact: true }).click()
-    })
-    await settleBrowserTest()
-    expect(requests.at(-1)).toMatchObject({ action: 'enable', pluginId: 'alpha' })
-    await act(async () => {
-      await page.getByRole('button', { name: '更新', exact: true }).click()
-    })
-    await settleBrowserTest()
-    expect(requests.at(-1)).toMatchObject({ action: 'update', pluginId: 'alpha', source: '/plugins/alpha' })
-
-    await clickButton('插件')
-    await clickSectionRow(fixture.container, '已安装', 'beta')
-    await settleBrowserTest()
-    expect(fixture.container.textContent).toContain('已保存启用 · 未运行')
-    expect(fixture.container.textContent).toContain('esbuild@0.25.1')
-    await act(async () => {
-      await page.getByRole('button', { name: '批准构建 esbuild@0.25.1', exact: true }).click()
-    })
-    await settleBrowserTest()
-    expect(requests.at(-1)).toMatchObject({ action: 'approve-builds', pluginId: 'beta', builds: ['esbuild@0.25.1'] })
-    await expect.poll(() => fixture.container.textContent).not.toContain('等待安装脚本许可')
-    expect(fixture.container.textContent).toContain('运行中')
-
-    await clickButton('插件')
-    await clickSectionRow(fixture.container, '已安装', 'gamma')
-    await settleBrowserTest()
-    expect(fixture.container.textContent).toContain('需重启应用后生效')
-    expect(fixture.container.textContent).toContain('当前运行 v1.0.0')
-
-    await clickButton('插件')
-    await clickSectionRow(fixture.container, '已安装', 'delta')
-    await settleBrowserTest()
-    expect(fixture.container.textContent).toContain('插件未运行，无法加载设置')
-    await act(async () => {
-      await page.getByRole('button', { name: '移除插件…', exact: true }).click()
-    })
-    await expect.poll(() => fixture.container.querySelector('[data-plugin-heading]')?.textContent).toBe('插件')
-    expect(requests.at(-1)).toMatchObject({ action: 'remove', pluginId: 'delta' })
-    expect(sectionRows(fixture.container, '已安装')).not.toContain('delta')
-  } finally {
-    await fixture.dispose()
-  }
-})
-
 test('built-in capability detail hosts the general browser and skills setting slots', async () => {
-  const generalCatalog: PluginCatalog = [{ id: 'general', version: '1', clientEntry: 'general/client.js', settings: ['browser', 'skills', 'ptc'], resources: ['skills'] }]
+  const generalCatalog = builtinCatalog()
   const writes: unknown[] = []
   const fixture = mountBrowserTest({
-    getPlugins: async () => generalCatalog,
-    onPluginsChanged: () => () => {},
+    getBuiltinCatalog: async () => generalCatalog,
+    onBuiltinChanged: () => () => {},
     getPluginManager: async () => viewOf([], [], []),
     onPluginManagerChanged: () => () => {},
-    readPluginSlot: async ({ id }) => (id === 'browser' ? { revision: 1, value: true } : { revision: 1, roots: [] }),
-    writePluginSetting: async (input) => {
+    readBuiltinSetting: async ({ id }: { id: string }) => (id === 'browser' ? { revision: 1, value: true } : { revision: 1, roots: [] }),
+    readBuiltinResource: async () => [],
+    writeBuiltinSetting: async (input) => {
       writes.push(input)
       return { revision: 2, value: input.value }
     },
@@ -549,7 +405,7 @@ test('built-in capability detail hosts the general browser and skills setting sl
     })
     await settleBrowserTest()
     await expect.poll(() => writes.length).toBe(1)
-    expect(writes[0]).toMatchObject({ pluginId: 'general', id: 'browser', expectedRevision: 1, value: false })
+    expect(writes[0]).toMatchObject({ id: 'browser', expectedRevision: 1, value: false })
     await expect.poll(() => fixture.container.textContent).toContain('已关闭并清理本机浏览器')
 
     await clickButton('插件')
@@ -570,7 +426,7 @@ test('diagnostics view retries activation failures and retryable receipts, then 
   let catalogReads = 0
   let currentView = viewOf(
     [stable],
-    [activeEntry('stable')],
+    [activeEntry('stable@local')],
     [
       receipt('op-enable', { action: 'enable', pluginId: 'stable' }, { stage: 'enable' }),
       receipt(
@@ -580,7 +436,6 @@ test('diagnostics view retries activation failures and retryable receipts, then 
           stage: 'install',
           application: 'failed',
           error: { code: 'install-failed', message: '安装失败' },
-          packageResult: { exitCode: 1, status: 'failed', output: 'pnpm install failed', truncated: true },
         },
       ),
       receipt('op-list', { action: 'list' }, { stage: 'list', application: 'unchanged' }),
@@ -588,11 +443,11 @@ test('diagnostics view retries activation failures and retryable receipts, then 
   )
   const retries: PluginAction[] = []
   const fixture = mountBrowserTest({
-    getPlugins: async () => {
+    getBuiltinCatalog: (async () => {
       if (++catalogReads === 1) return [{ id: 'broken', version: '1', clientEntry: 'bad/client.js', settings: [], resources: [] }]
       return []
-    },
-    onPluginsChanged: () => () => {},
+    }) as never,
+    onBuiltinChanged: () => () => {},
     getPluginManager: async () => currentView,
     onPluginManagerChanged: () => () => {},
     managePlugin: async (input) => {
@@ -616,6 +471,8 @@ test('diagnostics view retries activation failures and retryable receipts, then 
     })
     await settleBrowserTest()
     expect(fixture.container.querySelector('[data-plugin-heading]')?.textContent).toBe('问题与诊断')
+    expect(fixture.container.querySelector('section[aria-label="保留凭据"]')).toBeNull()
+    expect(fixture.container.querySelector('section[aria-label="Hook 诊断"]')).toBeNull()
     expect(fixture.container.querySelectorAll('.plugin-issue-card')).toHaveLength(2)
     expect(fixture.container.textContent).toContain('插件客户端加载失败')
     expect(fixture.container.textContent).toContain('install-failed: 安装失败')
@@ -633,8 +490,6 @@ test('diagnostics view retries activation failures and retryable receipts, then 
     await expect.element(allRecords).toHaveAttribute('aria-expanded', 'true')
     expect(recordsList?.checkVisibility()).toBe(true)
     expect(fixture.container.querySelector('.plugin-receipt-error')?.textContent).toContain('安装失败')
-    expect(fixture.container.querySelector('.plugin-code-block')?.textContent).toContain('pnpm install failed')
-    expect(fixture.container.querySelector('.plugin-code-block')?.textContent).toContain('日志已截断')
 
     const retryButton = [...fixture.container.querySelectorAll<HTMLButtonElement>('.plugin-issue-card button')].find((button) => button.textContent?.trim() === '重试')
     expect(retryButton).toBeDefined()
@@ -663,12 +518,63 @@ test('diagnostics view retries activation failures and retryable receipts, then 
   }
 })
 
+test('diagnostics view surfaces retained credentials and hook diagnostics with a clear action', async () => {
+  const actions: PluginAction[] = []
+  const view: PluginManagerView = {
+    ...viewOf([], [], []),
+    retainedCredentials: [{ pluginId: 'old-plugin', secretRefCount: 2, oauthKeyCount: 1 }],
+    hookDiagnostics: [{ pluginId: 'hooky', event: 'PreToolUse', count: 3, at: 1_700_000_000_000, message: 'hook stderr failed' }],
+  }
+  const fixture = mountBrowserTest({
+    getBuiltinCatalog: async () => [],
+    onBuiltinChanged: () => () => {},
+    getPluginManager: async () => view,
+    onPluginManagerChanged: () => () => {},
+    managePlugin: async (input) => {
+      const request: PluginAction = {
+        action: input.action,
+        ...(input.source ? { source: input.source } : {}),
+        ...(input.pluginId ? { pluginId: input.pluginId } : {}),
+      }
+      actions.push(request)
+      return receipt(input.operationId, request, { stage: 'remove', changed: true })
+    },
+  })
+  try {
+    await renderPanel(fixture)
+    await act(async () => {
+      await page.getByRole('button', { name: '添加插件', exact: true }).click()
+    })
+    await expect.element(page.getByRole('menuitem', { name: /^查看问题与诊断/u })).toBeVisible()
+    await act(async () => {
+      await page.getByRole('menuitem', { name: /^查看问题与诊断/u }).click()
+    })
+    await settleBrowserTest()
+    const retained = fixture.container.querySelector('section[aria-label="保留凭据"]')?.textContent ?? ''
+    expect(retained).toContain('old-plugin')
+    expect(retained).toContain('MCP 秘密 2 项')
+    expect(retained).toContain('OAuth 授权 1 项')
+    const hooks = fixture.container.querySelector('section[aria-label="Hook 诊断"]')?.textContent ?? ''
+    expect(hooks).toContain('hooky')
+    expect(hooks).toContain('PreToolUse')
+    expect(hooks).toContain('3 次')
+    expect(hooks).toContain('hook stderr failed')
+    await act(async () => {
+      await page.getByRole('button', { name: '清除保留凭据…', exact: true }).click()
+    })
+    await settleBrowserTest()
+    expect(actions).toContainEqual({ action: 'clear-retained-credentials', pluginId: 'old-plugin' })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 test('plugin route renders the plugin workspace with scoped breadcrumbs and resets across scope and generation', async () => {
   const alpha = record('alpha')
   const fixture = mountBrowserTest({
-    getPlugins: async () => [],
-    onPluginsChanged: () => () => {},
-    getPluginManager: async () => viewOf([alpha], [activeEntry('alpha')], []),
+    getBuiltinCatalog: async () => [],
+    onBuiltinChanged: () => () => {},
+    getPluginManager: async () => viewOf([alpha], [activeEntry('alpha@local')], []),
     onPluginManagerChanged: () => () => {},
   })
   try {
@@ -730,9 +636,9 @@ test('app router registers the lazy plugin route for matched path variants', asy
   if (!RoutePage) throw new Error('Missing plugins route component')
   const alpha = record('alpha')
   const fixture = mountBrowserTest({
-    getPlugins: async () => [],
-    onPluginsChanged: () => () => {},
-    getPluginManager: async () => viewOf([alpha], [activeEntry('alpha')], []),
+    getBuiltinCatalog: async () => [],
+    onBuiltinChanged: () => () => {},
+    getPluginManager: async () => viewOf([alpha], [activeEntry('alpha@local')], []),
     onPluginManagerChanged: () => () => {},
   })
   try {
@@ -758,9 +664,9 @@ test('app router registers the lazy plugin route for matched path variants', asy
 test('plugin route toolbar breadcrumbs cover add, built-in and diagnostics views', async () => {
   const alpha = record('alpha')
   const fixture = mountBrowserTest({
-    getPlugins: async () => [],
-    onPluginsChanged: () => () => {},
-    getPluginManager: async () => viewOf([alpha], [activeEntry('alpha')], []),
+    getBuiltinCatalog: async () => [],
+    onBuiltinChanged: () => () => {},
+    getPluginManager: async () => viewOf([alpha], [activeEntry('alpha@local')], []),
     onPluginManagerChanged: () => () => {},
   })
   try {
@@ -817,9 +723,9 @@ test('plugin route toolbar breadcrumbs cover add, built-in and diagnostics views
 test('legacy plugin settings URLs redirect to the top-level plugin route while preserving query parameters', async () => {
   const alpha = record('alpha')
   const fixture = mountBrowserTest({
-    getPlugins: async () => [],
-    onPluginsChanged: () => () => {},
-    getPluginManager: async () => viewOf([alpha], [activeEntry('alpha')], []),
+    getBuiltinCatalog: async () => [],
+    onBuiltinChanged: () => () => {},
+    getPluginManager: async () => viewOf([alpha], [activeEntry('alpha@local')], []),
     onPluginManagerChanged: () => () => {},
   })
   const Location = (): ReactElement => {
@@ -869,10 +775,10 @@ test('legacy plugin settings URLs redirect to the top-level plugin route while p
 test('plugin detail action errors stay scoped to the plugin that raised them', async () => {
   const alpha = record('alpha')
   const beta = record('beta')
-  let currentView = viewOf([alpha, beta], [activeEntry('alpha'), activeEntry('beta')], [])
+  let currentView = viewOf([alpha, beta], [activeEntry('alpha@local'), activeEntry('beta@local')], [])
   const fixture = mountBrowserTest({
-    getPlugins: async () => [],
-    onPluginsChanged: () => () => {},
+    getBuiltinCatalog: async () => [],
+    onBuiltinChanged: () => () => {},
     getPluginManager: async () => currentView,
     onPluginManagerChanged: () => () => {},
     managePlugin: async (input) => {
@@ -916,11 +822,11 @@ test('plugin detail action errors stay scoped to the plugin that raised them', a
 test('install completion does not redirect when the user opened another plugin while waiting', async () => {
   const alpha = record('alpha')
   const slow = record('slow')
-  let currentView = viewOf([alpha], [activeEntry('alpha')], [])
+  let currentView = viewOf([alpha], [activeEntry('alpha@local')], [])
   const pendingInstall = Promise.withResolvers<PluginReceipt>()
   const fixture = mountBrowserTest({
-    getPlugins: async () => [],
-    onPluginsChanged: () => () => {},
+    getBuiltinCatalog: async () => [],
+    onBuiltinChanged: () => () => {},
     getPluginManager: async () => currentView,
     onPluginManagerChanged: () => () => {},
     managePlugin: async (input) => {
@@ -929,12 +835,14 @@ test('install completion does not redirect when the user opened another plugin w
         return receipt(input.operationId, request, {
           stage: 'inspect',
           inspection: {
+            id: 'slow@local',
+            marketplace: 'local',
             source: input.source ?? '/plugins/slow',
             kind: 'local',
             packageName: '@acme/slow',
             compatible: true,
             reason: null,
-            manifest: { id: 'slow', version: '1.0.0', manifestVersion: 1, abiVersion: 1, platforms: ['darwin'], hostEntry: 'host.js', tools: [], skills: [], settings: [], resources: [] },
+            manifest: { id: 'slow', name: 'slow', version: '1.0.0', manifestVersion: 2, format: 'portable', skills: [] },
           },
         })
       }
@@ -967,7 +875,7 @@ test('install completion does not redirect when the user opened another plugin w
     await clickSectionRow(fixture.container, '已安装', 'alpha')
     await settleBrowserTest()
     expect(fixture.container.querySelector('[data-plugin-heading]')?.textContent).toBe('alpha')
-    currentView = viewOf([alpha, slow], [activeEntry('alpha'), activeEntry('slow')], [])
+    currentView = viewOf([alpha, slow], [activeEntry('alpha@local'), activeEntry('slow@local')], [])
     await act(async () => {
       pendingInstall.resolve(receipt('op-slow', { action: 'install', source: '/plugins/slow' }, { stage: 'install', changed: true }))
       await settleBrowserTest()
@@ -981,18 +889,19 @@ test('install completion does not redirect when the user opened another plugin w
 })
 
 test('plugin workspace directory passes automated WCAG A/AA checks', async () => {
-  const plugin = record('alpha', { tools: ['check'], settings: ['config'], resources: ['status'] })
+  const plugin = record('alpha', { skills: ['guard'] })
   const fixture = mountBrowserTest({
-    getPlugins: async () => [activeEntry('alpha', '1.0.0', ['config'], ['status'])],
-    onPluginsChanged: () => () => {},
+    getBuiltinCatalog: async () => builtinCatalog(),
+    onBuiltinChanged: () => () => {},
     getPluginManager: async () =>
       viewOf(
-        [plugin, record('beta', { pendingBuilds: ['esbuild@0.25.1'] }), record('broken'), record('disabled', { enabled: false })],
-        [activeEntry('alpha', '1.0.0', ['config'], ['status']), activeEntry('broken')],
+        [plugin, record('beta'), record('broken'), record('disabled', { enabled: false })],
+        [activeEntry('alpha@local'), activeEntry('broken@local')],
         [receipt('op-failed', { action: 'install', source: 'bad-package' }, { stage: 'install', application: 'failed', error: { code: 'install-failed', message: '安装失败' } })],
       ),
     onPluginManagerChanged: () => () => {},
-    readPluginSlot: async () => ({ revision: 1, value: {} }),
+    readBuiltinSetting: async () => ({ revision: 1, value: {} }),
+    readBuiltinResource: async () => [],
     managePlugin: async (input) =>
       receipt(
         input.operationId,
@@ -1011,7 +920,6 @@ test('plugin workspace directory passes automated WCAG A/AA checks', async () =>
     expect(directory.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => String(node.target)).join(', ')}`)).toEqual([])
     await clickSectionRow(fixture.container, '已安装', 'beta')
     await settleBrowserTest()
-    expect(fixture.container.textContent).toContain('esbuild@0.25.1')
     const detail = await axe.run(fixture.container, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] } })
     expect(detail.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => String(node.target)).join(', ')}`)).toEqual([])
     await clickButton('插件')
@@ -1028,6 +936,71 @@ test('plugin workspace directory passes automated WCAG A/AA checks', async () =>
     expect(diagnostics.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => String(node.target)).join(', ')}`)).toEqual([])
   } finally {
     document.documentElement.lang = previousLang
+    await fixture.dispose()
+  }
+})
+
+test('plugin detail exposes Hooks trust controls with Windows command and sends retainCredentials on removal', async () => {
+  const hooked: PluginRecord = {
+    ...record('hooked'),
+    id: 'hooked@local',
+    contentDigest: 'a'.repeat(64),
+    manifest: {
+      manifestVersion: 2,
+      id: 'hooked',
+      name: 'hooked',
+      version: '1.0.0',
+      format: 'portable',
+      skills: [],
+      hooks: {
+        present: true,
+        files: ['hooks.json'],
+        events: ['PreToolUse'],
+        configHash: 'b'.repeat(64),
+        entries: [{ event: 'PreToolUse', type: 'command', command: 'node', args: ['hooks/check.js'], commandWindows: { command: 'node.exe', args: ['hooks/check.js'] } }],
+      },
+    },
+  }
+  const actions: PluginAction[] = []
+  const fixture = mountBrowserTest({
+    getBuiltinCatalog: async () => [],
+    onBuiltinChanged: () => () => {},
+    getPluginManager: async () => viewOf([hooked], [activeEntry('hooked@local')], []),
+    onPluginManagerChanged: () => () => {},
+    managePlugin: async (input) => {
+      const request: PluginAction = {
+        action: input.action,
+        ...(input.pluginId ? { pluginId: input.pluginId } : {}),
+        ...(input.retainCredentials !== undefined ? { retainCredentials: input.retainCredentials } : {}),
+      }
+      actions.push(request)
+      return receipt(input.operationId, request)
+    },
+  })
+  try {
+    await renderPanel(fixture)
+    await expect.poll(() => sectionRows(fixture.container, '已安装')).toEqual(['hooked'])
+    await clickSectionRow(fixture.container, '已安装', 'hooked')
+    await settleBrowserTest()
+    await expect.poll(() => fixture.container.textContent).toContain('Windows: node.exe hooks/check.js')
+    expect(fixture.container.textContent).toContain('未审核信任（不会执行）')
+    const retain = fixture.container.querySelector<HTMLInputElement>('[id="plugin-retain-credentials-hooked@local"]')
+    expect(retain).not.toBeNull()
+    await act(async () => {
+      retain!.click()
+    })
+    await act(async () => {
+      await page.getByRole('button', { name: /移除插件/u }).click()
+    })
+    await expect.poll(() => actions.some((action) => action.action === 'remove' && action.pluginId === 'hooked@local' && action.retainCredentials === true)).toBe(true)
+    await expect.poll(() => sectionRows(fixture.container, '已安装')).toEqual(['hooked'])
+    await clickSectionRow(fixture.container, '已安装', 'hooked')
+    await settleBrowserTest()
+    await act(async () => {
+      await page.getByRole('button', { name: '审核并信任 Hooks', exact: true }).click()
+    })
+    await expect.poll(() => actions.some((action) => action.action === 'trust-hooks' && action.pluginId === 'hooked@local')).toBe(true)
+  } finally {
     await fixture.dispose()
   }
 })

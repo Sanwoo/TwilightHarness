@@ -4,7 +4,7 @@
  * Boundary: registry state only; filesystem/process execution stays in main.
  */
 import type { ClientModule } from './plugin-client-module'
-import type { PluginCatalog } from '@workspace/shared/capabilities'
+import type { BuiltinCatalog } from '@workspace/shared/capabilities'
 import type { LocalScopeInput } from '@workspace/shared/shell'
 import type { JsonValue } from '@workspace/shared/common'
 import { createChangeNotifier } from '@workspace/shared/common'
@@ -32,7 +32,7 @@ const notify = changeNotifier.notify
 export const subscribe = changeNotifier.subscribe
 export const snapshot = (): ReadonlyMap<string, SlotComponent> => entries
 
-const createSlotRegistrar = (module: PluginCatalog[number], isActive: () => boolean): { releases: (() => void)[]; register: (kind: string, id: string, render: Renderer) => () => void } => {
+const createSlotRegistrar = (module: BuiltinCatalog[number], isActive: () => boolean): { releases: (() => void)[]; register: (kind: string, id: string, render: Renderer) => () => void } => {
   const releases: (() => void)[] = []
   const register = (kind: string, id: string, render: Renderer): (() => void) => {
     const key = `${kind}:${module.id}:${id}`
@@ -61,7 +61,7 @@ const createSlotRegistrar = (module: PluginCatalog[number], isActive: () => bool
 }
 
 const createPluginBridge = (
-  module: PluginCatalog[number],
+  module: BuiltinCatalog[number],
   scope: LocalScopeInput,
   isActive: () => boolean,
   check: (kind: 'settings' | 'resources', id: string) => void,
@@ -69,12 +69,12 @@ const createPluginBridge = (
   readSetting: (id) => {
     if (!isActive()) throw new Error('Client module disposed')
     check('settings', id)
-    return desktopClient.readPluginSlot({ ...scope, pluginId: module.id, slot: 'settings', id })
+    return desktopClient.readBuiltinSetting({ ...scope, id: id as 'browser' | 'skills' | 'ptc' })
   },
   writeSetting: (id, expectedRevision, value) => {
     if (!isActive()) throw new Error('Client module disposed')
     check('settings', id)
-    return desktopClient.writePluginSetting({ ...scope, pluginId: module.id, id, expectedRevision, value }).then(async (saved) => {
+    return desktopClient.writeBuiltinSetting({ ...scope, id: id as 'browser' | 'skills' | 'ptc', expectedRevision, value }).then(async (saved) => {
       await refreshLocalView()
       return saved
     })
@@ -82,13 +82,13 @@ const createPluginBridge = (
   readResource: (id) => {
     if (!isActive()) throw new Error('Client module disposed')
     check('resources', id)
-    return desktopClient.readPluginSlot({ ...scope, pluginId: module.id, slot: 'resources', id })
+    return desktopClient.readBuiltinResource({ ...scope, id: id as 'skills' })
   },
 })
 
 /** Activate one loaded client plugin against its scoped bridge and return its disposal action. */
 export const activateClient = (
-  module: PluginCatalog[number],
+  module: BuiltinCatalog[number],
   client: ClientModule,
   scope: LocalScopeInput,
   declarativeSetting: (pluginId: string, id: string, scope: LocalScopeInput, schema: JsonValue) => Renderer,

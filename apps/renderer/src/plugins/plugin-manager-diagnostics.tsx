@@ -5,7 +5,7 @@
  */
 import type { ReactElement } from 'react'
 import { CircleAlert, CircleCheck } from 'lucide-react'
-import type { PluginManagerView, PluginReceipt } from '@workspace/shared/capabilities'
+import type { PluginAction, PluginHookDiagnostic, PluginManagerView, PluginReceipt, PluginRetainedCredential } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
 import { SettingsDetails } from '../settings/settings-details.tsx'
 import { PluginSectionHeading, PluginViewHeader } from './plugin-manager-parts.tsx'
@@ -19,7 +19,58 @@ interface PluginDiagnosticsProps {
   disabled: boolean
   onRetryActivation: () => void
   onRetryReceipt: (receipt: PluginReceipt) => void
+  onAction: (request: PluginAction) => void
   onBack: () => void
+}
+
+const diagnosticTimeFormat = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+
+const RetainedCredentials = ({ items, disabled, onAction }: { items: readonly PluginRetainedCredential[]; disabled: boolean; onAction: (request: PluginAction) => void }): ReactElement | null => {
+  if (!items.length) return null
+  return (
+    <section className="plugin-detail-section" aria-label="保留凭据">
+      <PluginSectionHeading title="保留凭据" count={items.length} />
+      <ul className="plugin-flow-list">
+        {items.map((item) => (
+          <li key={item.pluginId}>
+            <span>
+              <strong className="plugin-mono">{item.pluginId}</strong> · MCP 秘密 {item.secretRefCount} 项 · OAuth 授权 {item.oauthKeyCount} 项
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="plugin-btn plugin-btn-sm"
+              disabled={disabled}
+              onClick={() => onAction({ action: 'clear-retained-credentials', pluginId: item.pluginId })}
+            >
+              清除保留凭据…
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+const HookDiagnostics = ({ items }: { items: readonly PluginHookDiagnostic[] }): ReactElement | null => {
+  if (!items.length) return null
+  return (
+    <section className="plugin-detail-section" aria-label="Hook 诊断">
+      <PluginSectionHeading title="Hook 诊断" count={items.length} />
+      <p className="plugin-field-help">来自插件 Hook 的失败输出（不可信数据，不包含环境变量配置）。</p>
+      <ul className="plugin-flow-list">
+        {items.map((item, index) => (
+          <li key={`${item.pluginId}:${item.event}:${item.at}:${index}`}>
+            <span>
+              <strong className="plugin-mono">{item.pluginId}</strong> · {item.event} · {item.count} 次 · {diagnosticTimeFormat.format(new Date(item.at))}
+            </span>
+            <span className="plugin-detail-meta">{item.message}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
 }
 
 const IssueCard = ({
@@ -61,7 +112,7 @@ const IssueCard = ({
 }
 
 /** Issues and diagnostics view; unresolved problems stay above collapsed raw receipts for support checks. */
-export const PluginManagerDiagnostics = ({ view, activationErrors, activationLoading, disabled, onRetryActivation, onRetryReceipt, onBack }: PluginDiagnosticsProps): ReactElement => {
+export const PluginManagerDiagnostics = ({ view, activationErrors, activationLoading, disabled, onRetryActivation, onRetryReceipt, onAction, onBack }: PluginDiagnosticsProps): ReactElement => {
   const operations = pluginLatestOperations(view?.operations ?? [])
   const issues = pluginIssueItems(activationErrors, view?.operations ?? [])
   return (
@@ -85,6 +136,8 @@ export const PluginManagerDiagnostics = ({ view, activationErrors, activationLoa
           </div>
         )}
       </section>
+      <RetainedCredentials items={view?.retainedCredentials ?? []} disabled={disabled} onAction={onAction} />
+      <HookDiagnostics items={view?.hookDiagnostics ?? []} />
       <section className="plugin-detail-section" aria-label="操作记录">
         {operations.length ? (
           <SettingsDetails summary={`全部操作记录（${operations.length}）`} className="plugin-diagnostics-disclosure">

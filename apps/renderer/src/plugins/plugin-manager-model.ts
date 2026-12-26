@@ -3,7 +3,7 @@
  * Responsibility: pure plugin workspace view labels, status summaries and issue/row projections.
  * Boundary: presentation data only; catalog reads, IPC and lifecycle actions stay in plugin-manager-state.
  */
-import type { PluginReceipt, PluginRecord } from '@workspace/shared/capabilities'
+import type { PluginInspection, PluginReceipt, PluginRecord } from '@workspace/shared/capabilities'
 
 export type PluginWorkspaceView = 'directory' | 'plugin' | 'add' | 'builtin' | 'diagnostics'
 export type PluginDirectoryFilter = 'all' | 'installed' | 'builtin'
@@ -68,32 +68,39 @@ export const pluginReceiptApplicationTone = (application: PluginReceipt['applica
   return 'off'
 }
 
+/** Stable record identity: Agent Plugins records use their canonical name@marketplace id. */
+export const pluginRecordId = (record: Pick<PluginRecord, 'id'>): string => record.id
+
+export const pluginInspectionId = (inspection: Pick<PluginInspection, 'id'>): string => inspection.id
+
 /** Component summary for an installed plugin manifest without inventing description metadata. */
 export const pluginRecordSummary = (record: PluginRecord): string => {
-  const { tools, skills, settings, resources } = record.manifest
+  const { skills, mcpServers, hooks } = record.manifest
+  const unsupported = (record.compatibility ?? record.manifest.compatibility ?? []).filter((item) => item.status === 'unsupported' || item.status === 'conflict').length
   const parts = [
-    ...(tools.length ? [`${tools.length} 个工具`] : []),
     ...(skills.length ? [`${skills.length} 个技能`] : []),
-    ...(settings.length ? ['设置'] : []),
-    ...(resources.length ? [`${resources.length} 个资源`] : []),
+    ...(mcpServers?.length ? [`${mcpServers.length} 个 MCP server`] : []),
+    ...(hooks ? ['hooks（需审核信任）'] : []),
+    ...(unsupported ? [`${unsupported} 个不支持项`] : []),
   ]
-  return parts.length ? parts.join(' · ') : '未声明组件'
+  return parts.length ? parts.join(' · ') : '未声明可用组件'
 }
 
 /** Runtime client can retry only a settled receipt that carries an error. */
 export const pluginReceiptRetryable = (receipt: PluginReceipt): boolean => receipt.phase === 'settled' && receipt.error !== null
 
 /** Stable target label for operation rows and issue cards. */
-export const pluginReceiptLabel = (receipt: PluginReceipt): string => receipt.request.pluginId ?? receipt.inspection?.manifest.id ?? receipt.request.source ?? receipt.request.action
+export const pluginReceiptLabel = (receipt: PluginReceipt): string =>
+  receipt.request.pluginId ?? (receipt.inspection ? pluginInspectionId(receipt.inspection) : undefined) ?? receipt.request.source ?? receipt.request.action
 
 const receiptTimeFormat = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
 
 /** Short receipt time in the current locale; keeps operation rows scannable without duplicating phase data. */
 export const pluginReceiptTime = (startedAt: number): string => receiptTimeFormat.format(new Date(startedAt))
 
-const receiptTargetId = (receipt: PluginReceipt): string | undefined => receipt.request.pluginId ?? receipt.inspection?.manifest.id
+const receiptTargetId = (receipt: PluginReceipt): string | undefined => receipt.request.pluginId ?? (receipt.inspection ? pluginInspectionId(receipt.inspection) : undefined)
 
-const lifecycleActions = new Set<PluginReceipt['request']['action']>(['install', 'update', 'enable', 'disable', 'remove', 'approve-builds'])
+const lifecycleActions = new Set<PluginReceipt['request']['action']>(['install', 'update', 'enable', 'disable', 'remove'])
 
 const sameActionTarget = (earlier: PluginReceipt, later: PluginReceipt): boolean => {
   if (earlier.request.action !== later.request.action) return false

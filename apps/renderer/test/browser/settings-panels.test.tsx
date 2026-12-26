@@ -43,7 +43,7 @@ test('PTC settings show sanitized IPC cancellation text', async () => {
   const bridge: BuiltinPluginBridge = {
     readSetting: async (key) => settings[key],
     writeSetting: async () => {
-      throw new Error("Error invoking remote method 'plugins:write': OperationCancelledError: 操作已取消。")
+      throw new Error("Error invoking remote method 'plugins:manage': OperationCancelledError: 操作已取消。")
     },
     readResource: async () => [],
   }

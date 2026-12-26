@@ -9,6 +9,7 @@ import type { PluginManagerView, PluginRecord } from '@workspace/shared/capabili
 import {
   pluginBuiltinItems,
   pluginItemsByTitle,
+  pluginRecordId,
   pluginReceiptTime,
   pluginRecordSummary,
   type PluginBuiltinCapability,
@@ -58,19 +59,20 @@ export interface PluginDirectorySectionOptions {
 const installedEntries = (records: readonly PluginRecord[], view: PluginManagerView, highlightId: string | null, onOpen: (record: PluginRecord) => void): PluginDirectoryEntry[] => {
   const activeById = new Map(view.active.map((row) => [row.id, row]))
   return records.map((record) => {
-    const active = activeById.get(record.manifest.id)
+    const id = pluginRecordId(record)
+    const active = activeById.get(id)
     const restartRequired = pluginRestartRequired(view, record, active)
     const status = pluginStatusLabel(record, active, restartRequired)
     const dot = pluginStatusTone(record, active, restartRequired)
     return {
-      key: record.manifest.id,
+      key: id,
       title: record.manifest.id,
       description: pluginRecordSummary(record),
       meta: `v${record.manifest.version} · ${status} · ${record.packageName}`,
       search: `${record.packageName} ${record.source} ${record.manifest.version} ${status}`,
       icon: <Plug aria-hidden="true" />,
       dot,
-      highlight: highlightId === record.manifest.id,
+      highlight: highlightId === id,
       onSelect: () => onOpen(record),
     }
   })
@@ -165,5 +167,5 @@ export const pluginDirectorySections = (view: PluginManagerView | null, options:
 export const pluginDirectoryEmptyCopy = (filter: PluginDirectoryFilter, query: string): { title: string; description: string } => {
   if (query.trim()) return { title: '没有匹配的插件', description: '没有找到与当前搜索匹配的插件、能力或问题。' }
   if (filter === 'builtin') return { title: '内置能力不可用', description: '当前工作区尚未加载内置能力，请稍后刷新重试。' }
-  return { title: '尚未安装外部插件', description: '从本地目录或包名@版本安装插件，安装前会先检查兼容性与将安装的内容。' }
+  return { title: '尚未安装外部插件', description: '从本地目录或 marketplace / Git 来源安装插件，安装前会先检查兼容性与将安装的内容。' }
 }

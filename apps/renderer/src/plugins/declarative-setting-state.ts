@@ -65,7 +65,7 @@ const useDeclarativeSnapshot = (pluginId: string, id: string, scope: LocalScopeI
   useEffect(() => {
     let active = true
     void desktopClient
-      .readPluginSlot({ ...scope, pluginId, slot: 'settings', id })
+      .readBuiltinSetting({ ...scope, id: id as 'browser' | 'skills' | 'ptc' })
       .then((value) => {
         if (!active) return
         setSaved(parseSettingSnapshot(value))
@@ -127,7 +127,7 @@ export const useDeclarativeSettingController = (pluginId: string, id: string, sc
     setBusy(true)
     setMessage('')
     try {
-      accept(await desktopClient.writePluginSetting({ ...scope, pluginId, id, expectedRevision: revision, value: payload }))
+      accept(await desktopClient.writeBuiltinSetting({ ...scope, id: id as 'browser' | 'skills' | 'ptc', expectedRevision: revision, value: payload }))
       editor.reset(editor.value)
       setMessage('已保存')
     } catch (error: unknown) {

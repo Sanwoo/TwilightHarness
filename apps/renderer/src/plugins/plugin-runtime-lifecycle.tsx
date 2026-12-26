@@ -4,7 +4,7 @@
  * Boundary: owns renderer-side plugin activation effects; provider rendering stays in plugin-runtime.
  */
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import type { PluginCatalog } from '@workspace/shared/capabilities'
+import type { BuiltinCatalog } from '@workspace/shared/capabilities'
 import type { LocalScopeInput } from '@workspace/shared/shell'
 import { loadPluginClient } from './plugin-client-module.ts'
 import { emptyClientState, type PluginClientState } from './plugin-client-state.ts'
@@ -32,7 +32,7 @@ export interface PluginClientLifecycle {
   refresh: () => void
 }
 
-const removeStaleClients = (catalog: PluginCatalog, installed: Map<string, InstalledClient>): void => {
+const removeStaleClients = (catalog: BuiltinCatalog, installed: Map<string, InstalledClient>): void => {
   installed.forEach((value, id) => {
     if (!catalog.some((module) => module.id === id && JSON.stringify(module) === value.key)) {
       installed.delete(id)
@@ -42,7 +42,7 @@ const removeStaleClients = (catalog: PluginCatalog, installed: Map<string, Insta
 }
 
 const activateNewClients = async (
-  catalog: PluginCatalog,
+  catalog: BuiltinCatalog,
   installed: Map<string, InstalledClient>,
   isActive: () => boolean,
   scope: LocalScopeInput,
@@ -77,7 +77,7 @@ const activateNewClients = async (
 const refreshClients = async ({ key, scopeId, generation, isActive, installed, setState }: RefreshContext): Promise<void> => {
   setState((saved) => ({ ...(saved.key === key ? saved : emptyClientState), key, loading: true }))
   try {
-    const catalog = await desktopClient.getPlugins({ scopeId, generation })
+    const catalog = await desktopClient.getBuiltinCatalog({ scopeId, generation })
     if (!isActive()) return
     const activationErrors: Record<string, string> = {}
     removeStaleClients(catalog, installed)
@@ -105,7 +105,7 @@ export const usePluginClientLifecycle = (scopeId: string | undefined, generation
       pending = pending.then(() => refreshClients(context))
     }
     refreshAction.current = { key, run: refresh }
-    const unsubscribe = desktopClient.onPluginsChanged(refresh)
+    const unsubscribe = desktopClient.onBuiltinChanged(refresh)
     refresh()
     return (): void => {
       active = false

@@ -886,6 +886,12 @@
   width: 20px;
   height: 20px;
 }
+.plugin-avatar-image {
+  width: 100%;
+  height: 100%;
+  border-radius: 9px;
+  object-fit: contain;
+}
 .plugin-inspect-title {
   flex: 1;
   min-width: 0;
@@ -1102,40 +1108,6 @@
   font-size: 12.5px;
   line-height: 19px;
 }
-.plugin-build-card {
-  display: flex;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--secondary);
-}
-.plugin-build-card > svg {
-  width: 16px;
-  height: 16px;
-  margin-top: 2px;
-  color: var(--plugin-warn);
-}
-.plugin-build-copy {
-  flex: 1;
-  min-width: 180px;
-  color: var(--foreground-secondary);
-  font-size: 12.5px;
-  line-height: 19px;
-  overflow-wrap: anywhere;
-}
-.plugin-build-copy strong {
-  display: block;
-  color: var(--foreground);
-  font-weight: 600;
-}
-.plugin-build-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
 .plugin-detail-disclosure.settings-details {
   margin-top: 22px;
   padding-top: 12px;
@@ -1310,27 +1282,6 @@
   font-family: var(--font-mono);
   font-size: 11.5px;
   font-weight: 600;
-}
-.plugin-receipt-output-label {
-  margin: 0 0 5px;
-  color: var(--muted-foreground);
-  font-size: 11.5px;
-  line-height: 17px;
-}
-.plugin-code-block {
-  max-height: 180px;
-  margin: 0;
-  padding: 10px 12px;
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--secondary);
-  color: var(--foreground-secondary);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  line-height: 18px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 .plugin-receipt-actions {
   display: flex;

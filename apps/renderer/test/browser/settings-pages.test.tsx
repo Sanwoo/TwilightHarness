@@ -235,8 +235,8 @@ test('execution settings save and execution runtime views report status and plug
       sandboxReads++
       return sandbox
     },
-    getPlugins: async () => [{ id: 'general', version: '1', settings: ['ptc'], resources: [], clientEntry: 'unapproved/client.js' }],
-    onPluginsChanged: () => () => {},
+    getBuiltinCatalog: (async () => [{ id: 'general', version: '1', settings: ['ptc'], resources: [], clientEntry: 'unapproved/client.js' }]) as never,
+    onBuiltinChanged: () => () => {},
   })
   try {
     await settleBrowserTest(() => {

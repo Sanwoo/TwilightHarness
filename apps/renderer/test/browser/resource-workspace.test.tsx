@@ -19,7 +19,7 @@ test('returning from a child focuses its opener or falls back to the parent conv
       throw new Error('No worktree')
     },
     listResources: async () => [],
-    onPluginsChanged: () => () => {},
+    onBuiltinChanged: () => () => {},
     getSubagents: async () => [],
     saveResourceLayout: async ({ layout }) => ({ layout, repaired: false }),
   })
@@ -70,7 +70,7 @@ test('window visibility restores resource reads without moving focus', async () 
       return () => {}
     },
     listResources: async () => [],
-    onPluginsChanged: () => () => {},
+    onBuiltinChanged: () => () => {},
     sessionWorktree: async () => {
       throw new Error('not needed for this audit')
     },
@@ -103,7 +103,7 @@ test('resource panels are labelled by their visible tabs and closing restores fo
     readResource: async () => ({ kind: 'file', name: 'text.txt', text: 'Contents', offset: 0, total: 8, next: null }),
     cancelResourceRead: async () => ({ cancelled: true }),
     saveResourceLayout: async ({ layout }) => ({ layout, repaired: false }),
-    onPluginsChanged: () => () => {},
+    onBuiltinChanged: () => () => {},
     sessionWorktree: async (): Promise<never> => {
       throw new Error('No worktree')
     },

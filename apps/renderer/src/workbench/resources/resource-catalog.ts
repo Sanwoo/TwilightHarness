@@ -19,7 +19,7 @@ export const useResourceCatalog = (scope: ResourceScope, enabled: boolean): { it
   const access = useResourceAccess(scope.projectId)
   const revision = useWorkbench((state): string => state.catalogRevisions[scope.taskId] ?? '')
   const [retry, setRetry] = useState(0)
-  useEffect(() => getDesktopBridge()?.onPluginsChanged((): void => setRetry((value) => value + 1)), [])
+  useEffect(() => getDesktopBridge()?.onBuiltinChanged((): void => setRetry((value) => value + 1)), [])
   const key = JSON.stringify([scope, access])
   const queryKey = localQueryKey('resources', scope, key, revision, retry)
   const result = useLocalQuery({

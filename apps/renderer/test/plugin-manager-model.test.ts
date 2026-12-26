@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { PluginInspection, PluginReceipt } from '@workspace/shared/capabilities'
-import { pluginIssueItems, pluginReceiptRetryable, pluginUnresolvedErrorReceipts } from '../src/plugins/plugin-manager-model.ts'
+import type { PluginInspection, PluginReceipt, PluginRecord } from '@workspace/shared/capabilities'
+import { pluginIssueItems, pluginReceiptRetryable, pluginRecordId, pluginRecordSummary, pluginUnresolvedErrorReceipts } from '../src/plugins/plugin-manager-model.ts'
 
 const inspectionFor = (id: string, source: string): PluginInspection => ({
+  id: `${id}@local`,
+  marketplace: 'local',
   source,
   kind: 'local',
   packageName: `@acme/${id}`,
   compatible: true,
   reason: null,
-  manifest: { id, version: '1.0.0', manifestVersion: 1, abiVersion: 1, platforms: ['darwin'], hostEntry: 'host.js', tools: [], skills: [], settings: [], resources: [] },
+  manifest: { id, name: id, version: '1.0.0', manifestVersion: 2, format: 'portable', skills: [] },
 })
 
 const receipt = (operationId: string, request: PluginReceipt['request'], overrides: Partial<PluginReceipt> = {}): PluginReceipt => ({
@@ -22,8 +24,6 @@ const receipt = (operationId: string, request: PluginReceipt['request'], overrid
   application: 'applied',
   stage: 'install',
   error: null,
-  packageResult: null,
-  pendingBuilds: [],
   ...overrides,
 })
 
@@ -35,7 +35,6 @@ const unresolvedIds = (operations: readonly PluginReceipt[]): string[] => plugin
 test('unresolved receipts clear after a later attempt or successful lifecycle operation for the same target', (): void => {
   assert.deepEqual(unresolvedIds([failed('update-failed', { action: 'update', pluginId: 'alpha' }), receipt('update-ok', { action: 'update', pluginId: 'alpha' })]), [])
   assert.deepEqual(unresolvedIds([failed('update-failed', { action: 'update', pluginId: 'alpha' }), receipt('remove-ok', { action: 'remove', pluginId: 'alpha' })]), [])
-  assert.deepEqual(unresolvedIds([failed('enable-failed', { action: 'enable', pluginId: 'alpha' }), receipt('build-ok', { action: 'approve-builds', pluginId: 'alpha' })]), [])
   assert.deepEqual(
     unresolvedIds([
       receipt('inspect-failed', { action: 'inspect', source: '/plugins/alpha' }, { stage: 'inspect', application: 'failed', error: { code: 'inspect-failed', message: '来源不可读' } }),
@@ -127,4 +126,32 @@ test('issue projection includes every activation error alongside unresolved rece
     ['activation:alpha', 'activation:broken', 'receipt:bad-package'],
   )
   assert.equal(issues[2]?.description, 'install-failed: 操作失败')
+})
+
+test('portable plugin records expose identity and Agent Plugins component summary', (): void => {
+  const portable: PluginRecord = {
+    id: 'review-tools@local',
+    marketplace: 'local',
+    packageName: 'review-tools',
+    source: 'file:/plugins/review-tools',
+    enabled: true,
+    compatible: true,
+    reason: null,
+    contentDigest: 'a'.repeat(64),
+    manifest: {
+      manifestVersion: 2,
+      id: 'review-tools',
+      name: 'review-tools',
+      version: '1.2.0',
+      format: 'portable',
+      skills: ['review'],
+      mcpServers: [{ serverName: 'notes', transport: 'streamable-http', url: 'https://example.com/mcp' }],
+      compatibility: [
+        { component: 'hooks', status: 'unsupported', message: '当前版本不执行插件 hooks；已解析并将跳过。' },
+        { component: 'apps', status: 'ignored', message: '忽略' },
+      ],
+    },
+  }
+  assert.equal(pluginRecordId(portable), 'review-tools@local')
+  assert.equal(pluginRecordSummary(portable), '1 个技能 · 1 个 MCP server · 1 个不支持项')
 })
