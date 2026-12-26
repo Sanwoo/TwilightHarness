@@ -88,7 +88,7 @@ catalog:
   sharp: 0.35.6
   sonner: ^2.0.8
   # Native 2.0 needs a model/API and packaging migration; keep the verified 1.13 line.
-  sherpa-onnx-node: 1.13.8
+  sherpa-onnx-node: 2.0.4
   split2: 4.2.0
   'tailwind-merge': ^3.7.3
   tailwindcss: ^4.3.5
