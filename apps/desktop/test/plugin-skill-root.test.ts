@@ -105,7 +105,7 @@ test('enabled plugin package roots are readable read-only workspace targets and 
     assert.match(read.lines.map((line) => line.text).join('\n'), /echo ok/)
 
     const glob = (await run('glob', { pattern: '**/*.sh', path: pluginRoot })) as import('@workspace/shared/resources').WorkspaceSearchValue
-    const globbed = glob.files.find((file) => file.path.endsWith('scripts/check.sh'))
+    const globbed = glob.files.find((file) => file.path.replaceAll('\\', '/').endsWith('scripts/check.sh'))
     assert.ok(globbed, 'glob must find plugin root scripts')
     assert.equal(globbed!.target.readOnly, true)
     assert.equal(globbed!.target.pluginId, record.id)
