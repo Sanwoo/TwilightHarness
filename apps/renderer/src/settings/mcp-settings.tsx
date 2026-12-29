@@ -13,7 +13,7 @@ type McpView = 'home' | 'choose' | 'detail'
 /** Configuration is edited locally; only confirmed main-process state drives connection diagnostics. */
 export const McpSettingsPanel = ({ scopeId, generation }: LocalScopeInput): ReactElement => {
   const controller = useMcpSettingsController({ scopeId, generation })
-  const { error, notice, readError, saved, config, setConfig, setBindings, edit } = controller
+  const { error, notice, readError, loading, saved, config, setConfig, setBindings, edit } = controller
   const [view, setView] = useState<McpView>('home')
   const goHome = (): void => {
     edit()
@@ -43,6 +43,7 @@ export const McpSettingsPanel = ({ scopeId, generation }: LocalScopeInput): Reac
       readError={readError}
       notice={notice}
       error={error}
+      loading={loading}
       onAdd={(): void => {
         controller.draft.reset()
         edit()

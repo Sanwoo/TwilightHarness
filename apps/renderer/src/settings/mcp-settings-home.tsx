@@ -4,7 +4,7 @@ import type { McpServer, McpSettings } from '@workspace/shared/capabilities'
 import { Plus } from 'lucide-react'
 import type { ReactElement } from 'react'
 import { McpServerList } from './mcp-server-list.tsx'
-import { SettingsStatusLine, SettingsTextButton } from './settings-feedback.tsx'
+import { SettingsLoadingSkeleton, SettingsStatusLine, SettingsTextButton } from './settings-feedback.tsx'
 
 interface McpHomeViewProps {
   servers: McpServer[]
@@ -12,12 +12,13 @@ interface McpHomeViewProps {
   readError: string
   notice: string
   error: string
+  loading: boolean
   onAdd: () => void
   onOpen: (server: McpServer) => void
 }
 
 /** Saved MCP services and the single add-service entry point. */
-export const McpHomeView = ({ servers, connections, readError, notice, error, onAdd, onOpen }: McpHomeViewProps): ReactElement => (
+export const McpHomeView = ({ servers, connections, readError, notice, error, loading, onAdd, onOpen }: McpHomeViewProps): ReactElement => (
   <div className="settings-column">
     <section aria-label="MCP 服务设置" className="settings-view">
       <section aria-label="MCP 服务" className="settings-section">
@@ -29,7 +30,7 @@ export const McpHomeView = ({ servers, connections, readError, notice, error, on
           </SettingsTextButton>
         </div>
         {readError ? <SettingsStatusLine error>{readError}</SettingsStatusLine> : null}
-        <McpServerList servers={servers} connections={connections} onOpen={onOpen} />
+        {loading ? <SettingsLoadingSkeleton label="正在读取 MCP 设置…" rows={2} /> : <McpServerList servers={servers} connections={connections} onOpen={onOpen} />}
         {notice ? <SettingsStatusLine>{notice}</SettingsStatusLine> : null}
         {error ? <SettingsStatusLine error>{error}</SettingsStatusLine> : null}
       </section>

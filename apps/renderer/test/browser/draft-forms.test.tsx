@@ -266,7 +266,6 @@ test('provider form identifies required and integer fields and keeps a failed ke
           {
             ...input.provider,
             hasKey: !!input.key || !!previous?.hasKey,
-            persistence: input.persistence,
             catalog: { revision: 1, status: 'disabled', updatedAt: null, error: null, models: [] },
           },
         ],
@@ -344,6 +343,7 @@ test('provider form identifies required and integer fields and keeps a failed ke
     accepted = true
     await settleBrowserTest(() => fixture.container.querySelector('form')!.requestSubmit())
     expect(saves).toBe(2)
+    expect(storedModels.providers.find((provider) => provider.id === 'example')?.hasKey).toBe(true)
     const saved = { ...local, models: storedModels }
     await settleBrowserTest(() =>
       fixture.root.render(

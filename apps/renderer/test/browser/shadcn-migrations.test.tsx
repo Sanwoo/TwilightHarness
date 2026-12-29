@@ -22,10 +22,11 @@ test('schedule deliveries disclosure lazily reveals confirmed receipts', async (
         <ScheduleDeliveries
           task={{
             projectId: scope.projectId,
-            sessionId: scope.conversationId,
+            target: { kind: 'session', sessionId: scope.conversationId },
             record,
             status: 'active',
             earlierRecordsPruned: false,
+            runs: [],
             deliveries: [{ scheduledAt: record.scheduledAt, deliveredAt: record.scheduledAt, messageId: 'message-one', prompt: '已确认投递内容' }],
           }}
           turns={new Map([['message-one', { status: 'completed' }]])}

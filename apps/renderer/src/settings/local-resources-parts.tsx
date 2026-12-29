@@ -1,13 +1,13 @@
 /**
  * Module: renderer/settings/local-resources-parts
- * Responsibility: local project inventory, speech entry and storage recovery controls on the local resources home view.
+ * Responsibility: local project inventory and speech entry on the local resources home view.
  * Boundary: presentational home view; workspace state and actions stay in LocalResourcesSettings.
  */
 import type { LocalProject, LocalSnapshot } from '@workspace/shared/shell'
 import type { ReactElement } from 'react'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import { getDesktopBridge } from '../app/clients/settings.ts'
-import { SettingsDetails } from './settings-details.tsx'
-import { SettingsStatusLine, SettingsTextButton } from './settings-feedback.tsx'
+import { SettingsLoadingSkeleton, SettingsStatusLine, SettingsTextButton } from './settings-feedback.tsx'
 import { SettingsListRow } from './settings-list-row.tsx'
 
 const ProjectInventorySection = ({
@@ -54,14 +54,16 @@ const ProjectInventorySection = ({
       ) : (
         <p className="settings-status-line">尚未关联项目文件夹。打开项目文件夹以创建或关联本机项目。</p>
       )
+    ) : !getDesktopBridge() ? (
+      <p className="settings-status-line">在桌面应用中管理本地资源。</p>
     ) : (
-      <p className="settings-status-line">{!getDesktopBridge() ? '在桌面应用中管理本地资源。' : '正在读取本机工作区。'}</p>
+      <SettingsLoadingSkeleton label="正在读取本机工作区。" rows={2} />
     )}
     {error ? <SettingsStatusLine error>{error}</SettingsStatusLine> : null}
   </section>
 )
 
-const LocalFeatureSection = ({ speechSummary, onOpenSpeech }: { speechSummary: string; onOpenSpeech: () => void }): ReactElement => (
+const LocalFeatureSection = ({ speechSummary, onOpenSpeech }: { speechSummary: string | null; onOpenSpeech: () => void }): ReactElement => (
   <section aria-label="本地功能" className="settings-section">
     <h2 className="settings-section-title">本地功能</h2>
     <div className="settings-list">
@@ -70,7 +72,7 @@ const LocalFeatureSection = ({ speechSummary, onOpenSpeech }: { speechSummary: s
         content={
           <>
             <span className="settings-row-name">本地语音输入</span>
-            <span className="settings-row-meta">{speechSummary}</span>
+            {speechSummary ? <span className="settings-row-meta">{speechSummary}</span> : <Skeleton className="h-3 w-28" role="status" aria-busy="true" aria-label="正在读取语音资源" />}
           </>
         }
       />
@@ -78,35 +80,18 @@ const LocalFeatureSection = ({ speechSummary, onOpenSpeech }: { speechSummary: s
   </section>
 )
 
-const LocalStorageDetails = ({ snapshot, busy, onRefresh, onRecover }: { snapshot: LocalSnapshot | null; busy: boolean; onRefresh: () => void; onRecover: () => void }): ReactElement => (
-  <SettingsDetails summary="本机存储与恢复">
-    <p className="settings-status-line">原始输入、目录授权与模型 Key 保存在当前电脑；真实模型发送须经确认授权。</p>
-    <div className="settings-inline-actions">
-      <SettingsTextButton disabled={!getDesktopBridge() || busy} onClick={onRefresh}>
-        读取本地工作区
-      </SettingsTextButton>
-      <SettingsTextButton disabled={!snapshot || busy} onClick={onRecover}>
-        核对磁盘并恢复
-      </SettingsTextButton>
-    </div>
-    {busy ? <SettingsStatusLine>正在核对与保存…</SettingsStatusLine> : null}
-  </SettingsDetails>
-)
-
 interface LocalResourcesHomeProps {
   snapshot: LocalSnapshot | null
   error: string | null
   busy: boolean
   notice: string
-  speechSummary: string
+  speechSummary: string | null
   onOpenProjectFolder: () => void
   onOpenProject: (project: LocalProject) => void
   onOpenSpeech: () => void
-  onRefresh: () => void
-  onRecover: () => void
 }
 
-/** Local projects, speech entry and storage recovery in the shared single-column settings language. */
+/** Local projects and speech entry in the shared single-column settings language. */
 export const LocalResourcesHome = (props: LocalResourcesHomeProps): ReactElement => (
   <section aria-label="本地资源" className="settings-view">
     <ProjectInventorySection
@@ -118,6 +103,5 @@ export const LocalResourcesHome = (props: LocalResourcesHomeProps): ReactElement
       onOpenProject={props.onOpenProject}
     />
     <LocalFeatureSection speechSummary={props.speechSummary} onOpenSpeech={props.onOpenSpeech} />
-    <LocalStorageDetails snapshot={props.snapshot} busy={props.busy} onRefresh={props.onRefresh} onRecover={props.onRecover} />
   </section>
 )

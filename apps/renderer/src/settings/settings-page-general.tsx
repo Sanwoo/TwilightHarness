@@ -77,14 +77,6 @@ export const GeneralSettingsSections = ({ preferences, hydrated, saving, prefere
       <div className="settings-fields">
         <ThemePreferenceRow preferences={preferences} disabled={disabled} updatePreferences={updatePreferences} />
         <TogglePreferenceRow
-          id="compact-preference"
-          label="紧凑布局"
-          description="减少列表与侧栏间距"
-          checked={preferences.density === 'compact'}
-          disabled={disabled}
-          onCheckedChange={(checked): void => void updatePreferences({ ...preferences, density: checked ? 'compact' : 'comfortable' })}
-        />
-        <TogglePreferenceRow
           id="details-preference"
           label="显示运行环境"
           description="在状态里显示 Runtime 版本信息"

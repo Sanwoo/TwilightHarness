@@ -42,7 +42,7 @@ test('web settings default to keyless search and allow saving a generic own sear
     await renderSettings(fixture)
     await expect.element(page.getByText(/当前使用免费搜索 · 自备服务不可用时自动降级/)).toBeVisible()
     await page.getByRole('button', { name: /^免费搜索（默认）/u }).click()
-    await expect.element(page.getByText(/当前使用 OpenCode keyless 免费搜索 provider/)).toBeVisible()
+    await expect.element(page.getByText('OpenCode keyless · 无需 API Key')).toBeVisible()
     await page.getByRole('button', { name: '网页检索', exact: true }).click()
     await page.getByRole('button', { name: /^Anthropic Messages 兼容 API/u }).click()
     await settleBrowserTest()
@@ -87,7 +87,8 @@ test('web settings show custom HTTP auth fields and allow switching back to keyl
     await page.getByRole('button', { name: '网页检索', exact: true }).click()
     await page.getByRole('button', { name: /^免费搜索（默认）/u }).click()
     await settleBrowserTest()
-    await expect.element(page.getByText(/免费额度由第三方搜索服务提供/)).toBeVisible()
+    await expect.element(page.getByText('OpenCode keyless · 无需 API Key')).toBeVisible()
+    expect(fixture.container.querySelector('section[aria-label="免费搜索"]')).toBeNull()
     await act(async () => {
       fixture.container.querySelector('form')!.requestSubmit()
     })

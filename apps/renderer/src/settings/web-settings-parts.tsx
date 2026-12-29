@@ -1,6 +1,6 @@
 /**
  * Module: renderer/settings/web-settings-parts
- * Responsibility: web search headings, free-search note, actions and save feedback.
+ * Responsibility: web search headings, actions and save feedback.
  * Boundary: controlled presentational parts; draft ownership and saving stay in the controller hook.
  */
 import type { ReactElement } from 'react'
@@ -12,16 +12,6 @@ import type { WebSettingsController } from './web-settings-state.ts'
 import { SettingsStatusLine } from './settings-feedback.tsx'
 export { WebAdvancedFields, WebSearchServiceList } from './web-settings-provider-fields.tsx'
 export { WebConnectionFields } from './web-settings-connection-fields.tsx'
-
-/** Keyless provider description; free search needs no connection configuration. */
-export const WebFreeSearchNote = (): ReactElement => (
-  <section aria-label="免费搜索" className="settings-section">
-    <h3 className="settings-section-title">无需配置</h3>
-    <p className="settings-status-line">
-      当前使用 OpenCode keyless 免费搜索 provider：Exa、TinyFish、Tavily、Parallel、Firecrawl。无需端点或 API Key。免费额度由第三方搜索服务提供，可能限流或暂时不可用；选择自备搜索服务后可提高稳定性。
-    </p>
-  </section>
-)
 
 /** Save action and collapsed credential revocation with confirmation. */
 export const WebSettingsActions = ({
@@ -83,7 +73,7 @@ export const WebSettingsProblems = ({ controller }: { controller: WebSettingsCon
                 void reading.refetch()
               }}
             >
-              {reading.isFetching ? '正在读取…' : '重新读取'}
+              重新读取
             </Button>
           </AlertDescription>
         </Alert>

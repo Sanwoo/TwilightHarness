@@ -13,6 +13,7 @@ import { PluginProvider } from '../../src/plugins/plugin-runtime.tsx'
 import { RuntimeResourcesPanel } from '../../src/workbench/resources/runtime-resources.tsx'
 import { SpeechSettings } from '../../src/settings/speech-settings.tsx'
 import { SettingsPage } from '../../src/settings/settings-page.tsx'
+import { GeneralSettingsSections } from '../../src/settings/settings-page-general.tsx'
 import { clickButton, mountBrowserTest, settleBrowserTest, localSnapshot } from './fixture.tsx'
 import '../../src/styles/globals.css'
 
@@ -200,10 +201,8 @@ test('local resources project detail edits permissions, grants, files and speech
     expect(prepared).toBe(1)
     await clickButton('刷新资源状态')
     expect(inspected).toBe(1)
-    await act(async () => {
-      await page.getByText('高级选项', { exact: true }).click()
-    })
-    expect(fixture.container.textContent).toContain('SenseVoice')
+    expect(fixture.container.textContent).not.toContain('SenseVoice')
+    expect(fixture.container.textContent).not.toContain('高级选项')
   } finally {
     await fixture.dispose()
   }
@@ -212,7 +211,6 @@ test('local resources project detail edits permissions, grants, files and speech
 test('execution settings save and execution runtime views report status and plugin failures', async () => {
   let current: LocalSnapshot = base
   const saves: Parameters<DesktopBridge['saveExecutionSettings']>[0][] = []
-  let probes = 0
   let sandboxReads = 0
   let runtimeReads = 0
   const fixture = mountBrowserTest({
@@ -243,7 +241,7 @@ test('execution settings save and execution runtime views report status and plug
       useLocalView.setState({ snapshot: base })
       fixture.root.render(
         <PluginProvider>
-          <ExecutionRuntimeSettings snapshot={base} busy={false} status={runtimeStatus} error={null} readError={null} startProbe={async () => void probes++} />
+          <ExecutionRuntimeSettings snapshot={base} busy={false} status={runtimeStatus} readError={null} />
         </PluginProvider>,
       )
     })
@@ -300,17 +298,19 @@ test('execution settings save and execution runtime views report status and plug
       await page.getByRole('button', { name: /^运行环境/u }).click()
     })
     await settleBrowserTest()
+    expect(fixture.container.querySelector('section[aria-label="Runtime 状态"]')?.textContent).toContain('已就绪')
     expect(fixture.container.textContent).toContain('Electron 33 · Node 24 · Pi 0.8')
     expect(fixture.container.textContent).toContain('内置运行环境')
     expect(fixture.container.textContent).toContain('seatbelt')
-    expect(fixture.container.textContent).toContain('已完成 2 次')
+    expect(fixture.container.textContent).not.toContain('本地探针')
+    expect(fixture.container.textContent).not.toContain('运行离线探针')
+    expect(fixture.container.textContent).not.toContain('探针运行中')
+    expect(fixture.container.textContent).not.toMatch(/已完成 \d+ 次/u)
     const runtimeDetails = [...fixture.container.querySelectorAll<HTMLElement>('.settings-details')]
     expect(runtimeDetails.find((node) => node.querySelector('[data-slot="collapsible-trigger"]')?.textContent?.startsWith('组件版本'))?.getAttribute('data-state')).toBe('closed')
     expect(runtimeDetails.find((node) => node.querySelector('[data-slot="collapsible-trigger"]')?.textContent?.startsWith('Python 文档依赖'))?.getAttribute('data-state')).toBe('closed')
     expect(runtimeReads).toBeGreaterThanOrEqual(1)
     expect(sandboxReads).toBeGreaterThanOrEqual(1)
-    await clickButton('运行离线探针')
-    expect(probes).toBe(1)
     const beforeSandbox = sandboxReads
     await clickButton('重新检查')
     await settleBrowserTest()
@@ -458,6 +458,46 @@ test('settings detail breadcrumb renders in the shared workspace toolbar and ret
   }
 })
 
+test('general preferences expose appearance and runtime details without a compact layout toggle', async () => {
+  const fixture = mountBrowserTest()
+  try {
+    await settleBrowserTest(() =>
+      fixture.root.render(<GeneralSettingsSections preferences={defaultPreferences()} hydrated saving={false} preferenceError={null} updatePreferences={async (): Promise<void> => {}} />),
+    )
+    expect(fixture.container.textContent).toContain('界面偏好')
+    expect(fixture.container.textContent).toContain('外观')
+    expect(fixture.container.textContent).toContain('显示运行环境')
+    expect(fixture.container.textContent).not.toContain('紧凑布局')
+    expect(fixture.container.querySelector('#compact-preference')).toBeNull()
+    expect(fixture.container.querySelectorAll('[data-slot="switch"]')).toHaveLength(1)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('settings root defaults to the first category', async () => {
+  const fixture = mountBrowserTest({
+    onStatus: () => () => {},
+    getStatus: async () => runtimeStatus,
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: base })
+      fixture.root.render(
+        <MemoryRouter initialEntries={['/settings']}>
+          <SidebarProvider>
+            <SettingsPage />
+          </SidebarProvider>
+        </MemoryRouter>,
+      )
+    })
+    expect(fixture.container.querySelector('[data-slot="tabs-trigger"][data-state="active"]')?.textContent).toBe('系统权限')
+    expect(fixture.container.querySelector('[data-slot="breadcrumb-page"]')?.textContent).toBe('系统权限')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 test('settings category selection uses neutral surfaces with a neutral horizontal tab underline', async () => {
   const fixture = mountBrowserTest({
     onStatus: () => () => {},
@@ -484,7 +524,7 @@ test('settings category selection uses neutral surfaces with a neutral horizonta
     await page.viewport(900, 900)
     await renderPage()
     expect([...fixture.container.querySelectorAll('[data-slot="tabs-trigger"]')].map((node) => node.textContent)).toEqual([
-      '应用权限',
+      '系统权限',
       '本地资源',
       '执行与运行',
       '模型',
