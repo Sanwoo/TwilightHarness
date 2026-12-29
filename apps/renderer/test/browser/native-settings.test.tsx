@@ -1,80 +1,126 @@
 import { act } from 'react'
 import { expect, test } from 'vitest'
 import { page } from 'vitest/browser'
-import type { NativeSelection, NativeStatus } from '@workspace/shared/capabilities'
+import type { NativeStatus } from '@workspace/shared/capabilities'
 import { NativeSettings } from '../../src/settings/native-settings.tsx'
 import { clickButton, mountBrowserTest, settleBrowserTest } from './fixture.tsx'
 import '../../src/styles/globals.css'
 
-const fill = async (name: string, value: string): Promise<void> => {
+const clickFirst = async (name: string): Promise<void> => {
   await act(async () => {
-    await page.getByLabelText(name, { exact: true }).fill(value)
+    await page.getByRole('button', { name, exact: true }).first().click()
   })
+  await settleBrowserTest()
 }
 
-test('native identity inspection locks selectors and background reads preserve operation errors', async () => {
+test('native settings show macOS system permissions and request actions', async () => {
   const status: NativeStatus = {
     phase: 'ready',
     platform: 'darwin',
     helper: '',
     signing: 'development-adhoc',
     message: 'Ready',
-    os: { accessibility: false, screenRecording: false, details: null },
-    applications: [],
+    os: { accessibility: false, screenRecording: false },
   }
   const firstRead = Promise.withResolvers<NativeStatus>()
-  const inspected = Promise.withResolvers<NativeSelection>()
+  const requested: { permission: 'accessibility' | 'screenRecording'; action: 'request' | 'settings' }[] = []
   let reads = 0
+  let current = status
   let changed = (): void => {}
   const fixture = mountBrowserTest({
-    getNativeStatus: () => (++reads === 1 ? firstRead.promise : Promise.resolve(status)),
+    getNativeStatus: () => (++reads === 1 ? firstRead.promise : Promise.resolve(current)),
     onNativeChanged: (listener) => {
       changed = listener
       return () => {}
     },
-    discoverNativeApps: async () => [{ id: 'sample', displayName: 'Sample', isRunning: false }],
-    inspectNativeApp: () => inspected.promise,
-    requestNativeConsent: async () => {
-      throw new Error('授权保存失败')
+    requestNativeOsPermission: async (input) => {
+      requested.push(input)
+      if (input.permission === 'accessibility' && input.action === 'request') {
+        current = { ...status, os: { ...status.os, accessibility: true } }
+        return current
+      }
+      return current
     },
   })
   try {
     await settleBrowserTest(() => fixture.root.render(<NativeSettings />))
-    expect(fixture.container.textContent).toContain('读取中')
-    expect(fixture.container.textContent).not.toContain('未授予')
+    expect(fixture.container.querySelector('[data-slot="skeleton"]')).not.toBeNull()
+    expect(fixture.container.textContent).not.toContain('读取中')
+    expect(fixture.container.textContent).not.toContain('已授权应用')
     await settleBrowserTest(() => firstRead.resolve(status))
-    await fill('应用名称、Bundle ID 或绝对路径', 'sample')
-    await clickButton('搜索已安装应用')
-    await clickButton('核对身份')
-    await expect.element(page.getByRole('textbox')).toBeDisabled()
-    await expect.element(page.getByRole('button', { name: 'Sample · 已安装' })).toBeDisabled()
-    await settleBrowserTest(() => inspected.resolve({ selectionId: 'selection', identity: { id: 'a'.repeat(64), name: 'Sample', persistable: true }, pid: null }))
-    expect(fixture.container.textContent).toContain('授权范围')
-    await clickButton('始终允许此应用')
+    expect(fixture.container.textContent).toContain('系统权限')
+    expect(fixture.container.textContent).toContain('未授权')
+    expect(fixture.container.textContent).not.toContain('应用权限')
+    expect(fixture.container.textContent).not.toContain('权限排查')
+    expect(fixture.container.textContent).not.toContain('用于观察与控制本机应用')
+    expect(fixture.container.textContent).not.toContain('Ready')
+    await clickFirst('请求权限')
+    expect(requested[0]).toEqual({ permission: 'accessibility', action: 'request' })
+    expect(fixture.container.textContent).toContain('已授权')
     await settleBrowserTest(changed)
-    await expect.element(page.getByRole('alert')).toHaveTextContent('授权保存失败')
-    await clickButton('应用权限')
-    await clickButton('刷新')
-    await expect.element(page.getByRole('alert')).toHaveTextContent('授权保存失败')
+    expect(fixture.container.textContent).toContain('已授权')
+    await clickFirst('系统设置')
+    expect(requested.at(-1)).toEqual({ permission: 'accessibility', action: 'settings' })
   } finally {
     await fixture.dispose()
   }
 })
 
-test('native settings strip Electron IPC wrappers from read and consent cancellation errors', async () => {
+test('native settings show non-ready status messages and disable permission actions', async () => {
+  const statuses: NativeStatus[] = [
+    {
+      phase: 'unsupported',
+      platform: 'linux',
+      helper: '',
+      signing: 'development-adhoc',
+      message: '当前平台不支持本机系统权限。',
+      os: { accessibility: false, screenRecording: false },
+    },
+    {
+      phase: 'missing',
+      platform: 'darwin',
+      helper: '',
+      signing: 'development-adhoc',
+      message: '未找到本机辅助程序。',
+      os: { accessibility: false, screenRecording: false },
+    },
+    {
+      phase: 'failed',
+      platform: 'darwin',
+      helper: '',
+      signing: 'development-adhoc',
+      message: '本机系统权限读取失败。',
+      os: { accessibility: false, screenRecording: false },
+    },
+  ]
+  for (const status of statuses) {
+    const fixture = mountBrowserTest({
+      getNativeStatus: async () => status,
+      onNativeChanged: () => () => {},
+      requestNativeOsPermission: async () => status,
+    })
+    try {
+      await settleBrowserTest(() => fixture.root.render(<NativeSettings />))
+      expect(fixture.container.textContent).toContain(status.message)
+      for (const label of ['请求权限', '系统设置']) {
+        const button = [...fixture.container.querySelectorAll('button')].find((node) => node.textContent?.trim() === label)
+        expect(button, label).toBeDefined()
+        expect(button!.disabled).toBe(true)
+      }
+    } finally {
+      await fixture.dispose()
+    }
+  }
+})
+
+test('native settings strip Electron IPC wrappers from read and permission cancellation errors', async () => {
   const status: NativeStatus = {
     phase: 'ready',
     platform: 'darwin',
     helper: '',
     signing: 'development-adhoc',
     message: 'Ready',
-    os: { accessibility: false, screenRecording: false, details: null },
-    applications: [],
-  }
-  const selection: NativeSelection = {
-    selectionId: 'selection',
-    identity: { id: 'b'.repeat(64), name: 'Sample', persistable: true },
-    pid: null,
+    os: { accessibility: false, screenRecording: false },
   }
   let reads = 0
   const fixture = mountBrowserTest({
@@ -84,10 +130,8 @@ test('native settings strip Electron IPC wrappers from read and consent cancella
       return status
     },
     onNativeChanged: () => () => {},
-    discoverNativeApps: async () => [],
-    inspectNativeApp: async () => selection,
-    requestNativeConsent: async () => {
-      throw new Error("Error invoking remote method 'native:consent': Error: 操作已取消。")
+    requestNativeOsPermission: async () => {
+      throw new Error("Error invoking remote method 'native:permission': Error: 操作已取消。")
     },
   })
   try {
@@ -95,9 +139,7 @@ test('native settings strip Electron IPC wrappers from read and consent cancella
     expect(fixture.container.querySelector('[role="alert"]')?.textContent).toBe('原生权限读取失败。')
     expect(fixture.container.textContent).not.toContain('Error invoking remote method')
     await clickButton('刷新')
-    await fill('应用名称、Bundle ID 或绝对路径', 'sample')
-    await clickButton('核对身份')
-    await clickButton('始终允许此应用')
+    await clickFirst('请求权限')
     expect(fixture.container.querySelector('[role="alert"]')?.textContent).toBe('操作已取消。')
     expect(fixture.container.textContent).not.toContain('Error invoking remote method')
     expect(fixture.container.textContent).not.toContain('OperationCancelledError')
