@@ -5,7 +5,6 @@
  */
 import type { ReactElement } from 'react'
 import type { WebSearchConfig, WebSearchConfigKind, WebSettings } from '@workspace/shared/capabilities'
-import { webDefaults } from '@workspace/shared/capabilities'
 import { Field, FieldDescription, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
 import { ChevronRight } from 'lucide-react'
@@ -110,18 +109,6 @@ const WebCredentialRefField = ({
   </Field>
 )
 
-const ProviderLimitNote = ({ kind }: { kind: WebSearchConfigKind }): ReactElement => (
-  <p className="settings-status-line">
-    {kind === 'anthropic-messages'
-      ? `每次调用最多 ${webDefaults.maxQueries} 个查询、${webDefaults.maxResults} 条来源，限时 30 秒。每个查询消耗一次独立模型请求；辅助正文不作为检索来源。HTTP 抓取无需 Key，正文上限 5 MB / 100,000 字符，仅跟随同源重定向。`
-      : kind === 'openai-responses'
-        ? `每次调用最多 ${webDefaults.maxResults} 条来源，限时 30 秒。调用 Responses API 的 hosted web_search 工具；端点需支持该服务端工具，否则会返回明确错误。`
-        : kind === 'custom-http'
-          ? `每次调用最多 ${webDefaults.maxQueries} 个查询、${webDefaults.maxResults} 条来源，限时 30 秒。`
-          : `使用 OpenCode 同源的 ${kind} 官方 API 端点与响应解析；无需填写 Base URL。每次最多 ${webDefaults.maxResults} 条来源。`}
-  </p>
-)
-
 /** Collapsed advanced fields for one search service. */
 export const WebAdvancedFields = ({
   config,
@@ -151,7 +138,6 @@ export const WebAdvancedFields = ({
         ) : null}
         {config.kind === 'anthropic-messages' ? <UsesField value={config.maxUses} disabled={disabled} onChange={(maxUses) => setConfig({ ...config, maxUses })} /> : null}
       </div>
-      <ProviderLimitNote kind={config.kind} />
     </SettingsDetails>
   )
 }

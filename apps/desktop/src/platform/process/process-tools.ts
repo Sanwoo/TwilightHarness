@@ -28,6 +28,8 @@ export interface ProcessTools {
   bind: (input: { projectId: string; taskId: string; sessionId: string; toolId: string; signal: AbortSignal; authorized: () => boolean; jobSource?: JobSource }) => ProcessToolExecution
   read: (toolId: string, after: number) => ProcessOutput | null
   cancel: (projectId: string) => Promise<void>
+  /** Whether this project currently owns a foreground or background process run. */
+  isActive?: ((projectId: string) => boolean) | undefined
 }
 
 type ProcessBindInput = Parameters<ProcessTools['bind']>[0]
@@ -206,6 +208,7 @@ export const createProcessTools = (host: ProcessHost, workspace: WorkspaceFiles,
   const running = new Map<string, RunningProcess>()
   return {
     read: (toolId, after) => running.get(toolId)?.control.process?.read(after) ?? null,
+    isActive: (projectId): boolean => [...running.values()].some((entry) => entry.projectId === projectId),
     cancel: async (projectId): Promise<void> => {
       await Promise.allSettled(
         [...running.values()]

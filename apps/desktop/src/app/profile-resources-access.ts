@@ -45,7 +45,7 @@ export interface ProfileImageAccess {
 export const createProfileScopeGuard = (scope: ProfileResourceScope, state: ProfileResourceState): ProfileScopeGuard => {
   return (input: LocalScopeInput, allowSuspended = false): void => {
     if (state.disposed || input.scopeId !== scope.scopeId || input.generation !== scope.generation) throw new LocalOperationError('Profile scope or Runtime generation expired')
-    if (!allowSuspended && state.recoveryRequired) throw new StorageRecoveryError('本地保存未确认，请核对磁盘后恢复。')
+    if (!allowSuspended && state.recoveryRequired) throw new StorageRecoveryError('本机存储写入未确认，请重新加载本机数据。')
     if (!state.active && !allowSuspended) throw new LocalOperationError('Profile scope or Runtime generation expired')
   }
 }

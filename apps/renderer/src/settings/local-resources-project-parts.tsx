@@ -5,6 +5,7 @@
  */
 import type { ReactElement } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import type { Draft } from '../app/session-draft.ts'
 import { type LocalOutput, type LocalProject, type LocalSnapshot } from '@workspace/shared/shell'
 import { Button } from '@workspace/ui/components/button'
@@ -15,7 +16,7 @@ import { runLocal } from '../app/local-state.ts'
 import { desktopClient } from '../app/clients/settings.ts'
 import type { ProjectCommitContext } from './local-resources-project-state.ts'
 import { SettingsDetails } from './settings-details.tsx'
-import { SettingsSwitchRow, SettingsTextButton, SettingsQuietButton } from './settings-feedback.tsx'
+import { SettingsQuietButton, SettingsStatusLine, SettingsSwitchRow, SettingsTextButton } from './settings-feedback.tsx'
 
 const permissionFields = [
   ['fileAccess', '文件访问', '允许读取授权目录中的项目文件'],
@@ -41,7 +42,6 @@ export const ProjectPermissionSection = ({ project, busy, context }: { project: 
         }}
       />
     ))}
-    <p className="settings-status-line">各项授权独立；模型执行需在任务中明确选择；浏览器需开启浏览器与文件授权后才能访问真实网站，登录和验证码由本机用户接管。</p>
   </section>
 )
 
@@ -124,6 +124,17 @@ export const ProjectFileSection = ({ files }: { files: LocalProject['files'] }):
   </SettingsDetails>
 )
 
+/** Irreversible project deletion entry; the native confirmation and durable cleanup stay in main. */
+export const ProjectDangerSection = ({ busy, error, onRemove }: { busy: boolean; error?: string | null | undefined; onRemove: () => void }): ReactElement => (
+  <div className="settings-danger-zone">
+    <Button type="button" variant="ghost" className="settings-danger-link" disabled={busy} aria-busy={busy} onClick={onRemove}>
+      删除项目
+    </Button>
+    <p className="settings-status-line">将删除本项目的所有会话、任务、定时日程/脚本/命令/事件触发、运行历史、本地不可变产物和草稿；不会删除磁盘上的项目文件夹。</p>
+    {error ? <SettingsStatusLine error>{error}</SettingsStatusLine> : null}
+  </div>
+)
+
 type ProjectDraft = Draft<{ text: string; draftId: string | null }>
 
 /** Editable project draft textarea with loading and read-failure feedback. */
@@ -149,7 +160,7 @@ export const ProjectDraftField = ({
       onChange={(event): void => draft.change({ text: event.target.value })}
     />
     <FieldDescription>{project.draftId ? '已有已保存版本。保存会更新当前项目草稿。' : '尚未保存。保存后会创建项目草稿版本。'}</FieldDescription>
-    {reading.isError ? <p role="alert">草稿读取失败，输入已保留。</p> : !reading.data ? <p role="status">正在读取草稿…</p> : null}
+    {reading.isError ? <p role="alert">草稿读取失败，输入已保留。</p> : !reading.data ? <Skeleton className="h-3 w-24" role="status" aria-busy="true" aria-label="正在读取草稿" /> : null}
   </Field>
 )
 
@@ -194,7 +205,7 @@ export const ProjectDraftControls = ({
             void reading.refetch()
           }}
         >
-          {reading.isFetching ? '正在读取…' : '重新读取草稿'}
+          重新读取草稿
         </SettingsQuietButton>
       ) : null}
     </div>

@@ -19,8 +19,23 @@ const SettingsPage = lazyContent(async () => ({ default: (await import('@/settin
         <SidebarTrigger />
         <h1 className="text-sm font-medium">本机设置</h1>
       </header>
-      <div className="settings-content" role="status">
-        <p className="text-muted-foreground text-sm">正在加载设置…</p>
+      <div className="settings-content" role="status" aria-label="正在加载设置…" aria-busy="true">
+        <Skeleton className="h-8 w-40" />
+        <Skeleton className="h-40 w-full" />
+      </div>
+    </div>
+  ),
+})
+
+const ScheduledPage = lazyContent(async () => ({ default: (await import('@/automation/scheduled-page')).ScheduledPage }), '定时任务', {
+  fallback: (
+    <div className="scheduled-page" aria-busy="true">
+      <header className="workspace-toolbar">
+        <SidebarTrigger />
+        <h1 className="text-sm font-medium">定时任务</h1>
+      </header>
+      <div className="scheduled-content" role="status">
+        <p className="text-muted-foreground text-sm">正在加载定时任务…</p>
         <Skeleton className="h-8 w-40" />
         <Skeleton className="h-40 w-full" />
       </div>
@@ -63,6 +78,10 @@ export const appRoutes: RouteObject[] = [
       {
         path: 'settings',
         Component: SettingsPage,
+      },
+      {
+        path: 'scheduled',
+        Component: ScheduledPage,
       },
       {
         path: 'plugins',

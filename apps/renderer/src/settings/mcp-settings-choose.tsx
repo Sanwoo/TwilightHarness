@@ -17,7 +17,7 @@ export const McpChooseView = ({ onBack, onChoose }: { onBack: () => void; onChoo
       <SettingsDetailBreadcrumb items={[{ label: '本机设置' }, { label: 'MCP 服务', onClick: onBack }, { label: '连接 MCP 服务' }]} />
       <header className="settings-view-head">
         <h2 className="settings-page-title">连接 MCP 服务</h2>
-        <p className="settings-page-subtitle">选择连接方式并填写服务信息。stdio 进程以本机应用权限运行。</p>
+        <p className="settings-page-subtitle">选择连接方式并填写服务信息。stdio 进程以本机系统权限运行。</p>
       </header>
       <div className="settings-list is-flush">
         {transports.map((item) => (

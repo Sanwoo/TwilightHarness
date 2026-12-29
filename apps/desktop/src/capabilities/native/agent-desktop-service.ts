@@ -122,7 +122,7 @@ const launchApp = async (state: NativeHelperState, params: Record<string, unknow
   if (!Number.isInteger(pid) || pid <= 0) pid = running.find((app) => (target.bundleId && app.bundleId === target.bundleId) || app.name === target.name)?.pid ?? 0
   if (!Number.isInteger(pid) || pid <= 0) throw Object.assign(new Error('Application exited during launch'), { code: 'APP_UNAVAILABLE' })
   const launched = running.find((app) => app.pid === pid)
-  if (target.bundleId && launched?.bundleId && launched.bundleId !== target.bundleId) throw Object.assign(new Error('Launched application does not match the approved identity'), { code: 'STALE_APP' })
+  if (target.bundleId && launched?.bundleId && launched.bundleId !== target.bundleId) throw Object.assign(new Error('Launched application does not match the selected identity'), { code: 'STALE_APP' })
   target.pid = pid
   return { appHandle: handle, pid, name: target.name, ...(target.bundleId ? { bundleId: target.bundleId } : {}) } as unknown as JsonValue
 }

@@ -17,6 +17,8 @@ export interface PtcExecution {
 export interface PtcHost {
   bind: (input: PtcBindingInput) => PtcExecution
   invalidate: (filter?: { projectId?: string; sessionId?: string }) => Promise<void>
+  /** Whether this project currently owns an active evaluation or pending PTC cleanup. */
+  isActive?: ((projectId: string) => boolean) | undefined
   close: () => Promise<void>
 }
 

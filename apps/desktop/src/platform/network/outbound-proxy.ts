@@ -6,13 +6,17 @@ export interface OutboundProxyPolicy {
   httpsProxy?: string
   noProxy: string
 }
+export interface OutboundProxyIssue {
+  variable: string
+  reason: 'invalid_url' | 'unsupported_protocol'
+}
 const proxyNames = ['http_proxy', 'HTTP_PROXY', 'https_proxy', 'HTTPS_PROXY', 'all_proxy', 'ALL_PROXY', 'no_proxy', 'NO_PROXY']
 const launchEnvironment = Object.fromEntries(proxyNames.flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]!]])))
 
 /** Only trusted model Runtime processes receive the launch proxy credentials. */
 export const outboundProxyEnvironment = (): Record<string, string> => ({ ...launchEnvironment })
 
-export const resolveOutboundProxy = (environment: Readonly<Record<string, string | undefined>>, report: (message: string) => void = console.warn): OutboundProxyPolicy => {
+export const resolveOutboundProxy = (environment: Readonly<Record<string, string | undefined>>, report: (issue: OutboundProxyIssue) => void = (): void => {}): OutboundProxyPolicy => {
   const read = (name: string): { name: string; value: string } | undefined =>
     [name, name.toUpperCase()].map((name) => ({ name, value: environment[name]?.trim() ?? '' })).find((entry) => entry.value !== '')
   // Rejected and absent are distinct: an explicitly unsupported scheme must stay direct.
@@ -20,9 +24,15 @@ export const resolveOutboundProxy = (environment: Readonly<Record<string, string
     const entry = read(name)
     if (!entry) return undefined
     const url = URL.parse(entry.value)
-    if (url && ['http:', 'https:'].includes(url.protocol)) return entry.value
-    report(`${entry.name} 的代理地址无效或协议不受支持，对应协议将直连；请使用 HTTP(S) 代理。`)
-    return null
+    if (!url) {
+      report({ variable: entry.name, reason: 'invalid_url' })
+      return null
+    }
+    if (!['http:', 'https:'].includes(url.protocol)) {
+      report({ variable: entry.name, reason: 'unsupported_protocol' })
+      return null
+    }
+    return entry.value
   }
   const all = proxy('all_proxy') ?? undefined
   const http = proxy('http_proxy')

@@ -11,7 +11,7 @@ import { SettingsPageTabs } from './settings-page-tabs.tsx'
 import { useSettingsPageState } from './settings-page-state.ts'
 
 const categories = [
-  { id: 'native', title: '应用权限' },
+  { id: 'native', title: '系统权限' },
   { id: 'resources', title: '本地资源' },
   { id: 'execution', title: '执行与运行' },
   { id: 'models', title: '模型' },
@@ -20,18 +20,20 @@ const categories = [
   { id: 'general', title: '通用偏好' },
 ] as const
 
-/** Render the offline desktop shell and its fixed Runtime health probe. */
+const defaultCategory = categories[0]
+
+/** Render the offline desktop shell settings page with category navigation and runtime status. */
 export const SettingsPage = (): ReactElement => {
   const [params, setParams] = useSearchParams()
-  const activeCategory = categories.find((category) => category.id === params.get('tab'))
-  const tab = activeCategory?.id ?? 'resources'
+  const activeCategory = categories.find((category) => category.id === params.get('tab')) ?? defaultCategory
+  const tab = activeCategory.id
   const local = useLocalView((state) => state.snapshot)
   const localError = useLocalView((state) => state.error)
   const preferences = usePreferences()
   const hydrated = usePreferencesReady()
   const vertical = useMediaQuery('(min-width: 1100px)')
-  const categoryTitle = activeCategory?.title ?? '本地资源'
-  const { saving, preferenceError, status, error, readError, updatePreferences, startProbe } = useSettingsPageState(tab)
+  const categoryTitle = activeCategory.title
+  const { saving, preferenceError, status, readError, updatePreferences } = useSettingsPageState(tab)
   if (params.get('tab') === 'plugins') {
     const query = new URLSearchParams(params)
     query.delete('tab')
@@ -59,10 +61,8 @@ export const SettingsPage = (): ReactElement => {
             preferences={preferences}
             status={status}
             preferenceError={preferenceError}
-            error={error}
             readError={readError}
             updatePreferences={updatePreferences}
-            startProbe={startProbe}
           />
         </div>
       </div>

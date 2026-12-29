@@ -43,8 +43,7 @@ const phaseLabels: Record<SpeechStatus['phase'], string> = {
 }
 
 /** Short status line shared by the local resources entry and the speech detail header. */
-export const speechStatusSummary = (status: SpeechStatus | null): string => {
-  if (!status) return '正在读取语音资源…'
+export const speechStatusSummary = (status: SpeechStatus): string => {
   const phase = phaseLabels[status.phase]
   if (status.phase === 'unprepared') return `${phase} · 首次下载约 230 MiB`
   const worker = status.worker === 'loading' ? '模型加载中' : status.worker === 'ready' ? '模型已唤醒' : null

@@ -9,7 +9,6 @@ export type TrustedConfirmationKind =
   | 'local-permissions'
   | 'directory-grant'
   | 'approval-policy'
-  | 'native-consent'
   | 'native-os-permission'
   | 'external-link'
   | 'forge-action'
@@ -28,6 +27,8 @@ export type TrustedConfirmationKind =
   | 'model-switch'
   | 'goal-automation'
   | 'schedule-automation'
+  | 'automation-api'
+  | 'project-removal'
 
 /** Main-owned native confirmation request displayed to the user. */
 export interface TrustedConfirmationRequest {
@@ -88,13 +89,8 @@ export const existingFileAccessLines = (existing?: FileAccessReenableContext): s
   ...(existing?.files.length ? [`将恢复可读的已有文件快照：${existing.files.map(escapedText).join('、')}`] : []),
 ]
 
-/** Provider, model and endpoint used for context compaction summaries. */
-export interface ModelSummaryRoute {
-  provider: string
-  model: string
-  baseURL?: string
-  api?: string
-}
+import type { ModelSummaryRoute } from '@workspace/shared/capabilities'
+export type { ModelSummaryRoute } from '@workspace/shared/capabilities'
 
 /** Format a model summary route with escaped untrusted text. */
 export const modelSummaryRouteText = (route: ModelSummaryRoute): string =>

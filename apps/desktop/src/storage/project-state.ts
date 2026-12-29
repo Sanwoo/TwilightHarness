@@ -1,11 +1,13 @@
 import type { LocalCommitInput, LocalFile, LocalInput, LocalOutput, LocalProject, LocalScopeInput, LocalSnapshot } from '@workspace/shared/shell'
 import { canonicalJson } from '@workspace/shared/common'
 import { randomUUID } from 'node:crypto'
+import { existsSync, lstatSync, realpathSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { containsPath } from './path-containment.ts'
 import type { CapabilityResources, ConversationResources, ExecutionResources, ProfileScopeResources, ProjectResources, TaskApi, WorkspaceResources } from '../kernel/contracts/profile.ts'
 import { operationApprovals } from '../execution/approvals/operation-approvals.ts'
 import { type ReadonlyState } from './durable-store.ts'
-import { grantDirectory, importGrant, projectFolderName, readBlob, resolveDirectoryGrant, writeBlob, type DirectoryGrantTarget } from './local-files.ts'
+import { deleteBlob, grantDirectory, importGrant, projectFolderName, readBlob, resolveDirectoryGrant, writeBlob, type DirectoryGrantTarget } from './local-files.ts'
 import type { DirectoryGrant, ProjectState, ProjectsState } from './profile-storage-schema.ts'
 type ProjectStateOwner = Pick<ProfileScopeResources, 'scope' | 'projectSnapshot' | 'revision'> &
   Pick<ConversationResources, 'conversations'> &
@@ -156,6 +158,28 @@ const saveProjectDraft = (ctx: ProjectOperationsContext, input: LocalInput<'save
     row.draft = writeBlob(join(ctx.artifacts, input.projectId), Buffer.from(input.text, 'utf8'))
   })
 
+/** Remove only the private immutable artifact namespace for one project; rechecked paths stay contained. */
+const removeProjectArtifacts = (ctx: ProjectOperationsContext, projectId: string): void => {
+  const row = ctx.readProject(projectId)
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(row.id)) throw new Error('Invalid local project id')
+  if (!existsSync(ctx.artifacts)) return
+  if (lstatSync(ctx.artifacts).isSymbolicLink() || realpathSync.native(ctx.artifacts) !== ctx.artifacts) throw new Error('Invalid private artifact directory')
+  const directory = join(ctx.artifacts, row.id)
+  if (!containsPath(ctx.artifacts, directory)) throw new Error('Artifact path escapes profile')
+  for (const id of [...(row.draft ? [row.draft.id] : []), ...row.files.map((file): string => file.blob.id)]) deleteBlob(directory, id)
+  if (!existsSync(directory)) return
+  if (lstatSync(directory).isSymbolicLink() || !lstatSync(directory).isDirectory()) throw new Error('Invalid private artifact directory')
+  rmSync(directory, { recursive: true, force: true })
+}
+
+/** Remove the project row only after all dependent project-owned data has been cleaned. */
+const removeProjectRow = (ctx: ProjectOperationsContext, input: LocalInput<'removeProject'>): Promise<LocalSnapshot> =>
+  ctx.change(input, (state: ProjectsState): void => {
+    const index = state.projects.findIndex((row): boolean => row.id === input.projectId)
+    if (index < 0) throw new Error('Unknown local project')
+    state.projects.splice(index, 1)
+  })
+
 /** Bind profile-owned project changes while checking current authority at each operation. */
 export const createProjectOperations = ({
   artifacts,
@@ -173,7 +197,10 @@ export const createProjectOperations = ({
   change: (input: LocalCommitInput, update: (state: ProjectsState) => void) => Promise<LocalSnapshot>
   snapshot: () => LocalSnapshot
   owner: () => ProjectStateOwner
-}): Pick<ProjectResources, 'artifactIds' | 'openProjectFolder' | 'chooseDirectory' | 'importDirectory' | 'revokeDirectory' | 'permissions' | 'loadDraft' | 'saveDraft'> => {
+}): Pick<
+  ProjectResources,
+  'artifactIds' | 'openProjectFolder' | 'chooseDirectory' | 'importDirectory' | 'revokeDirectory' | 'permissions' | 'loadDraft' | 'saveDraft' | 'removeProjectArtifacts' | 'removeProject'
+> => {
   const ctx: ProjectOperationsContext = { artifacts, guard, readProject, project, change, snapshot, owner }
   return {
     loadDraft: (input) => loadProjectDraft(ctx, input),
@@ -187,6 +214,8 @@ export const createProjectOperations = ({
     revokeDirectory: (input) => revokeProjectDirectory(ctx, input),
     permissions: (input) => setProjectPermissions(ctx, input),
     saveDraft: (input) => saveProjectDraft(ctx, input),
+    removeProjectArtifacts: (projectId) => removeProjectArtifacts(ctx, projectId),
+    removeProject: (input) => removeProjectRow(ctx, input),
   }
 }
 

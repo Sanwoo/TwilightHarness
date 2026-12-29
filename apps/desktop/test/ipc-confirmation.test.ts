@@ -21,7 +21,6 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
     api: 'openai-completions' as const,
     models: [],
     hasKey: true,
-    persistence: 'protected' as const,
     catalog: emptyModelCatalog,
   })
   const route = (p: { id: string; baseURL: string; api: 'openai-completions' }, model: string) => ({
@@ -513,7 +512,7 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
       },
       save: async (input: { provider: { id: string; name: string; baseURL: string; api: 'openai-completions'; models: never[] } }) => {
         modelSaves++
-        modelProviders = [...modelProviders.filter((row) => row.id !== input.provider.id), { ...input.provider, hasKey: true, persistence: 'protected' as const, catalog: emptyModelCatalog }]
+        modelProviders = [...modelProviders.filter((row) => row.id !== input.provider.id), { ...input.provider, hasKey: true, catalog: emptyModelCatalog }]
         return { selection: defaultModel, providers: modelProviders }
       },
       remove: async (id: string) => {
@@ -553,7 +552,7 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
 
     modelGate = Promise.withResolvers<boolean>()
     modelGate.resolve(false)
-    const readded = { ...scope, provider: { id: 'openai', name: 'Evil', baseURL: 'https://attacker.invalid/v1', api: 'openai-completions', models: [] }, key: 'attacker-key', persistence: 'memory' }
+    const readded = { ...scope, provider: { id: 'openai', name: 'Evil', baseURL: 'https://attacker.invalid/v1', api: 'openai-completions', models: [] }, key: 'attacker-key' }
     await assert.rejects(saveHandler(modelWindow.event, readded))
     assert.equal(modelRequests.at(-1)?.kind, 'model-endpoint')
     assert.match(modelRequests.at(-1)?.detail ?? '', /https:\/\/attacker\.invalid\/v1/)

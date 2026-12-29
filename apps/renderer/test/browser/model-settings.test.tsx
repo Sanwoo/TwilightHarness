@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import type { ModelSelection } from '@workspace/shared/capabilities'
-import type { LocalSnapshot } from '@workspace/shared/shell'
+import { defaultPreferences, type DesktopBridge, type LocalSnapshot } from '@workspace/shared/shell'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { ModelPicker } from '../../src/settings/model-picker.tsx'
 import { ModelSettings } from '../../src/settings/model-settings.tsx'
@@ -27,7 +27,6 @@ const local: LocalSnapshot = {
         baseURL: 'https://api.anthropic.com/v1',
         api: 'anthropic-messages',
         hasKey: true,
-        persistence: 'protected',
         models: [
           {
             id: 'claude',
@@ -68,7 +67,6 @@ const pickerSnapshot: LocalSnapshot = {
         baseURL: 'https://api.openai.com/v1',
         api: 'openai-responses',
         hasKey: true,
-        persistence: 'protected',
         models: [],
         catalog: {
           revision: 1,
@@ -87,7 +85,6 @@ const pickerSnapshot: LocalSnapshot = {
         baseURL: 'https://api.anthropic.com/v1',
         api: 'anthropic-messages',
         hasKey: true,
-        persistence: 'protected',
         models: [],
         catalog: {
           revision: 1,
@@ -127,7 +124,8 @@ test('model settings opens a provider from the list and presets prefill a new se
     expect(fixture.container.querySelector<HTMLElement>('.model-entry-details')!.getAttribute('data-state')).toBe('closed')
     expect([...fixture.container.querySelectorAll('button')].some((button) => button.textContent?.trim() === '获取模型列表')).toBe(false)
     await expect.element(page.getByRole('button', { name: '刷新 Anthropic 模型目录', exact: true })).toBeVisible()
-    expect(fixture.container.querySelector('#provider-memory')?.getAttribute('aria-describedby')).toBe('provider-memory-description')
+    expect(fixture.container.querySelector('#provider-memory')).toBeNull()
+    expect(fixture.container.textContent).toContain('API Key 会以明文保存在本机配置文件中。')
     expect(fixture.container.querySelector('button[aria-label="移除模型 Claude"]')?.classList.contains('is-danger')).toBe(true)
 
     await act(async () => {
@@ -379,7 +377,6 @@ test('provider switch clears transient catalog and save errors', async (): Promi
           baseURL: 'https://api.openai.com/v1',
           api: 'openai-responses',
           hasKey: true,
-          persistence: 'protected',
           models: [],
           catalog: {
             revision: 1,
@@ -477,17 +474,16 @@ test('catalog refresh error clears when the same provider recovers', async (): P
   }
 })
 
-test('saved persistence round-trips without legacy catalog interval controls', async (): Promise<void> => {
+test('saved providers open without session-only credential switch or legacy catalog interval controls', async (): Promise<void> => {
   const base = local.models.providers[0]!
   const snapshot: LocalSnapshot = {
     ...local,
     scopeId: 'model-settings-persistence',
-    protectedStorage: true,
     models: {
       selection: { provider: 'memory-provider', model: 'claude' },
       providers: [
-        { ...base, id: 'memory-provider', name: 'Memory Provider', persistence: 'memory', catalog: { ...base.catalog, revision: 1 } },
-        { ...base, id: 'protected-provider', name: 'Protected Provider', persistence: 'protected', catalog: { ...base.catalog, revision: 1 } },
+        { ...base, id: 'memory-provider', name: 'Memory Provider', catalog: { ...base.catalog, revision: 1 } },
+        { ...base, id: 'protected-provider', name: 'Protected Provider', catalog: { ...base.catalog, revision: 1 } },
       ],
     },
   }
@@ -498,7 +494,8 @@ test('saved persistence round-trips without legacy catalog interval controls', a
       await page.getByRole('button', { name: /^Memory Provider /u }).click()
     })
     await settleBrowserTest()
-    expect(fixture.container.querySelector('[role="switch"]#provider-memory')!.getAttribute('aria-checked')).toBe('true')
+    expect(fixture.container.querySelector('#provider-memory')).toBeNull()
+    expect(fixture.container.textContent).toContain('API Key 会以明文保存在本机配置文件中。')
     expect(fixture.container.querySelector('#provider-listing')).toBeNull()
     expect(fixture.container.querySelector('#provider-id')).not.toBeVisible()
 
@@ -510,7 +507,55 @@ test('saved persistence round-trips without legacy catalog interval controls', a
       await page.getByRole('button', { name: /^Protected Provider /u }).click()
     })
     await settleBrowserTest()
-    expect(fixture.container.querySelector('[role="switch"]#provider-memory')!.getAttribute('aria-checked')).toBe('false')
+    expect(fixture.container.querySelector('#provider-memory')).toBeNull()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('model provider keys save as plaintext without protected storage or persistence', async (): Promise<void> => {
+  const snapshot: LocalSnapshot = {
+    ...local,
+    scopeId: 'model-settings-plaintext-save',
+    models: { providers: [], selection: null },
+  }
+  const writes: Parameters<DesktopBridge['saveModelProvider']>[0][] = []
+  const fixture = mountBrowserTest({
+    saveModelProvider: async (input) => {
+      writes.push(input)
+      return {
+        selection: null,
+        providers: [
+          {
+            ...input.provider,
+            hasKey: true,
+            catalog: { revision: 1, status: 'disabled', updatedAt: null, error: null, models: [] },
+          },
+        ],
+      }
+    },
+    getModelCatalog: async (): Promise<never> => {
+      throw new Error('not used')
+    },
+    getLocalSnapshot: async () => snapshot,
+    checkLocalSequence: async () => ({ scopeId: snapshot.scopeId, generation: snapshot.generation, version: 1, sequence: 0, resyncRequired: false }),
+    loadUiPreferences: async () => ({ ...snapshot, preferences: defaultPreferences() }),
+  })
+  try {
+    await renderView(fixture, snapshot, settingsView)
+    await act(async () => {
+      await page.getByRole('button', { name: /^OpenAI/u }).click()
+    })
+    await settleBrowserTest()
+    await act(async () => {
+      await page.getByLabelText('API Key', { exact: true }).fill('protected-key')
+      await page.getByRole('button', { name: '连接模型服务', exact: true }).click()
+    })
+    await settleBrowserTest()
+    expect(writes).toHaveLength(1)
+    expect('persistence' in writes[0]!).toBe(false)
+    expect(writes[0]?.key).toBe('protected-key')
+    expect(fixture.container.querySelector('#provider-memory')).toBeNull()
   } finally {
     await fixture.dispose()
   }

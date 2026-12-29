@@ -1,7 +1,7 @@
 /**
  * Module: capabilities/native/agent-desktop-xa11y
  * Responsibility: low-level synthetic pointer input missing from agent-desktop semantic commands.
- * Boundary: only pointer primitives; AX observation and approvals stay in agent-desktop adapter.
+ * Boundary: only pointer primitives; AX observation and action dispatch stay in agent-desktop adapter.
  */
 import { inputSim } from '@crowecawcaw/xa11y'
 

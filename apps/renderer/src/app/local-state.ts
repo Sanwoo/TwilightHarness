@@ -8,6 +8,7 @@ import { clearWorkbench, acceptTaskNotice } from '../workbench/workbench-state.t
 import { create } from 'zustand'
 import { clearSessionDrafts } from './session-draft.ts'
 import { ipcErrorMessage } from './ipc-error.ts'
+import { clearStorageRecovery, useStorageRecovery } from './storage-recovery-state.ts'
 import { desktopClient, getDesktopBridge } from './clients/app.ts'
 
 import { clearPreferences, hydratePreferences } from '../settings/preferences.ts'
@@ -63,6 +64,7 @@ export const clearLocalView = (): void => {
   clearPreferences()
   clearWorkbench()
   clearResources()
+  clearStorageRecovery()
   useLocalView.setState({ snapshot: null, projectAccess: {}, accessKey: '{}', busy: false, error: null })
 }
 
@@ -146,4 +148,24 @@ export const runLocal = (operation: () => Promise<LocalSnapshot>): Promise<boole
       finish(saved)
     })
   })
+}
+
+/** Explicit one-shot recovery from the global error banner; never runs without a usable snapshot. */
+export const reloadLocalData = async (): Promise<void> => {
+  const snapshot = useLocalView.getState().snapshot
+  if (!snapshot) {
+    useStorageRecovery.setState({ notice: '当前没有可用的本机数据，请重启应用后重试。' })
+    return
+  }
+  if (useStorageRecovery.getState().recovering) return
+  useStorageRecovery.setState({ recovering: true, notice: null })
+  try {
+    const saved = await runLocal(async (): Promise<LocalSnapshot> => desktopClient.recoverLocalStorage({ scopeId: snapshot.scopeId, generation: snapshot.generation }))
+    if (saved) {
+      useLocalView.setState({ error: null })
+      useStorageRecovery.setState({ required: false, notice: null })
+    }
+  } finally {
+    useStorageRecovery.setState({ recovering: false })
+  }
 }

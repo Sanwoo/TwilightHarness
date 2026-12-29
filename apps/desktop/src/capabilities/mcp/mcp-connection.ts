@@ -2,7 +2,7 @@
  * MCP connection generation lifecycle: discovery refresh, retries, heartbeats and handshake negotiation.
  * A generation must close before its successor starts; one outage owns a bounded retry budget.
  */
-import { Client, SdkError, SdkErrorCode, type CallToolResult, type Tool } from '@modelcontextprotocol/client'
+import { Client, SdkError, SdkErrorCode, type CallToolResult, type ClientOptions, type JSONRPCNotification, type MessageExtraInfo, type Tool } from '@modelcontextprotocol/client'
 import { mcpLimits, type McpServer } from '@workspace/shared/capabilities'
 import type { ProcessHost } from '../../platform/process/process-host.ts'
 import { registryToolPin, ToolExecutionError, type ToolContext, type ToolRegistry } from '../../execution/tools/tool-registry.ts'
@@ -11,7 +11,16 @@ import type { McpSettingsStore } from './mcp-settings.ts'
 import { createMcpTool } from './mcp-tools.ts'
 import { createMcpOAuthProvider } from './mcp-oauth.ts'
 import { createMcpTransport } from './mcp-transport.ts'
-import { boundedJson, createConnectionSurface, requireActiveGeneration, sanitizeConnectionError, type ConnectionState, type Generation, type McpLiveConnection } from './mcp-connection-state.ts'
+import {
+  boundedJson,
+  createConnectionSurface,
+  forwardGenerationNotification,
+  requireActiveGeneration,
+  sanitizeConnectionError,
+  type ConnectionState,
+  type Generation,
+  type McpLiveConnection,
+} from './mcp-connection-state.ts'
 
 /** Live MCP connection surface consumed by the service facade. */
 export type { McpLiveConnection } from './mcp-connection-state.ts'
@@ -162,10 +171,14 @@ const attachClientHandlers = (state: ConnectionState, current: Generation): void
   }
 }
 
-const createConnectionClient = (legacy: boolean, onToolsChanged: () => void): Client =>
-  new Client(
-    { name: 'TwilightHarness', version: '0.0.1' },
-    {
+type NotificationObserver = (method: unknown, params: unknown) => void
+
+/** Observe every inbound notification without altering SDK dispatch, progress or list-changed handling. */
+class ObservedMcpClient extends Client {
+  private readonly observe: NotificationObserver
+
+  constructor(legacy: boolean, onToolsChanged: () => void, observe: NotificationObserver) {
+    const options: ClientOptions = {
       capabilities: {},
       versionNegotiation: { mode: legacy ? 'legacy' : 'auto', probe: { timeoutMs: 2000 } },
       listMaxPages: 64,
@@ -176,8 +189,18 @@ const createConnectionClient = (legacy: boolean, onToolsChanged: () => void): Cl
           onChanged: onToolsChanged,
         },
       },
-    },
-  )
+    }
+    super({ name: 'TwilightHarness', version: '0.0.1' }, options)
+    this.observe = observe
+  }
+
+  protected override _onnotification(rawNotification: JSONRPCNotification, extra?: MessageExtraInfo): void {
+    this.observe(rawNotification.method, rawNotification.params)
+    super._onnotification(rawNotification, extra)
+  }
+}
+
+const createConnectionClient = (legacy: boolean, onToolsChanged: () => void, observe: NotificationObserver): Client => new ObservedMcpClient(legacy, onToolsChanged, observe)
 
 const connectGeneration = async (state: ConnectionState, legacy = false): Promise<void> => {
   if (state.disposed) return
@@ -186,9 +209,15 @@ const connectGeneration = async (state: ConnectionState, legacy = false): Promis
   try {
     state.values = await state.settings.resolve(state.config)
     if (state.disposed) return
-    const client = createConnectionClient(legacy, () => {
-      if (generation && !state.disposed && state.active === generation) void refreshGeneration(state, generation).catch((): void => {})
-    })
+    const client = createConnectionClient(
+      legacy,
+      () => {
+        if (generation && !state.disposed && state.active === generation) void refreshGeneration(state, generation).catch((): void => {})
+      },
+      (method, params) => {
+        if (generation) forwardGenerationNotification(state, generation, method, params)
+      },
+    )
     const authProvider =
       state.config.transport === 'streamable-http' && state.config.oauth
         ? createMcpOAuthProvider(state.settings, state.config.authScope ? `${state.config.authScope}\0${state.config.serverName}` : state.config.serverName, state.config.oauth)
@@ -226,6 +255,7 @@ export const startConnection = (config: McpServer, settings: McpSettingsStore, h
     syncChain: Promise.resolve(),
     settling: Promise.resolve(),
     values: {},
+    notifications: new Set(),
   }
   state.settling = connectGeneration(state)
   state.ready = state.settling

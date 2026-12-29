@@ -76,12 +76,6 @@ export const NativeSelectionSchema = Type.Object(
   exact,
 )
 export type NativeSelection = Static<typeof NativeSelectionSchema>
-const applicationPermission = Type.Object(
-  { identity: NativeIdentitySchema, revoked: Type.Integer({ minimum: 0 }), always: Type.Boolean(), sessions: Type.Record(Type.String(), Type.Enum(['allow', 'deny'])) },
-  exact,
-)
-export const NativePermissionsSchema = Type.Object({ revision: Type.Integer({ minimum: 0 }), applications: Type.Record(Sha256Schema, applicationPermission) }, exact)
-export type NativePermissions = Static<typeof NativePermissionsSchema>
 
 export const NativeBoundsSchema = Type.Object({ x: Type.Number(), y: Type.Number(), width: Type.Number({ minimum: 0 }), height: Type.Number({ minimum: 0 }) }, exact)
 export const NativeWindowSchema = Type.Object(
@@ -137,26 +131,17 @@ export const NativeStatusSchema = Type.Object(
     helper: Type.String(),
     signing: Type.Literal('development-adhoc'),
     message: Type.String(),
-    os: Type.Object({ accessibility: Type.Boolean(), screenRecording: Type.Boolean(), details: JsonValueSchema }, exact),
-    applications: Type.Array(applicationPermission, { maxItems: 1000 }),
+    os: Type.Object({ accessibility: Type.Boolean(), screenRecording: Type.Boolean() }, exact),
   },
   exact,
 )
 export type NativeStatus = Static<typeof NativeStatusSchema>
-export const NativeInspectInput = Type.Object({ selector: Type.String({ minLength: 1, maxLength: 4096 }) }, exact)
-export const NativeConsentInput = Type.Object({ selectionId: token, decision: Type.Enum(['always', 'deny']) }, exact)
-export const NativeRevokeInput = Type.Object({ id: NativeIdentitySchema.properties.id }, exact)
 export const NativePermissionInput = Type.Object({ permission: Type.Enum(['accessibility', 'screenRecording']), action: Type.Enum(['request', 'settings']) }, exact)
-export const NativeDiscoverInput = Type.Object({ query: Type.Optional(Type.String({ minLength: 1, maxLength: 4096 })) }, exact)
 export const NativeExecuteInput = Type.Object({ scope: ResourceScopeSchema, input: NativeToolInputSchema }, exact)
 export const NativeImageInput = Type.Object({ scope: ResourceScopeSchema, ref: ImageAttachmentRefSchema }, exact)
 export const NativeImageSchema = Type.Object({ data: Type.String({ maxLength: 48000000 }), mediaType: Type.String() }, exact)
 export const nativeChannels = {
   status: 'native:status',
-  discover: 'native:discover',
-  inspect: 'native:inspect',
-  consent: 'native:consent',
-  revoke: 'native:revoke',
   permission: 'native:permission',
   execute: 'native:execute',
   view: 'native:view',
@@ -166,10 +151,6 @@ export const nativeChannels = {
 } as const
 export const nativeMethods = {
   getNativeStatus: { channel: nativeChannels.status, input: Type.Object({}, exact), output: NativeStatusSchema, noInput: true },
-  discoverNativeApps: { channel: nativeChannels.discover, input: NativeDiscoverInput, output: NativeAppsSchema },
-  inspectNativeApp: { channel: nativeChannels.inspect, input: NativeInspectInput, output: NativeSelectionSchema },
-  requestNativeConsent: { channel: nativeChannels.consent, input: NativeConsentInput, output: NativeStatusSchema },
-  revokeNativeConsent: { channel: nativeChannels.revoke, input: NativeRevokeInput, output: NativeStatusSchema },
   requestNativeOsPermission: { channel: nativeChannels.permission, input: NativePermissionInput, output: NativeStatusSchema },
   executeNative: { channel: nativeChannels.execute, input: NativeExecuteInput, output: NativeResultSchema },
   getNativeView: { channel: nativeChannels.view, input: ResourceScopeSchema, output: NativeSessionViewSchema },

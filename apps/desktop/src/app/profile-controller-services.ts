@@ -17,6 +17,7 @@ import { createWorktrees } from '../capabilities/worktrees/worktree-service.ts'
 import { createForge } from '../capabilities/forge/forge-service.ts'
 import type { ProfileControllerContext, ProfileControllerOptions, ProfileServiceDefinition, ProfileServiceMode, ProfileServiceTable } from './profile-controller-types.ts'
 import type { ProfileResources } from './profile-resources.ts'
+import { cancelProfileConfirmation } from './profile-confirmation.ts'
 import { cancelProfileApprovals } from './profile-resources-storage.ts'
 import type { ProfileStateMachine } from '../profile/profile-state-machine.ts'
 
@@ -119,10 +120,19 @@ const createForgeService = (context: ProfileServiceContext): ProfileServiceDefin
 
 const createSchedulesService = (context: ProfileServiceContext): ProfileServiceDefinition => ({
   create: (resources): void => {
-    resources.schedules = createSchedules(resources, { allowFakeModel: context.options.allowFakeModel })
+    resources.processHost = context.options.processHost
+    resources.schedules = createSchedules(resources, { allowFakeModel: context.options.allowFakeModel, ...(context.options.processHost ? { processHost: context.options.processHost } : {}) })
     context.stopped.delete('schedules')
   },
   stop: (resources): Promise<void> | undefined => resources.schedules?.dispose(),
+})
+
+const createAutomationApiService = (context: ProfileServiceContext): ProfileServiceDefinition => ({
+  create: (resources): Promise<void> => {
+    context.stopped.delete('automationApi')
+    return resources.automationApi.resume()
+  },
+  stop: (resources): Promise<void> => resources.automationApi.suspend(),
 })
 
 /** Profile-owned service creation and teardown are declared together in this lifecycle table. */
@@ -135,6 +145,7 @@ export const createProfileServices = (context: ProfileServiceContext): ProfileSe
   ptc: createPtcService(context),
   worktrees: createWorktreesService(context),
   forge: createForgeService(context),
+  automationApi: createAutomationApiService(context),
   schedules: createSchedulesService(context),
 })
 
@@ -151,8 +162,16 @@ export const quiesceProfile = async (context: ProfileControllerContext, services
   if (!context.stopped.has('schedules')) resources.schedules?.suspend()
   const stages: [string, () => Promise<void> | undefined][] = [
     ['forge', () => stopService(services, 'forge', resources, mode)],
+    ['automationApi', () => stopService(services, 'automationApi', resources, mode)],
     ['schedules', () => stopService(services, 'schedules', resources, mode)],
     ['approvals', () => (storage.writable() ? cancelProfileApprovals(resources, context.options.allowFakeModel === true, 'cancelled') : undefined)],
+    [
+      'confirmation',
+      () => {
+        cancelProfileConfirmation(resources, mode === 'close')
+        return undefined
+      },
+    ],
     ['jobs', () => stopService(services, 'jobs', resources, mode)],
     [mode === 'recover' ? 'task-disconnect' : 'task-close', () => stopService(services, 'taskControl', resources, mode)],
     ['ptc', () => stopService(services, 'ptc', resources, mode)],

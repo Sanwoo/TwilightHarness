@@ -36,7 +36,7 @@ const readEntity = <T extends { revision: number }>(ctx: SessionJournalContext, 
   input.validate(structuredClone(ctx.load(session).get(input.key) ?? input.initial))
 
 const assertEntityAvailable = (session: Session, state: EntityState): void => {
-  if (state.closed || session.frozen) throw new StorageRecoveryError('本地日志不可写，请核对恢复。')
+  if (state.closed || session.frozen) throw new StorageRecoveryError('本地日志不可写，请重新加载本机数据。')
 }
 
 const claimWriter = (session: Session, state: EntityState): void => {
@@ -94,7 +94,7 @@ const writeCommitFrame = async (ctx: SessionJournalContext, session: Session, ev
     } else {
       await writeNewSessionFile(ctx, session, staging, frame)
     }
-  } catch (error: unknown) {
+  } catch {
     if (fd !== undefined) {
       try {
         ftruncateSync(fd, start)
@@ -105,7 +105,7 @@ const writeCommitFrame = async (ctx: SessionJournalContext, session: Session, ev
     }
     session.frozen = true
     ctx.freeze()
-    throw new StorageRecoveryError(`本地日志保存失败：${error instanceof Error ? error.message : 'I/O failure'}`)
+    throw new StorageRecoveryError('本地日志保存失败，请检查磁盘空间或权限后重新加载本机数据。')
   } finally {
     if (fd !== undefined) closeSync(fd)
     if (existsSync(staging)) unlinkSync(staging)
@@ -195,7 +195,7 @@ const recoverEntity = async (ctx: SessionJournalContext, session: Session): Prom
   session.eventsBytes = undefined
   session.torn = undefined
   ctx.load(session)
-  if (session.index.seq < acknowledged) throw new StorageRecoveryError('本地日志回退，请恢复已确认的数据。')
+  if (session.index.seq < acknowledged) throw new StorageRecoveryError('本地日志回退，请重新加载本机数据。')
   session.frozen = false
 }
 

@@ -147,7 +147,6 @@ export const WebConnectionFields = ({
         </>
       ) : null}
       {credentialHidden ? null : <WebCredentialFields config={config} apiKey={apiKey} memory={memory} saved={saved} busy={busy} setKey={setKey} setMemory={setMemory} />}
-      {config.kind === 'anthropic-messages' || config.kind === 'openai-responses' ? <p className="settings-status-line">默认使用官方端点；可在高级选项中覆盖 Base URL、辅助模型与限额。</p> : null}
     </>
   )
 }

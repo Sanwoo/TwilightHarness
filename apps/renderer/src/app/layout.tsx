@@ -2,7 +2,8 @@ import type { ReactElement } from 'react'
 import { Button } from '@workspace/ui/components/button'
 import { refreshProfile, useProfileView } from './profile-state.ts'
 import { useQuitState } from './quit-state.ts'
-import { useLocalView } from './local-state.ts'
+import { reloadLocalData, useLocalView } from './local-state.ts'
+import { useStorageRecovery } from './storage-recovery-state.ts'
 import { useWorkbench } from '../workbench/workbench-state.ts'
 import { openWorkspaceSession } from '../workbench/workspace-shell.ts'
 import { changeResourceLayout, resourceSessionKey } from '../workbench/resources/resource-state.ts'
@@ -22,6 +23,10 @@ export const AppLayout = (): ReactElement => {
   const profileError = useProfileView((state) => state.error)
   const preparing = useQuitPreparation()
   const localReady = useLocalView((state) => state.snapshot !== null)
+  const localBusy = useLocalView((state) => state.busy)
+  const recoveryRequired = useStorageRecovery((state) => state.required)
+  const recovering = useStorageRecovery((state) => state.recovering)
+  const recoveryNotice = useStorageRecovery((state) => state.notice)
   const preferencesReady = usePreferencesReady()
   return (
     <SidebarProvider className="app-shell" inert={preparing} aria-busy={preparing} data-app-ready={localReady && preferencesReady ? 'true' : 'false'}>
@@ -43,6 +48,16 @@ export const AppLayout = (): ReactElement => {
             {profileError}
             <Button variant="link" onClick={() => void refreshProfile()}>
               重试读取 Profile
+            </Button>
+          </div>
+        ) : null}
+        {recoveryRequired ? (
+          <div role="alert" className="workspace-alert">
+            本机存储写入失败，当前更改未保存。请检查磁盘空间或权限后重试。
+            {recoveryNotice ? <span role="status">{recoveryNotice}</span> : null}
+            {recovering ? <span role="status">正在重新加载…</span> : null}
+            <Button variant="link" disabled={recovering || localBusy} aria-busy={recovering} onClick={() => void reloadLocalData()}>
+              重新加载本机数据
             </Button>
           </div>
         ) : null}

@@ -99,7 +99,7 @@ const useMcpSettingsSync = (scopeId: string, generation: string) => {
     },
     () => setReadError('MCP 设置读取失败，正在重试。'),
   )
-  return { saved, setSaved, readError }
+  return { saved, setSaved, readError, loading: saved === null && !readError }
 }
 
 /** Track the selected server and its locally edited configuration draft. */

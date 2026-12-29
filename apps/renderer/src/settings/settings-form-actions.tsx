@@ -58,7 +58,7 @@ export const SettingsFormActions = ({
           reload()
         }}
       >
-        {loading ? '正在读取…' : '重新读取设置'}
+        重新读取设置
       </SettingsQuietButton>
     </div>
     <SettingsFormMessages error={error} feedback={feedback} />

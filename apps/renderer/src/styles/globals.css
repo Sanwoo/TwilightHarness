@@ -4,6 +4,7 @@
 @import '../workbench/search-palette.css';
 @import '../settings/settings.css';
 @import '../plugins/plugin-manager.css';
+@import '../automation/scheduled-page.css';
 @import '../workbench/conversation/conversation.css';
 @import '../workbench/markdown/markdown.css';
 @import '../workbench/sessions/session-navigation.css';

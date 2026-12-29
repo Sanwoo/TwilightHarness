@@ -5,8 +5,19 @@
  */
 import type { ComponentProps, ReactElement, ReactNode } from 'react'
 import { Button } from '@workspace/ui/components/button'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import { Switch } from '@workspace/ui/components/switch'
 import { cn } from '@workspace/ui/lib/utils'
+
+/** Skeleton block for settings content while its initial read is pending. */
+export const SettingsLoadingSkeleton = ({ label, rows = 2, className }: { label: string; rows?: number; className?: string }): ReactElement => (
+  <div role="status" aria-busy="true" aria-label={label} className={cn('flex flex-col gap-3', className)}>
+    <Skeleton className="h-4 w-32" />
+    {Array.from({ length: rows }, (_, index) => (
+      <Skeleton key={index} className="h-10 w-full" />
+    ))}
+  </div>
+)
 
 /** Inline status or error paragraph with the shared settings status styling and ARIA role. */
 export const SettingsStatusLine = ({ error = false, children }: { error?: boolean; children: ReactNode }): ReactElement => (

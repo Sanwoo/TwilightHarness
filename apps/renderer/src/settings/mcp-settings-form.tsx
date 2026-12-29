@@ -134,7 +134,6 @@ const McpCredentialFields = ({
       onChange={setMemory}
     />
     <p className="settings-status-line">已保存引用：{saved?.secretRefs.join('、') || '无'}。留空保留已保存的秘密值，秘密值不会回传到界面。</p>
-    <p className="settings-status-line">在高级选项 Env/Headers 中以 {'{"secretRef":"引用名称"}'} 引用该名称。</p>
     <div className="settings-inline-actions">
       <SettingsTextButton disabled={busy || !saved?.secretRefs.includes(secretRef)} onClick={() => onRevoke(secretRef)} danger>
         撤销所选秘密

@@ -21,7 +21,7 @@ export const bindForge = async (runtime: ForgeRuntime, poller: ForgePoller, inpu
   if ((ctx.binding?.id ?? null) !== input.expectedBindingId) throw new ForgeError('stale', 'PR 绑定已变化，请刷新。')
   const reference = input.reference === null ? null : forgeReference(input.reference.trim(), ensureObservation(runtime, input, ctx).repository)
   if (reference && !(await configuredForgeHosts()).has(reference.host)) throw new ForgeError('host-unconfigured', '企业主机未在宿主 gh 中配置，未发起访问。')
-  await operationApprovals(runtime.resources).initialize(ctx.task, ctx.task.agent!.sessionId, false)
+  await operationApprovals(runtime.resources).initialize(ctx.task, ctx.saved.id, false)
   await runtime.resources.conversations.update(
     ctx.saved.id,
     (saved) => {
@@ -92,7 +92,7 @@ const createActionGuard = (runtime: ForgeRuntime, input: ForgeAction, ctx: Retur
       current.cwd !== ctx.cwd ||
       current.binding?.id !== input.bindingId ||
       forgeOperationError(runtime, input, current) ||
-      operationApprovals(runtime.resources).policy(current.task.taskId, current.task.agent!.sessionId)?.id !== policy.id
+      operationApprovals(runtime.resources).policy(current.task.taskId, current.saved.id)?.id !== policy.id
     )
       throw new ForgeError('denied', 'PR 操作许可或绑定已变化。')
   }
@@ -177,11 +177,11 @@ const runForgeAction = async (runtime: ForgeRuntime, poller: ForgePoller, input:
   }
   if (ctx.saved.forge?.actions.some((action) => action.outcome === 'pending' && runtime.actions.has(`${input.conversationId}:${action.id}`)))
     throw new ForgeError('denied', '此会话的 PR 操作尚未完成。')
-  await operationApprovals(runtime.resources).initialize(ctx.task, ctx.task.agent!.sessionId, false)
+  await operationApprovals(runtime.resources).initialize(ctx.task, ctx.saved.id, false)
   const denial = forgeOperationError(runtime, input, ctx)
   if (denial) throw new ForgeError('denied', denial)
   const initial = resolveBound(runtime, input)
-  const policy = operationApprovals(runtime.resources).policy(ctx.task.taskId, ctx.task.agent!.sessionId)!
+  const policy = operationApprovals(runtime.resources).policy(ctx.task.taskId, ctx.saved.id)!
   const guard = createActionGuard(runtime, input, ctx, policy)
   await persistPendingAction(runtime, ctx, input, initial.ref, guard)
   const outcome = await dispatchForgeAction(runtime, ctx, input, initial.ref, guard)

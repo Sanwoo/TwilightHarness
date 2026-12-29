@@ -9,6 +9,7 @@ import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
 import type { IpcMainInvokeEvent } from 'electron'
 import { builtinMethods, nativeMethods, pluginMethods } from '@workspace/shared/capabilities'
+import { localMethods, type LocalScopeInput } from '@workspace/shared/shell'
 import { operationApprovalMethods, type ApprovalPolicyFact } from '@workspace/shared/tasks'
 import { type TrustedConfirmation, type TrustedConfirmationRequest } from '../src/kernel/policy/index.ts'
 import { LocalOperationError } from '../src/storage/local-error.ts'
@@ -21,6 +22,7 @@ import { createSession, forkSession } from '../src/sessions/session-manager.ts'
 import { createForkTask } from '../src/sessions/session-fork.ts'
 import { createPiFixture } from './fixtures/pi.ts'
 import { createTestProject } from './fixtures/projects.ts'
+import { openInboxProfile } from './fixtures/inbox.ts'
 import { loadMainIpcBundle, createFakeIpcMain, createFakeWindow, createTrustedRecorder } from './fixtures/authorization.ts'
 
 const pluginInspection = {
@@ -53,7 +55,10 @@ test('bridge surface removes self-approval and native consent decisions; main re
   assert.deepEqual(Object.keys(operationApprovalMethods), ['setApprovalPolicy'])
   assert.equal('decideNativeConsent' in nativeMethods, false)
   assert.equal('setNativeOsPermission' in nativeMethods, false)
-  assert.equal('requestNativeConsent' in nativeMethods, true)
+  assert.equal('requestNativeConsent' in nativeMethods, false)
+  assert.equal('revokeNativeConsent' in nativeMethods, false)
+  assert.equal('discoverNativeApps' in nativeMethods, false)
+  assert.equal('inspectNativeApp' in nativeMethods, false)
   assert.equal('requestNativeOsPermission' in nativeMethods, true)
 
   const bundled = await build({
@@ -95,7 +100,10 @@ test('bridge surface removes self-approval and native consent decisions; main re
   assert.equal(bridges.operationApprovalBridge.decideOperationApproval, undefined)
   assert.equal(bridges.nativeBridge.decideNativeConsent, undefined)
   assert.equal(bridges.nativeBridge.setNativeOsPermission, undefined)
-  assert.equal(typeof bridges.nativeBridge.requestNativeConsent, 'function')
+  assert.equal(bridges.nativeBridge.requestNativeConsent, undefined)
+  assert.equal(bridges.nativeBridge.revokeNativeConsent, undefined)
+  assert.equal(bridges.nativeBridge.discoverNativeApps, undefined)
+  assert.equal(bridges.nativeBridge.inspectNativeApp, undefined)
   assert.equal(typeof bridges.nativeBridge.requestNativeOsPermission, 'function')
 
   const fixture = await createPiFixture()
@@ -427,7 +435,7 @@ test('real fork tasks confirm source identity and inherited history and enforce 
       api: 'openai-completions' as const,
       models: [{ id: 'm', name: 'Model M', contextWindow: 4096, maxTokens: 256, input: ['text' as const], reasoning: false }],
     }
-    await opened.resources.models.save({ ...opened.resources.scope, provider, key: 'local-key', persistence: 'memory' })
+    await opened.resources.models.save({ ...opened.resources.scope, provider, key: 'local-key' })
     const requests: TrustedConfirmationRequest[] = []
     let allow = false
     const trusted: TrustedConfirmation = {
@@ -518,20 +526,79 @@ test('real fork tasks confirm source identity and inherited history and enforce 
   }
 })
 
-test('native IPC handlers enforce trusted consent, reject expired selections and sanitize local errors', async (): Promise<void> => {
+test('local recovery IPC stays registered, validates scope and delegates to controller.recover', async (context): Promise<void> => {
+  const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-local-recover-ipc-'))
+  const opened = await openInboxProfile(directory)
+  context.after(async (): Promise<void> => {
+    await opened.close()
+    await rm(directory, { recursive: true, force: true })
+  })
+  const electron = createFakeIpcMain()
+  const module = await loadMainIpcBundle('app/ipc/local-ipc.ts', {
+    ipcMain: electron.ipcMain,
+    dialog: { showOpenDialog: async (): Promise<{ canceled: boolean; filePaths: string[] }> => ({ canceled: true, filePaths: [] }) },
+  })
+  const window = createFakeWindow('file:///app/index.html')
+  const calls: LocalScopeInput[] = []
+  const controller = {
+    builtin: opened.resources.builtin,
+    onModelCatalogChange: (): (() => void) => () => {},
+    use: async <T>(operation: (value: typeof opened.resources) => T | Promise<T>): Promise<T> => operation(opened.resources),
+    recover: async (input: LocalScopeInput) => {
+      calls.push(input)
+      return opened.resources.snapshot()
+    },
+    activeScheduleCount: (): number => 0,
+    resume: async (): Promise<void> => {},
+    disconnect: async (): Promise<void> => {},
+    verify: async (): Promise<void> => {},
+    maintain: async (): Promise<void> => {},
+    serial: async <T>(operation: () => Promise<T>): Promise<T> => operation(),
+    shutdown: async (): Promise<void> => {},
+  }
+  const registerLocalIpc = module.registerLocalIpc as (
+    controller: never,
+    window: never,
+    url: string,
+    readStream: () => unknown,
+    watchStream: () => () => void,
+    trusted: TrustedConfirmation,
+    options: { allowFakeModel?: boolean },
+  ) => () => Promise<void>
+  const { trusted } = createTrustedRecorder(() => false)
+  const dispose = registerLocalIpc(
+    controller as never,
+    window.window as never,
+    'file:///app/index.html',
+    () => null,
+    () => () => {},
+    trusted,
+    { allowFakeModel: true },
+  )
+  try {
+    const handler = electron.handlers.get(localMethods.recoverLocalStorage.channel)
+    assert.ok(handler, 'local:recover is registered')
+    const scope = { ...opened.resources.scope }
+    await assert.rejects(handler(window.event, { ...scope, extra: true }))
+    await assert.rejects(handler(window.event, { ...scope, generation: '' }))
+    assert.equal(calls.length, 0, 'invalid scope payloads never reach controller.recover')
+    const snapshot = (await handler(window.event, scope)) as { scopeId: string; generation: string }
+    assert.deepEqual(calls, [scope])
+    assert.equal(snapshot.scopeId, scope.scopeId)
+    assert.equal(snapshot.generation, scope.generation)
+  } finally {
+    await dispose()
+  }
+})
+
+test('native IPC handlers enforce trusted OS permission confirmation, sanitize local errors and dispose', async (): Promise<void> => {
   const status = {
     phase: 'ready' as const,
     platform: 'darwin',
     helper: '',
     signing: 'development-adhoc' as const,
     message: 'Ready',
-    os: { accessibility: false, screenRecording: false, details: null },
-    applications: [],
-  }
-  const selection = {
-    selectionId: 'selection',
-    identity: { id: 'a'.repeat(64), name: 'Sample App', persistable: true },
-    pid: null,
+    os: { accessibility: false, screenRecording: false },
   }
   const { handlers, ipcMain } = createFakeIpcMain()
   const module = await loadMainIpcBundle('capabilities/native/native-ipc.ts', { ipcMain })
@@ -539,16 +606,10 @@ test('native IPC handlers enforce trusted consent, reject expired selections and
   const { window, event } = createFakeWindow()
   let allow = false
   const { requests, trusted } = createTrustedRecorder(() => allow)
-  const consentCalls: Array<[string, 'always' | 'deny']> = []
   const permissionCalls: Array<['accessibility' | 'screenRecording', 'request' | 'settings']> = []
   let suspended = 0
   const native = {
     status: async () => status,
-    describe: (selectionId: string) => (selectionId === selection.selectionId ? selection : undefined),
-    consent: async (selectionId: string, decision: 'always' | 'deny') => {
-      consentCalls.push([selectionId, decision])
-      return status
-    },
     permission: async (permission: 'accessibility' | 'screenRecording', action: 'request' | 'settings') => {
       permissionCalls.push([permission, action])
       return status
@@ -559,42 +620,29 @@ test('native IPC handlers enforce trusted consent, reject expired selections and
   }
   const controller = { use: async (operation: (value: unknown) => unknown) => operation({}) }
   const dispose = registerNativeIpc(native, controller, window, 'file:///app/index.html', trusted)
-  const consentHandler = handlers.get(nativeMethods.requestNativeConsent.channel)!
   const permissionHandler = handlers.get(nativeMethods.requestNativeOsPermission.channel)!
   const expectMessage =
     (message: string) =>
     (error: unknown): boolean =>
       typeof error === 'object' && error !== null && 'message' in error && error.message === message
   try {
-    await assert.rejects(consentHandler(event, { selectionId: 'expired', decision: 'always' }), expectMessage('原生应用选择已过期或未知，请重新核对应用。'))
-    assert.equal(requests.length, 0)
-    assert.equal(consentCalls.length, 0)
-    await consentHandler(event, { selectionId: selection.selectionId, decision: 'deny' })
-    assert.equal(requests.length, 0, 'deny does not require a trusted prompt')
-    assert.deepEqual(consentCalls, [[selection.selectionId, 'deny']])
-    await assert.rejects(consentHandler(event, { selectionId: selection.selectionId, decision: 'always' }), expectMessage('操作已取消。'))
-    assert.equal(requests.length, 1)
-    assert.equal(requests.at(-1)?.kind, 'native-consent')
-    assert.match(requests.at(-1)?.detail ?? '', /Sample App/)
-    assert.deepEqual(consentCalls, [[selection.selectionId, 'deny']])
-    allow = true
-    await consentHandler(event, { selectionId: selection.selectionId, decision: 'always' })
-    assert.equal(requests.length, 2)
-    assert.deepEqual(consentCalls.at(-1), [selection.selectionId, 'always'])
-    allow = false
+    assert.equal(handlers.has(nativeMethods.getNativeStatus.channel), true)
+    assert.equal(handlers.has('native:consent'), false)
+    assert.equal(handlers.has('native:revoke'), false)
+    assert.equal(handlers.has('native:inspect'), false)
+    assert.equal(handlers.has('native:discover'), false)
     await assert.rejects(permissionHandler(event, { permission: 'accessibility', action: 'request' }), expectMessage('操作已取消。'))
-    assert.equal(requests.length, 3)
+    assert.equal(requests.length, 1)
     assert.equal(requests.at(-1)?.kind, 'native-os-permission')
     assert.equal(permissionCalls.length, 0)
     allow = true
     await permissionHandler(event, { permission: 'screenRecording', action: 'settings' })
-    assert.equal(requests.length, 4)
+    assert.equal(requests.length, 2)
     assert.deepEqual(permissionCalls, [['screenRecording', 'settings']])
   } finally {
     await dispose()
   }
   assert.equal(suspended, 1)
-  assert.equal(handlers.has(nativeMethods.requestNativeConsent.channel), false)
   assert.equal(handlers.has(nativeMethods.requestNativeOsPermission.channel), false)
 })
 

@@ -33,7 +33,6 @@ export const ExecutionSettings = ({ snapshot, busy }: { snapshot: LocalSnapshot;
         <div className="settings-fields">
           <ExecutionPermissionField permissionPreset={draft.value.permissionPreset} disabled={disabled} onPermissionPresetChange={setPermissionPreset} onApprovalPolicyChange={setApprovalPolicy} />
         </div>
-        <p className="settings-status-line">权限预设只决定默认权限与审批方式，不会扩大项目已授权的目录范围；独立覆盖可在高级选项中调整，提高权限级别的保存操作仍由系统原生确认。</p>
       </section>
       <section aria-label="提问等待" className="settings-section">
         <h3 className="settings-section-title">提问等待</h3>

@@ -3,9 +3,10 @@
  * Responsibility: pure model route/summary projection and shared provider diff formatting.
  * Boundary: depends only on shared DTOs and policy shared helpers; no runtime state.
  */
-import type { ModelProvider, ModelProviderView, ModelRoute } from '@workspace/shared/capabilities'
+import type { ModelProvider, ModelProviderView, ModelRoute, ModelRouteState, ModelSummaryRoute } from '@workspace/shared/capabilities'
+export type { ModelRouteState } from '@workspace/shared/capabilities'
 import { canonicalJson } from '@workspace/shared/common'
-import { escapedText, modelSummaryRouteText, type ModelSummaryRoute } from './shared.ts'
+import { escapedText, modelSummaryRouteText } from './shared.ts'
 
 const modelSummaryRoute = (providers: readonly Pick<ModelProvider, 'id' | 'baseURL' | 'api'>[], target: { provider: string; model: string }): ModelSummaryRoute => {
   const provider = providers.find((row) => row.id === target.provider)
@@ -26,17 +27,14 @@ export const modelSummary = (providers: readonly ModelProviderView[], model: { p
 /** Project a provider view and model into a stable route state for binding comparisons. */
 export const modelRouteState = (
   providers: readonly ModelProviderView[],
-  model: { provider: string; id: string; baseURL: string; api: string; compaction?: ModelRoute['compaction'] },
-): { provider: string; model: string; baseURL: string; api: string; summary: ModelSummaryRoute } => ({
+  model: { provider: string; id: string; baseURL: string; api: ModelRoute['api']; compaction?: ModelRoute['compaction'] },
+): ModelRouteState => ({
   provider: model.provider,
   model: model.id,
   baseURL: model.baseURL,
   api: model.api,
   summary: modelSummary(providers, model),
 })
-
-/** Stable model route state used in guarded operation bindings. */
-export type ModelRouteState = ReturnType<typeof modelRouteState>
 
 /** Summary target model identity resolved for an endpoint change. */
 export interface SummaryRouteReference {

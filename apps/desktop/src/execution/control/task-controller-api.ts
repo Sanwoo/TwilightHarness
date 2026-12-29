@@ -7,6 +7,7 @@ import { actorActivations } from '../agent/actor-activations.ts'
 import { subagentHost } from '../agent/subagent-host.ts'
 import { isReadOnlyFakeSession } from './legacy-fake.ts'
 import { userQuestions } from './user-questions.ts'
+import type { TaskCreateOptions } from './task-controller-create-options.ts'
 import { createTaskSubmission, type TaskCreateContext } from './task-controller-create.ts'
 import { maintenanceTaskControl, pauseTaskControl, reconnectTaskControl, sendInboxInput, taskCommandReasonFor, taskMaintenanceReasonFor, wakeTaskControl } from './task-controller-lifecycle.ts'
 import { receiveTaskCommand, type TaskReceiveContext } from './task-controller-receive.ts'
@@ -62,10 +63,11 @@ const createSubmissionFor = (
   worktree?: CreateWorktree,
   sessionId?: string,
   prepared?: ConfirmedModelSelection,
+  options?: TaskCreateOptions,
 ): Promise<CreatedTask> =>
   serialTaskControl(context, async (): Promise<CreatedTask> => {
     await context.options.verify()
-    return createTaskSubmission(createContextFor(context), projectId, agent, forkId, worktree, sessionId, prepared)
+    return createTaskSubmission(createContextFor(context), projectId, agent, forkId, worktree, sessionId, prepared, options)
   })
 
 const submitTaskCommand = (context: TaskControllerContext, command: TaskCommand, retain: boolean): Promise<TaskReceipt> =>
@@ -159,7 +161,7 @@ export const createTaskControllerApi = (context: TaskControllerContext): TaskCon
   sendTeam: (sessionId, value): Promise<InboxReceipt> => sendInboxInput(context, sessionId, value, true),
   confirmed: (): boolean => !context.state.closed && context.state.connected,
   view: (taskId?: string): Promise<TaskView> => viewTaskControl(context, taskId),
-  create: (projectId, agent, forkId, worktree, sessionId, prepared): Promise<CreatedTask> => createSubmissionFor(context, projectId, agent, forkId, worktree, sessionId, prepared),
+  create: (projectId, agent, forkId, worktree, sessionId, prepared, options): Promise<CreatedTask> => createSubmissionFor(context, projectId, agent, forkId, worktree, sessionId, prepared, options),
   submit: (command, retain = false): Promise<TaskReceipt> => submitTaskCommand(context, command, retain),
   confirmSubmission: (commandId, rejected): Promise<null> => confirmSubmissionFor(context, commandId, rejected),
   reconnect: (): Promise<TaskView> => serialTaskControl(context, () => reconnectTaskControl(context)),

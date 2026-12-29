@@ -21,6 +21,7 @@ export const createPtcHost = (processes: Pick<ProcessHost, 'startNode' | 'suppor
   const context: PtcHostContext = { processes, workspace, settings, owners, environments, isClosed: () => closed }
   const host: PtcHost = {
     invalidate: (filter): Promise<void> => invalidatePtcEnvironments(context, filter),
+    isActive: (projectId): boolean => [...environments].some((entry) => entry.projectId === projectId && entry.busy),
     close: async (): Promise<void> => {
       closed = true
       await invalidatePtcEnvironments(context)

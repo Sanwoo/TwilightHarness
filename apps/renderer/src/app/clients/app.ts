@@ -8,7 +8,7 @@ import type { DesktopBridge, LocalBridge, ProfileBridge, QuitBridge } from '@wor
 import { createDesktopClient } from './desktop-bridge.ts'
 
 /** Typed app-shell desktop client for profile/local state, quit preparation, theme and runtime status. */
-export type AppClient = Pick<DesktopBridge, keyof LocalBridge | keyof ProfileBridge | keyof QuitBridge | keyof RuntimeResourcesBridge | 'getStatus' | 'initialTheme' | 'onStatus' | 'startProbe'>
+export type AppClient = Pick<DesktopBridge, keyof LocalBridge | keyof ProfileBridge | keyof QuitBridge | keyof RuntimeResourcesBridge | 'getStatus' | 'initialTheme' | 'onStatus'>
 
 /** Typed proxy over the mounted preload bridge for this domain. */
 export const desktopClient = createDesktopClient<AppClient>()

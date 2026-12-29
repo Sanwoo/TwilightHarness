@@ -10,7 +10,6 @@ interface SettingsPanelState {
   saving: boolean
   preferenceError: string | null
   status: RuntimeStatus | null
-  error: string | null
   readError: string | null
 }
 
@@ -56,13 +55,12 @@ export const useSettingsNavigationScroll = (navigation: RefObject<HTMLDivElement
   }, [navigation, tab, vertical])
 }
 
-/** Own preference persistence feedback, runtime diagnostics and probe error state. */
+/** Own preference persistence feedback and runtime diagnostics state. */
 export const useSettingsPageState = (tab: string) => {
-  const [{ saving, preferenceError, status, error, readError }, setPanel] = useMergeState((): SettingsPanelState => ({
+  const [{ saving, preferenceError, status, readError }, setPanel] = useMergeState((): SettingsPanelState => ({
     saving: false,
     preferenceError: null,
     status: null,
-    error: null,
     readError: null,
   }))
   useRuntimeStatus(tab, setPanel)
@@ -72,19 +70,10 @@ export const useSettingsPageState = (tab: string) => {
     try {
       await savePreferences(next)
     } catch {
-      setPanel({ preferenceError: '偏好保存未确认。请检查本地存储并重新读取工作区，核对当前设置。' })
+      setPanel({ preferenceError: '偏好保存未确认。请检查磁盘空间或权限后重试。' })
     } finally {
       setPanel({ saving: false })
     }
   }
-  /** Request the predefined local probe and surface a failed IPC request. */
-  const startProbe = async (): Promise<void> => {
-    setPanel({ error: null })
-    try {
-      await getDesktopBridge()?.startProbe()
-    } catch {
-      setPanel({ error: '无法启动探针，请检查 Runtime 状态。' })
-    }
-  }
-  return { saving, preferenceError, status, error, readError, updatePreferences, startProbe }
+  return { saving, preferenceError, status, readError, updatePreferences }
 }

@@ -79,3 +79,11 @@ test('app lifecycle allows only declared phase pairs and each phase exits cleanl
     assert.equal(transitionAppLifecycle(stable, { type: 'set-exit-code', code: 1 }), stable)
   }
 })
+
+test('background launch accepts explicit hidden flags or macOS login launches', async () => {
+  const { launchInBackground } = await import('../src/app/startup-profile.ts')
+  assert.equal(launchInBackground([], false), false)
+  assert.equal(launchInBackground(['--background'], false), true)
+  assert.equal(launchInBackground(['--hidden'], false), true)
+  assert.equal(launchInBackground(['--profile=dev'], true), true)
+})

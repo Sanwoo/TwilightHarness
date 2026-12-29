@@ -14,6 +14,7 @@ import { McpSettingsPanel } from './mcp-settings.tsx'
 import { ModelSettings } from './model-settings.tsx'
 import { NativeSettings } from './native-settings.tsx'
 import { GeneralSettingsSections } from './settings-page-general.tsx'
+import { SettingsLoadingSkeleton } from './settings-feedback.tsx'
 import { useSettingsNavigationScroll } from './settings-page-state.ts'
 import { WebSettingsPanel } from './web-settings.tsx'
 
@@ -29,10 +30,8 @@ interface SettingsTabProps {
   preferences: Preferences
   status: RuntimeStatus | null
   preferenceError: string | null
-  error: string | null
   readError: string | null
   updatePreferences: (next: Preferences) => Promise<void>
-  startProbe: () => Promise<void>
 }
 
 /** Workspace read fallback shared by scoped settings panels. */
@@ -47,7 +46,7 @@ const SettingsLoadingNotice = ({ localError }: { localError: string | null }): R
       </Button>
     </p>
   ) : (
-    <p role="status">正在读取工作区…</p>
+    <SettingsLoadingSkeleton label="正在读取工作区…" rows={3} />
   )
 
 /** Native permission settings tab. */
@@ -69,22 +68,9 @@ const ResourcesSettingsTab = (): ReactElement => (
 )
 
 /** Execution policy, PTC, runtime resources and sandbox health. */
-const ExecutionRuntimeSettingsTab = ({
-  local,
-  localError,
-  status,
-  error,
-  readError,
-  startProbe,
-}: Pick<SettingsTabProps, 'local' | 'localError' | 'status' | 'error' | 'readError' | 'startProbe'>): ReactElement => (
+const ExecutionRuntimeSettingsTab = ({ local, localError, status, readError }: Pick<SettingsTabProps, 'local' | 'localError' | 'status' | 'readError'>): ReactElement => (
   <TabsContent value="execution">
-    <ContentBoundary>
-      {local ? (
-        <ExecutionRuntimeSettings snapshot={local} busy={false} status={status} error={error} readError={readError} startProbe={startProbe} />
-      ) : (
-        <SettingsLoadingNotice localError={localError} />
-      )}
-    </ContentBoundary>
+    <ContentBoundary>{local ? <ExecutionRuntimeSettings snapshot={local} busy={false} status={status} readError={readError} /> : <SettingsLoadingNotice localError={localError} />}</ContentBoundary>
   </TabsContent>
 )
 
@@ -139,7 +125,7 @@ export const SettingsPageTabs = (props: SettingsTabProps): ReactElement => {
       </TabsList>
       <NativeSettingsTab />
       <ResourcesSettingsTab />
-      <ExecutionRuntimeSettingsTab local={props.local} localError={props.localError} status={props.status} error={props.error} readError={props.readError} startProbe={props.startProbe} />
+      <ExecutionRuntimeSettingsTab local={props.local} localError={props.localError} status={props.status} readError={props.readError} />
       <ModelsSettingsTab local={props.local} localError={props.localError} />
       <WebSettingsTab local={props.local} localError={props.localError} />
       <McpSettingsTab local={props.local} localError={props.localError} />

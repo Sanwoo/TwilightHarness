@@ -55,8 +55,8 @@ export const webServiceSubtitle = (kind: WebSearchConfigKind): string => {
 }
 
 /** Effective search mode line shown on the service chooser heading. */
-export const webSearchModeSummary = (saved: WebSettings | null): string =>
-  !saved ? '正在读取搜索配置…' : saved.activeMode === 'own' ? '当前使用自备搜索 · 自备服务不可用时自动降级到免费搜索' : '当前使用免费搜索 · 自备服务不可用时自动降级到免费搜索'
+export const webSearchModeSummary = (saved: WebSettings): string =>
+  saved.activeMode === 'own' ? '当前使用自备搜索 · 自备服务不可用时自动降级到免费搜索' : '当前使用免费搜索 · 自备服务不可用时自动降级到免费搜索'
 
 /** Keyless and managed services only require credentials; custom HTTP also requires an endpoint. */
 export const isCustomHttpNoAuth = (config: WebSearchConfig): boolean => config.kind === 'custom-http' && config.auth === 'none'

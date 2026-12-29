@@ -9,6 +9,7 @@ import { cleanupSessionResources } from '@earendil-works/pi-ai/session-resources
 import { PI_AI_VERSION } from '@earendil-works/pi-ai/utils/version'
 import { initialStatus, type Checkpoint, type RuntimeStatus } from '@workspace/shared/shell'
 
+// Main owns proxy diagnostics; the utility process applies the same policy without duplicating the record.
 const closeOutboundProxy = await installOutboundProxy(resolveOutboundProxy(outboundProxyEnvironment()))
 const port = process.parentPort
 if (!port) throw new Error('Runtime requires Electron utilityProcess')

@@ -10,6 +10,7 @@ import type { SessionManagerResources } from './session-manager.ts'
 
 type DeleteArtifact = NonNullable<SessionMetadata['deleteArtifacts']>[number]
 type RemovedSession = Awaited<ReturnType<SessionManagerResources['journal']['removeSessions']>>['removed'][number]
+type SessionRef = Pick<SessionMetadata, 'id' | 'projectId' | 'rootTaskId'>
 
 const terminalTaskPhase = (phase: string): boolean => phase === 'completed' || phase === 'cancelled'
 
@@ -23,9 +24,13 @@ const assertScope = (resources: Pick<SessionManagerResources, 'scope'>, input: {
   if (input.scopeId !== resources.scope.scopeId || input.generation !== resources.scope.generation) throw new Error('会话 Profile已改变，请刷新。')
 }
 
-const taskIdsForEntry = (resources: SessionManagerResources, entry: SessionMetadata): { conversation: ReturnType<SessionManagerResources['conversations']['findById']>; taskIds: string[] } => {
+const taskIdsForEntry = (
+  resources: SessionManagerResources,
+  entry: SessionRef,
+  extraTaskIds: readonly string[] = [],
+): { conversation: ReturnType<SessionManagerResources['conversations']['findById']>; taskIds: string[] } => {
   const conversation = resources.conversations.findById(entry.id)
-  const ids = new Set<string>([entry.rootTaskId])
+  const ids = new Set<string>([entry.rootTaskId, ...extraTaskIds])
   if (conversation) {
     ids.add(conversation.rootTaskId)
     for (const turn of conversation.turns) if (turn.taskId) ids.add(turn.taskId)
@@ -49,8 +54,8 @@ const addSessionId = (ids: Set<string>, location: string): void => {
   if (id) ids.add(id)
 }
 
-const draftMatches = (row: { key: string }, entry: SessionMetadata): boolean => row.key === `draft:${entry.projectId}:${entry.id}`
-const inputMatches = (metadata: unknown, entry: SessionMetadata, taskIds: readonly string[]): boolean => {
+const draftMatches = (row: { key: string }, entry: SessionRef): boolean => row.key === `draft:${entry.projectId}:${entry.id}`
+const inputMatches = (metadata: unknown, entry: SessionRef, taskIds: readonly string[]): boolean => {
   const saved = (metadata as { input?: { conversationId?: string; taskId?: string } }).input
   return saved?.conversationId === entry.id || (saved?.taskId !== undefined && taskIds.includes(saved.taskId))
 }
@@ -58,11 +63,11 @@ const intentMatches = (metadata: unknown, taskIds: readonly string[]): boolean =
   const command = (metadata as { command?: { task_id?: string } }).command
   return command?.task_id !== undefined && taskIds.includes(command.task_id)
 }
-const jobMatches = (metadata: unknown, entry: SessionMetadata): boolean => {
+const jobMatches = (metadata: unknown, entry: SessionRef): boolean => {
   const job = metadata as { job?: { source?: { conversationId?: string } } }
   return job.job?.source?.conversationId === entry.id
 }
-const workflowMatches = (metadata: unknown, entry: SessionMetadata): boolean => {
+const workflowMatches = (metadata: unknown, entry: SessionRef): boolean => {
   const workflow = metadata as { source?: { conversationId?: string } }
   return workflow.source?.conversationId === entry.id
 }
@@ -71,7 +76,7 @@ const taskMatches = (metadata: unknown, taskIds: readonly string[]): boolean => 
   return taskId !== undefined && taskIds.includes(taskId)
 }
 
-const auxSessionIds = (resources: SessionManagerResources, entry: SessionMetadata, taskIds: readonly string[]): string[] => {
+const auxSessionIds = (resources: SessionManagerResources, entry: SessionRef, taskIds: readonly string[]): string[] => {
   const ids = new Set<string>()
   for (const row of resources.journal.entries('draft:')) if (draftMatches(row, entry)) addSessionId(ids, row.session)
   for (const row of resources.journal.entries('input:')) if (inputMatches(row.metadata, entry, taskIds)) addSessionId(ids, row.session)
@@ -86,16 +91,18 @@ const auxSessionIds = (resources: SessionManagerResources, entry: SessionMetadat
   return [...ids]
 }
 
-const rootSessionIds = (resources: SessionManagerResources, entry: SessionMetadata, taskIds: readonly string[]): string[] => [entry.id, ...auxSessionIds(resources, entry, taskIds)]
+const rootSessionIds = (resources: SessionManagerResources, entry: SessionRef, taskIds: readonly string[]): string[] => [entry.id, ...auxSessionIds(resources, entry, taskIds)]
 
 const assertDeletable = (
   resources: SessionManagerResources,
-  entry: SessionMetadata,
+  entry: SessionRef,
   conversation: ReturnType<SessionManagerResources['conversations']['findById']>,
   taskIds: readonly string[],
   sessionIds: readonly string[],
+  options: { ignoreActiveSchedules?: boolean } = {},
 ): void => {
-  if (resources.schedules?.list({ sessionId: entry.id }).tasks.some((task) => task.status === 'active')) throw new Error('此会话仍有启用的日程，请先在定时日程中停止，再删除会话。')
+  if (!options.ignoreActiveSchedules && resources.schedules?.list({ sessionId: entry.id }).tasks.some((task) => task.status === 'active'))
+    throw new Error('此会话仍有启用的日程，请先在定时日程中停止，再删除会话。')
   if (conversation?.pendingWorktree && !conversation.worktree) throw new Error('此会话的 Worktree 尚未就绪，请先处理后再删除。')
   if (conversation?.turns.some((turn): boolean => ['waiting', 'claimed', 'processing'].includes(turn.status))) throw new Error('仍有排队或执行中的要求。请先处理队列，再删除会话。')
   const deleted = new Set(sessionIds)
@@ -205,11 +212,14 @@ const persistDeleteArtifacts = async (resources: SessionManagerResources, entry:
   const { taskIds } = taskIdsForEntry(resources, entry)
   const sessionIds = resources.journal.sessionTreeIds(rootSessionIds(resources, entry, taskIds))
   const deleteArtifacts = scanJournalArtifacts(resources, sessionIds)
+  if (!resources.conversations.catalog().entries.some((row): boolean => row.id === entry.id)) return { ...entry, deleteArtifacts }
   const saved = await resources.conversations.editCatalog((catalog) => {
-    if (!catalog.entries.some((row): boolean => row.id === entry.id && row.deleting === true)) throw new Error('会话不存在。')
-    return { ...catalog, entries: catalog.entries.map((row) => (row.id === entry.id ? { ...row, deleteArtifacts } : row)) }
+    const row = catalog.entries.find((entryRow): boolean => entryRow.id === entry.id)
+    if (!row) return catalog
+    if (row.deleting !== true) throw new Error('会话不存在。')
+    return { ...catalog, entries: catalog.entries.map((entryRow) => (entryRow.id === entry.id ? { ...entryRow, deleteArtifacts } : entryRow)) }
   })
-  return saved.entries.find((row): boolean => row.id === entry.id)!
+  return saved.entries.find((row): boolean => row.id === entry.id) ?? { ...entry, deleteArtifacts }
 }
 
 const finishSessionDelete = async (resources: SessionManagerResources, entry: SessionMetadata): Promise<void> => {
@@ -225,7 +235,9 @@ const finishSessionDelete = async (resources: SessionManagerResources, entry: Se
   await resources.schedules?.removeSession(current.id)
   await resources.removeSessionPreferences(resources.scope, current.projectId, current.id)
   await removeUnreferencedArtifacts(resources, current.deleteArtifacts ?? [], removed.removed)
-  await resources.conversations.editCatalog((catalog) => ({ ...catalog, entries: catalog.entries.filter((row): boolean => row.id !== current.id) }))
+  if (resources.conversations.catalog().entries.some((row): boolean => row.id === current.id)) {
+    await resources.conversations.editCatalog((catalog) => ({ ...catalog, entries: catalog.entries.filter((row): boolean => row.id !== current.id) }))
+  }
   for (const id of new Set([current.id, ...sessionIds])) resources.web?.search.forgetSession?.(id)
 }
 
@@ -252,6 +264,65 @@ export const deleteSession = async (resources: SessionManagerResources, input: {
     return { ...saved, entries: saved.entries.map((row) => (row.id === entry.id ? { ...row, deleting: true as const, deleteArtifacts } : row)) }
   })
   await finishSessionDelete(resources, { ...entry, deleting: true, deleteArtifacts })
+}
+
+/** Project-wide precheck: all non-tombstone sessions must be quiescent before any project data is removed. */
+export const assertProjectSessionsDeletable = (resources: SessionManagerResources, projectId: string): void => {
+  const catalogEntries = resources.conversations.catalog().entries.filter((row): boolean => row.projectId === projectId)
+  const seen = new Set(catalogEntries.map((row): string => row.id))
+  for (const entry of catalogEntries) {
+    if (entry.deleting) continue
+    const { conversation, taskIds } = taskIdsForEntry(resources, entry)
+    const sessionIds = resources.journal.sessionTreeIds(rootSessionIds(resources, entry, taskIds))
+    assertDeletable(resources, entry, conversation, taskIds, sessionIds, { ignoreActiveSchedules: true })
+  }
+  for (const identity of resources.conversations.identities().filter((row): boolean => row.projectId === projectId && !seen.has(row.id))) {
+    if (identity.pending) throw new Error('仍有排队或执行中的要求。请先处理队列，再删除会话。')
+    const ref: SessionRef = { id: identity.id, projectId: identity.projectId, rootTaskId: identity.rootTaskId }
+    const { conversation, taskIds } = taskIdsForEntry(resources, ref, identity.taskIds)
+    const sessionIds = resources.journal.sessionTreeIds(rootSessionIds(resources, ref, taskIds))
+    assertDeletable(resources, ref, conversation, taskIds, sessionIds, { ignoreActiveSchedules: true })
+  }
+}
+
+/** Remove every project-owned session, completing tombstones and cleaning orphan identities idempotently. */
+export const deleteProjectSessions = async (resources: SessionManagerResources, projectId: string): Promise<void> => {
+  for (;;) {
+    const catalog = resources.conversations.catalog()
+    const entry = catalog.entries.find((row): boolean => row.projectId === projectId)
+    if (!entry) break
+    await deleteSession(resources, { ...resources.scope, revision: catalog.revision }, entry.id)
+  }
+  if (resources.conversations.catalog().entries.some((row): boolean => row.projectId === projectId)) throw new Error('项目会话清理未完成，请重试。')
+  const catalogIds = new Set(resources.conversations.catalog().entries.map((row): string => row.id))
+  const identities = resources.conversations.identities().filter((row): boolean => row.projectId === projectId && !catalogIds.has(row.id))
+  for (const identity of identities) {
+    const entry: SessionMetadata = {
+      id: identity.id,
+      projectId,
+      rootTaskId: identity.rootTaskId,
+      title: '已删除会话',
+      titleSource: 'default',
+      pinned: false,
+      archived: false,
+      order: 0,
+      updatedAt: 0,
+      observed: '',
+      seen: '',
+    }
+    await finishSessionDelete(resources, entry)
+  }
+  const catalog = resources.conversations.catalog()
+  if (catalog.projectSorts && Object.hasOwn(catalog.projectSorts, projectId)) {
+    await resources.conversations.editCatalog((saved) => {
+      const { projectSorts: existingSorts, ...withoutSorts } = saved
+      const nextSorts = Object.fromEntries(Object.entries(existingSorts ?? {}).filter(([key]): boolean => key !== projectId))
+      return {
+        ...withoutSorts,
+        ...(Object.keys(nextSorts).length ? { projectSorts: nextSorts } : {}),
+      }
+    })
+  }
 }
 
 /** Complete deletes interrupted after tombstone commit; safe because every underlying delete is idempotent. */

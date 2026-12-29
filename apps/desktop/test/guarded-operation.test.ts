@@ -109,3 +109,41 @@ test('domain errors expose stable categories without colliding with domain code 
   assert.equal(domainErrorCode(new StorageRecoveryError('x')), 'storage-recovery')
   assert.equal(domainErrorCode(new Error('x')), 'internal')
 })
+
+test('IPC registration preserves storage-recovery as a safe name without leaking internal errors', async (): Promise<void> => {
+  const { handlers, ipcMain } = createFakeIpcMain()
+  const { window, event } = createFakeWindow()
+  const registration = createIpcRegistration(ipcMain, window as never, window.webContents.mainFrame.url)
+  registration.input('test:storage', Type.Object({ recovery: Type.Boolean() }), (input) => {
+    if (input.recovery) throw new StorageRecoveryError('本机存储写入未确认，请重新加载本机数据。')
+    throw new Error('private /secret/path')
+  })
+  const handler = handlers.get('test:storage')!
+  await assert.rejects(
+    handler(event, { recovery: true }),
+    (error: unknown) =>
+      error instanceof Error && error.name === 'StorageRecoveryError' && error.message === '本机存储写入未确认，请重新加载本机数据。' && !('cause' in error) && !error.message.includes('/secret/path'),
+  )
+  await assert.rejects(
+    handler(event, { recovery: false }),
+    (error: unknown) => error instanceof Error && error.name === 'Error' && error.message.includes('本地操作未完成') && !error.message.includes('/secret/path') && !('cause' in error),
+  )
+  registration.dispose()
+})
+
+test('IPC custom boundary keeps storage-recovery category with its public fallback message', async (): Promise<void> => {
+  const { handlers, ipcMain } = createFakeIpcMain()
+  const { window, event } = createFakeWindow()
+  const registration = createIpcRegistration(ipcMain, window as never, window.webContents.mainFrame.url, {
+    fallback: '请重新加载本机数据。',
+    message: () => '已脱敏提示。',
+  })
+  registration.input('test:custom-storage', Type.Object({}), () => {
+    throw new StorageRecoveryError('私有路径 /secret/path')
+  })
+  await assert.rejects(
+    handlers.get('test:custom-storage')!(event, {}),
+    (error: unknown) => error instanceof Error && error.name === 'StorageRecoveryError' && error.message === '已脱敏提示。' && !error.message.includes('/secret/path') && !('cause' in error),
+  )
+  registration.dispose()
+})

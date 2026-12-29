@@ -4,7 +4,7 @@ import { ipcMain, type BrowserWindow } from 'electron'
 import type { TrustedConfirmation } from '../../kernel/policy/index.ts'
 import type { ProfileController } from '../../kernel/contracts/controller.ts'
 import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
-import { requestNativeConsentGuarded, requestNativeOsPermissionGuarded } from '../../app/privileged-actions/index.ts'
+import { requestNativeOsPermissionGuarded } from '../../app/privileged-actions/index.ts'
 import { resourceTaskIds } from '../../resources/resource-service.ts'
 import { localErrorMessage } from '../../storage/local-error.ts'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
@@ -49,10 +49,6 @@ export const registerNativeIpc = (native: NativeService, controller: ProfileCont
     message: (error) => (error instanceof ToolExecutionError ? error.message : localErrorMessage(error, '原生应用操作未完成，请刷新状态后重试。')),
   })
   registration.method(nativeMethods.getNativeStatus, native.status)
-  registration.method(nativeMethods.discoverNativeApps, (input) => native.discover(input.query))
-  registration.method(nativeMethods.inspectNativeApp, (input) => native.inspect(input.selector))
-  registration.method(nativeMethods.requestNativeConsent, (input) => requestNativeConsentGuarded(native, trusted, input))
-  registration.method(nativeMethods.revokeNativeConsent, (input) => native.revoke(input.id))
   registration.method(nativeMethods.requestNativeOsPermission, (input) => requestNativeOsPermissionGuarded(native, trusted, input))
   registration.method(nativeMethods.executeNative, async ({ scope, input }) => executeNativeIpc(native, controller, scope, input))
   registration.method(nativeMethods.getNativeView, async (scope) => {

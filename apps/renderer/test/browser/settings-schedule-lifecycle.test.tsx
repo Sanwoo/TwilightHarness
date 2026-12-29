@@ -43,7 +43,10 @@ test('relative previews describe save time and unchanged intervals retain the or
   const record = createEveryScheduleRecord('every', 'Original prompt', 600, Date.now() - 300000, 'Original title')
   const updates: ScheduleUpdate[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [{ projectId: scope.projectId, sessionId: scope.conversationId, record, status: 'active', deliveries: [], earlierRecordsPruned: false }] }),
+    getSchedules: async () => ({
+      revision: 1,
+      tasks: [{ projectId: scope.projectId, target: { kind: 'session', sessionId: scope.conversationId }, record, status: 'active', deliveries: [], earlierRecordsPruned: false, runs: [] }],
+    }),
     updateSchedule: async ({ request }) => {
       updates.push(request)
       return { ...record, title: request.title ?? record.title }
@@ -79,14 +82,14 @@ test('relative previews describe save time and unchanged intervals retain the or
     expect(document.querySelector('[role="dialog"] [role="status"]')?.textContent).toContain('之后每 60 秒')
     await clickButton('取消')
     await expect.poll(() => document.querySelector('[role="dialog"]')).toBeNull()
-    await clickButton('编辑日程')
+    await clickButton(/^编辑日程 /)
     expect(document.querySelector('[role="dialog"] time')?.getAttribute('datetime')).toBe(record.scheduledAt)
     await fill('日程名称', 'Changed title')
     expect(document.querySelector('[role="dialog"] time')?.getAttribute('datetime')).toBe(record.scheduledAt)
     await clickButton('保存日程')
-    expect(updates).toEqual([{ id: record.id, expected: record, title: 'Changed title', prompt: record.prompt }])
+    expect(updates).toEqual([{ id: record.id, expected: { record, target: { kind: 'session', sessionId: scope.conversationId } }, title: 'Changed title', prompt: record.prompt }])
     await expect.poll(() => document.querySelector('[role="dialog"]')).toBeNull()
-    await clickButton('编辑日程')
+    await clickButton(/^编辑日程 /)
     await fill('间隔秒数（至少 60）', '1200')
     expect(document.querySelector('[role="dialog"] [role="status"]')?.textContent).toContain('保存后 1200 秒')
     await clickButton('保存日程')
@@ -104,7 +107,10 @@ test('editing the description of the second New York 01:30 keeps the saved insta
   const record: ScheduleRecord = { kind: 'at', id: 'overlap', title: 'Original', prompt: 'Prompt', scheduledAt: '2026-11-01T06:30:00.000Z' }
   const updates: ScheduleUpdate[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [{ projectId: scope.projectId, sessionId: scope.conversationId, record, status: 'active', deliveries: [], earlierRecordsPruned: false }] }),
+    getSchedules: async () => ({
+      revision: 1,
+      tasks: [{ projectId: scope.projectId, target: { kind: 'session', sessionId: scope.conversationId }, record, status: 'active', deliveries: [], earlierRecordsPruned: false, runs: [] }],
+    }),
     updateSchedule: async ({ request }) => {
       updates.push(request)
       return record
@@ -120,13 +126,13 @@ test('editing the description of the second New York 01:30 keeps the saved insta
         </MemoryRouter>,
       )
     })
-    await clickButton('编辑日程')
+    await clickButton(/^编辑日程 /)
     expect(document.querySelector<HTMLInputElement>('#schedule-at')?.value).toMatch(/^2026-11-01T01:30/)
     await fill('日程名称', 'Renamed')
     await fill('投递内容', 'Updated prompt')
     expect(document.querySelector('[role="dialog"] time')?.getAttribute('datetime')).toBe(record.scheduledAt)
     await clickButton('保存日程')
-    expect(updates).toEqual([{ id: record.id, expected: record, title: 'Renamed', prompt: 'Updated prompt' }])
+    expect(updates).toEqual([{ id: record.id, expected: { record, target: { kind: 'session', sessionId: scope.conversationId } }, title: 'Renamed', prompt: 'Updated prompt' }])
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 300))
     })
@@ -208,7 +214,10 @@ test('calendar previews pause while hidden, resume with current time and revalid
 test('new schedules use the local IANA zone and existing schedules retain their zone with a shared-rule preview', async () => {
   const record = createDailyScheduleRecord('daily', 'Review', { time: '09:00:00', time_zone: 'Europe/London' }, Date.now(), 'Daily review')
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [{ projectId: scope.projectId, sessionId: scope.conversationId, record, status: 'active', deliveries: [], earlierRecordsPruned: false }] }),
+    getSchedules: async () => ({
+      revision: 1,
+      tasks: [{ projectId: scope.projectId, target: { kind: 'session', sessionId: scope.conversationId }, record, status: 'active', deliveries: [], earlierRecordsPruned: false, runs: [] }],
+    }),
   })
   try {
     await settleBrowserTest(() => {
@@ -243,7 +252,7 @@ test('new schedules use the local IANA zone and existing schedules retain their 
       await page.getByText('取消', { exact: true }).click()
     })
     await expect.poll(() => document.querySelector('[role="dialog"]')).toBeNull()
-    await clickButton('编辑日程')
+    await clickButton(/^编辑日程 /)
     expect(document.querySelector<HTMLInputElement>('#schedule-zone')!.value).toBe('Europe/London')
     expect(document.querySelector('[role="dialog"]')!.textContent).toContain('日程时区 Europe/London')
   } finally {

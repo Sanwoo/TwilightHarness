@@ -1,5 +1,6 @@
 import type {
   CapabilityResources,
+  ConfirmationResources,
   ConversationResources,
   ExecutionResources,
   ModelChatResources,
@@ -18,7 +19,8 @@ export type PiResources = Pick<PluginRuntime, 'registry' | 'trustedSkills'> &
   Pick<ModelChatResources, 'runtimeKey'> &
   Pick<ExecutionResources, 'executionSettings'> &
   Partial<
-    Pick<ModelChatResources, 'verifyChatInput' | 'buildChatContext' | 'models'> &
+    Pick<ConfirmationResources, 'confirmation'> &
+      Pick<ModelChatResources, 'verifyChatInput' | 'buildChatContext' | 'models'> &
       Pick<CapabilityResources, 'web' | 'mcp' | 'worktrees' | 'processes' | 'native' | 'plugins' | 'ptc' | 'jobs' | 'workflow' | 'workflowHistory' | 'schedules' | 'skills'> &
       Pick<WorkspaceResources, 'importChatImages' | 'readBrowserUpload' | 'readChatImage' | 'imageExecutionPath' | 'workspace'> &
       Pick<ExecutionResources, 'taskControl' | 'lifecycle'> &

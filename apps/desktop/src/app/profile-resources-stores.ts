@@ -10,7 +10,7 @@ import { readdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { openDurableStore, type DurableStore } from '../storage/durable-store.ts'
 import { importLimits, readBlob } from '../storage/local-files.ts'
-import { PreferencesStateSchema, ProjectsStateSchema, type PreferencesState, type ProjectState, type ProjectsState } from '../storage/profile-storage-schema.ts'
+import { normalizePreferencesState, ProjectsStateSchema, type PreferencesState, type ProjectState, type ProjectsState } from '../storage/profile-storage-schema.ts'
 import { openModelRegistry } from '../execution/models/model-registry.ts'
 import { openMcpCatalog } from '../capabilities/mcp/mcp-catalog.ts'
 import { openMcpSettings } from '../capabilities/mcp/mcp-settings.ts'
@@ -20,6 +20,8 @@ import { createWebSearchProvider } from '../capabilities/web/web-search.ts'
 import { openSkillSettings } from '../extensions/skills/skill-settings.ts'
 import { hasProtectedStorage } from '../storage/credential-storage.ts'
 import { openScheduleStorage } from '../automation/schedules/schedule-storage.ts'
+import { openScheduleHistoryStorage } from '../automation/schedules/schedule-history-storage.ts'
+import { openAutomationApiStorage, type AutomationApiStorage } from '../automation/api/automation-api-storage.ts'
 import { openSessionJournal, type SessionJournal } from '../sessions/session-journal.ts'
 import { openJobHistory, type JobHistoryStore } from '../automation/jobs/job-history.ts'
 import { openWorkflowHistory, type WorkflowHistory } from '../automation/workflows/workflow-history.ts'
@@ -43,6 +45,7 @@ export interface ProfileCapabilityStores {
   webSettings: Awaited<ReturnType<typeof openWebSettings>>
   skills: Awaited<ReturnType<typeof openSkillSettings>>
   web: { search: ReturnType<typeof createWebSearchProvider>; fetch: ReturnType<typeof createHttpFetchProvider> }
+  automationApiStorage: AutomationApiStorage
   protectedStorage: boolean
 }
 
@@ -50,6 +53,7 @@ export interface ProfileCapabilityStores {
 export interface ProfileHistoryStores {
   historyRoot: string
   scheduleStore: Awaited<ReturnType<typeof openScheduleStorage>>
+  scheduleHistoryStore: Awaited<ReturnType<typeof openScheduleHistoryStorage>>
   journal: SessionJournal
   jobHistory: JobHistoryStore
   workflowHistory: WorkflowHistory
@@ -94,7 +98,7 @@ export const openProfilePreferenceStores = async (directory: string, freeze: () 
     name: 'ui-preferences',
     limit: 512 * 1024,
     initial: { revision: 0, preferences: defaultPreferences() },
-    validate: (value: unknown): PreferencesState => parseDto(PreferencesStateSchema, value),
+    validate: normalizePreferencesState,
   })
   handles.push(preferences)
   const execution = await openDurableStore({
@@ -121,7 +125,7 @@ const openModelStore = async (
   freeze: () => void,
   handles: ProfileStoreHandle[],
 ): Promise<Awaited<ReturnType<typeof openModelRegistry>>> => {
-  const models = await openModelRegistry(directory, host.crypto, host.platform, freeze, (change): void => {
+  const models = await openModelRegistry(directory, freeze, (change): void => {
     if (state.active && !state.disposed) host.publishCatalog({ ...scope, ...change })
   })
   handles.push(models)
@@ -138,8 +142,10 @@ const openSettingsStores = async (host: ProfileResourceHost, directory: string, 
   const skills = await openSkillSettings(directory, freeze)
   handles.push(skills)
   const web = { search: createWebSearchProvider(webSettings), fetch: createHttpFetchProvider() }
+  const automationApiStorage = await openAutomationApiStorage(directory, host.crypto, host.platform, freeze)
+  handles.push(automationApiStorage)
   const protectedStorage = await hasProtectedStorage(host.crypto, host.platform)
-  return { mcpCatalog, mcpSettings, webSettings, skills, web, protectedStorage }
+  return { mcpCatalog, mcpSettings, webSettings, skills, web, automationApiStorage, protectedStorage }
 }
 
 /** Open capability stores and web providers after the core project/preference stores. */
@@ -171,6 +177,8 @@ export const openProfileHistoryStores = async (
   const historyRoot = join(directory, 'sessions-v2')
   const scheduleStore = await openScheduleStorage(directory, freeze)
   handles.push(scheduleStore)
+  const scheduleHistoryStore = await openScheduleHistoryStorage(directory, freeze)
+  handles.push(scheduleHistoryStore)
   const journal = openSessionJournal(directory, freeze, { root: historyRoot })
   const jobHistory = openJobHistory(
     journal,
@@ -199,7 +207,7 @@ export const openProfileHistoryStores = async (
   handles.push(conversations)
   await validateTaskConversations(checkpoints, conversations, host.identity)
   cleanupPartialArtifacts(projects, artifacts)
-  return { historyRoot, scheduleStore, journal, jobHistory, workflowHistory, checkpoints, conversations }
+  return { historyRoot, scheduleStore, scheduleHistoryStore, journal, jobHistory, workflowHistory, checkpoints, conversations }
 }
 
 const validConversationTask = (conversation: ConversationState, task: TaskState): boolean => {

@@ -29,7 +29,6 @@ import {
   managePluginGuarded,
   openSourceFileGuarded,
   openWebLinkGuarded,
-  requestNativeConsentGuarded,
   requestNativeOsPermissionGuarded,
   saveExecutionSettingsGuarded,
   saveMcpSettingsGuarded,
@@ -120,7 +119,6 @@ test('authority expansion rules are monotonic and fail closed', (): void => {
     api: 'openai-completions' as const,
     models: [modelDefinition()],
     hasKey: true,
-    persistence: 'protected' as const,
     catalog: emptyModelCatalog,
   }
   const summaryNext = { ...providerView, models: [modelDefinition({ provider: 'other', model: 'summary-model' })] }
@@ -128,9 +126,9 @@ test('authority expansion rules are monotonic and fail closed', (): void => {
   assert.equal(requiresModelProviderConfirmation(providerView, { ...providerView }, true), true, 'credential replacement requires confirmation')
   assert.equal(requiresModelProviderConfirmation(providerView, summaryNext), true, 'summary target changes are endpoint changes')
   const credentialPrompt = modelProviderConfirmation(providerView, { ...providerView }, true)
-  assert.equal(credentialPrompt.title, '修改模型接口凭据')
-  assert.match(credentialPrompt.detail, /替换该接口已保存的本机凭据绑定/)
-  assert.equal(credentialPrompt.detail.includes('现有本机 Key 会被保留'), false)
+  assert.equal(credentialPrompt.title, '修改模型接口 API Key')
+  assert.match(credentialPrompt.detail, /替换该接口已保存的 Key.*新的 API Key 会以明文保存在本机配置文件中/)
+  assert.equal(credentialPrompt.detail.includes('现有本机 API Key 会保留'), false)
   const endpointPrompt = modelProviderConfirmation(providerView, summaryNext, false, 0, [summaryProvider], [providerView, summaryProvider])
   assert.match(endpointPrompt.detail, /摘要模型路由.*gpt → other\/summary-model.*https:\/\/summary\.invalid\/v1/s)
   const inboundPrompt = modelProviderConfirmation(
@@ -381,37 +379,19 @@ test('compromised renderer cannot self-escalate execution settings or local perm
   }
 })
 
-test('native application consent and OS permission requests require main-owned confirmation', async (): Promise<void> => {
+test('native OS permission requests require main-owned confirmation', async (): Promise<void> => {
   let allow = false
   const { requests, trusted } = createTrustedRecorder(() => allow)
-  const consentCalls: { selectionId: string; decision: 'always' | 'deny' }[] = []
   const permissionCalls: { permission: string; action: string }[] = []
   const native = {
-    describe: (selectionId: string) => (selectionId === 'selection' ? { selectionId, identity: { id: 'a'.repeat(64), name: 'Sample App', persistable: true }, pid: null } : undefined),
-    consent: async (selectionId: string, decision: 'always' | 'deny') => {
-      consentCalls.push({ selectionId, decision })
-      return {} as never
-    },
     permission: async (permission: string, action: string) => {
       permissionCalls.push({ permission, action })
       return {} as never
     },
   }
-  await assert.rejects(requestNativeConsentGuarded(native, trusted, { selectionId: 'selection', decision: 'always' }))
-  assert.equal(requests.at(-1)?.kind, 'native-consent')
-  assert.equal(consentCalls.length, 0)
-
-  allow = true
-  await requestNativeConsentGuarded(native, trusted, { selectionId: 'selection', decision: 'always' })
-  assert.deepEqual(consentCalls.at(-1), { selectionId: 'selection', decision: 'always' })
-
-  const beforeDeny = requests.length
-  allow = false
-  await requestNativeConsentGuarded(native, trusted, { selectionId: 'selection', decision: 'deny' })
-  assert.deepEqual(consentCalls.at(-1), { selectionId: 'selection', decision: 'deny' })
-  assert.equal(requests.length, beforeDeny, 'refusing native consent is a safe downgrade')
-
+  const before = requests.length
   await assert.rejects(requestNativeOsPermissionGuarded(native, trusted, { permission: 'screenRecording', action: 'request' }))
+  assert.equal(requests.length, before + 1)
   assert.equal(requests.at(-1)?.kind, 'native-os-permission')
   assert.equal(permissionCalls.length, 0)
   allow = true
@@ -707,7 +687,6 @@ test('operation approval confirmation shows untruncated arguments and command; l
     api: 'openai-completions' as const,
     models: [],
     hasKey: true,
-    persistence: 'protected' as const,
     catalog: emptyModelCatalog,
   }
   const providerState = {
@@ -735,7 +714,6 @@ test('operation approval confirmation shows untruncated arguments and command; l
       api: 'openai-completions' as const,
       models: [{ id: 'gpt', name: 'GPT', contextWindow: 1000, maxTokens: 100, input: ['text' as const], reasoning: false }],
     },
-    persistence: 'protected' as const,
   }
   await assert.rejects(saveModelProviderGuarded(modelController, trusted, changedProvider))
   assert.equal(requests.at(-1)?.kind, 'model-endpoint')

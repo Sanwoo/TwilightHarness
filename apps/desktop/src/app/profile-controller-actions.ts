@@ -14,6 +14,7 @@ import type { ProfileControllerContext, ProfileSerial, ProfileServiceTable } fro
 import { activateProfile, assembleProfile, detachProfile, retireProfileRuntime } from './profile-controller-lifecycle.ts'
 import { openProfileResources, type ProfileResources } from './profile-resources.ts'
 import { quiesceProfile } from './profile-controller-services.ts'
+import { bindProfileConfirmation, suspendProfileConfirmation } from './profile-confirmation.ts'
 
 type ProfileQueue = ReturnType<typeof createSerialQueue>
 
@@ -54,7 +55,8 @@ export const createReadTransientAction = (context: ProfileControllerContext, ser
 /** Create the exit-time active schedule count action; reading never hydrates a closed profile. */
 export const createActiveScheduleCountAction = (context: ProfileControllerContext): (() => number) => {
   return (): number => {
-    return context.current?.resources.scheduleStore.read().tasks.filter((task) => task.status === 'active').length ?? 0
+    const state = context.current?.resources.scheduleStore.read()
+    return state ? state.tasks.filter((task) => task.status === 'active').length + (state.eventTriggers ?? []).filter((trigger) => trigger.status === 'active').length : 0
   }
 }
 
@@ -71,7 +73,9 @@ export const createMaintainAction = (context: ProfileControllerContext, serial: 
 }
 
 const suspendRunningProfile = async (context: ProfileControllerContext, resources: ProfileResources): Promise<void> => {
+  suspendProfileConfirmation(resources)
   try {
+    await resources.automationApi?.suspend()
     resources.schedules?.suspend()
     await context.options.native?.suspend()
     await resources.taskControl?.disconnect()
@@ -117,6 +121,12 @@ export const createResumeAction = (context: ProfileControllerContext, serial: Pr
       context.profileState.send({ type: 'connection', connection: 'online' })
       try {
         await context.current.resources.taskControl?.reconnect()
+        if (context.controller) bindProfileConfirmation(context.controller, context.current.resources)
+        try {
+          await context.current.resources.automationApi.resume()
+        } catch (error: unknown) {
+          console.warn('Automation API listener failed to start:', error instanceof Error ? error.message : 'unknown error')
+        }
         context.profileState.send({ type: 'activated' })
         if (context.profileState.connection === 'online') context.current.resources.schedules?.requestDrive()
       } catch (error: unknown) {
@@ -143,6 +153,7 @@ const recoverProfileServices = async (context: ProfileControllerContext, service
     context.stopped.add('task-close')
   }
   context.stopped.delete('approvals')
+  context.stopped.delete('confirmation')
   context.stopped.delete('searches')
   await assembleProfile(context, services, resources)
   await activateProfile(context, services, resources)

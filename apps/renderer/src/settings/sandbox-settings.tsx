@@ -1,7 +1,7 @@
 import type { SandboxSupport } from '@workspace/shared/capabilities'
 import { useEffect, useState, type ReactElement } from 'react'
 import { getDesktopBridge } from '../app/clients/settings.ts'
-import { SettingsStatusLine, SettingsTextButton } from './settings-feedback.tsx'
+import { SettingsLoadingSkeleton, SettingsStatusLine, SettingsTextButton } from './settings-feedback.tsx'
 
 const ShellStatus = ({ name, available }: { name: string; available: boolean }): ReactElement => (
   <>
@@ -76,9 +76,11 @@ export const SandboxPanel = (): ReactElement => {
         </p>
       ) : status ? (
         <SandboxStatusDetails status={status} />
+      ) : getDesktopBridge() ? (
+        <SettingsLoadingSkeleton label="正在检查进程资源…" rows={2} />
       ) : (
         <p role="status" className="settings-status-line">
-          {getDesktopBridge() ? '正在检查进程资源…' : '桌面应用中可用'}
+          桌面应用中可用
         </p>
       )}
     </section>

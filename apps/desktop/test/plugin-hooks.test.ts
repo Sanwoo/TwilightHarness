@@ -465,7 +465,7 @@ test('timed out hook process trees are killed before background children can run
   }
 })
 
-test('PermissionRequest hooks only deny and never replace native approval', async (): Promise<void> => {
+test('PermissionRequest hooks only deny and never replace operation approval', async (): Promise<void> => {
   const seen: { event: string; input: Record<string, unknown> }[] = []
   const plugins = {
     runHooks: async (event: string, input: Record<string, unknown>) => {

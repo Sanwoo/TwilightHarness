@@ -7,20 +7,21 @@ import { exact, type BlobRef, BlobRefSchema, matchesSchema, parseDto } from '@wo
 import { type ImageAttachmentRef, ImageAttachmentRefSchema } from '@workspace/shared/capabilities'
 import { ChatFileSchema, parseChatDocument } from '@workspace/shared/sessions'
 import { ExecutionSettingsStateSchema, TaskStateSchema } from '@workspace/shared/tasks'
-import { ScheduleStateSchema } from '@workspace/shared/schedules'
+import { ScheduleDiskStateSchema, ScheduleHistoryStateSchema } from '@workspace/shared/schedules'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { Type, type TSchema } from 'typebox'
 import { validateSchedules } from '../automation/schedules/schedule-storage.ts'
+import { validateScheduleHistory } from '../automation/schedules/schedule-history-storage.ts'
 import { createImageAttachments } from '../resources/attachments/image-attachments.ts'
 import { ConversationStateSchema, SavedChatDraftSchema, SavedChatInputSchema } from '../sessions/conversation-schema.ts'
 import { ActorCheckpointSchema, PersistedTaskSchema } from '../sessions/session-task-store.ts'
 import { ForkRecordSchema, ForkSeedSchema } from '../sessions/history-pin.ts'
 import { openSessionJournal } from '../sessions/session-journal.ts'
-import { parseEnvelopeState } from './envelope.ts'
+import { parseEnvelopeState, parseSnapshotState } from './envelope.ts'
 import { checkedPath, readBlob, readBounded } from './local-files.ts'
-import { PreferencesStateSchema, ProjectsStateSchema, type ProjectsState } from './profile-storage-schema.ts'
+import { normalizePreferencesState, ProjectsStateSchema, type ProjectsState } from './profile-storage-schema.ts'
 
 type FileDigest = { bytes: number; sha256: string }
 
@@ -42,6 +43,8 @@ interface BackupCollectContext {
 
 /** Validate one exact current persist envelope without migrating or modifying its source. */
 const backupState = (bytes: Buffer, schema: TSchema, version: number): unknown => parseEnvelopeState(JSON.parse(bytes.toString('utf8')), version, schema)
+
+const backupValidatedState = (bytes: Buffer, version: number, validate: (raw: unknown) => unknown): unknown => parseSnapshotState(JSON.parse(bytes.toString('utf8')), version, validate)
 
 /** Collect schema-validated blob references only; arbitrary object strings never become copy paths. */
 const backupReferences = (value: unknown): BlobRef[] => {
@@ -68,6 +71,14 @@ const retainBackupFile = (ctx: BackupCollectContext, path: string, bytes: Buffer
 const storeBackupFile = (ctx: BackupCollectContext, name: string, schema: TSchema, version = 1): unknown => {
   const bytes = readBounded(ctx.directory, name, 1024 * 1024)
   const value = backupState(bytes, schema, version)
+  retainBackupFile(ctx, name, bytes)
+  return value
+}
+
+/** Retain exact bytes after validating with a domain normalizer that ignores retired fields. */
+const storeValidatedBackupFile = (ctx: BackupCollectContext, name: string, version: number, validate: (raw: unknown) => unknown): unknown => {
+  const bytes = readBounded(ctx.directory, name, 1024 * 1024)
+  const value = backupValidatedState(bytes, version, validate)
   retainBackupFile(ctx, name, bytes)
   return value
 }
@@ -193,11 +204,18 @@ const collectProfileStores = (ctx: BackupCollectContext): ProjectsState => {
   )
   if (existsSync(join(ctx.directory, 'schedules.json'))) {
     const bytes = readBounded(ctx.directory, 'schedules.json', 16 * 1024 * 1024)
-    validateSchedules(backupState(bytes, ScheduleStateSchema, 1))
+    validateSchedules(backupState(bytes, ScheduleDiskStateSchema, 1))
     retainBackupFile(ctx, 'schedules.json', bytes)
   }
+  if (existsSync(join(ctx.directory, 'schedule-history.json'))) {
+    const bytes = readBounded(ctx.directory, 'schedule-history.json', 16 * 1024 * 1024)
+    const history = validateScheduleHistory(backupState(bytes, ScheduleHistoryStateSchema, 1))
+    const projectIds = new Set(projects.projects.map((project) => project.id))
+    if (history.records.some((record) => !projectIds.has(record.projectId))) throw new Error('Backup schedule history ownership mismatch')
+    retainBackupFile(ctx, 'schedule-history.json', bytes)
+  }
   if (existsSync(join(ctx.directory, 'execution-settings.json'))) storeBackupFile(ctx, 'execution-settings.json', ExecutionSettingsStateSchema)
-  if (existsSync(join(ctx.directory, 'ui-preferences.json'))) storeBackupFile(ctx, 'ui-preferences.json', PreferencesStateSchema)
+  if (existsSync(join(ctx.directory, 'ui-preferences.json'))) storeValidatedBackupFile(ctx, 'ui-preferences.json', 1, normalizePreferencesState)
   return projects
 }
 

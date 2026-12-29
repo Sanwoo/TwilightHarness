@@ -1,6 +1,7 @@
 /** Task controller contracts: shared resources, options, flights and public control API types. */
 import { type ModelRoute, type ModelSelection } from '@workspace/shared/capabilities'
 import { type CreateWorktree, type InboxReceipt, type InboxSend } from '@workspace/shared/sessions'
+import type { TaskCreateOptions } from './task-controller-create-options.ts'
 import { type CreatedTask, type PiCreate, type TaskCommand, type TaskReceipt, type TaskState, type TaskView } from '@workspace/shared/tasks'
 import type { CapabilityResources, ExecutionResources, ModelChatResources, PluginRuntime, ProfileScopeResources, TaskApi, WorkspaceResources } from '../../kernel/contracts/profile.ts'
 import { type ModelRouteState } from '../../kernel/policy/index.ts'
@@ -34,7 +35,7 @@ export interface TaskController {
   sendTeam: (sessionId: string, input: InboxSend) => Promise<InboxReceipt>
   confirmed: () => boolean
   view: (taskId?: string) => Promise<TaskView>
-  create: (projectId: string, agent: PiCreate, forkId?: string, worktree?: CreateWorktree, sessionId?: string, prepared?: ConfirmedModelSelection) => Promise<CreatedTask>
+  create: (projectId: string, agent: PiCreate, forkId?: string, worktree?: CreateWorktree, sessionId?: string, prepared?: ConfirmedModelSelection, options?: TaskCreateOptions) => Promise<CreatedTask>
   submit: (command: TaskCommand, retain?: boolean) => Promise<TaskReceipt>
   confirmSubmission: (commandId: string, rejected: boolean) => Promise<null>
   reconnect: () => Promise<TaskView>

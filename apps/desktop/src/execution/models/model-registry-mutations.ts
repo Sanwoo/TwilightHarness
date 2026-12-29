@@ -20,31 +20,29 @@ import {
 type RegistryProvider = ModelInput<'saveModelProvider'>['provider']
 type SavedProvider = ModelRegistrySnapshot['providers'][number]
 
-const assertValidProviderInput = (provider: RegistryProvider, key: string | undefined, persistence: 'protected' | 'memory', protectedStorage: boolean): void => {
+const assertValidProviderInput = (provider: RegistryProvider): void => {
   modelEndpoint(provider.baseURL)
   if (new Set(provider.models.map((model) => model.id)).size !== provider.models.length) throw new LocalOperationError('模型 ID 不能重复。')
-  if (key && persistence === 'protected' && !protectedStorage) throw new LocalOperationError('系统安全存储不可用，请选择仅本次会话。')
 }
 
 const providerRouteChanged = (previous: SavedProvider | undefined, provider: RegistryProvider, key: string | undefined): boolean =>
   previous?.api !== provider.api || previous?.baseURL !== provider.baseURL || !!key
 
-/** Persist one provider update, remember its session credential and invalidate affected catalog state. */
+/** Persist one provider update with its plaintext local key and invalidate affected catalog state. */
 export const saveRegistryProvider = async (context: ModelRegistryContext, input: ModelInput<'saveModelProvider'>): Promise<ModelSettings> => {
   if (context.closed) throw new LocalOperationError('模型目录已关闭。')
   const provider = input.provider
-  assertValidProviderInput(provider, input.key, input.persistence, context.protectedStorage)
+  assertValidProviderInput(provider)
   const expectedRevision = context.store.revision()
   const previous = savedProvider(context, provider.id)
-  const encrypted = input.key ? await context.credentials.encode(input.key, input.persistence) : (previous?.encrypted ?? null)
+  const key = input.key ? input.key : (previous?.key ?? null)
   await context.store.commit(
     expectedRevision,
     (): void => {
       if (context.closed) throw new LocalOperationError('模型目录已关闭。')
     },
-    (saved) => ({ ...saved, revision: saved.revision + 1, providers: [...saved.providers.filter((row) => row.id !== provider.id), { ...provider, encrypted }] }),
+    (saved) => ({ ...saved, revision: saved.revision + 1, providers: [...saved.providers.filter((row) => row.id !== provider.id), { ...provider, key }] }),
   )
-  if (input.key) context.credentials.remember(provider.id, input.key, input.persistence)
   if (providerRouteChanged(previous, provider, input.key)) {
     for (const discovery of context.discoveries.values()) if (discovery.id === provider.id) discovery.controller.abort()
     context.caches.get(provider.id)?.invalidate()
@@ -68,7 +66,6 @@ export const removeRegistryProvider = async (context: ModelRegistryContext, id: 
   probes.forEach(([, value]) => value.controller.abort())
   publishRegistryChange(context, id)
   await Promise.allSettled([...(owned ? [owned.dispose()] : []), ...probes.map(([task]) => task)])
-  context.credentials.remove(id)
   return registryView(context)
 }
 
@@ -131,7 +128,6 @@ export const closeModelRegistry = async (context: ModelRegistryContext): Promise
   context.discoveries.forEach(({ controller }) => controller.abort())
   await Promise.allSettled([...Array.from(context.caches.values(), (owned) => owned.dispose()), ...context.discoveries.keys()])
   context.caches.clear()
-  context.credentials.close()
   await context.store.close()
 }
 

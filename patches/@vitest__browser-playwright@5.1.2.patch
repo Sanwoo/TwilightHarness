@@ -24,7 +24,7 @@ index 08671d52813ae3435b09a60ac5bdac3c6867d117..8b7c9c81ba196c0a1a1b85274db277d2
 +				// Resolve the current test iframe through its element; Playwright can briefly list the previous file's same-named frame.
 +				const element = await page.waitForSelector('iframe[data-vitest="true"]', {
 +					state: "attached",
-+					timeout: 1e3
++					timeout: 5e3
  				});
 +				const frame = await element.contentFrame();
 +				if (!frame) {

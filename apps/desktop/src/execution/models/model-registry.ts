@@ -1,6 +1,5 @@
 import { type ModelCatalogChange, type ModelInput, type ModelRoute, type ModelSelection, type ModelSettings } from '@workspace/shared/capabilities'
 import { parseDto } from '@workspace/shared/common'
-import { createCredentials, type SecretCrypto } from '../../storage/credential-storage.ts'
 import { openDurableStore } from '../../storage/durable-store.ts'
 import {
   StateSchema,
@@ -45,16 +44,12 @@ export interface ModelRegistry {
   drain: () => Promise<void>
   recover: () => Promise<void>
 }
-/** Provider metadata and credentials stay on this profile's Host; the renderer only gets redacted views. */
+/** Provider metadata and plaintext API keys stay on this profile's Host; the renderer only gets redacted views. */
 export const openModelRegistry = async (
   directory: string,
-  crypto: SecretCrypto,
-  platform: string,
   freeze: () => void,
   changed: (change: Omit<ModelCatalogChange, 'scopeId' | 'generation'>) => void = (): void => {},
 ): Promise<ModelRegistry> => {
-  const credentials = await createCredentials(crypto, platform)
-  const protectedStorage = credentials.protectedStorage
   const store = await openDurableStore({
     directory,
     name: 'models',
@@ -64,8 +59,6 @@ export const openModelRegistry = async (
     onWriteFailure: freeze,
   })
   const context: ModelRegistryContext = {
-    credentials,
-    protectedStorage,
     store,
     closed: false,
     revision: 0,

@@ -10,6 +10,7 @@ import { usePluginClientState } from './plugin-client-state.ts'
 import type { ToolResult } from '@workspace/shared/capabilities'
 import { useLocalView } from '../app/local-state.ts'
 import { Button } from '@workspace/ui/components/button'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import { snapshot, subscribe, type SlotComponent } from './plugin-runtime-store'
 
 /** Plugin slot renderers, slot wrappers and the declarative settings editor. */
@@ -17,11 +18,7 @@ export const PluginCatalogStatus = (): ReactElement => {
   const { loading, catalogError, refresh } = usePluginClientState()
   return (
     <>
-      {loading ? (
-        <p role="status" className="text-muted-foreground text-sm">
-          正在读取插件客户端…
-        </p>
-      ) : null}
+      {loading ? <Skeleton className="h-4 w-40" role="status" aria-busy="true" aria-label="正在读取插件客户端…" /> : null}
       {catalogError ? (
         <div className="flex flex-wrap items-center gap-2">
           <p role="alert" className="text-destructive text-sm">

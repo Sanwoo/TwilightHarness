@@ -28,7 +28,7 @@ export interface WorktreeContext {
   guard: () => void
   path: (value: string) => string
   node: (program: string, cwd?: string) => Promise<string>
-  git: (cwd: string, args: string[], allowed?: number[], overrides?: Record<string, string>) => Promise<{ stdout: string; code: number }>
+  git: (cwd: string, args: string[], allowed?: number[], overrides?: Record<string, string>, write?: boolean) => Promise<{ stdout: string; code: number }>
 }
 
 type WorktreeLaunch = ReturnType<WorktreeResources['workspace']['processPolicy']>
@@ -90,7 +90,14 @@ const runWorktreeNode = async (state: WorktreeContextState, program: string, cwd
   }
 }
 
-const runWorktreeGit = async (state: WorktreeContextState, cwd: string, args: string[], allowed = [0], overrides: Record<string, string> = {}): Promise<{ stdout: string; code: number }> => {
+const runWorktreeGit = async (
+  state: WorktreeContextState,
+  cwd: string,
+  args: string[],
+  allowed = [0],
+  overrides: Record<string, string> = {},
+  write = false,
+): Promise<{ stdout: string; code: number }> => {
   const executable = await executablePath(
     state.gitCommand,
     [systemPath(), ...(process.platform === 'win32' ? [join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git/cmd')] : ['/opt/homebrew/bin', '/usr/local/bin'])].join(delimiter),
@@ -106,14 +113,13 @@ Object.entries(${JSON.stringify(overrides)}).forEach(([key, value], index) => { 
 const result = spawnSync(${JSON.stringify(executable)}, ${JSON.stringify(['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'protocol.allow=never', ...args])}, { env, encoding: 'utf8', maxBuffer: 65536 });
 if (result.error || !${JSON.stringify(allowed)}.includes(result.status)) { console.error(result.error?.message ?? result.stderr); process.exitCode = 1; }
 else process.stdout.write(JSON.stringify({ stdout: result.stdout, code: result.status }));`
-  return JSON.parse(await runWorktreeNode(state, program, cwd, !args.includes('add') && !args.includes('remove') && !args.includes('reset'))) as { stdout: string; code: number }
+  return JSON.parse(await runWorktreeNode(state, program, cwd, !write)) as { stdout: string; code: number }
 }
 
 /** Create one authorized execution context for a task directory and abort signal. */
 export const createWorktreeContext = (resources: WorktreeResources, host: ProcessHost, gitCommand: string, taskId: string, directory: string, signal: AbortSignal): WorktreeContext => {
   const saved = worktreeSession(resources, taskId)
-  const task = resources.readTask(taskId)
-  const sessionId = task.agent!.sessionId
+  const sessionId = saved.id
   const launch = resources.workspace.processPolicy(saved.projectId, taskId, sessionId, directory)
   const state: WorktreeContextState = {
     resources,
@@ -133,6 +139,6 @@ export const createWorktreeContext = (resources: WorktreeResources, host: Proces
     guard: (): void => guardWorktreeContext(state),
     path: (value): string => worktreeAuthorizePath(state, value),
     node: (program, cwd): Promise<string> => runWorktreeNode(state, program, cwd),
-    git: (cwd, args, allowed = [0], overrides = {}): Promise<{ stdout: string; code: number }> => runWorktreeGit(state, cwd, args, allowed, overrides),
+    git: (cwd, args, allowed = [0], overrides = {}, write = false): Promise<{ stdout: string; code: number }> => runWorktreeGit(state, cwd, args, allowed, overrides, write),
   }
 }

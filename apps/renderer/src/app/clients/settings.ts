@@ -23,7 +23,6 @@ export type SettingsClient = Pick<
   | 'getStatus'
   | 'initialTheme'
   | 'onStatus'
-  | 'startProbe'
 >
 
 /** Typed proxy over the mounted preload bridge for this domain. */

@@ -14,3 +14,6 @@ export const initializeLaunchProfile = (userData: string, identity: LocalIdentit
     return { error }
   }
 }
+
+/** Decide whether this launch should start windowless from flags or macOS login-item launch metadata. */
+export const launchInBackground = (argv: readonly string[], openedAtLogin: boolean): boolean => openedAtLogin || argv.includes('--background') || argv.includes('--hidden')

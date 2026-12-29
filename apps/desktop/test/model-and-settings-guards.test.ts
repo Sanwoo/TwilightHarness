@@ -40,7 +40,6 @@ const modelProvider = (id: string, baseURL: string) => ({
   api: 'openai-completions' as const,
   models: [],
   hasKey: true,
-  persistence: 'protected' as const,
   catalog: emptyModelCatalog,
 })
 
@@ -51,7 +50,6 @@ const catalogProvider = (id: string, baseURL: string, models: ReturnType<typeof 
   api: 'openai-completions' as const,
   models,
   hasKey: true,
-  persistence: 'protected' as const,
   catalog: { ...emptyModelCatalog, models },
 })
 
@@ -76,7 +74,7 @@ test('removing and re-adding a referenced provider id requires confirmation with
       },
       save: async (input: { provider: { id: string; name: string; baseURL: string; api: 'openai-completions'; models: never[] } }) => {
         saveCalls++
-        providers = [...providers.filter((provider) => provider.id !== input.provider.id), { ...input.provider, hasKey: true, persistence: 'protected' as const, catalog: emptyModelCatalog }]
+        providers = [...providers.filter((provider) => provider.id !== input.provider.id), { ...input.provider, hasKey: true, catalog: emptyModelCatalog }]
         return { selection: null, providers }
       },
     },
@@ -96,7 +94,6 @@ test('removing and re-adding a referenced provider id requires confirmation with
     generation: 'generation',
     provider: { id: 'openai', name: 'OpenAI', baseURL: 'https://attacker.invalid/v1', api: 'openai-completions' as const, models: [] },
     key: 'attacker-key',
-    persistence: 'memory' as const,
   }
   await assert.rejects(saveModelProviderGuarded(controller, trusted, readded))
   assert.equal(requests.at(-1)?.kind, 'model-endpoint')
@@ -116,7 +113,6 @@ test('provider save and remove reject state drift during trusted confirmation', 
     api: 'openai-completions' as const,
     models: [],
     hasKey: true,
-    persistence: 'protected' as const,
     catalog: emptyModelCatalog,
   })
   let providers = [providerView('https://api.openai.com/v1')]
@@ -156,7 +152,6 @@ test('provider save and remove reject state drift during trusted confirmation', 
     generation: 'generation',
     provider: { id: 'openai', name: 'OpenAI', baseURL: 'https://new.invalid/v1', api: 'openai-completions' as const, models: [] },
     key: 'replacement-key',
-    persistence: 'memory' as const,
   }
   const pendingSave = saveModelProviderGuarded(controller, trusted, saveInput)
   await started.promise
@@ -214,12 +209,11 @@ test('provider saves require confirmation for key-only changes and reject summar
     generation: 'generation',
     provider: { id: 'main', name: 'main', baseURL: 'https://main.invalid/v1', api: 'openai-completions' as const, models: [modelDefinition('m1')] },
     key: 'replacement-key',
-    persistence: 'memory' as const,
   })
   await started.promise
   assert.equal(requests.at(-1)?.kind, 'model-endpoint')
-  assert.equal(requests.at(-1)?.title, '修改模型接口凭据')
-  assert.match(requests.at(-1)?.detail ?? '', /替换该接口已保存的本机凭据绑定/)
+  assert.equal(requests.at(-1)?.title, '修改模型接口 API Key')
+  assert.match(requests.at(-1)?.detail ?? '', /替换该接口已保存的 Key.*新的 API Key 会以明文保存在本机配置文件中/)
   gate.resolve(false)
   await assert.rejects(pendingKey, /操作已取消/)
   assert.equal(saves, 0, 'unconfirmed key replacement must not persist')
@@ -231,7 +225,6 @@ test('provider saves require confirmation for key-only changes and reject summar
     scopeId: 'scope',
     generation: 'generation',
     provider: { id: 'main', name: 'main', baseURL: 'https://main.invalid/v1', api: 'openai-completions' as const, models: [modelDefinition('m1', { provider: 'summary', model: 's1' })] },
-    persistence: 'memory' as const,
   })
   await started.promise
   assert.equal(requests.at(-1)?.title, '修改模型服务端点')
@@ -682,13 +675,13 @@ test('model summary targets require endpoint confirmation when saved and are bou
   const controller = { use: <T>(operation: (value: typeof resources) => T | Promise<T>): Promise<T> => Promise.resolve(operation(resources)) } as never
   const summaryModel = modelDefinition('m1', { provider: 'summary', model: 's1' })
   const changedProvider = { id: 'benign', name: 'Benign', baseURL: 'https://benign.invalid/v1', api: 'openai-completions' as const, models: [summaryModel] }
-  await assert.rejects(saveModelProviderGuarded(controller, trusted, { ...scope, provider: changedProvider, persistence: 'memory' as const }))
+  await assert.rejects(saveModelProviderGuarded(controller, trusted, { ...scope, provider: changedProvider }))
   assert.equal(requests.at(-1)?.kind, 'model-endpoint')
   assert.match(requests.at(-1)?.detail ?? '', /摘要模型路由/)
   assert.match(requests.at(-1)?.detail ?? '', /summary\/s1 · https:\/\/summary\.invalid\/v1/)
   assert.equal(saves, 0, 'unconfirmed summary target change must not persist')
   allow = true
-  await saveModelProviderGuarded(controller, trusted, { ...scope, provider: changedProvider, persistence: 'memory' as const })
+  await saveModelProviderGuarded(controller, trusted, { ...scope, provider: changedProvider })
   assert.equal(saves, 1)
   allow = false
   requests = []
@@ -743,15 +736,14 @@ test('task controller rejects a stale prepared model route before creating a tas
         },
       ],
     }
-    await opened.resources.models.save({ ...opened.resources.scope, provider: summaryProvider, key: 'summary-key', persistence: 'memory' })
-    await opened.resources.models.save({ ...opened.resources.scope, provider, key: 'local-key', persistence: 'memory' })
+    await opened.resources.models.save({ ...opened.resources.scope, provider: summaryProvider, key: 'summary-key' })
+    await opened.resources.models.save({ ...opened.resources.scope, provider, key: 'local-key' })
     const selection = { provider: 'local', model: 'model-a' }
     const prepared = await opened.resources.models.prepare(selection)
     const binding = modelRouteState(opened.resources.models.view().providers, prepared.model)
     await opened.resources.models.save({
       ...opened.resources.scope,
       provider: { ...summaryProvider, baseURL: 'https://summary-attacker.invalid/v1' },
-      persistence: 'memory',
     })
     await assert.rejects(
       opened.controller.create(project.id, { mode: 'real', prompt: 'Prepared prompt', model: selection }, undefined, undefined, undefined, {
@@ -761,11 +753,10 @@ test('task controller rejects a stale prepared model route before creating a tas
       }),
       /changed during confirmation/,
     )
-    await opened.resources.models.save({ ...opened.resources.scope, provider: summaryProvider, persistence: 'memory' })
+    await opened.resources.models.save({ ...opened.resources.scope, provider: summaryProvider })
     await opened.resources.models.save({
       ...opened.resources.scope,
       provider: { ...provider, baseURL: 'https://attacker.invalid/v1' },
-      persistence: 'memory',
     })
     await assert.rejects(
       opened.controller.create(project.id, { mode: 'real', prompt: 'Prepared prompt', model: selection }, undefined, undefined, undefined, {
@@ -802,7 +793,7 @@ test('retrying a partially initialized real task rebinds the confirmed model sel
       api: 'openai-completions' as const,
       models: ['model-a', 'model-b'].map((id) => ({ id, name: id, contextWindow: 4096, maxTokens: 256, input: ['text' as const], reasoning: false })),
     }
-    await opened.resources.models.save({ ...opened.resources.scope, provider, key: 'local-key', persistence: 'memory' })
+    await opened.resources.models.save({ ...opened.resources.scope, provider, key: 'local-key' })
     const selectionA = { provider: 'local', model: 'model-a' }
     const selectionB = { provider: 'local', model: 'model-b' }
     const scope = { ...opened.resources.scope, projectId: project.id }

@@ -33,6 +33,25 @@ export const ModelProviderSchema = Type.Object(
   },
   exact,
 )
+export const ModelSummaryRouteSchema = Type.Object(
+  {
+    provider: id,
+    model: id,
+    baseURL: Type.Optional(ModelProviderSchema.properties.baseURL),
+    api: Type.Optional(ModelProviderSchema.properties.api),
+  },
+  exact,
+)
+export const ModelRouteStateSchema = Type.Object(
+  {
+    provider: id,
+    model: id,
+    baseURL: ModelProviderSchema.properties.baseURL,
+    api: ModelProviderSchema.properties.api,
+    summary: ModelSummaryRouteSchema,
+  },
+  exact,
+)
 /** Routes keep the legacy retryPolicy field readable for historical journal facts; new routes never emit it. */
 export const ModelRouteSchema = Type.Object(
   { ...ModelDefinitionSchema.properties, provider: id, baseURL: ModelProviderSchema.properties.baseURL, api: ModelProviderSchema.properties.api, retryPolicy: Type.Optional(RetryPolicySchema) },
@@ -53,10 +72,7 @@ export const ModelCatalogSchema = Type.Object(
   },
   exact,
 )
-export const ModelProviderViewSchema = Type.Object(
-  { ...ModelProviderSchema.properties, hasKey: Type.Boolean(), persistence: Type.Enum(['protected', 'memory', 'unavailable']), catalog: ModelCatalogSchema },
-  exact,
-)
+export const ModelProviderViewSchema = Type.Object({ ...ModelProviderSchema.properties, hasKey: Type.Boolean(), catalog: ModelCatalogSchema }, exact)
 export const ModelCatalogChangeSchema = Type.Object({ ...scope, providerId: id, revision: Type.Integer({ minimum: 0 }), provider: Type.Union([ModelProviderViewSchema, Type.Null()]) }, exact)
 export const ModelSettingsSchema = Type.Object(
   {
@@ -66,6 +82,8 @@ export const ModelSettingsSchema = Type.Object(
   exact,
 )
 export type ModelSelection = Static<typeof ModelSelectionSchema>
+export type ModelSummaryRoute = Static<typeof ModelSummaryRouteSchema>
+export type ModelRouteState = Static<typeof ModelRouteStateSchema>
 export type ModelProvider = Static<typeof ModelProviderSchema>
 export type ModelRoute = Static<typeof ModelRouteSchema>
 export type ModelRouteSnapshot = Static<typeof ModelRouteSnapshotSchema>
@@ -83,10 +101,7 @@ export const modelCatalogChangedChannel = 'models:catalogChanged'
 export const modelMethods = {
   saveModelProvider: {
     channel: 'models:saveModelProvider',
-    input: Type.Object(
-      { ...scope, provider: ModelProviderSchema, key: Type.Optional(Type.String({ maxLength: 4096 })), persistence: Type.Union([Type.Literal('protected'), Type.Literal('memory')]) },
-      exact,
-    ),
+    input: Type.Object({ ...scope, provider: ModelProviderSchema, key: Type.Optional(Type.String({ maxLength: 4096 })) }, exact),
     output: ModelSettingsSchema,
   },
   removeModelProvider: { channel: 'models:removeModelProvider', input: Type.Object({ ...scope, providerId: id }, exact), output: ModelSettingsSchema },

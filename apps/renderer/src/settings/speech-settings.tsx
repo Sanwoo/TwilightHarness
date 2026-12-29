@@ -1,18 +1,9 @@
 import type { ReactElement } from 'react'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import { DraftConflict } from '../app/draft-conflict.tsx'
 import { speechStatusSummary, useSpeechSettingsController } from './speech-settings-state.ts'
-import { SettingsDetails } from './settings-details.tsx'
 import { SettingsDetailBreadcrumb } from './settings-detail-breadcrumb.tsx'
-import {
-  SpeechActions,
-  SpeechDownloadProgress,
-  SpeechErrorNotice,
-  SpeechLanguageField,
-  SpeechOfflineDirectoryField,
-  SpeechRefreshAction,
-  SpeechSourceField,
-  SpeechTechnicalDetails,
-} from './speech-settings-parts.tsx'
+import { SpeechActions, SpeechDownloadProgress, SpeechErrorNotice, SpeechLanguageField, SpeechOfflineDirectoryField, SpeechRefreshAction, SpeechSourceField } from './speech-settings-parts.tsx'
 
 const rebaseDraft =
   (draft: ReturnType<typeof useSpeechSettingsController>['draft'], revision: number | undefined): (() => void) =>
@@ -31,7 +22,11 @@ export const SpeechSettings = ({ onBack }: { onBack?: () => void }): ReactElemen
       {onBack ? <SettingsDetailBreadcrumb items={[{ label: '本机设置' }, { label: '本地资源', onClick: onBack }, { label: '本地语音输入' }]} /> : null}
       <header className={onBack ? 'settings-view-head' : 'settings-view-head is-top'}>
         <h2 className="settings-page-title">本地语音输入</h2>
-        <p className="settings-page-subtitle">{speechStatusSummary(status)} · 每次最多 60 秒，仅在本机处理</p>
+        {status ? (
+          <p className="settings-page-subtitle">{speechStatusSummary(status)} · 每次最多 60 秒，仅在本机处理</p>
+        ) : (
+          <Skeleton className="h-4 w-56" role="status" aria-busy="true" aria-label="正在读取语音资源" />
+        )}
       </header>
       {conflict ? <DraftConflict disabled={preparing} reload={() => draft.reset()} rebase={rebase} /> : null}
       <section aria-label="识别配置" className="settings-section">
@@ -55,9 +50,6 @@ export const SpeechSettings = ({ onBack }: { onBack?: () => void }): ReactElemen
         </div>
         <SpeechDownloadProgress status={status} />
       </section>
-      <SettingsDetails summary="高级选项">
-        <SpeechTechnicalDetails status={status} />
-      </SettingsDetails>
       <SpeechActions controller={controller} />
       <SpeechErrorNotice error={error} message={message} statusError={status?.error} />
     </section>

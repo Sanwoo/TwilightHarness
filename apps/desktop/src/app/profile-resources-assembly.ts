@@ -9,6 +9,8 @@ import type { LocalCommitInput, LocalInput, LocalProject, LocalSequence, LocalSn
 import type { createSerialQueue } from '@workspace/shared/common'
 import type { DurableStore } from '../storage/durable-store.ts'
 import { createUiPreferences } from '../storage/ui-preferences.ts'
+import { createAutomationApi } from '../automation/api/automation-api.ts'
+import { createAutomationApiScheduleManager } from './automation-api-schedules.ts'
 import { createProjectOperations } from '../storage/project-state.ts'
 import { createAttachmentOperations } from '../resources/attachments/attachment-operations.ts'
 import { createBrowserImporter } from '../capabilities/browser/browser-import.ts'
@@ -18,6 +20,7 @@ import { normalizeExecutionSettings } from '@workspace/shared/tasks'
 import type { ProjectsState, ProjectState } from '../storage/profile-storage-schema.ts'
 import type { PluginRuntime } from './plugin-runtime.ts'
 import { createProfileWorkspaceBundle, type ProfileWorkspaceBundle } from './profile-resources-workspace.ts'
+import { profileConfirmation } from './profile-confirmation.ts'
 import type { ProfileImageAccess } from './profile-resources-access.ts'
 import type { ProfileCapabilityStores, ProfileHistoryStores, ProfilePreferenceStores } from './profile-resources-stores.ts'
 import type { ProfileResources, ProfileResourceHost, ProfileResourceScope, ProfileScopeGuard } from './profile-resources-types.ts'
@@ -51,6 +54,7 @@ type ProfileBaseFacet = PluginRuntime &
     ProfileResources,
     | 'deviceId'
     | 'scheduleStore'
+    | 'scheduleHistoryStore'
     | 'sessionHeader'
     | 'sessionEvents'
     | 'subscribeSessionEvents'
@@ -74,6 +78,7 @@ const createProfileBaseFacet = (input: Pick<BuildProfileResourcesInput, 'host' |
   ...input.host.plugins,
   deviceId: input.host.identity.deviceId,
   scheduleStore: input.history.scheduleStore,
+  scheduleHistoryStore: input.history.scheduleHistoryStore,
   sessionHeader: input.history.journal.header,
   sessionEvents: input.history.journal.events,
   subscribeSessionEvents: input.history.journal.subscribe,
@@ -201,15 +206,24 @@ export const buildProfileResources = (input: BuildProfileResourcesInput): Profil
   const projectOperations = createProfileProjectOperations(input, owner)
   const attachmentOperations = createProfileAttachmentOperations(input, owner)
   const browserImport = createProfileBrowserImport(input, workspaceBundle.workspace)
+  const automationApiScheduleManager = createAutomationApiScheduleManager(owner)
+  const automationApi = createAutomationApi({
+    storage: input.capabilities.automationApiStorage,
+    guard: (scope) => input.guard(scope),
+    schedules: () => owner().schedules,
+    manage: () => automationApiScheduleManager,
+  })
   const resources: ProfileResources = {
     ...base,
     ...settings,
     ...scope,
     ...projectOperations,
     ...attachmentOperations,
+    automationApi,
     acceptBrowserImport: browserImport,
     ...input.history.checkpoints.api,
   }
   holder.current = resources
+  resources.confirmation = profileConfirmation(resources)
   return resources
 }

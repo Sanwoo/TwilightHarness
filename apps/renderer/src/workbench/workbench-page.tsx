@@ -11,7 +11,7 @@ const ResourceWorkspaces = lazyContent(async () => ({ default: (await import('./
 export const HomePage = (): ReactElement => {
   const controller = useHomePageController()
   return (
-    <div className="workspace" data-density={controller.density}>
+    <div className="workspace">
       <HomePageToolbar controller={controller} />
       <HomePageAlerts controller={controller} />
       <div className="workspace-body" data-results-open={controller.resultsOpen}>

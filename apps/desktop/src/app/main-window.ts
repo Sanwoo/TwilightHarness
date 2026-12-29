@@ -16,6 +16,7 @@ import { registerLocalIpc } from './ipc/local-ipc.ts'
 import { installWindowPolicy, shouldHideOnClose } from '../platform/electron/window-policy.ts'
 import { mainWindowWebPreferences } from '../platform/electron/window-preferences.ts'
 import { createQuitPreparation } from './quit-preparation.ts'
+import { registerProfileConfirmation } from './profile-confirmation.ts'
 import type { createTrustedConfirmation } from './trusted-confirmation.ts'
 
 /** Test-harness-only window IPC hook; the returned disposer participates in normal window replacement and quit teardown. */
@@ -44,12 +45,16 @@ export const publishWindow = (state: DesktopRuntimeState, channel: string, ...va
 }
 
 /** Restore the existing window without replacing its Runtime. */
-export const restoreWindow = (state: DesktopRuntimeState): void => {
+export const restoreWindow = (state: DesktopRuntimeState, options: { allowQuitting?: boolean } = {}): void => {
   if (!state.window || state.window.isDestroyed()) {
-    if (!state.quitting && state.createWindow && !state.creatingWindow)
-      state.creatingWindow = state.createWindow().finally((): void => {
-        state.creatingWindow = undefined
-      })
+    if (state.quitting && options.allowQuitting !== true) return
+    if (!state.createWindow || state.creatingWindow) {
+      state.restoreRequested = true
+      return
+    }
+    state.creatingWindow = state.createWindow().finally((): void => {
+      state.creatingWindow = undefined
+    })
     return
   }
   if (state.window.isMinimized()) state.window.restore()
@@ -110,6 +115,7 @@ const registerWindowDomains = (
   window: BrowserWindow,
   options: MainWindowOptions,
 ) => [
+  registerProfileConfirmation(local, window, options.documentUrl, options.trustedConfirmation),
   registerNativeIpc(services.native, local, window, options.documentUrl, options.trustedConfirmation),
   registerSpeechIpc(services.speech, local, window, options.documentUrl),
   registerMcpIpc(local, window, options.documentUrl, options.trustedConfirmation),
@@ -129,7 +135,7 @@ const registerWindowDomains = (
 ]
 
 /** Register window-owned status, process-output and profile queries. */
-const registerWindowCommands = (
+export const registerWindowCommands = (
   registration: ReturnType<typeof createIpcRegistration>,
   state: DesktopRuntimeState,
   services: NonNullable<DesktopRuntimeState['services']>,

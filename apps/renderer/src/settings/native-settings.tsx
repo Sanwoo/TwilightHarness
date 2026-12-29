@@ -1,19 +1,12 @@
-import { createSessionDraft } from '../app/session-draft.ts'
-import { useLocalView } from '../app/local-state.ts'
 import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { useMutation } from '@tanstack/react-query'
-import type { NativeApps, NativeSelection, NativeStatus } from '@workspace/shared/capabilities'
+import type { NativeStatus } from '@workspace/shared/capabilities'
 import { Alert, AlertDescription } from '@workspace/ui/components/alert'
-import { useEffect, useId, useState, type ReactElement } from 'react'
+import { useEffect, useState, type ReactElement } from 'react'
 import { localQueries } from '../app/query-client.ts'
 import { desktopClient, getDesktopBridge } from '../app/clients/settings.ts'
-import { NativeApplicationList, NativePermissionsSection, NativeSelectionDetail, NativeTroubleshooting } from './native-settings-parts.tsx'
-import { NativeDiscoverySection } from './native-discovery-section.tsx'
-import { SettingsDetailBreadcrumb } from './settings-detail-breadcrumb.tsx'
-
-const platformLabel = (platform: string | undefined): string => (platform === 'darwin' ? 'macOS' : platform === 'win32' ? 'Windows' : platform === 'linux' ? 'Linux' : platform || '本机')
-
-const nativeDrafts = createSessionDraft<{ selector: string }>()
+import { NativePermissionsSection } from './native-settings-parts.tsx'
+import { SettingsTextButton } from './settings-feedback.tsx'
 
 const useNativeStatusState = (): {
   status: NativeStatus | null
@@ -63,25 +56,13 @@ const useNativeMutation = () => {
     {
       mutationFn: (operation: () => Promise<void>): Promise<void> => operation(),
       onMutate: (): void => setError(''),
-      onError: (error: unknown): void => setError(ipcErrorMessage(error, '原生应用设置失败。')),
+      onError: (error: unknown): void => setError(ipcErrorMessage(error, '原生权限设置失败。')),
       retry: false,
       networkMode: 'always',
     },
     localQueries,
   )
   return { error, busy, run }
-}
-
-const useNativeSelector = () => {
-  const local = useLocalView((state) => state.snapshot)
-  const draft = nativeDrafts.useDraft(local, 'selector', { selector: '' })
-  const [selection, setSelection] = useState<NativeSelection | null>(null)
-  const { selector } = draft.value
-  const setSelector = (value: string): void => {
-    draft.change({ selector: value })
-    setSelection(null)
-  }
-  return { selector, setSelector, selection, setSelection }
 }
 
 const NativeNotice = ({ message }: { message: string }): ReactElement | null =>
@@ -91,39 +72,25 @@ const NativeNotice = ({ message }: { message: string }): ReactElement | null =>
     </Alert>
   ) : null
 
-/** OS trust and identity consent are intentionally separate user decisions. */
+/** Native control depends only on macOS system permissions. */
 export const NativeSettings = (): ReactElement => {
   const { status, setStatus, readError, refreshStatus } = useNativeStatusState()
   const { error, busy, run } = useNativeMutation()
-  const { selector, setSelector, selection, setSelection } = useNativeSelector()
-  const [apps, setApps] = useState<NativeApps>([])
-  const selectorId = useId()
   const ready = !!getDesktopBridge() && status?.phase === 'ready'
   return (
     <div className="settings-column">
-      {selection ? (
-        <section aria-label="原生应用权限" className="settings-view">
-          <SettingsDetailBreadcrumb items={[{ label: '本机设置' }, { label: '应用权限', onClick: (): void => setSelection(null) }, { label: selection.identity.name }]} />
-          <header className="settings-view-head">
-            <h2 className="settings-page-title">{selection.identity.name}</h2>
-            <p className="settings-page-subtitle">原生应用 · {platformLabel(status?.platform)}</p>
-          </header>
-          <NativeSelectionDetail selection={selection} busy={busy} run={run} setStatus={setStatus} setSelection={setSelection} />
-          <NativeNotice message={error || readError} />
-        </section>
-      ) : (
-        <section aria-label="原生应用权限" className="settings-view">
-          <header className="settings-view-head is-top">
-            <h2 className="settings-page-title">应用权限</h2>
-            <p className="settings-page-subtitle">允许 Twilight 使用系统能力并控制其他应用</p>
-          </header>
-          <NativePermissionsSection status={status} ready={ready} busy={busy} run={run} setStatus={setStatus} onRefresh={refreshStatus} />
-          <NativeApplicationList applications={status?.applications ?? []} busy={busy} run={run} setStatus={setStatus} />
-          <NativeDiscoverySection selectorId={selectorId} selector={selector} apps={apps} ready={ready} busy={busy} run={run} setSelector={setSelector} setApps={setApps} setSelection={setSelection} />
-          <NativeTroubleshooting details={status?.os.details} />
-          <NativeNotice message={error || readError} />
-        </section>
-      )}
+      <section aria-label="原生系统权限" className="settings-view">
+        <header className="settings-view-head is-top">
+          <div className="settings-section-head">
+            <h2 className="settings-page-title">系统权限</h2>
+            <SettingsTextButton disabled={busy || !getDesktopBridge()} onClick={refreshStatus}>
+              刷新
+            </SettingsTextButton>
+          </div>
+        </header>
+        <NativePermissionsSection status={status} ready={ready} busy={busy} run={run} setStatus={setStatus} />
+        <NativeNotice message={error || readError} />
+      </section>
     </div>
   )
 }

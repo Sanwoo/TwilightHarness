@@ -7,14 +7,15 @@ import type { LocalSnapshot, RuntimeStatus } from '@workspace/shared/shell'
 import { useState, type ReactElement, type ReactNode } from 'react'
 import { PluginActivationError, PluginCatalogStatus, PluginSettings } from '../plugins/plugin-runtime.tsx'
 import { RuntimeResourcesPanel } from '../workbench/resources/runtime-resources.tsx'
+import { AutomationApiSettingsPanel } from './automation-api-settings.tsx'
 import { ExecutionSettings } from './execution-settings.tsx'
-import { RuntimeProbeSection, RuntimeStatusSection } from './runtime-diagnostics-section.tsx'
+import { RuntimeStatusSection } from './runtime-diagnostics-section.tsx'
 import { runtimePhaseLabels } from './runtime-status-labels.ts'
 import { SandboxPanel } from './sandbox-settings.tsx'
 import { SettingsDetailBreadcrumb } from './settings-detail-breadcrumb.tsx'
 import { SettingsListRow } from './settings-list-row.tsx'
 
-type ExecutionView = 'home' | 'exec' | 'node' | 'runtime'
+type ExecutionView = 'home' | 'exec' | 'node' | 'runtime' | 'api'
 type ExecutionDetailView = Exclude<ExecutionView, 'home'>
 
 const permissionLabels: Record<PermissionPreset, string> = {
@@ -41,8 +42,9 @@ const entries: readonly { view: ExecutionDetailView; name: string; summary: (sna
   {
     view: 'runtime',
     name: '运行环境',
-    summary: (_, status): string => (status ? `${runtimePhaseLabels[status.phase]} · 内置运行环境与进程沙箱` : '内置运行环境、本地探针与进程沙箱'),
+    summary: (_, status): string => (status ? `${runtimePhaseLabels[status.phase]} · 内置运行环境与进程沙箱` : '内置运行环境、依赖与进程沙箱'),
   },
+  { view: 'api', name: '自动化 API', summary: (): string => '本机回环 HTTP · Bearer token · 触发日程与可选日程管理' },
 ]
 
 const ExecutionHub = ({ snapshot, status, onOpen }: { snapshot: LocalSnapshot; status: RuntimeStatus | null; onOpen: (view: ExecutionDetailView) => void }): ReactElement => (
@@ -82,48 +84,16 @@ const ExecutionDetailFrame = ({ label, title, subtitle, onBack, children }: { la
   </div>
 )
 
-const RuntimeDetail = ({
-  status,
-  error,
-  readError,
-  startProbe,
-  onBack,
-}: {
-  status: RuntimeStatus | null
-  error: string | null
-  readError: string | null
-  startProbe: () => Promise<void>
-  onBack: () => void
-}): ReactElement => (
-  <ExecutionDetailFrame
-    label="运行环境"
-    title="运行环境"
-    subtitle={status ? `${runtimePhaseLabels[status.phase]} · 内置运行环境、本地探针与进程沙箱` : '内置运行环境、依赖、本地探针与进程沙箱'}
-    onBack={onBack}
-  >
-    <RuntimeStatusSection status={status} />
+const RuntimeDetail = ({ status, readError, onBack }: { status: RuntimeStatus | null; readError: string | null; onBack: () => void }): ReactElement => (
+  <ExecutionDetailFrame label="运行环境" title="运行环境" subtitle={status ? `${runtimePhaseLabels[status.phase]} · 内置运行环境与进程沙箱` : '内置运行环境、依赖与进程沙箱'} onBack={onBack}>
+    <RuntimeStatusSection status={status} readError={readError} />
     <RuntimeResourcesPanel runtimeStatus={status} />
-    <RuntimeProbeSection status={status} error={error} readError={readError} startProbe={startProbe} />
     <SandboxPanel />
   </ExecutionDetailFrame>
 )
 
 /** Hub for execution policy, PTC settings and merged runtime/sandbox diagnostics. */
-export const ExecutionRuntimeSettings = ({
-  snapshot,
-  busy,
-  status,
-  error,
-  readError,
-  startProbe,
-}: {
-  snapshot: LocalSnapshot
-  busy: boolean
-  status: RuntimeStatus | null
-  error: string | null
-  readError: string | null
-  startProbe: () => Promise<void>
-}): ReactElement => {
+export const ExecutionRuntimeSettings = ({ snapshot, busy, status, readError }: { snapshot: LocalSnapshot; busy: boolean; status: RuntimeStatus | null; readError: string | null }): ReactElement => {
   const [view, setView] = useState<ExecutionView>('home')
   const home = (): void => setView('home')
   if (view === 'home') return <ExecutionHub snapshot={snapshot} status={status} onOpen={setView} />
@@ -141,5 +111,11 @@ export const ExecutionRuntimeSettings = ({
         <PluginSettings pluginId="general" settingId="ptc" />
       </ExecutionDetailFrame>
     )
-  return <RuntimeDetail status={status} error={error} readError={readError} startProbe={startProbe} onBack={home} />
+  if (view === 'api')
+    return (
+      <ExecutionDetailFrame label="自动化 API" title="自动化 API" subtitle="仅绑定 127.0.0.1 的本机 HTTP 接口；需要 Bearer token，可触发已启用日程，并可按开关允许管理提示词日程。" onBack={home}>
+        <AutomationApiSettingsPanel scopeId={snapshot.scopeId} generation={snapshot.generation} />
+      </ExecutionDetailFrame>
+    )
+  return <RuntimeDetail status={status} readError={readError} onBack={home} />
 }

@@ -27,7 +27,6 @@ const readyModelSnapshot = {
         baseURL: 'https://local.invalid/v1',
         api: 'openai-completions' as const,
         hasKey: true,
-        persistence: 'memory' as const,
         models: [],
         catalog: {
           revision: 1,

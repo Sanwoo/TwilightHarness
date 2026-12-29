@@ -24,6 +24,7 @@
 - 打包资源哈希/供应链固定；Windows 沙箱与 ConPTY 差异由适配器处理。
 - 文件路径 canonical 身份统一使用 native realpath 长路径。
 - Windows 控制子进程的 fd 7 管道使用 overlapped 模式。
+- 出站代理仅接受 HTTP(S) 代理；无效或不受支持的代理环境变量安全回退为直连或由显式协议代理覆盖，并按变量名/原因写入主进程诊断（不输出原始 URL），Runtime 进程不重复告警。
 - 出站代理 finalizer 在退出时释放。
 
 ## 测试入口

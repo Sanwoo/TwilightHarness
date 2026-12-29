@@ -1,6 +1,6 @@
 /**
  * Module: renderer/settings/speech-settings-parts
- * Responsibility: speech resource status, source, language, diagnostics and action controls.
+ * Responsibility: speech resource status, source, language and action controls.
  * Boundary: presentational controls driven by the speech settings controller.
  */
 import type { ReactElement } from 'react'
@@ -99,21 +99,6 @@ export const SpeechLanguageField = ({ config, disabled, setConfig }: { config: S
       options={languageOptions}
       onValueChange={(language): void => setConfig({ ...config, language: language as SpeechConfig['language'] })}
     />
-  </div>
-)
-
-/** SenseVoice runtime and model asset diagnostics shown in the advanced disclosure. */
-export const SpeechTechnicalDetails = ({ status }: { status: SpeechStatus | null }): ReactElement => (
-  <div className="flex flex-col gap-2">
-    <p className="settings-status-line">SenseVoice · CPU · INT8{status ? ` · ${status.platform}` : ''}</p>
-    <ul className="settings-status-line flex flex-col gap-1" style={{ listStyle: 'none', padding: 0 }}>
-      {status?.assets.map((asset) => (
-        <li key={asset.name}>
-          {asset.name} · {(asset.bytes / 1024 / 1024).toFixed(2)} MiB
-        </li>
-      ))}
-    </ul>
-    <p className="settings-status-line">资源合计约 230.18 MiB，按固定大小和 SHA-256 校验。</p>
   </div>
 )
 

@@ -6,16 +6,16 @@
 
 `DiagnosticSnapshot`（`apps/desktop/src/app/diagnostics.ts`）：
 
-| 字段            | 内容                                                                              |
-| --------------- | --------------------------------------------------------------------------------- |
-| `schemaVersion` | 固定 `1`，结构变更时递增                                                          |
-| `versions`      | 应用版本与 Electron/Node/Chrome 版本                                              |
-| `platform`      | `platform` / `arch` / OS release                                                  |
-| `state`         | 应用 phase、Runtime phase、Profile ready、活动日程数量                            |
-| `startup`       | 启动标记耗时（ms）：`module-loaded`、`app-ready`、`profile-ready`、`window-ready` |
-| `counters`      | 内存内计数：`ipcRejected`、`ipcFailed`、`recordedErrors` 及其他显式增量           |
-| `exporter`      | OTLP 导出器 `enabled/pending/delivered/failed/dropped`（不含端点或凭据）          |
-| `recentErrors`  | 最近 50 条脱敏错误行：时间、`domainCategory`、`code`、`operation`                 |
+| 字段            | 内容                                                                                                   |
+| --------------- | ------------------------------------------------------------------------------------------------------ |
+| `schemaVersion` | 固定 `1`，结构变更时递增                                                                               |
+| `versions`      | 应用版本与 Electron/Node/Chrome 版本                                                                   |
+| `platform`      | `platform` / `arch` / OS release                                                                       |
+| `state`         | 应用 phase、Runtime phase、Profile ready、活动日程数量                                                 |
+| `startup`       | 启动标记耗时（ms）：`module-loaded`、`app-ready`、`profile-ready`、`window-ready` / `background-ready` |
+| `counters`      | 内存内计数：`ipcRejected`、`ipcFailed`、`recordedErrors` 及其他显式增量                                |
+| `exporter`      | OTLP 导出器 `enabled/pending/delivered/failed/dropped`（不含端点或凭据）                               |
+| `recentErrors`  | 最近 50 条脱敏错误行：时间、`domainCategory`、`code`、`operation`                                      |
 
 诊断日志写入当前 Profile userData 下的 `logs/`（默认单文件 1MB、保留 3 个轮转文件），仅允许 `domainCategory`、`operation`、`code`、`status`、`phase`、`durationMs`、`count` 字段。所有字符串值经 token 校验：包含路径分隔符、空白或其他非 `[a-zA-Z0-9._:-]` 字符时替换为 `redacted`；任意消息、载荷、凭据、URL 或路径不会写入诊断日志。
 

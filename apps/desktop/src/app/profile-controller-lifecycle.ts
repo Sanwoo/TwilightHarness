@@ -6,6 +6,7 @@
 import { quitOrder } from './lifecycle/registry.ts'
 import { reconcileSessionDeletions } from '../sessions/session-delete.ts'
 import { quiesceProfile } from './profile-controller-services.ts'
+import { bindProfileConfirmation, cancelProfileConfirmation } from './profile-confirmation.ts'
 import type { ProfileControllerContext, ProfileServiceTable } from './profile-controller-types.ts'
 import type { ProfileResources } from './profile-resources.ts'
 
@@ -42,6 +43,13 @@ export const activateProfile = async (context: ProfileControllerContext, service
   )
   services.schedules.create(resources)
   await reconcileSessionDeletions(resources)
+  try {
+    await Promise.resolve(services.automationApi.create(resources))
+  } catch (error: unknown) {
+    // Keep the Profile usable when a persisted listener port is unavailable; the view reports running=false.
+    console.warn('Automation API listener failed to start:', error instanceof Error ? error.message : 'unknown error')
+  }
+  if (context.controller) bindProfileConfirmation(context.controller, resources)
   context.stopped.delete('native')
   context.profileState.send({ type: 'activated' })
   if (context.profileState.connection === 'online' && !context.profileState.quitting) resources.schedules?.requestDrive()
@@ -65,6 +73,7 @@ export const detachProfile = async (context: ProfileControllerContext, services:
     if (context.profileState.phase !== 'closed') context.profileState.send({ type: 'close-complete' })
     return
   }
+  cancelProfileConfirmation(context.current.resources, true)
   if (context.profileState.phase !== 'releasing') {
     context.profileState.send({ type: 'close-start' })
     await quiesceProfile(context, services, 'close')

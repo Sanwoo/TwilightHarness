@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react'
 import type { Catalog } from './skill-settings-types.ts'
-import { SettingsTextButton } from './settings-feedback.tsx'
+import { SettingsLoadingSkeleton, SettingsTextButton } from './settings-feedback.tsx'
 
 /** Authoritative skill catalog with diagnostics; loading bodies stays in the settings container. */
 export const SkillCatalogSection = ({ catalog, busy, onRead }: { catalog: Catalog | null; busy: boolean; onRead: (name: string) => void }): ReactElement =>
@@ -38,7 +38,5 @@ export const SkillCatalogSection = ({ catalog, busy, onRead }: { catalog: Catalo
       ))}
     </div>
   ) : (
-    <p role="status" className="settings-status-line">
-      正在发现 Skills…
-    </p>
+    <SettingsLoadingSkeleton label="正在发现 Skills…" rows={2} />
   )

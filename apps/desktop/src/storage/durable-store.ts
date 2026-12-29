@@ -67,14 +67,14 @@ const writeConfirmed = <T extends { revision: number }>(runtime: DurableRuntime<
     if (!actual || actual.version !== runtime.version || JSON.stringify(actual.state) !== JSON.stringify(next)) throw new Error('Disk verification failed')
     return structuredClone(runtime.validate(actual.state))
   } catch {
-    return freezeStore(runtime, '本地保存失败；执行已冻结，请修复磁盘后核对恢复。')
+    return freezeStore(runtime, '本机存储写入失败，请检查磁盘空间或权限后重新加载本机数据。')
   }
 }
 
 /** Check closure and unresolved write failures at the time each queued action runs. */
 const availableStore = <T extends { revision: number }>(runtime: DurableRuntime<T>): void => {
   if (runtime.state.closed) throw new Error('Store is closed')
-  if (runtime.state.frozen) throw new StorageRecoveryError('Store is frozen; disk recovery required')
+  if (runtime.state.frozen) throw new StorageRecoveryError('本机存储写入失败，请重新加载本机数据')
 }
 
 const assertDiskUnchanged = <T extends { revision: number }>(runtime: DurableRuntime<T>): void => {
@@ -83,19 +83,19 @@ const assertDiskUnchanged = <T extends { revision: number }>(runtime: DurableRun
   try {
     actual = readRuntimeDisk(runtime)
   } catch {
-    return freezeStore(runtime, '本地保存失败；磁盘内容已变化，需核对恢复。')
+    return freezeStore(runtime, '本机存储内容已变化，请重新加载本机数据。')
   }
-  if (!actual && !firstWrite) freezeStore(runtime, '本地保存失败；磁盘内容已变化，需核对恢复。')
+  if (!actual && !firstWrite) freezeStore(runtime, '本机存储内容已变化，请重新加载本机数据。')
   if (!actual) return
-  if (actual.version !== runtime.version) freezeStore(runtime, '本地保存失败；磁盘内容已变化，需核对恢复。')
+  if (actual.version !== runtime.version) freezeStore(runtime, '本机存储内容已变化，请重新加载本机数据。')
   let validated: T
   try {
     validated = runtime.validate(actual.state)
   } catch {
-    return freezeStore(runtime, '本地保存失败；磁盘内容校验失败，需核对恢复。')
+    return freezeStore(runtime, '本机存储内容校验失败，请重新加载本机数据。')
   }
   // Compare normalized state so legacy profiles can drop retired fields on their first confirmed write.
-  if (JSON.stringify(validated) !== JSON.stringify(confirmed)) freezeStore(runtime, '本地保存失败；磁盘内容已变化，需核对恢复。')
+  if (JSON.stringify(validated) !== JSON.stringify(confirmed)) freezeStore(runtime, '本机存储内容已变化，请重新加载本机数据。')
 }
 
 /** Compare revision inside the queue and acknowledge only the verified write. */
@@ -159,7 +159,7 @@ const createDurableStoreApi = <T extends { revision: number }>(runtime: DurableR
 /**
  * 项目、偏好等配置的 JSON 存储；会话实体由 SessionJournal 提供同一 DurableStore 接口。
  * commit 在队列内核验 revision，写盘确认后才更新可读状态；返回值均与内部状态隔离。
- * 写入失败或磁盘被外部修改后冻结存储，必须显式 recover 核对磁盘，不能自动重试候选状态。
+ * 写入失败或磁盘被外部修改后冻结存储，必须显式 recover 核对磁盘（运行时由错误横幅触发），不能自动重试候选状态。
  */
 export const openDurableStore = async <T extends { revision: number }>(options: Options<T>): Promise<DurableStore<T>> => {
   const { name, limit, validate } = options

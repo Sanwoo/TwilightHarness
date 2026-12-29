@@ -6,12 +6,26 @@
 import type { ReactElement } from 'react'
 import type { LocalProject, LocalSnapshot } from '@workspace/shared/shell'
 import { useProjectDraftController } from './local-resources-project-state.ts'
-import { ProjectDraftControls, ProjectDraftField, ProjectFileSection, ProjectGrantSection, ProjectPermissionSection } from './local-resources-project-parts.tsx'
+import { ProjectDangerSection, ProjectDraftControls, ProjectDraftField, ProjectFileSection, ProjectGrantSection, ProjectPermissionSection } from './local-resources-project-parts.tsx'
 import { SettingsDetails } from './settings-details.tsx'
 import { SettingsDetailBreadcrumb } from './settings-detail-breadcrumb.tsx'
 
 /** Detail view for one local project with permissions, grants, collapsed files and advanced draft editing. */
-export const ProjectDetail = ({ project, snapshot, busy, onBack }: { project: LocalProject; snapshot: LocalSnapshot; busy: boolean; onBack: () => void }): ReactElement => {
+export const ProjectDetail = ({
+  project,
+  snapshot,
+  busy,
+  error,
+  onBack,
+  onRemoveProject,
+}: {
+  project: LocalProject
+  snapshot: LocalSnapshot
+  busy: boolean
+  error?: string | null | undefined
+  onBack: () => void
+  onRemoveProject: () => void
+}): ReactElement => {
   const { reading, draft, conflict, context, saveDraft } = useProjectDraftController(project, snapshot)
   return (
     <section aria-label={`项目 ${project.name}`} className="settings-view">
@@ -27,6 +41,7 @@ export const ProjectDetail = ({ project, snapshot, busy, onBack }: { project: Lo
         <ProjectDraftField project={project} draft={draft} reading={reading} busy={busy} />
         <ProjectDraftControls project={project} draft={draft} reading={reading} busy={busy} conflict={conflict} onSave={saveDraft} />
       </SettingsDetails>
+      <ProjectDangerSection busy={busy} error={error} onRemove={onRemoveProject} />
     </section>
   )
 }

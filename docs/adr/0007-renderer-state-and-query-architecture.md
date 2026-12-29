@@ -11,7 +11,7 @@ Electron 本地 IPC 无网络语义，但通知、窗口重建与迟到响应可
 
 - main 已提交状态只进入 TanStack Query 缓存；key 包含 domain + scopeId + generation；只由提交通知与显式失效刷新，禁止 focus/reconnect/network 启发式。
 - 纯 UI 状态用 Zustand slice 或组件 state；复杂交互使用显式 controller/reducer。
-- 所有桌面桥访问集中在 `app/clients/desktop-client.ts`；组件与 feature hook 不直接引用 `window.harness`。
+- 所有桌面桥访问集中在 `app/clients/desktop-bridge.ts`（按领域拆分的客户端均经它访问 `window.harness`）；组件与 feature hook 不直接引用 `window.harness`。
 - preload 完成 DTO 校验；Renderer 客户端不重复 schema 校验，只负责领域封装与错误归整。
 - 读取后核对同时代 epoch/sequence；Profile 清空或切换时清理缓存。
 

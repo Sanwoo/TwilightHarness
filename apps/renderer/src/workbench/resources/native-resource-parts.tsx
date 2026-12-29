@@ -17,7 +17,7 @@ export const NativeHeader = (): ReactElement => (
     <h3 className="font-medium">原生应用</h3>
     <Button asChild variant="link" size="sm">
       <Link viewTransition to="/settings?tab=native">
-        应用与系统权限
+        系统权限
       </Link>
     </Button>
   </div>
@@ -72,14 +72,15 @@ export const NativeSessionButtons = ({ controller }: { controller: NativeResourc
   )
 }
 
-/** Authorization and selection identity summary. */
+/** Selection identity summary. */
 export const NativeAuthorizationSummary = ({ controller }: { controller: NativeResourceController }): ReactElement =>
   controller.view?.selection ? (
     <p className="text-sm">
-      应用已授权 · {controller.view.selection.identity.name} · {controller.view.selection.bundleId ?? controller.view.selection.identity.executablePath} · PID {controller.view.selection.pid}
+      已选择应用 · {controller.view.selection.identity.name} · {controller.view.selection.bundleId ?? controller.view.selection.identity.executablePath ?? controller.view.selection.identity.id} · PID{' '}
+      {controller.view.selection.pid}
     </p>
   ) : (
-    <p className="text-muted-foreground text-sm">先在权限页授权应用，再选择并观察。</p>
+    <p className="text-muted-foreground text-sm">可直接选择应用，观察并操作。</p>
   )
 
 /** Observed window picker, AX tree and truncation notice. */

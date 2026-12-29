@@ -1,10 +1,12 @@
 import type { LocalScopeInput } from '@workspace/shared/shell'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import type { ReactElement } from 'react'
 import { useState } from 'react'
 import { webSearchModeSummary, webServiceSubtitle, webServiceTitle } from './web-service-catalog.ts'
 import { useWebSettingsController } from './web-settings-state.ts'
-import { WebAdvancedFields, WebConnectionFields, WebFreeSearchNote, WebSearchServiceList, WebSettingsActions, WebSettingsFeedback, WebSettingsProblems } from './web-settings-parts.tsx'
+import { WebAdvancedFields, WebConnectionFields, WebSearchServiceList, WebSettingsActions, WebSettingsFeedback, WebSettingsProblems } from './web-settings-parts.tsx'
 import { SettingsDetailBreadcrumb } from './settings-detail-breadcrumb.tsx'
+import { SettingsLoadingSkeleton } from './settings-feedback.tsx'
 
 type WebSettingsController = ReturnType<typeof useWebSettingsController>
 
@@ -24,20 +26,24 @@ const WebServiceChooser = ({ controller, onOpen }: { controller: WebSettingsCont
     <section aria-label="网页检索设置" className="settings-view">
       <header className="settings-view-head is-top">
         <h2 className="settings-page-title">网页检索</h2>
-        <p className="settings-page-subtitle">{webSearchModeSummary(saved)}</p>
+        {saved ? <p className="settings-page-subtitle">{webSearchModeSummary(saved)}</p> : <Skeleton className="h-4 w-48" role="status" aria-busy="true" aria-label="正在读取搜索配置" />}
         <WebReasonNotice reason={saved?.reason} />
       </header>
       <WebSettingsProblems controller={controller} />
       <section aria-label="搜索服务" className="settings-section">
         <h3 className="settings-section-title">搜索服务</h3>
-        <WebSearchServiceList
-          saved={saved}
-          busy={busy}
-          onOpen={(kind): void => {
-            setKind(kind)
-            onOpen()
-          }}
-        />
+        {saved ? (
+          <WebSearchServiceList
+            saved={saved}
+            busy={busy}
+            onOpen={(kind): void => {
+              setKind(kind)
+              onOpen()
+            }}
+          />
+        ) : controller.reading.isError ? null : (
+          <SettingsLoadingSkeleton label="正在读取搜索配置…" rows={2} />
+        )}
       </section>
       <WebSettingsFeedback controller={controller} />
     </section>
@@ -59,9 +65,7 @@ const WebFormFields = ({
   const canSaveKeyless = config.kind === 'keyless' && saved !== null && saved.config.kind !== 'keyless'
   return (
     <>
-      {config.kind === 'keyless' ? (
-        <WebFreeSearchNote />
-      ) : (
+      {config.kind === 'keyless' ? null : (
         <>
           <section aria-label="连接" className="settings-section">
             <h3 className="settings-section-title">连接</h3>

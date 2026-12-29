@@ -19,6 +19,7 @@ export interface DesktopRuntimeState {
   window?: BrowserWindow
   createWindow?: () => Promise<void>
   creatingWindow?: Promise<void> | undefined
+  restoreRequested?: boolean | undefined
   tray?: Tray
   runtime?: RuntimeHost
   readonly phase: AppPhase

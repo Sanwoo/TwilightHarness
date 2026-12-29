@@ -141,6 +141,33 @@ test('weak safeStorage backend is memory only with no plaintext fallback', async
   await assert.rejects(storage.read('provider', null), /closed/)
 })
 
+test('legacy ui-preferences density is ignored on open, accepted by backup validation and dropped on first confirmed write', async (context): Promise<void> => {
+  const { initializeProfile } = await import('../src/profile/directory.ts')
+  const { openInboxProfile } = await import('./fixtures/inbox.ts')
+  const { collectBackup } = await import('../src/storage/local-backup-collect.ts')
+  const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-legacy-preferences-'))
+  context.after(() => rm(directory, { recursive: true, force: true }))
+  const profileDirectory = initializeProfile(directory, { profileId: 'inbox', deviceId: 'device' })
+  await writeFile(
+    join(profileDirectory, 'ui-preferences.json'),
+    JSON.stringify({ snapshot: { version: 1, state: { revision: 1, preferences: { density: 'comfortable', showRuntimeDetails: true, theme: 'dark' } } } }),
+  )
+  assert.equal(collectBackup(profileDirectory).has('ui-preferences.json'), true)
+  const opened = await openInboxProfile(directory)
+  try {
+    const loaded = opened.resources.loadPreferences(opened.resources.scope)
+    assert.equal(loaded.revision, 1)
+    assert.deepEqual(loaded.preferences, { showRuntimeDetails: true, theme: 'dark' })
+    const saved = await opened.resources.savePreferences({ ...opened.resources.scope, expectedRevision: 1, preferences: { ...loaded.preferences, theme: 'light' } })
+    assert.equal(saved.revision, 2)
+    const persisted = JSON.parse(await readFile(join(profileDirectory, 'ui-preferences.json'), 'utf8')) as { snapshot: { state: { preferences: Record<string, unknown> } } }
+    assert.equal('density' in persisted.snapshot.state.preferences, false)
+    assert.equal(persisted.snapshot.state.preferences.theme, 'light')
+  } finally {
+    await opened.close()
+  }
+})
+
 test('backup manifests reject legacy formats explicitly and accept the current format', async (context): Promise<void> => {
   const { verifyBackup, writeBackup, UnsupportedBackupError } = await import('../src/storage/local-backup.ts')
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-backup-format-'))

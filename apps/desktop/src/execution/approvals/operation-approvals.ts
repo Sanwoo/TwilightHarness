@@ -1,12 +1,27 @@
-import { type ApprovalOutcome, type ApprovalPolicyFact, type OperationApproval, type SetApprovalPolicy, type TaskState, permissionPresets } from '@workspace/shared/tasks'
+import {
+  type ApprovalOutcome,
+  type ApprovalPolicy,
+  type ApprovalPolicyFact,
+  type OperationApproval,
+  type PermissionPreset,
+  type SetApprovalPolicy,
+  type TaskState,
+  permissionPresets,
+} from '@workspace/shared/tasks'
 import { randomUUID } from 'node:crypto'
 import { createApprovalRequester, type ApprovalConfirmation, type ApprovalRequest, type ApprovalResources, type ApprovalWait } from './operation-approvals-request.ts'
 
 /** Main-owned trusted confirmation channel for rendering an exact pending approval. */
 export type { ApprovalConfirmation } from './operation-approvals-request.ts'
 
+/** Initial policy override for a new unattended session; `never` rejects protected operations rather than approving them. */
+export interface TaskSessionPolicy {
+  permissionPreset: Extract<PermissionPreset, 'read-only' | 'workspace-write'>
+  approvalPolicy: Extract<ApprovalPolicy, 'never'>
+}
+
 export interface OperationApprovals {
-  initialize: (task: TaskState, sessionId: string, delegated: boolean) => Promise<void>
+  initialize: (task: TaskState, sessionId: string, delegated: boolean, sessionPolicy?: TaskSessionPolicy) => Promise<void>
   policy: (taskId: string, sessionId: string) => ApprovalPolicyFact | undefined
   policyForConversation: (conversationId: string, sessionId: string) => ApprovalPolicyFact | undefined
   request: (input: ApprovalRequest) => Promise<ApprovalOutcome>
@@ -27,7 +42,7 @@ const createOperationApprovals = (resources: ApprovalResources): OperationApprov
   const cancelConversation: OperationApprovals['cancelConversation'] = (conversationId, outcome = 'cancelled') => cancelApprovals(resources, waits, { conversationId }, outcome)
   const request = createApprovalRequester({ resources, waits, policy, confirmation: () => confirmation })
   return {
-    initialize: (task, sessionId, delegated): Promise<void> => initializeApprovalPolicy(resources, policy, task, sessionId, delegated),
+    initialize: (task, sessionId, delegated, sessionPolicy): Promise<void> => initializeApprovalPolicy(resources, policy, task, sessionId, delegated, sessionPolicy),
     policy,
     policyForConversation,
     request,
@@ -67,12 +82,20 @@ const guardPolicyChange = (resources: ApprovalResources, input: SetApprovalPolic
   if (!identity || !resources.projectSnapshot(input.projectId)) throw new Error('Approval Session mismatch')
 }
 
-const initializeApprovalPolicy = async (resources: ApprovalResources, policy: OperationApprovals['policy'], task: TaskState, sessionId: string, delegated: boolean): Promise<void> => {
+const initializeApprovalPolicy = async (
+  resources: ApprovalResources,
+  policy: OperationApprovals['policy'],
+  task: TaskState,
+  sessionId: string,
+  delegated: boolean,
+  sessionPolicy?: TaskSessionPolicy,
+): Promise<void> => {
   const session = await resources.conversations.ensure(task)
   if (policy(task.taskId, sessionId)) return
   const settings = resources.executionSettings().settings
   const child = task.children.find((row) => row.work?.agent.sessionId === sessionId)?.work?.subagent
-  const preset = child?.preset ?? settings?.permissionPreset ?? 'workspace-write'
+  const override = delegated ? undefined : sessionPolicy
+  const preset = override?.permissionPreset ?? child?.preset ?? settings?.permissionPreset ?? 'workspace-write'
   await resources.conversations.update(session.id, (state) => ({
     ...state,
     approvalPolicies: state.approvalPolicies?.some((row) => row.sessionId === sessionId)
@@ -82,7 +105,7 @@ const initializeApprovalPolicy = async (resources: ApprovalResources, policy: Op
           {
             id: randomUUID(),
             sessionId,
-            policy: delegated ? 'never' : (settings?.approvalPolicy ?? permissionPresets[preset].approval),
+            policy: override?.approvalPolicy ?? (delegated ? 'never' : (settings?.approvalPolicy ?? permissionPresets[preset].approval)),
             preset,
             source: delegated ? 'delegation' : 'profile',
             at: Date.now(),

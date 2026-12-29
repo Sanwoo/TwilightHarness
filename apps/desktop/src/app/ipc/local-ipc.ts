@@ -1,7 +1,7 @@
 import { localMethods, windowVisibilityChannels, type LocalInput, type LocalOutput } from '@workspace/shared/shell'
 import { dialog, ipcMain, type BrowserWindow } from 'electron'
 import type { ProfileController } from '../profile-controller.ts'
-import type { ProfileScopeResources, ProjectResources } from '../profile-resources.ts'
+import type { AutomationApiResources, ProfileScopeResources, ProjectResources } from '../profile-resources.ts'
 import type { RuntimeHost } from '../../execution/runtime/runtime-process-host.ts'
 import { registerForgeIpc } from '../../capabilities/forge/forge-ipc.ts'
 import { registerModelIpc } from '../../execution/models/model-ipc.ts'
@@ -12,9 +12,16 @@ import { registerWorktreeIpc } from '../../capabilities/worktrees/worktree-ipc.t
 import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
 import { registerWorkbenchIpc } from './workbench-ipc.ts'
 import type { TrustedConfirmation } from '../../kernel/policy/index.ts'
-import { chooseDirectoryGuarded, openProjectFolderGuarded, saveExecutionSettingsGuarded, setLocalPermissionsGuarded } from '../privileged-actions/index.ts'
+import {
+  chooseDirectoryGuarded,
+  openProjectFolderGuarded,
+  removeProjectGuarded,
+  saveAutomationApiGuarded,
+  saveExecutionSettingsGuarded,
+  setLocalPermissionsGuarded,
+} from '../privileged-actions/index.ts'
 
-type LocalIpcResources = ProfileScopeResources & ProjectResources
+type LocalIpcResources = ProfileScopeResources & ProjectResources & AutomationApiResources
 type LocalBinder = <M extends keyof typeof localMethods>(method: M, action: (input: LocalInput<M>) => LocalOutput<M> | Promise<LocalOutput<M>>) => void
 type LocalRunner = <M extends keyof typeof localMethods>(method: M, action: (resources: LocalIpcResources, input: LocalInput<M>) => LocalOutput<M> | Promise<LocalOutput<M>>) => void
 
@@ -44,6 +51,9 @@ const bindLocalOperations = (controller: ProfileController, window: BrowserWindo
   use('saveDraft', (resources, input) => resources.saveDraft(input))
   use('loadDraft', (resources, input) => resources.loadDraft(input))
   bind('saveExecutionSettings', (input) => saveExecutionSettingsGuarded(controller, trusted, input))
+  use('getAutomationApi', (resources, input) => resources.automationApi.view(input))
+  bind('saveAutomationApi', (input) => saveAutomationApiGuarded(controller, trusted, input))
+  bind('removeProject', (input) => removeProjectGuarded(controller, input))
   use('loadUiPreferences', (resources, input) => resources.loadPreferences(input))
   use('saveUiPreferences', (resources, input) => resources.savePreferences(input))
 }

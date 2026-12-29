@@ -55,15 +55,11 @@ const ModelProviderModelsSection = ({
           </SettingsTextButton>
         )}
       </div>
-      {selectedProvider ? (
-        <ProviderCatalogStatus key={providerCatalogKey(selectedProvider)} provider={selectedProvider} />
-      ) : (
-        <p className="settings-status-line">保存服务后自动同步模型目录，也可先获取模型列表。</p>
-      )}
+      {selectedProvider ? <ProviderCatalogStatus key={providerCatalogKey(selectedProvider)} provider={selectedProvider} /> : null}
       {discovered ? (
         <p role="status" className="settings-status-line">
           已发现 {discovered.length} 个模型
-          {discovered.length ? `：${discovered.slice(0, 4).join('、')}${discovered.length > 4 ? '…' : ''}` : ''}。保存服务后自动同步目录。
+          {discovered.length ? `：${discovered.slice(0, 4).join('、')}${discovered.length > 4 ? '…' : ''}` : ''}
         </p>
       ) : null}
     </section>
@@ -75,7 +71,6 @@ const ModelProviderModelsSection = ({
           添加模型
         </SettingsTextButton>
       </div>
-      <p className="settings-status-line">上下文、输出与压缩设置会覆盖目录默认值；留空的压缩项沿用默认策略。</p>
       {provider.models.length ? (
         <div className="model-entry-list">
           {provider.models.map((model, index) => (
@@ -88,7 +83,7 @@ const ModelProviderModelsSection = ({
 )
 
 const ModelProviderDetail = ({ snapshot, controller, actions, selectedProvider, headingRef }: ModelDetailProps): ReactElement => {
-  const { provider, presetKey, key, memory, editing, discovered, message, modelKeys, setProvider, setKey, setMemory, reset, setView, updateModel, removeModel } = controller
+  const { provider, presetKey, key, editing, discovered, message, modelKeys, setProvider, setKey, reset, setView, updateModel, removeModel } = controller
   const hasSavedProviders = snapshot.models.providers.length > 0
   const showEndpoint = presetKey === null || presetKey === 'custom'
   const title = provider.name.trim() || provider.id.trim() || '连接模型服务'
@@ -117,7 +112,7 @@ const ModelProviderDetail = ({ snapshot, controller, actions, selectedProvider, 
 
       <section className="settings-section" aria-label="连接配置">
         <h3 className="settings-section-title">连接</h3>
-        <ModelProviderConnectionFields provider={provider} editing={editing} apiKey={key} memory={memory} showEndpoint={showEndpoint} onProvider={setProvider} onKey={setKey} onMemory={setMemory} />
+        <ModelProviderConnectionFields provider={provider} editing={editing} apiKey={key} showEndpoint={showEndpoint} onProvider={setProvider} onKey={setKey} />
       </section>
 
       <ModelProviderModelsSection
