@@ -1,3 +1,4 @@
+export * from './automation-api.js'
 export * from './shell-state.js'
 export * from './desktop-bridge.js'
 export * from './local.js'

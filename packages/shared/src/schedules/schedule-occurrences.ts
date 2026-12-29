@@ -1,4 +1,5 @@
 import { type ParsedCronExpression, parseCronExpression } from './cron-expression.js'
+import { parseRruleExpression, resolveRruleOccurrenceFrom } from './rrule-expression.js'
 import {
   CRON_SEARCH_HORIZON_YEARS,
   MAX_FOUR_DIGIT_YEAR_MS,
@@ -10,7 +11,16 @@ import {
   weeklyTime,
   type PlainTimeValue,
 } from './schedule-validation.js'
-import type { CronScheduleRecord, DailyScheduleRecord, EveryScheduleRecord, RecurringOccurrence, RecurringScheduleRecord, ScheduleRecord, WeeklyScheduleRecord } from './schedule.js'
+import type {
+  CronScheduleRecord,
+  DailyScheduleRecord,
+  EveryScheduleRecord,
+  RecurringOccurrence,
+  RecurringScheduleRecord,
+  RruleScheduleRecord,
+  ScheduleRecord,
+  WeeklyScheduleRecord,
+} from './schedule.js'
 import {
   addCivilYears,
   civilDateAt,
@@ -227,8 +237,16 @@ export const resolveCronOccurrence = (record: CronScheduleRecord, acceptedAt: nu
   return Object.freeze(nextScheduledAt === undefined ? { occurrenceAt } : { occurrenceAt, nextScheduledAt })
 }
 
+export const resolveRruleOccurrence = (record: RruleScheduleRecord, acceptedAt: number): RecurringOccurrence => {
+  const decision = acceptedDecision('rrule', acceptedAt)
+  const savedTarget = Date.parse(record.scheduledAt)
+  if (decision < savedTarget) throw new ScheduleLogError('rrule dispatch cannot precede the active scheduledAt')
+  const parsed = parseRruleExpression(record.expression)
+  return Object.freeze(resolveRruleOccurrenceFrom(parsed, record.dtstart, record.timeZone, decision, savedTarget))
+}
+
 export const isRecurringScheduleRecord = (record: ScheduleRecord): record is RecurringScheduleRecord => {
-  return record.kind === 'every' || record.kind === 'daily' || record.kind === 'weekly' || record.kind === 'cron'
+  return record.kind === 'every' || record.kind === 'daily' || record.kind === 'weekly' || record.kind === 'cron' || record.kind === 'rrule'
 }
 
 export const resolveRecurringOccurrence = (record: RecurringScheduleRecord, acceptedAt: number): RecurringOccurrence => {
@@ -241,5 +259,7 @@ export const resolveRecurringOccurrence = (record: RecurringScheduleRecord, acce
       return resolveWeeklyOccurrence(record, acceptedAt)
     case 'cron':
       return resolveCronOccurrence(record, acceptedAt)
+    case 'rrule':
+      return resolveRruleOccurrence(record, acceptedAt)
   }
 }

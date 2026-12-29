@@ -6,6 +6,7 @@ import { ExecutionSettingsSchema, ExecutionSettingsStateSchema } from '../tasks/
 import { Sha256Schema } from '../common/hash.js'
 import { exact, LocalId, LocalName, Revision } from '../common/identity.js'
 import { CommitInput, ScopeInput, type IpcMethod, type IpcMethodsBridge } from '../common/ipc-contract.js'
+import { AutomationApiSaveInput, AutomationApiSaveResultSchema, AutomationApiViewSchema } from './automation-api.js'
 
 export const ProjectCommitInput = Type.Object({ ...CommitInput.properties, projectId: LocalId }, exact)
 export const ReadingAnchorSchema = Type.Object(
@@ -23,7 +24,6 @@ export const ReadingAnchorSchema = Type.Object(
 export type ReadingAnchor = Static<typeof ReadingAnchorSchema>
 export const UiPreferencesSchema = Type.Object(
   {
-    density: Type.Union([Type.Literal('comfortable'), Type.Literal('compact')]),
     showRuntimeDetails: Type.Boolean(),
     theme: Type.Optional(Type.Union([Type.Literal('light'), Type.Literal('dark'), Type.Literal('system')])),
     resources: Type.Optional(Type.Array(SessionResourceLayoutSchema, { maxItems: 30 })),
@@ -127,6 +127,9 @@ export const localMethods = {
   loadUiPreferences: { channel: 'local:load-ui-preferences', input: ScopeInput, output: UiPreferencesViewSchema },
   saveUiPreferences: { channel: 'local:save-ui-preferences', input: Type.Object({ ...CommitInput.properties, preferences: UiPreferencesSchema }, exact), output: UiPreferencesViewSchema },
   recoverLocalStorage: { channel: 'local:recover', input: ScopeInput, output: LocalSnapshotSchema },
+  removeProject: { channel: 'local:remove-project', input: ProjectCommitInput, output: LocalSnapshotSchema },
+  getAutomationApi: { channel: 'automation-api:get', input: ScopeInput, output: AutomationApiViewSchema },
+  saveAutomationApi: { channel: 'automation-api:save', input: AutomationApiSaveInput, output: AutomationApiSaveResultSchema },
 } as const satisfies Record<string, IpcMethod>
 export const localChannels = { changed: 'local:changed' } as const
 
@@ -139,7 +142,6 @@ export type LocalBridge = IpcMethodsBridge<typeof localMethods> & {
 export type Preferences = Static<typeof UiPreferencesSchema>
 
 export const projectPreferences = (value: Preferences): Preferences => ({
-  density: value.density,
   showRuntimeDetails: value.showRuntimeDetails,
   ...(value.theme ? { theme: value.theme } : {}),
   ...(value.resources ? { resources: value.resources.map((row) => ({ ...row, layout: normalizeResourceLayout(row.layout) })) } : {}),
@@ -152,8 +154,16 @@ export const parsePreferences = (value: unknown): Preferences => {
   return projectPreferences(value)
 }
 
+/** Normalize persisted preferences from older profiles by dropping the retired layout density field. */
+export const normalizePreferences = (value: unknown): Preferences => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid preferences')
+  const rest = { ...(value as Record<string, unknown>) }
+  delete rest.density
+  return parsePreferences(rest)
+}
+
 /** Create fresh default preferences without sharing mutable objects. */
-export const defaultPreferences = (): Preferences => ({ density: 'comfortable', showRuntimeDetails: false, theme: 'system' })
+export const defaultPreferences = (): Preferences => ({ showRuntimeDetails: false, theme: 'system' })
 
 /** File authority and content fields used to invalidate readable resource views. */
 export const projectFileAccessFields = (project: LocalProject | undefined): [boolean, LocalProject['grants'], LocalProject['files']] | null =>
