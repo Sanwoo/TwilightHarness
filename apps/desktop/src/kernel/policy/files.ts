@@ -5,6 +5,36 @@
  */
 import { escapedText, existingFileAccessLines, type FileAccessReenableContext, type ProjectPermissions, type TrustedConfirmationRequest } from './shared.ts'
 
+/** Confirmation for permanently deleting a project and all of its profile-owned local data. */
+export const projectRemovalConfirmation = (input: {
+  project: { id: string; name: string }
+  folderPath?: string | undefined
+  sessionCount: number
+  scheduleTaskCount: number
+  eventTriggerCount: number
+}): TrustedConfirmationRequest => ({
+  kind: 'project-removal',
+  title: '永久删除项目',
+  message: `允许永久删除项目「${escapedText(input.project.name)}」及其全部本机数据吗？`,
+  detail: [
+    `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
+    ...(input.folderPath ? [`文件夹（展示路径，不会删除）：${escapedText(input.folderPath)}`] : []),
+    `将删除 ${escapedText(String(input.sessionCount))} 个会话、${escapedText(String(input.scheduleTaskCount))} 个定时日程、${escapedText(String(input.eventTriggerCount))} 个事件触发器。`,
+    '',
+    '此操作不可逆，将永久删除该项目在本机 Profile 中的全部数据：',
+    '- 所有会话（含已归档会话、子 Agent 会话与待恢复 tombstone）、任务与排队输入；',
+    '- 所有后台 Job、Workflow 及其运行历史；',
+    '- 所有定时日程（session/new-session/固定命令/受监督脚本）与 MCP 事件触发器、运行历史；',
+    '- 本地不可变 artifacts、导入文件快照、草稿、偏好与目录授权引用。',
+    '',
+    `请核对项目名称：${escapedText(input.project.name)}。删除后无法恢复；只能通过删除前的本地备份恢复。`,
+    '项目目录磁盘上的文件不受影响：不会删除或修改磁盘上的项目文件夹。',
+    '本确认由 main 原生窗口展示；Renderer 不能代替真人确认。',
+  ].join('\n'),
+  confirmLabel: '永久删除项目',
+  cancelLabel: '取消',
+})
+
 /** Confirmation for creating a project anchored to the selected folder. */
 export const projectFolderGrantConfirmation = (name: string, path: string): TrustedConfirmationRequest => ({
   kind: 'directory-grant',
