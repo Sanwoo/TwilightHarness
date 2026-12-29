@@ -88,7 +88,7 @@ const readListingSettings = async (cache: ListingCacheState, admitted: number): 
     settings = await cache.options.settings()
   } catch {
     if (cache.closed || admitted !== cache.generation) return { kind: 'return' }
-    cache.state = { ...cache.state, status: 'error', error: '模型凭据读取失败，请重新保存 Key 后重试。' }
+    cache.state = { ...cache.state, status: 'error', error: '模型配置读取失败，请刷新后重试。' }
     cache.settledAt = Date.now()
     cache.options.changed()
     scheduleListingCache(cache)

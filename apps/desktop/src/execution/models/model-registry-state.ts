@@ -21,12 +21,12 @@ import { createModelListingCache, type ModelListingCache } from './model-listing
 import { modelEndpoint } from './model-listing.ts'
 import type { ModelSelectionPlan } from './model-registry.ts'
 
-/** Persisted profile model settings schema including encrypted credential references. */
+/** Persisted profile model settings schema including plaintext local API keys. */
 export const StateSchema = Type.Object(
   {
     revision: Type.Integer(),
     selection: Type.Union([ModelSelectionSchema, Type.Null()]),
-    providers: Type.Array(Type.Object({ ...ModelProviderSchema.properties, encrypted: Type.Union([Type.String(), Type.Null()]) }, { additionalProperties: false })),
+    providers: Type.Array(Type.Object({ ...ModelProviderSchema.properties, key: Type.Union([Type.String({ maxLength: 4096 }), Type.Null()]) }, { additionalProperties: false })),
   },
   { additionalProperties: false },
 )
@@ -40,10 +40,12 @@ const normalizeStoredProvider = (value: unknown): unknown => {
   delete provider.listing
   delete provider.retryPolicy
   delete provider.modelsMaxAgeMs
+  if ('encrypted' in provider) delete provider.encrypted
+  if (!Object.hasOwn(provider, 'key')) provider.key = null
   return provider
 }
 
-/** Remove retired provider options from older profiles before exact validation; catalog behavior is automatic. */
+/** Normalize retired provider options and undecryptable legacy encrypted keys before exact validation. */
 export const normalizeModelRegistryState = (value: unknown): unknown => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value
   const state = value as Record<string, unknown>
@@ -51,21 +53,8 @@ export const normalizeModelRegistryState = (value: unknown): unknown => {
   return { ...state, providers: state.providers.map(normalizeStoredProvider) }
 }
 
-/** Credential operations required by registry flows. */
-export interface RegistryCredentials {
-  protectedStorage: boolean
-  encode: (value: string, persistence: 'protected' | 'memory') => Promise<string | null>
-  remember: (id: string, value: string, persistence: 'protected' | 'memory') => void
-  read: (id: string, encrypted: string | null) => Promise<string>
-  hasMemory: (id: string) => boolean
-  remove: (id: string) => void
-  close: () => void
-}
-
 /** Mutable state owned by one profile model registry instance. */
 export interface ModelRegistryContext {
-  credentials: RegistryCredentials
-  protectedStorage: boolean
   store: DurableStore<ModelRegistrySnapshot>
   closed: boolean
   revision: number
@@ -79,19 +68,10 @@ export interface ModelRegistryContext {
 export const savedProvider = (context: ModelRegistryContext, id: string): ModelRegistrySnapshot['providers'][number] | undefined =>
   context.store.select((state) => state.providers.find((row) => row.id === id))
 
-/** Read a provider credential with closed/revision checks around the async secret backend. */
+/** Read one provider's plaintext local API key from the confirmed store snapshot. */
 export const readRegistryKey = async (context: ModelRegistryContext, id: string): Promise<string> => {
   if (context.closed) throw new LocalOperationError('模型目录已关闭。')
-  const revision = context.store.revision()
-  const provider = savedProvider(context, id)
-  let value: string
-  try {
-    value = await context.credentials.read(id, provider?.encrypted ?? null)
-  } catch {
-    throw new LocalOperationError('模型凭据读取失败，请重新保存 Key 后重试。')
-  }
-  if (context.closed || context.store.revision() !== revision) throw new LocalOperationError('模型配置已更新或关闭，请重试。')
-  return value
+  return savedProvider(context, id)?.key ?? ''
 }
 
 const listingCache = (context: ModelRegistryContext, id: string): ModelListingCache => {
@@ -110,15 +90,14 @@ const listingCache = (context: ModelRegistryContext, id: string): ModelListingCa
 
 const providerView = (context: ModelRegistryContext, saved: ModelRegistrySnapshot['providers'][number] | undefined): ModelProviderView | null => {
   if (!saved) return null
-  const { encrypted, ...provider } = saved
+  const { key, ...provider } = saved
   const id = provider.id
   const listing = listingCache(context, id).current()
   const listed = new Map(listing.models?.map((model) => [model.id, model]))
   const manualIds = new Set(provider.models.map((model) => model.id))
   return {
     ...provider,
-    hasKey: context.credentials.hasMemory(id) || (!!encrypted && context.protectedStorage),
-    persistence: context.credentials.hasMemory(id) ? 'memory' : context.protectedStorage ? 'protected' : 'unavailable',
+    hasKey: !!key,
     catalog: {
       ...listing,
       revision: context.revisions.get(id) ?? 0,

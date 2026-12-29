@@ -42,12 +42,12 @@ const providerEndpointLines = (
 
 const providerCredentialLines = (previous: PreviousProvider, replacesKey: boolean): string[] => [
   ...(previous?.hasKey && !replacesKey
-    ? ['现有本机 Key 会被保留，并可能在后续模型请求/目录读取中发送到新的 Base URL。']
+    ? ['现有本机 API Key 会保留（明文保存在本机配置文件中），并可能在后续模型请求或目录读取时发送到新的 Base URL。']
     : replacesKey
-      ? [previous?.hasKey ? '保存时会替换该接口已保存的本机凭据绑定。' : '保存时会为该接口写入本机凭据绑定。']
+      ? [previous?.hasKey ? '保存时会用新 API Key 替换该接口已保存的 Key；新的 API Key 会以明文保存在本机配置文件中。' : '保存时会将该 API Key 以明文保存在本机配置文件中。']
       : previous
-        ? ['该接口当前没有保存本机 Key；本次不会新增凭据。']
-        : ['保存时不会自动新增本机 Key；请另行配置凭据。']),
+        ? ['该接口当前没有保存 API Key；本次不会新增。']
+        : ['保存时不会自动新增本机 API Key；可稍后在模型服务设置中填写。']),
 ]
 
 const summaryReferenceLines = (summaryReferences: readonly SummaryRouteReference[]): string[] =>
@@ -73,11 +73,11 @@ export const modelProviderConfirmation = (
   const message = !previous
     ? `允许添加模型接口「${escapedText(next.name)}」吗？`
     : credentialOnly
-      ? `允许更新模型接口「${escapedText(next.name)}」的本机凭据吗？`
+      ? `允许更新模型接口「${escapedText(next.name)}」的 API Key 吗？`
       : `允许修改模型接口「${escapedText(next.name)}」的端点、协议或摘要模型路由吗？`
   return {
     kind: 'model-endpoint',
-    title: !previous ? '添加模型服务接口' : credentialOnly ? '修改模型接口凭据' : '修改模型服务端点',
+    title: !previous ? '添加模型服务接口' : credentialOnly ? '修改模型接口 API Key' : '修改模型服务端点',
     message,
     detail: [
       ...providerEndpointLines(previous, next, summaryProviders, previousSummaryProviders),
@@ -85,9 +85,9 @@ export const modelProviderConfirmation = (
       ...(references > 0 ? [`警告：该 Provider ID 当前被 ${references} 个已有任务或默认模型选择引用；保存或重新添加后，这些引用会解析到上述新端点。`] : []),
       ...summaryReferenceLines(summaryReferences),
       '',
-      '端点、摘要模型路由或凭据变化可能把提示词、上下文或本机 Key 发送到其他服务；删除后重新添加同名 ID 也属于端点变更。请核对完整 URL、协议与摘要路由。',
+      '端点、摘要模型路由或 API Key 变化可能把提示词、上下文或本机 API Key 发送到其他服务；删除后重新添加同名 ID 也属于端点变更。请核对完整 URL、协议与摘要路由。',
     ].join('\n'),
-    confirmLabel: !previous ? '确认添加接口' : credentialOnly ? '确认更新凭据' : '确认修改端点',
+    confirmLabel: !previous ? '确认添加接口' : credentialOnly ? '确认更新 API Key' : '确认修改端点',
     cancelLabel: '取消',
   }
 }
@@ -112,7 +112,7 @@ export const modelRemoveConfirmation = (
         ]
       : []),
     '',
-    '删除会移除本机保存的模型接口元数据和凭据绑定。',
+    '删除会移除本机保存的模型接口元数据，以及以明文保存在本机配置文件中的 API Key。',
   ].join('\n'),
   confirmLabel: '确认删除接口',
   cancelLabel: '取消',
