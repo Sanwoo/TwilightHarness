@@ -16,7 +16,6 @@ export interface ModelDraftState {
   provider: ModelProvider
   presetKey: string | null
   key: string
-  memory: boolean
   modelKeys: string[]
 }
 
@@ -57,14 +56,12 @@ export interface ModelSettingsDraft {
   provider: ModelProvider
   presetKey: string | null
   key: string
-  memory: boolean
   modelKeys: string[]
   editing: boolean
   setView: (view: ModelSettingsView) => void
   setProvider: (provider: ModelProvider) => void
   setPresetKey: (presetKey: string | null) => void
   setKey: (key: string) => void
-  setMemory: (memory: boolean) => void
   updateModel: (index: number, patch: ModelEntryPatch) => void
   removeModel: (index: number) => void
 }
@@ -80,18 +77,16 @@ export const useModelSettingsDraft = (snapshot: LocalSnapshot): ModelSettingsDra
       provider,
       presetKey: matchingPresetKey(provider) ?? null,
       key: '',
-      memory: savedProvider?.persistence === 'memory' || !snapshot.protectedStorage,
       modelKeys: modelKeysFor(provider),
     }
-  }, [savedProvider, snapshot.protectedStorage])
+  }, [savedProvider])
   const draft = modelDrafts.useDraft(snapshot, JSON.stringify(selectedId), initialDraft)
-  const { provider, presetKey, key, memory, modelKeys } = draft.value
+  const { provider, presetKey, key, modelKeys } = draft.value
   const editing = savedProvider !== undefined
   const setView = (value: ModelSettingsView): void => viewDraft.change({ view: value })
   const setProvider = (value: ModelProvider): void => draft.change({ provider: value })
   const setPresetKey = (value: string | null): void => draft.change({ presetKey: value })
   const setKey = (value: string): void => draft.change({ key: value })
-  const setMemory = (value: boolean): void => draft.change({ memory: value })
   const updateModel = (index: number, patch: ModelEntryPatch): void => {
     draft.change((current) => ({
       provider: {
@@ -114,5 +109,5 @@ export const useModelSettingsDraft = (snapshot: LocalSnapshot): ModelSettingsDra
       modelKeys: current.modelKeys.filter((_key, position) => position !== index),
     }))
   }
-  return { view: viewDraft.value.view, selection, draft, provider, presetKey, key, memory, modelKeys, editing, setView, setProvider, setPresetKey, setKey, setMemory, updateModel, removeModel }
+  return { view: viewDraft.value.view, selection, draft, provider, presetKey, key, modelKeys, editing, setView, setProvider, setPresetKey, setKey, updateModel, removeModel }
 }

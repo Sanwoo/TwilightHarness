@@ -87,7 +87,7 @@ export const ModelProviderPresets = ({
       <h2 id="model-choose-title" ref={headingRef} tabIndex={-1} className="settings-page-title">
         连接模型服务
       </h2>
-      <p className="settings-page-subtitle">选择服务并填入 API Key。API Key 只保存在本机。</p>
+      <p className="settings-page-subtitle">选择服务并填入 API Key。API Key 会以明文保存在本机配置文件中。</p>
     </header>
     <div className="settings-list is-flush">
       {modelProviderPresets.map((preset) => (

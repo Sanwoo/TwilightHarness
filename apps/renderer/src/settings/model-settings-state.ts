@@ -22,7 +22,6 @@ export interface ModelSettingsController {
   provider: ModelProvider
   presetKey: string | null
   key: string
-  memory: boolean
   modelKeys: string[]
   editing: boolean
   removing: { id: string; name: string } | null
@@ -34,7 +33,6 @@ export interface ModelSettingsController {
   setProvider: (provider: ModelProvider) => void
   setPresetKey: (presetKey: string | null) => void
   setKey: (key: string) => void
-  setMemory: (memory: boolean) => void
   setRemoving: (value: { id: string; name: string } | null) => void
   setDiscovered: (value: string[] | null) => void
   setValidationError: (value: string) => void
@@ -65,8 +63,7 @@ export interface ModelProviderActions {
 
 /** Draft, mutation and transient feedback state for the model settings form. */
 export const useModelSettingsController = (snapshot: LocalSnapshot): ModelSettingsController => {
-  const { view, selection, draft, provider, presetKey, key, memory, modelKeys, editing, setView, setProvider, setPresetKey, setKey, setMemory, updateModel, removeModel } =
-    useModelSettingsDraft(snapshot)
+  const { view, selection, draft, provider, presetKey, key, modelKeys, editing, setView, setProvider, setPresetKey, setKey, updateModel, removeModel } = useModelSettingsDraft(snapshot)
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null)
   const [discovered, setDiscovered] = useState<string[] | null>(null)
   const [validationError, setValidationError] = useState('')
@@ -88,7 +85,6 @@ export const useModelSettingsController = (snapshot: LocalSnapshot): ModelSettin
     provider,
     presetKey,
     key,
-    memory,
     modelKeys,
     editing,
     removing,
@@ -100,7 +96,6 @@ export const useModelSettingsController = (snapshot: LocalSnapshot): ModelSettin
     setProvider,
     setPresetKey,
     setKey,
-    setMemory,
     setRemoving,
     setDiscovered,
     setValidationError,
@@ -114,7 +109,7 @@ export const useModelSettingsController = (snapshot: LocalSnapshot): ModelSettin
 
 /** Validate native form fields and save the provider draft with normalized model names. */
 export const useModelSettingsFormHandlers = (controller: ModelSettingsController): ModelSettingsFormHandlers => {
-  const { draft, selection, scope, provider, key, memory, editing, setView, run, setDiscovered, setValidationError } = controller
+  const { draft, selection, scope, provider, key, editing, setView, run, setDiscovered, setValidationError } = controller
   const onInvalidCapture = (event: FormEvent<HTMLFormElement>): void => {
     if (!(event.target instanceof HTMLInputElement)) return
     const target = event.target
@@ -141,7 +136,6 @@ export const useModelSettingsFormHandlers = (controller: ModelSettingsController
         ...scope,
         provider: { ...provider, models: provider.models.map((model) => ({ ...model, name: model.name || model.id })) },
         ...(key ? { key } : {}),
-        persistence: memory ? 'memory' : 'protected',
       })
       draft.reset(submitted)
       selection.change({ id: provider.id })

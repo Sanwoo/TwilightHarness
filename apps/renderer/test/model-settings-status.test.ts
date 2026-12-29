@@ -13,7 +13,6 @@ const provider = (overrides: Partial<ModelProviderView> = {}): ModelProviderView
   baseURL: 'https://api.openai.com/v1',
   api: 'openai-responses',
   hasKey: true,
-  persistence: 'protected',
   models: [],
   catalog: { revision: 1, status: 'ready', updatedAt: 1, error: null, models: [model] },
   ...overrides,

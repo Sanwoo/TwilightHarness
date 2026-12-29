@@ -8,16 +8,13 @@ import type { ModelProvider } from '@workspace/shared/capabilities'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
 import { SelectControl } from '@workspace/ui/composites/select-control'
-import { SettingsSwitchRow } from './settings-feedback.tsx'
 
 interface ProviderFieldProps {
   provider: ModelProvider
   editing: boolean
   apiKey: string
-  memory: boolean
   onProvider: (provider: ModelProvider) => void
   onKey: (key: string) => void
-  onMemory: (memory: boolean) => void
 }
 
 const apiOptions = [
@@ -61,14 +58,13 @@ const ProviderEndpointFields = ({ provider, onProvider, showHelp }: Pick<Provide
   </>
 )
 
-const ProviderKeyFields = ({ editing, apiKey, memory, onKey, onMemory }: Pick<ProviderFieldProps, 'editing' | 'apiKey' | 'memory' | 'onKey' | 'onMemory'>): ReactElement => (
+const ProviderKeyFields = ({ editing, apiKey, onKey }: Pick<ProviderFieldProps, 'editing' | 'apiKey' | 'onKey'>): ReactElement => (
   <>
     <Field className="settings-field">
       <FieldLabel htmlFor="provider-key">API Key</FieldLabel>
       <Input id="provider-key" type="password" autoComplete="off" value={apiKey} placeholder={editing ? '留空保留已保存的 Key' : '输入 API Key'} onChange={(event) => onKey(event.target.value)} />
-      <FieldDescription>API Key 只保存在本机。</FieldDescription>
+      <FieldDescription>API Key 会以明文保存在本机配置文件中。</FieldDescription>
     </Field>
-    <SettingsSwitchRow id="provider-memory" label="仅本次会话使用" description="不保存到本机，仅当前会话有效。" descriptionId="provider-memory-description" checked={memory} onChange={onMemory} />
   </>
 )
 
@@ -76,7 +72,7 @@ const ProviderKeyFields = ({ editing, apiKey, memory, onKey, onMemory }: Pick<Pr
 export const ModelProviderConnectionFields = ({ showEndpoint, ...props }: ProviderFieldProps & { showEndpoint: boolean }): ReactElement => (
   <FieldGroup className="settings-fields">
     {showEndpoint ? <ProviderEndpointFields provider={props.provider} onProvider={props.onProvider} showHelp /> : null}
-    <ProviderKeyFields editing={props.editing} apiKey={props.apiKey} memory={props.memory} onKey={props.onKey} onMemory={props.onMemory} />
+    <ProviderKeyFields editing={props.editing} apiKey={props.apiKey} onKey={props.onKey} />
   </FieldGroup>
 )
 
