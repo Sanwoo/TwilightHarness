@@ -264,12 +264,13 @@ test('removing a project cleans sessions, tombstones, tasks, jobs/workflows, sch
   assert.ok(resources.journal.entry('fork:seed'))
 
   const before = resources.snapshot()
+  const detailFolderA = resources.projectSnapshot(projectA.id)?.folder?.path ?? folderA
   const { requests, trusted } = createTrustedRecorder(() => true)
   const removed = await removeProjectGuarded(controllerFor(resources) as never, trusted, removalInput(resources, projectA.id, before.revision))
   assert.equal(requests.length, 1)
   assert.equal(requests[0]!.kind, 'project-removal')
   assert.match(requests[0]!.detail, /ProjectA/)
-  assert.ok(requests[0]!.detail.includes(folderA.replaceAll('\\', '\\\\')))
+  assert.ok(requests[0]!.detail.includes(detailFolderA.replaceAll('\\', '\\\\')))
   assert.match(requests[0]!.detail, /将删除 4 个会话、4 个定时日程、3 个事件触发器。/)
   assert.match(requests[0]!.detail, /定时日程/)
   assert.match(requests[0]!.detail, /项目目录磁盘上的文件不受影响/)
