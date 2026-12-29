@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactElement } from 'react'
 import { useMergeState } from '../../hooks/use-merge-state.ts'
 import { desktopClient, getDesktopBridge } from '../../app/clients/resources.ts'
 import { SettingsDetails } from '../../settings/settings-details.tsx'
-import { SettingsStatusLine, SettingsTextButton, SettingsQuietButton } from '../../settings/settings-feedback.tsx'
+import { SettingsLoadingSkeleton, SettingsStatusLine, SettingsTextButton, SettingsQuietButton } from '../../settings/settings-feedback.tsx'
 
 const labels: Record<RuntimeResources['phase'], string> = {
   unprepared: '待准备',
@@ -51,7 +51,7 @@ const RuntimeHeader = ({ loading, onReload }: { loading: boolean; onReload: () =
   <div className="settings-section-head">
     <h3 className="settings-section-title">内置运行环境</h3>
     <SettingsTextButton disabled={!getDesktopBridge() || loading} onClick={onReload}>
-      {loading ? '正在读取…' : '重新读取'}
+      重新读取
     </SettingsTextButton>
   </div>
 )
@@ -166,9 +166,7 @@ export const RuntimeResourcesPanel = ({ runtimeStatus = null }: { runtimeStatus?
       {error && !status ? (
         <SettingsStatusLine error>{error}</SettingsStatusLine>
       ) : loading ? (
-        <p role="status" className="settings-status-line">
-          正在读取…
-        </p>
+        <SettingsLoadingSkeleton label="正在读取内置运行环境…" rows={2} />
       ) : status ? (
         <>
           <RuntimeStatusDetails status={status} runtimeStatus={runtimeStatus} />

@@ -62,7 +62,6 @@ const readyLocal: LocalSnapshot = {
         baseURL: 'https://local.invalid/v1',
         api: 'openai-completions',
         hasKey: true,
-        persistence: 'memory',
         models: [],
         catalog: {
           revision: 1,

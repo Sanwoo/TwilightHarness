@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useLocalView } from '../app/local-state.ts'
-import { usePreferencesReady, usePreferenceView } from '../settings/preferences.ts'
+import { usePreferencesReady } from '../settings/preferences.ts'
 import { changeResourceLayout, loadResourceSession, resourceSessionKey, useResourceState } from './resources/resource-state.ts'
 import { returnToConversation } from './resources/conversation-navigation.ts'
 import { newConversation, useWorkspaceShell } from './workspace-shell.ts'
@@ -25,7 +25,6 @@ const useHomeWorkbenchState = () => {
   )
   const error = useLocalView((state) => state.error)
   const ready = usePreferencesReady()
-  const density = usePreferenceView((state) => state.preferences.density)
   const { creating, sessionId, sessionError } = useWorkspaceShell(useShallow((state) => ({ creating: state.creating, sessionId: state.sessionId, sessionError: state.sessionError })))
   const view = useWorkbench(
     useShallow((state) => {
@@ -46,7 +45,7 @@ const useHomeWorkbenchState = () => {
     }),
   )
   const { row, session, conversationId } = view
-  return { local, error, ready, density, creating, sessionId, sessionError, view, row, session, conversationId }
+  return { local, error, ready, creating, sessionId, sessionError, view, row, session, conversationId }
 }
 
 interface HomeResourceOptions {

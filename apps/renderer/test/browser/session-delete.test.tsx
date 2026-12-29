@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
 import { page } from 'vitest/browser'
 import type { SessionDirectory, SessionEntry } from '@workspace/shared/sessions'
-import type { DesktopBridge } from '@workspace/shared/shell'
+import { defaultPreferences, type DesktopBridge } from '@workspace/shared/shell'
 import { SidebarProvider } from '@workspace/ui/components/sidebar'
 import { Toaster } from '@workspace/ui/components/sonner'
 import { useLocalView } from '../../src/app/local-state.ts'
@@ -107,7 +107,7 @@ test('deleting a session hides it immediately, offers eight-second undo and only
     },
     searchSessions,
     getWorkbenchSnapshot: async () => (deleted ? snapshot(2, [entries[1]!]) : snapshot()),
-    loadUiPreferences: async () => ({ ...local, preferences: { density: 'comfortable', showRuntimeDetails: false, theme: 'system' } }),
+    loadUiPreferences: async () => ({ ...local, preferences: defaultPreferences() }),
   })
   try {
     await page.viewport(1280, 900)
@@ -166,7 +166,7 @@ test('a rejected session delete restores the row and exposes the failure', async
     },
     searchSessions,
     getWorkbenchSnapshot: async () => snapshot(),
-    loadUiPreferences: async () => ({ ...local, preferences: { density: 'comfortable', showRuntimeDetails: false, theme: 'system' } }),
+    loadUiPreferences: async () => ({ ...local, preferences: defaultPreferences() }),
   })
   try {
     await page.viewport(1280, 900)

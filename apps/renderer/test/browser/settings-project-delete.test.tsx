@@ -1,0 +1,259 @@
+import { act } from 'react'
+import { expect, test } from 'vitest'
+import { page } from 'vitest/browser'
+import type { WorkbenchSnapshot } from '@workspace/shared/resources'
+import { defaultPreferences, type DesktopBridge, type LocalProject, type LocalSnapshot } from '@workspace/shared/shell'
+import { useLocalView } from '../../src/app/local-state.ts'
+import { LocalResourcesSettings } from '../../src/settings/local-resources.tsx'
+import { useWorkbench } from '../../src/workbench/workbench-state.ts'
+import { useWorkspaceShell } from '../../src/workbench/workspace-shell.ts'
+import { localSnapshot, mountBrowserTest, settleBrowserTest } from './fixture.tsx'
+import '../../src/styles/globals.css'
+
+const scope = { scopeId: 'settings-project-delete', generation: 'one', projectId: 'project', conversationId: 'session', taskId: 'task' }
+
+const projectRow = (id: string, name: string, path: string): LocalProject => ({
+  id,
+  name,
+  folder: { grantId: `grant-${id}`, name, path },
+  permissions: { fileAccess: true, modelSend: false, browserAccess: false },
+  grants: [{ id: `grant-${id}`, name, active: true }],
+  files: [],
+  draftId: null,
+})
+
+const projectA = projectRow('project', '示例项目', '/workspace/示例项目')
+const projectTwo = projectRow('project-two', '项目二', '/workspace/项目二')
+
+const snapshotWith = (projects: LocalProject[], revision = 1, sequence = revision - 1): LocalSnapshot => localSnapshot(scope, { revision, sequence, projects })
+
+const workbenchWith = (snapshot: LocalSnapshot): WorkbenchSnapshot => ({
+  scopeId: scope.scopeId,
+  generation: scope.generation,
+  revision: snapshot.revision,
+  connected: true,
+  sessions: { revision: 1, sort: 'recent', entries: [] },
+  projects: snapshot.projects.map((project) => ({ id: project.id, name: project.name })),
+  projectAccess: Object.fromEntries(snapshot.projects.map((project) => [project.id, 'a'.repeat(64)])),
+  control: null,
+  localTasks: [],
+})
+
+const waitFor = async (predicate: () => boolean, label: string): Promise<void> => {
+  await act(async () => {
+    const deadline = Date.now() + 5000
+    while (!predicate()) {
+      if (Date.now() > deadline) throw new Error(`等待超时：${label}`)
+      await new Promise<void>((resolve) => setTimeout(resolve, 10))
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+  })
+}
+
+test('project detail exposes scoped delete, disables while deleting and falls back workspace selection to remaining projects or empty', async () => {
+  let current = snapshotWith([projectA, projectTwo], 1, 0)
+  let localSnapshotReads = 0
+  const calls: Parameters<DesktopBridge['removeProject']>[0][] = []
+  const firstDelete = Promise.withResolvers<LocalSnapshot>()
+  const fixture = mountBrowserTest({
+    getLocalSnapshot: async () => {
+      localSnapshotReads++
+      return current
+    },
+    checkLocalSequence: async () => ({
+      scopeId: current.scopeId,
+      generation: current.generation,
+      version: 1,
+      sequence: current.sequence,
+      resyncRequired: false,
+    }),
+    loadUiPreferences: async () => ({ ...current, preferences: defaultPreferences() }),
+    loadDraft: async (input) => ({
+      revision: current.revision,
+      draftId: current.projects.find((project) => project.id === input.projectId)?.draftId ?? null,
+      text: '',
+    }),
+    getWorkbenchSnapshot: async () => workbenchWith(current),
+    getWorkbenchDetails: async (input) => ({
+      scopeId: input.scopeId,
+      generation: input.generation,
+      projectId: input.projectId,
+      taskId: input.taskId,
+      pi: [],
+    }),
+    removeProject: async (input) => {
+      calls.push(input)
+      if (input.projectId === 'project') {
+        return firstDelete.promise.then((snapshot) => {
+          current = snapshot
+          return snapshot
+        })
+      }
+      current = snapshotWith([], 3, 2)
+      return current
+    },
+  })
+  try {
+    await page.viewport(1280, 900)
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: current })
+      useWorkspaceShell.setState({ creating: false, draft: '未发送草稿', sessionId: 'session-a', sessionError: '' })
+      useWorkbench.setState({
+        scope: `${scope.scopeId}:${scope.generation}`,
+        snapshot: workbenchWith(current),
+        projectId: projectA.id,
+        taskId: 'task-a',
+        details: null,
+        error: null,
+        busy: false,
+      })
+      fixture.root.render(<LocalResourcesSettings />)
+    })
+    await act(async () => {
+      await page.getByRole('button', { name: /^示例项目/u }).click()
+    })
+    await settleBrowserTest()
+    const dangerText = fixture.container.textContent ?? ''
+    expect(dangerText).toContain('删除项目')
+    expect(dangerText).toContain('将删除本项目的所有会话、任务、定时日程/脚本/命令/事件触发、运行历史、本地不可变产物和草稿；不会删除磁盘上的项目文件夹。')
+    const deleteButton = (): HTMLButtonElement => [...fixture.container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === '删除项目')!
+    expect(deleteButton().disabled).toBe(false)
+
+    await act(async () => {
+      await page.getByRole('button', { name: '删除项目', exact: true }).click()
+    })
+    await waitFor(() => calls.length === 1 && deleteButton().disabled, '删除项目进入忙碌状态')
+    expect(calls[0]).toEqual({ scopeId: scope.scopeId, generation: scope.generation, expectedRevision: 1, projectId: projectA.id })
+    expect(document.querySelector('[role="alertdialog"], [role="dialog"]')).toBeNull()
+    expect(fixture.container.textContent).toContain('/workspace/示例项目 · 已授权')
+    expect(useLocalView.getState().snapshot?.projects.map((project) => project.id)).toEqual(['project', 'project-two'])
+
+    const afterFirst = snapshotWith([projectTwo], 2, 1)
+    await settleBrowserTest(() => firstDelete.resolve(afterFirst))
+    await waitFor(() => fixture.container.textContent?.includes('项目已删除') === true && deleteButton() === undefined, '删除后返回项目列表')
+    expect(localSnapshotReads).toBeGreaterThanOrEqual(1)
+    expect(useLocalView.getState().snapshot?.projects.map((project) => project.id)).toEqual(['project-two'])
+    expect(useLocalView.getState().snapshot?.revision).toBe(2)
+    expect(useWorkbench.getState().projectId).toBe('project-two')
+    expect(useWorkbench.getState().taskId).toBe('')
+    await waitFor(
+      () =>
+        useWorkbench
+          .getState()
+          .snapshot?.projects.map((project) => project.id)
+          .join(',') === 'project-two',
+      '工作台回退到剩余第一个项目',
+    )
+    expect(useWorkspaceShell.getState().creating).toBe(true)
+    expect(useWorkspaceShell.getState().sessionId).toBeUndefined()
+    expect(useWorkspaceShell.getState().draft).toBe('')
+    expect(fixture.container.textContent).toContain('项目二')
+    expect([...fixture.container.querySelectorAll('button')].some((button) => button.textContent?.startsWith('示例项目'))).toBe(false)
+
+    await act(async () => {
+      await page.getByRole('button', { name: /^项目二/u }).click()
+    })
+    await settleBrowserTest()
+    await act(async () => {
+      await page.getByRole('button', { name: '删除项目', exact: true }).click()
+    })
+    await waitFor(() => calls.length === 2 && (fixture.container.textContent ?? '').includes('尚未关联项目文件夹'), '删除最后一个项目回退空状态')
+    expect(calls[1]).toEqual({ scopeId: scope.scopeId, generation: scope.generation, expectedRevision: 2, projectId: projectTwo.id })
+    expect(useLocalView.getState().snapshot?.projects).toEqual([])
+    expect(useWorkbench.getState().projectId).toBe('')
+    expect(useWorkbench.getState().taskId).toBe('')
+    await waitFor(() => useWorkbench.getState().snapshot?.projects.length === 0, '工作台清空项目')
+    expect(fixture.container.textContent).toContain('项目已删除')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('project deletion failure, native cancellation and unchanged snapshot preserve the current project and expose readable errors', async () => {
+  const current = snapshotWith([projectA, projectTwo], 1, 0)
+  let mode: 'running' | 'cancel' | 'unchanged' = 'running'
+  const calls: Parameters<DesktopBridge['removeProject']>[0][] = []
+  const fixture = mountBrowserTest({
+    getLocalSnapshot: async () => current,
+    checkLocalSequence: async () => ({
+      scopeId: current.scopeId,
+      generation: current.generation,
+      version: 1,
+      sequence: current.sequence,
+      resyncRequired: false,
+    }),
+    loadUiPreferences: async () => ({ ...current, preferences: defaultPreferences() }),
+    loadDraft: async (input) => ({
+      revision: current.revision,
+      draftId: current.projects.find((project) => project.id === input.projectId)?.draftId ?? null,
+      text: '',
+    }),
+    getWorkbenchSnapshot: async () => workbenchWith(current),
+    getWorkbenchDetails: async (input) => ({
+      scopeId: input.scopeId,
+      generation: input.generation,
+      projectId: input.projectId,
+      taskId: input.taskId,
+      pi: [],
+    }),
+    removeProject: async (input) => {
+      calls.push(input)
+      if (mode === 'running') throw new Error('项目仍有运行中的任务，无法删除。')
+      if (mode === 'cancel') throw new Error('OperationCancelled: 用户取消确认')
+      return current
+    },
+  })
+  try {
+    await page.viewport(1280, 900)
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: current })
+      useWorkspaceShell.setState({ creating: false, draft: '', sessionId: 'session-a', sessionError: '' })
+      useWorkbench.setState({
+        scope: `${scope.scopeId}:${scope.generation}`,
+        snapshot: workbenchWith(current),
+        projectId: projectA.id,
+        taskId: 'task-a',
+        details: null,
+        error: null,
+        busy: false,
+      })
+      fixture.root.render(<LocalResourcesSettings />)
+    })
+    await act(async () => {
+      await page.getByRole('button', { name: /^示例项目/u }).click()
+    })
+    await settleBrowserTest()
+
+    await act(async () => {
+      await page.getByRole('button', { name: '删除项目', exact: true }).click()
+    })
+    await waitFor(() => (fixture.container.textContent ?? '').includes('项目仍有运行中的任务，无法删除。'), '展示运行中错误')
+    expect(calls[0]).toEqual({ scopeId: scope.scopeId, generation: scope.generation, expectedRevision: 1, projectId: projectA.id })
+    expect(useLocalView.getState().snapshot?.projects.map((project) => project.id)).toEqual(['project', 'project-two'])
+    expect(fixture.container.textContent).toContain('/workspace/示例项目 · 已授权')
+    expect(fixture.container.textContent).not.toContain('项目已删除')
+    expect(useWorkbench.getState().projectId).toBe(projectA.id)
+    expect(useWorkbench.getState().taskId).toBe('task-a')
+
+    mode = 'cancel'
+    await act(async () => {
+      await page.getByRole('button', { name: '删除项目', exact: true }).click()
+    })
+    await waitFor(() => (fixture.container.textContent ?? '').includes('用户取消确认'), '展示取消错误')
+    expect(fixture.container.textContent).not.toContain('项目已删除')
+    expect(useLocalView.getState().snapshot?.projects.map((project) => project.id)).toEqual(['project', 'project-two'])
+    expect(fixture.container.textContent).toContain('/workspace/示例项目 · 已授权')
+
+    mode = 'unchanged'
+    await act(async () => {
+      await page.getByRole('button', { name: '删除项目', exact: true }).click()
+    })
+    await waitFor(() => (fixture.container.textContent ?? '').includes('项目未删除，请重试。'), '未变化快照不算成功')
+    expect(fixture.container.textContent).not.toContain('项目已删除')
+    expect(useLocalView.getState().snapshot?.projects.map((project) => project.id)).toEqual(['project', 'project-two'])
+    expect(fixture.container.textContent).toContain('/workspace/示例项目 · 已授权')
+    expect(useWorkbench.getState().projectId).toBe(projectA.id)
+  } finally {
+    await fixture.dispose()
+  }
+})

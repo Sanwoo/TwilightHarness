@@ -6,9 +6,9 @@ import { ChevronDown, FolderOpen, ListFilter, Plus, Settings } from 'lucide-reac
 import { Button } from '@workspace/ui/components/button'
 import { TooltipHint } from '@workspace/ui/composites/tooltip-hint'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@workspace/ui/components/dropdown-menu'
-import { SidebarContent, SidebarFooter, SidebarGroup, SidebarMenu, SidebarMenuItem, SidebarMenuButton, SidebarMenuSub, SidebarMenuSubItem, SidebarSeparator } from '@workspace/ui/components/sidebar'
+import { SidebarContent, SidebarFooter, SidebarGroup, SidebarMenu, SidebarMenuItem, SidebarMenuButton, SidebarMenuSub, SidebarMenuSubItem } from '@workspace/ui/components/sidebar'
 import { sessionSortFor, type SessionEntry, type SessionSort } from '@workspace/shared/sessions'
-import { SchedulesButton } from '../automation/schedules-button.tsx'
+import { ScheduledNavItem } from '../automation/scheduled-nav.tsx'
 import { newConversation } from './workspace-shell.ts'
 import { SessionNavItem } from './sessions/session-nav.tsx'
 import { WorkspaceSidebarHeader } from './workspace-sidebar-header.tsx'
@@ -227,9 +227,17 @@ export const WorkspaceSidebarFooter = ({ controller }: { controller: SessionSide
   const { scopeId, generation, pathname, setOpenMobile, setQuery, setSearchOpen } = controller
   return (
     <SidebarFooter className="gap-2 px-3 pb-3">
-      {scopeId && generation ? <SchedulesButton scope={{ scopeId, generation }} /> : null}
-      <SidebarSeparator />
       <SidebarMenu>
+        {scopeId && generation ? (
+          <ScheduledNavItem
+            scope={{ scopeId, generation }}
+            onNavigate={(): void => {
+              setQuery('')
+              setSearchOpen(false)
+              setOpenMobile(false)
+            }}
+          />
+        ) : null}
         <SidebarMenuItem>
           <SidebarMenuButton asChild>
             <NavLink
