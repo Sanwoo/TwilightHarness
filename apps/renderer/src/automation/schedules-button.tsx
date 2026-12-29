@@ -7,7 +7,7 @@ import { lazyContent } from '../app/lazy-content.tsx'
 
 const SchedulesContent = lazyContent(async () => ({ default: (await import('./schedules-dialog.tsx')).SchedulesContent }), '日程')
 
-export const SchedulesButton = ({ scope, sessionId }: { scope: LocalScopeInput; sessionId?: string | undefined }): ReactElement => {
+export const SchedulesButton = ({ scope, projectId, sessionId }: { scope: LocalScopeInput; projectId?: string | undefined; sessionId?: string | undefined }): ReactElement => {
   const [open, setOpen] = useState(false)
   const navigated = useRef(false)
   return (
@@ -39,6 +39,7 @@ export const SchedulesButton = ({ scope, sessionId }: { scope: LocalScopeInput; 
         </DialogHeader>
         <SchedulesContent
           scope={scope}
+          projectId={projectId}
           sessionId={sessionId}
           close={(): void => {
             navigated.current = true

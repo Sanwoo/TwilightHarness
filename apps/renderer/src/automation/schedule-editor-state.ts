@@ -1,24 +1,101 @@
 /** Schedule editor draft, preview clock and save controller hooks. */
+import type { ModelSelection } from '@workspace/shared/capabilities'
+import { canonicalJson } from '@workspace/shared/common'
 import type { LocalScopeInput } from '@workspace/shared/shell'
-import { type ScheduleTask, formatScheduleLocalDateTime, resolveScheduleTiming, scheduleSelector, type ScheduleTimingIntent } from '@workspace/shared/schedules'
+import {
+  type ScheduleCommandTarget,
+  type SchedulePolicy,
+  type ScheduleTargetWish,
+  type ScheduleTask,
+  formatScheduleLocalDateTime,
+  resolveScheduleTiming,
+  scheduleSelector,
+  type ScheduleTimingIntent,
+} from '@workspace/shared/schedules'
 import type { SessionEntry } from '@workspace/shared/sessions'
 import { useEffect, useMemo, useState } from 'react'
 import { createSessionDraft, type Draft } from '../app/session-draft.ts'
+import { useLocalView } from '../app/local-state.ts'
 import { useReadingVisible } from '../hooks/reading-visibility.ts'
-import { previewOccurrence, scheduleTiming, errorText, type ScheduleDraft } from './schedule-utils.ts'
+import {
+  buildExecutionPolicy,
+  errorText,
+  oneShotKind,
+  parsePolicyDraft,
+  parseWorktreeDraft,
+  previewOccurrence,
+  scheduleTiming,
+  type ExecutionPolicyChoice,
+  type ScheduleDraft,
+} from './schedule-utils.ts'
 import { desktopClient } from '../app/clients/automation.ts'
 
 const scheduleDrafts = createSessionDraft<ScheduleDraft>()
 
+interface SaveScheduleInput {
+  scope: LocalScopeInput
+  projectId: string
+  projectIds: string[]
+  target: ScheduleTargetWish
+  task: ScheduleTask | undefined
+  intent: ScheduleTimingIntent
+  title: string
+  prompt: string
+  policy: SchedulePolicy | undefined
+  policyChanged: boolean
+}
+
 /** Revalidate at submission time, including while the calendar preview clock is paused. */
-const saveSchedule = async (input: LocalScopeInput & { projectId: string; sessionId: string }, intent: ScheduleTimingIntent, title: string, prompt: string): Promise<void> => {
+const saveSchedule = async ({ scope, projectId, projectIds, target, task, intent, title, prompt, policy, policyChanged }: SaveScheduleInput): Promise<void> => {
   resolveScheduleTiming(intent, Date.now())
-  if ('current' in intent) {
-    const { current, change } = intent
-    await desktopClient.updateSchedule({ ...input, request: { id: current.id, expected: current, title, prompt, ...(change ? { change } : {}) } })
+  if ('timing' in intent) {
+    const request = { title, prompt, ...scheduleSelector(intent.timing), ...(policy ? { policy } : {}) }
+    if (target.kind === 'new-session' && projectIds.length > 1) {
+      await desktopClient.createScheduleGroup({
+        ...scope,
+        projectIds,
+        target: {
+          kind: 'new-session',
+          model: target.model,
+          ...(target.executionPolicy ? { executionPolicy: target.executionPolicy } : {}),
+        },
+        request,
+      })
+    } else {
+      await desktopClient.createSchedule({ ...scope, projectId, target, request })
+    }
+    return
+  }
+  if (!task) return
+  const { current } = intent
+  const shouldSendPolicy = policyChanged
+  const request = {
+    id: current.id,
+    expected: { record: current, target: task.target },
+    title,
+    prompt,
+    ...(intent.change ? { change: intent.change } : {}),
+    ...(shouldSendPolicy ? { policy: policy ?? {} } : {}),
+  }
+  if (task.groupId) {
+    if (target.kind !== 'new-session') throw new Error('多项目组日程仅支持新建会话目标。')
+    const groupTarget = {
+      kind: 'new-session' as const,
+      model: target.model,
+      ...(target.executionPolicy ? { executionPolicy: target.executionPolicy } : {}),
+    }
+    await desktopClient.updateScheduleGroup({
+      ...scope,
+      sourceProjectId: task.projectId,
+      groupId: task.groupId,
+      request: { ...request, target: groupTarget },
+    })
   } else {
-    const request = { title, prompt, ...scheduleSelector(intent.timing) }
-    await desktopClient.createSchedule({ ...input, request })
+    await desktopClient.updateSchedule({
+      ...scope,
+      projectId,
+      request: { ...request, ...(task.target.kind === 'new-session' || task.target.kind === 'command' || task.target.kind === 'script' ? { target } : {}) },
+    })
   }
 }
 
@@ -36,27 +113,115 @@ const useSchedulePreviewClock = (visible: boolean, preview: ReturnType<typeof pr
 }
 
 /** Own draft retention, derived timing intent and preview clock for one schedule editor. */
-export const useScheduleEditorState = ({ scope, sessions, task, selected }: { scope: LocalScopeInput; sessions: SessionEntry[]; task?: ScheduleTask | undefined; selected?: string | undefined }) => {
+export const useScheduleEditorState = ({
+  scope,
+  sessions,
+  task,
+  groupTasks,
+  selected,
+  selectedProjectId,
+}: {
+  scope: LocalScopeInput
+  sessions: SessionEntry[]
+  task?: ScheduleTask | undefined
+  groupTasks?: ScheduleTask[] | undefined
+  selected?: string | undefined
+  selectedProjectId?: string | undefined
+}) => {
+  const local = useLocalView((state) => state.snapshot)
+  const models = local?.models
+  const projects = useMemo(() => local?.projects ?? [], [local?.projects])
   const record = task?.record
   const [previewNow, setPreviewNow] = useState(Date.now)
   const visible = useReadingVisible()
   const [localZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
-  const [initial] = useState((): ScheduleDraft => ({
-    sessionId: task?.sessionId ?? selected ?? sessions[0]?.id ?? '',
-    title: record?.title ?? '',
-    prompt: record?.prompt ?? '',
-    kind: record?.kind === 'after' ? 'at' : (record?.kind ?? 'after'),
-    seconds: record?.kind === 'every' ? record.everySeconds : 60,
-    zone: record && 'timeZone' in record ? record.timeZone : localZone,
-    time: record && 'time' in record ? record.time : '09:00:00',
-    at: formatScheduleLocalDateTime(record?.scheduledAt ?? new Date(previewNow + 3600000).toISOString(), record && 'timeZone' in record ? record.timeZone : localZone),
-    weekdays: record?.kind === 'weekly' ? record.weekdays : [1],
-    expression: record?.kind === 'cron' ? record.expression : '0 9 * * 1-5',
-  }))
+  const [initial] = useState((): ScheduleDraft => {
+    const target = task?.target
+    const targetKind = target?.kind ?? (selected ? 'session' : 'new-session')
+    const defaultProjectId = selectedProjectId ?? projects[0]?.id
+    const sessionId = target?.kind === 'session' ? target.sessionId : (selected ?? sessions.find((entry) => !defaultProjectId || entry.projectId === defaultProjectId)?.id ?? sessions[0]?.id ?? '')
+    const session = sessions.find((entry) => entry.id === sessionId)
+    const initialProjectId = task?.projectId ?? (targetKind === 'session' ? session?.projectId : defaultProjectId) ?? session?.projectId ?? projects[0]?.id ?? ''
+    const groupProjectIds = [...new Set((groupTasks ?? []).flatMap((groupTask) => [groupTask.projectId]))]
+    const model = target?.kind === 'new-session' ? target.model : (models?.selection ?? undefined)
+    const zone = record && 'timeZone' in record ? record.timeZone : localZone
+    return {
+      targetKind,
+      projectIds: groupProjectIds.length ? groupProjectIds : initialProjectId ? [initialProjectId] : [],
+      sessionId,
+      model,
+      worktreeEnabled: target?.kind === 'new-session' && !!target.worktree,
+      worktreeRepository: target?.kind === 'new-session' ? (target.worktree?.repository ?? '') : '',
+      worktreeFrom: target?.kind === 'new-session' ? (target.worktree?.from ?? 'HEAD') : 'HEAD',
+      worktreeCleanupAfterDays: target?.kind === 'new-session' && target.worktree?.cleanupAfterDays !== undefined ? String(target.worktree.cleanupAfterDays) : '',
+      executionPolicy: target?.kind === 'new-session' ? (target.executionPolicy?.permissionPreset ?? 'inherit') : 'inherit',
+      commandCwd: target?.kind === 'command' ? (target.cwd ?? '') : '',
+      commandTimeoutSeconds: target?.kind === 'command' ? String(target.timeoutSeconds) : '300',
+      commandPermissionPreset: target?.kind === 'command' ? target.permissionPreset : 'workspace-write',
+      scriptTimeoutSeconds: target?.kind === 'script' ? String(target.timeoutSeconds) : '300',
+      scriptPermissionPreset: target?.kind === 'script' ? target.permissionPreset : 'workspace-write',
+      policyJitterSeconds: task?.policy?.jitterSeconds !== undefined ? String(task.policy.jitterSeconds) : '',
+      policyExpiresAt: task?.policy?.expiresAt ? formatScheduleLocalDateTime(task.policy.expiresAt, localZone) : '',
+      policyMaxRuns: task?.policy?.maxRuns !== undefined ? String(task.policy.maxRuns) : '',
+      policyOverlap: task?.policy?.overlap === 'parallel' ? 'parallel' : 'skip',
+      policyRetryMaxRetries: task?.policy?.retry ? String(task.policy.retry.maxRetries) : '',
+      policyRetryBackoffSeconds: task?.policy?.retry ? String(task.policy.retry.backoffSeconds) : '',
+      title: record?.title ?? '',
+      prompt: record?.prompt ?? '',
+      kind: record?.kind === 'after' ? 'at' : (record?.kind ?? 'after'),
+      seconds: record?.kind === 'every' ? record.everySeconds : 60,
+      zone,
+      time: record && 'time' in record ? record.time : '09:00:00',
+      at: record?.kind === 'rrule' ? formatScheduleLocalDateTime(record.dtstart, zone) : formatScheduleLocalDateTime(record?.scheduledAt ?? new Date(previewNow + 3600000).toISOString(), zone),
+      weekdays: record?.kind === 'weekly' ? record.weekdays : [1],
+      expression: record?.kind === 'cron' ? record.expression : '0 9 * * 1-5',
+      rruleExpression: record?.kind === 'rrule' ? record.expression : 'FREQ=DAILY;BYHOUR=9;BYMINUTE=0',
+    }
+  })
   const initialTimingKey = useMemo(() => JSON.stringify(scheduleTiming(initial)), [initial])
-  const draft = scheduleDrafts.useDraft(scope, JSON.stringify([task?.sessionId ?? selected, task?.record.id ?? null]), initial)
-  const { sessionId, title, prompt, kind, seconds, zone, time, at, weekdays, expression } = draft.value
-  const timing = scheduleTiming(draft.value)
+  const draft = scheduleDrafts.useDraft(
+    scope,
+    JSON.stringify([task ? (task.target.kind === 'session' ? task.target.sessionId : task.projectId) : `${selectedProjectId ?? ''}:${selected ?? 'new'}`, task?.record.id ?? null]),
+    initial,
+  )
+  const value = { ...initial, ...draft.value }
+  const {
+    targetKind,
+    projectIds,
+    sessionId,
+    model,
+    worktreeEnabled,
+    worktreeRepository,
+    worktreeFrom,
+    worktreeCleanupAfterDays,
+    executionPolicy,
+    commandCwd,
+    commandTimeoutSeconds,
+    commandPermissionPreset,
+    scriptTimeoutSeconds,
+    scriptPermissionPreset,
+    title,
+    prompt,
+    kind,
+    seconds,
+    zone,
+    time,
+    at,
+    weekdays,
+    expression,
+    rruleExpression,
+    policyJitterSeconds,
+    policyExpiresAt,
+    policyMaxRuns,
+    policyOverlap,
+    policyRetryMaxRetries,
+    policyRetryBackoffSeconds,
+  } = value
+  const policyResult = parsePolicyDraft(value, localZone, task?.policy?.overlap)
+  const policy = policyResult.policy
+  const policyChanged = canonicalJson(policy ?? {}) !== canonicalJson(task?.policy ?? {})
+  const policyError = policyResult.error || (policy?.expiresAt !== undefined && Date.parse(policy.expiresAt) <= previewNow && (task === undefined || policyChanged) ? '过期时间必须晚于当前时间。' : '')
+  const timing = scheduleTiming(value)
   const timingKey = JSON.stringify(timing)
   // An unchanged local clock reading may denote either instant during a DST overlap.
   const change = record && timing.kind !== 'after' && timingKey !== initialTimingKey ? timing : undefined
@@ -64,19 +229,81 @@ export const useScheduleEditorState = ({ scope, sessions, task, selected }: { sc
   const preview = previewOccurrence(intent, previewNow)
   useSchedulePreviewClock(visible, preview, previewNow, setPreviewNow)
   const previewZone = kind === 'after' || kind === 'every' ? localZone : zone
+  const oneShot = oneShotKind('current' in intent ? (intent.change?.kind ?? intent.current.kind) : intent.timing.kind)
   const updateDraft: typeof draft.change = (update) => {
-    const change = typeof update === 'function' ? update(draft.value) : update
-    if (JSON.stringify(scheduleTiming({ ...draft.value, ...change })) !== timingKey) setPreviewNow(Date.now())
+    const change = typeof update === 'function' ? update(value) : update
+    if (JSON.stringify(scheduleTiming({ ...value, ...change })) !== timingKey) setPreviewNow(Date.now())
     draft.change(change)
   }
-  return { draft, record, sessionId, title, prompt, kind, seconds, zone, time, at, weekdays, expression, preview, previewZone, intent, updateDraft }
+  return {
+    draft,
+    models,
+    projects,
+    record,
+    targetKind,
+    projectIds,
+    sessionId,
+    model,
+    worktreeEnabled,
+    worktreeRepository,
+    worktreeFrom,
+    worktreeCleanupAfterDays,
+    executionPolicy,
+    commandCwd,
+    commandTimeoutSeconds,
+    commandPermissionPreset,
+    scriptTimeoutSeconds,
+    scriptPermissionPreset,
+    title,
+    prompt,
+    kind,
+    seconds,
+    zone,
+    time,
+    at,
+    weekdays,
+    expression,
+    rruleExpression,
+    policyJitterSeconds,
+    policyExpiresAt,
+    policyMaxRuns,
+    policyOverlap,
+    policyRetryMaxRetries,
+    policyRetryBackoffSeconds,
+    policy,
+    policyError,
+    policyChanged,
+    localZone,
+    preview,
+    previewZone,
+    intent,
+    oneShot,
+    updateDraft,
+  }
 }
 
 /** Track the busy/error state and submit the current schedule intent. */
 export const useScheduleSubmission = ({
   scope,
+  task,
+  targetKind,
+  projectIds,
   session,
   sessionId,
+  model,
+  worktreeEnabled,
+  worktreeRepository,
+  worktreeFrom,
+  worktreeCleanupAfterDays,
+  executionPolicy,
+  commandCwd,
+  commandTimeoutSeconds,
+  commandPermissionPreset,
+  scriptTimeoutSeconds,
+  scriptPermissionPreset,
+  policy,
+  policyChanged,
+  policyError,
   intent,
   title,
   prompt,
@@ -84,8 +311,25 @@ export const useScheduleSubmission = ({
   done,
 }: {
   scope: LocalScopeInput
+  task?: ScheduleTask | undefined
+  targetKind: ScheduleDraft['targetKind']
+  projectIds: string[]
   session?: SessionEntry | undefined
   sessionId: string
+  model: ModelSelection | undefined
+  worktreeEnabled: boolean
+  worktreeRepository: string
+  worktreeFrom: string
+  worktreeCleanupAfterDays: string
+  executionPolicy: ExecutionPolicyChoice
+  commandCwd: string
+  commandTimeoutSeconds: string
+  commandPermissionPreset: ScheduleCommandTarget['permissionPreset']
+  scriptTimeoutSeconds: string
+  scriptPermissionPreset: ScheduleCommandTarget['permissionPreset']
+  policy: SchedulePolicy | undefined
+  policyChanged: boolean
+  policyError: string
   intent: ScheduleTimingIntent
   title: string
   prompt: string
@@ -94,13 +338,51 @@ export const useScheduleSubmission = ({
 }) => {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const grouped = !!task?.groupId || (targetKind === 'new-session' && projectIds.length > 1)
   const submit = async (): Promise<void> => {
-    if (!session || busy) return
+    if (busy) return
+    if (targetKind === 'session' ? !session : targetKind === 'command' || targetKind === 'script' ? projectIds.length === 0 : projectIds.length === 0 || !model) return
     setBusy(true)
     setError('')
-    const input = { ...scope, projectId: session.projectId, sessionId }
+    const input = { ...scope }
+    const projectId = task?.projectId ?? (targetKind === 'session' ? session!.projectId : (projectIds[0] ?? ''))
     try {
-      await saveSchedule(input, intent, title, prompt)
+      if (policyError) throw new Error(policyError)
+      if (policy?.expiresAt !== undefined && Date.parse(policy.expiresAt) <= Date.now() && (task === undefined || policyChanged)) throw new Error('过期时间必须晚于当前时间。')
+      let target: ScheduleTargetWish
+      if (targetKind === 'command') {
+        if (!prompt.trim()) throw new Error('命令不能为空。')
+        const timeoutText = commandTimeoutSeconds.trim()
+        if (!/^\d+$/.test(timeoutText)) throw new Error('超时秒数必须为 1-300 的整数。')
+        const timeoutSeconds = Number(timeoutText)
+        if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 300) throw new Error('超时秒数必须为 1-300 的整数。')
+        const cwd = commandCwd.trim()
+        if (cwd.length > 2048) throw new Error('工作目录不能超过 2048 个字符。')
+        target = { kind: 'command', ...(cwd ? { cwd } : {}), timeoutSeconds, permissionPreset: commandPermissionPreset }
+      } else if (targetKind === 'script') {
+        if (!prompt.trim()) throw new Error('脚本内容不能为空。')
+        const timeoutText = scriptTimeoutSeconds.trim()
+        if (!/^\d+$/.test(timeoutText)) throw new Error('超时秒数必须为 1-300 的整数。')
+        const timeoutSeconds = Number(timeoutText)
+        if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 300) throw new Error('超时秒数必须为 1-300 的整数。')
+        target = { kind: 'script', timeoutSeconds, permissionPreset: scriptPermissionPreset }
+      } else if (targetKind === 'session') {
+        target = { kind: 'session', sessionId }
+      } else {
+        if (!grouped && worktreeEnabled && executionPolicy === 'read-only') {
+          throw new Error('只读执行策略不能使用 Worktree，请清除 Worktree 或更改执行策略。')
+        }
+        const worktree = !grouped && worktreeEnabled ? parseWorktreeDraft({ worktreeRepository, worktreeFrom, worktreeCleanupAfterDays }) : undefined
+        const executionPolicyValue = buildExecutionPolicy(executionPolicy)
+        target = {
+          kind: 'new-session',
+          model: model!,
+          ...(worktree ? { worktree } : {}),
+          ...(executionPolicyValue ? { executionPolicy: executionPolicyValue } : {}),
+        }
+      }
+      const savedPrompt = targetKind === 'command' || targetKind === 'script' ? prompt.trim() : prompt
+      await saveSchedule({ scope: input, projectId, projectIds, target, task, intent, title, prompt: savedPrompt, policy, policyChanged })
       draft.reset(draft.value)
       done()
     } catch (error: unknown) {

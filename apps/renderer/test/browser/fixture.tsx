@@ -101,9 +101,9 @@ export const settleBrowserTest = async (operation: () => void = () => {}): Promi
   })
 }
 
-export const clickButton = async (name: string): Promise<void> => {
+export const clickButton = async (name: string | RegExp): Promise<void> => {
   await act(async () => {
-    await page.getByRole('button', { name, exact: true }).click()
+    await page.getByRole('button', { name, ...(typeof name === 'string' ? { exact: true } : {}) }).click()
   })
   await settleBrowserTest()
 }

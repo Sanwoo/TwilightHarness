@@ -1,44 +1,214 @@
 import type { LocalScopeInput } from '@workspace/shared/shell'
 import type { ScheduleTask } from '@workspace/shared/schedules'
-import { useMemo, useState, type ReactElement } from 'react'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@workspace/ui/components/tabs'
+import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import { useLocation, useNavigate } from 'react-router'
-import { openWorkspaceSession } from '../workbench/workspace-shell.ts'
-import { useDialogReturnFocus } from '../hooks/use-dialog-return-focus.ts'
-import { useWorkbench } from '../workbench/workbench-state.ts'
-import { SchedulesDirectoryList, ScheduleEditorDialog, ScheduleRemoveConfirm, SchedulesToolbar } from './schedules-dialog-parts.tsx'
-import { useScheduleMutations, useSchedulesDirectory } from './schedules-dialog-state.ts'
 import { desktopClient } from '../app/clients/automation.ts'
+import { useLocalView } from '../app/local-state.ts'
+import { useDialogReturnFocus } from '../hooks/use-dialog-return-focus.ts'
+import { openWorkspaceSession } from '../workbench/workspace-shell.ts'
+import { useWorkbench } from '../workbench/workbench-state.ts'
+import { ScheduleEventTriggersPanel } from './schedule-event-triggers-panel.tsx'
+import { ScheduleHistoryPanel } from './schedule-history-panel.tsx'
+import { ScheduleEditorDialog, ScheduleRemoveConfirm, SchedulesDirectoryList, SchedulesToolbar, type ScheduleEditorTarget, type ScheduleGroupView } from './schedules-dialog-parts.tsx'
+import { useScheduleMutations, useSchedulesDirectory } from './schedules-dialog-state.ts'
+import { errorText } from './schedule-utils.ts'
 
-const useScheduleDialogLookups = (sessionId: string | undefined) => {
+const useScheduleDialogLookups = (sessionId: string | undefined, projectId: string | undefined) => {
   const snapshot = useWorkbench((state) => state.snapshot)
-  const sessions = useMemo(() => (snapshot?.sessions.entries ?? []).filter((entry) => !entry.archived && (!sessionId || entry.id === sessionId)), [snapshot?.sessions.entries, sessionId])
-  const sessionsById = useMemo(() => new Map(sessions.map((entry) => [entry.id, entry])), [sessions])
+  const local = useLocalView((state) => state.snapshot)
+  const activeSessions = useMemo(() => (snapshot?.sessions.entries ?? []).filter((entry) => !entry.archived), [snapshot?.sessions.entries])
+  const sessions = useMemo(() => activeSessions.filter((entry) => (!projectId || entry.projectId === projectId) && (!sessionId || entry.id === sessionId)), [activeSessions, projectId, sessionId])
+  const sessionsById = useMemo(() => new Map(activeSessions.map((entry) => [entry.id, entry])), [activeSessions])
+  const projectsById = useMemo(() => new Map((local?.projects ?? []).map((project) => [project.id, { name: project.name }])), [local?.projects])
   const turnsById = useMemo(() => new Map(snapshot?.control?.tasks.flatMap((row) => row.task.conversation?.turns.map((turn) => [turn.id, turn] as const) ?? [])), [snapshot?.control?.tasks])
-  return { sessions, sessionsById, turnsById }
+  return { sessions, sessionsById, projectsById, turnsById, projectsCount: local?.projects.length ?? 0, firstProjectId: local?.projects[0]?.id }
+}
+
+const useScheduleGroupDirectories = (
+  scope: LocalScopeInput,
+  projectId: string | undefined,
+  directoryRevision: number | undefined,
+  directoryTasks: ScheduleTask[] | undefined,
+  revision: number,
+): ReadonlyMap<string, ScheduleGroupView> => {
+  const { scopeId, generation } = scope
+  const groupKey = useMemo(() => {
+    const seen = new Set<string>()
+    return (directoryTasks ?? [])
+      .flatMap((task) => {
+        if (!task.groupId || seen.has(task.groupId)) return []
+        seen.add(task.groupId)
+        return [task.groupId]
+      })
+      .sort()
+      .join('\u001f')
+  }, [directoryTasks])
+  const [groups, setGroups] = useState<Record<string, ScheduleGroupView>>({})
+  useEffect(() => {
+    if (!projectId) return
+    const ids = groupKey ? groupKey.split('\u001f') : []
+    let active = true
+    const load = async (): Promise<void> => {
+      await Promise.resolve()
+      if (!active) return
+      setGroups((current) => {
+        if (!ids.length) return Object.keys(current).length ? {} : current
+        const next: Record<string, ScheduleGroupView> = {}
+        ids.forEach((id) => {
+          const previous = current[id]
+          next[id] = previous ? { ...previous, loading: true, error: '' } : { tasks: [], loading: true, error: '' }
+        })
+        return next
+      })
+      await Promise.all(
+        ids.map(async (id) => {
+          try {
+            const groupDirectory = await desktopClient.getScheduleGroup({ scopeId, generation, projectId, groupId: id })
+            if (!active) return
+            setGroups((current) => ({
+              ...current,
+              [id]: { tasks: groupDirectory.tasks.filter((task) => task.groupId === id), loading: false, error: '' },
+            }))
+          } catch (failure: unknown) {
+            if (!active) return
+            setGroups((current) => ({
+              ...current,
+              [id]: { ...(current[id] ?? { tasks: [], loading: false, error: '' }), loading: false, error: errorText(failure) },
+            }))
+          }
+        }),
+      )
+    }
+    void load()
+    return () => {
+      active = false
+    }
+  }, [scopeId, generation, projectId, groupKey, directoryRevision, revision])
+  return useMemo(() => new Map(Object.entries(groups)), [groups])
 }
 
 /** Receipt history and execution are independent facts, read through production main/preload. */
-export const SchedulesContent = ({ scope, sessionId, close }: { scope: LocalScopeInput; sessionId?: string | undefined; close: () => void }): ReactElement => {
+export const SchedulesContent = ({
+  scope,
+  projectId: scopedProjectId,
+  sessionId,
+  close,
+  pageMode = false,
+}: {
+  scope: LocalScopeInput
+  projectId?: string | undefined
+  sessionId?: string | undefined
+  close: () => void
+  pageMode?: boolean | undefined
+}): ReactElement => {
   const focus = useDialogReturnFocus()
+  const [tab, setTab] = useState(pageMode ? 'active' : 'schedules')
   const [removing, setRemoving] = useState<ScheduleTask | null>(null)
-  const [editor, setEditor] = useState<ScheduleTask | 'new' | null>(null)
+  const [editor, setEditor] = useState<ScheduleEditorTarget | null>(null)
   const { revision, busy, error, setError, mutate, refresh } = useScheduleMutations()
-  const { directory, readError } = useSchedulesDirectory(scope, sessionId, revision)
-  const { sessions, sessionsById, turnsById } = useScheduleDialogLookups(sessionId)
+  const { directory, readError } = useSchedulesDirectory(scope, sessionId, scopedProjectId, revision)
+  const { sessions, sessionsById, projectsById, turnsById, projectsCount, firstProjectId } = useScheduleDialogLookups(sessionId, scopedProjectId)
+  const pageProjectId = scopedProjectId ?? firstProjectId ?? ''
+  const groups = useScheduleGroupDirectories(scope, pageProjectId, directory?.revision, directory?.tasks, revision)
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const canStopSession = !!sessionId && !!directory?.tasks.some((task) => task.status === 'active')
-  const openTask = (task: ScheduleTask): void => {
-    const session = sessionsById.get(task.sessionId)
+  const canStopSession = !!sessionId && !!directory?.tasks.some((task) => task.status === 'active' && task.target.kind === 'session')
+  const openSession = (resolvedSessionId: string): void => {
+    const session = sessionsById.get(resolvedSessionId)
     if (!session) return
     openWorkspaceSession(session)
     close()
     void navigate('/', { viewTransition: pathname !== '/' })
   }
+  const openTask = (task: ScheduleTask): void => {
+    if (task.target.kind === 'session') openSession(task.target.sessionId)
+  }
   const stopSession = (): void => {
     const session = sessions.find((entry) => entry.id === sessionId)
     if (session) void mutate(() => desktopClient.stopSessionSchedules({ ...scope, projectId: session.projectId, sessionId: session.id }))
   }
+  const directoryWithTasks = (status: 'active' | 'inactive'): typeof directory => (directory ? { ...directory, tasks: directory.tasks.filter((task) => task.status === status) } : null)
+  const directoryList = (source: typeof directory, emptyText: string, status?: 'active' | 'inactive'): ReactElement => (
+    <SchedulesDirectoryList
+      directory={source}
+      groups={groups}
+      sessionsById={sessionsById}
+      projectsById={projectsById}
+      turnsById={turnsById}
+      busy={busy}
+      emptyText={emptyText}
+      status={status}
+      onOpen={openTask}
+      onOpenSession={openSession}
+      onRun={(task) => void mutate(() => desktopClient.runSchedule({ ...scope, projectId: task.projectId, id: task.record.id }))}
+      onPause={(task) => void mutate(() => desktopClient.pauseSchedule({ ...scope, projectId: task.projectId, id: task.record.id }))}
+      onReconfirm={(task) =>
+        void mutate(() =>
+          desktopClient.reconfirmSchedule({
+            ...scope,
+            projectId: task.projectId,
+            request: { id: task.record.id, expected: { record: task.record, target: task.target } },
+          }),
+        )
+      }
+      onEdit={(task) => setEditor({ task })}
+      onRemove={setRemoving}
+      onGroupEdit={(source, groupTasks) => setEditor({ task: source, groupTasks })}
+      onGroupRemove={(source, groupId) => void mutate(() => desktopClient.deleteScheduleGroup({ ...scope, projectId: source.projectId, groupId }))}
+    />
+  )
+  const alerts =
+    error || readError ? (
+      <p role="alert" className="text-destructive text-sm">
+        {error || readError}
+      </p>
+    ) : null
+  const toolbar = (
+    <SchedulesToolbar
+      canCreate={sessions.length > 0 || projectsCount > 0}
+      canStopSession={canStopSession}
+      busy={busy}
+      unreadCount={directory?.unreadCount ?? 0}
+      onNew={() => setEditor('new')}
+      onRefresh={refresh}
+      onStopSession={stopSession}
+    />
+  )
+  const schedulesPane = (
+    <>
+      {toolbar}
+      {alerts}
+      {directoryList(directory, '暂无日程')}
+      <p className="text-muted-foreground text-xs">删除或停止日程不会撤回已受理输入；普通 Stop 保留日程。</p>
+    </>
+  )
+  const pageTabs = (
+    <Tabs value={tab} onValueChange={setTab} className="min-w-0">
+      <TabsList className="w-full justify-start overflow-x-auto">
+        <TabsTrigger value="active">活跃日程</TabsTrigger>
+        <TabsTrigger value="paused">已暂停</TabsTrigger>
+        <TabsTrigger value="triggers">事件触发器</TabsTrigger>
+        <TabsTrigger value="history">收件箱</TabsTrigger>
+      </TabsList>
+      <TabsContent value="active" className="grid min-w-0 gap-3">
+        {alerts}
+        {directoryList(directoryWithTasks('active'), '暂无活跃日程', 'active')}
+        <p className="text-muted-foreground text-xs">删除或停止日程不会撤回已受理输入；普通 Stop 保留日程。</p>
+      </TabsContent>
+      <TabsContent value="paused" className="grid min-w-0 gap-3">
+        {alerts}
+        {directoryList(directoryWithTasks('inactive'), '暂无已暂停或已结束的日程', 'inactive')}
+        <p className="text-muted-foreground text-xs">一次性日程结束后无法恢复；周期性日程可重新确认并启用。</p>
+      </TabsContent>
+      <TabsContent value="triggers">
+        <ScheduleEventTriggersPanel scope={scope} projectId={pageProjectId} sessions={sessions} sessionsById={sessionsById} projectsById={projectsById} onOpenSession={openSession} />
+      </TabsContent>
+      <TabsContent value="history">
+        <ScheduleHistoryPanel scope={scope} projectId={pageProjectId} schedules={directory?.tasks ?? []} sessionsById={sessionsById} onOpenSession={openSession} />
+      </TabsContent>
+    </Tabs>
+  )
   return (
     <>
       {removing ? (
@@ -46,23 +216,41 @@ export const SchedulesContent = ({ scope, sessionId, close }: { scope: LocalScop
           task={removing}
           onCancel={() => setRemoving(null)}
           onConfirm={() => {
-            void mutate(() => desktopClient.deleteSchedule({ ...scope, projectId: removing.projectId, sessionId: removing.sessionId, id: removing.record.id }))
+            const task = removing
             setRemoving(null)
+            void mutate(() => desktopClient.deleteSchedule({ ...scope, projectId: task.projectId, id: task.record.id }))
           }}
         />
       ) : null}
-      <SchedulesToolbar canCreate={sessions.length > 0} canStopSession={canStopSession} busy={busy} onNew={() => setEditor('new')} onRefresh={refresh} onStopSession={stopSession} />
-      {error || readError ? (
-        <p role="alert" className="text-destructive text-sm">
-          {error || readError}
-        </p>
-      ) : null}
-      <SchedulesDirectoryList directory={directory} sessionsById={sessionsById} turnsById={turnsById} busy={busy} onOpen={openTask} onEdit={setEditor} onRemove={setRemoving} />
-      <p className="text-muted-foreground text-xs">删除或停止日程不会撤回已受理输入；普通 Stop 保留日程。</p>
+      {pageMode ? (
+        <div className="grid min-w-0 gap-4">
+          {toolbar}
+          {pageProjectId ? pageTabs : <p className="text-muted-foreground text-sm">请先打开项目，再管理定时日程。</p>}
+        </div>
+      ) : !sessionId && pageProjectId ? (
+        <Tabs value={tab} onValueChange={setTab} className="min-w-0">
+          <TabsList>
+            <TabsTrigger value="schedules">日程</TabsTrigger>
+            <TabsTrigger value="history">收件箱 / 运行历史</TabsTrigger>
+            <TabsTrigger value="triggers">事件触发器</TabsTrigger>
+          </TabsList>
+          <TabsContent value="schedules">{schedulesPane}</TabsContent>
+          <TabsContent value="history">
+            <ScheduleHistoryPanel scope={scope} projectId={pageProjectId} schedules={directory?.tasks ?? []} sessionsById={sessionsById} onOpenSession={openSession} />
+          </TabsContent>
+          <TabsContent value="triggers">
+            <ScheduleEventTriggersPanel scope={scope} projectId={pageProjectId} sessions={sessions} sessionsById={sessionsById} projectsById={projectsById} onOpenSession={openSession} />
+          </TabsContent>
+        </Tabs>
+      ) : (
+        schedulesPane
+      )}
       <ScheduleEditorDialog
         scope={scope}
         sessions={sessions}
+        projectId={pageProjectId}
         sessionId={sessionId}
+        allowNewSession={!sessionId}
         editor={editor}
         focus={focus}
         close={(): void => setEditor(null)}

@@ -7,14 +7,19 @@ import { errorText } from './schedule-utils.ts'
 import { desktopClient } from '../app/clients/automation.ts'
 
 /** Read the scoped schedule directory and surface failures without clearing current rows. */
-export const useSchedulesDirectory = (scope: LocalScopeInput, sessionId: string | undefined, revision: number): { directory: ScheduleDirectory | null; readError: string } => {
+export const useSchedulesDirectory = (
+  scope: LocalScopeInput,
+  sessionId: string | undefined,
+  projectId: string | undefined,
+  revision: number,
+): { directory: ScheduleDirectory | null; readError: string } => {
   const [directory, setDirectory] = useState<ScheduleDirectory | null>(null)
   const [readError, setReadError] = useState('')
   const { scopeId, generation } = scope
   useVisiblePolling(
-    JSON.stringify([scopeId, generation, sessionId, revision]),
+    JSON.stringify([scopeId, generation, projectId, sessionId, revision]),
     1000,
-    () => desktopClient.getSchedules({ scopeId, generation, ...(sessionId ? { sessionId } : {}) }),
+    () => desktopClient.getSchedules({ scopeId, generation, ...(projectId ? { projectId } : {}), ...(sessionId ? { sessionId } : {}) }),
     (value): void => {
       setDirectory(value)
       setReadError('')
