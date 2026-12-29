@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseDto } from '@workspace/shared/common'
+import { defaultPreferences, normalizePreferences, parsePreferences } from '@workspace/shared/shell'
 import { PtcSettingsInputSchema, PtcUserSettingsSchema, defaultPtcSettings, isValidPtcSettingsInput, ptcDeploymentLimits, ptcUserSettings, resolvePtcSettings } from '@workspace/shared/capabilities'
 import {
   automaticToolBatchLimit,
@@ -22,6 +23,16 @@ test('PTC user controls separate from deployment limits while legacy full record
   assert.deepEqual(resolvePtcSettings(legacy), { ...ptcDeploymentLimits, executionMode: 'vm-script', scriptPersistence: true })
   assert.throws(() => parseDto(PtcUserSettingsSchema, legacy))
   assert.doesNotThrow(() => parseDto(PtcSettingsInputSchema, legacy))
+})
+
+test('preferences drop retired layout density and reject it on current DTO', (): void => {
+  assert.deepEqual(defaultPreferences(), { showRuntimeDetails: false, theme: 'system' })
+  assert.equal('density' in defaultPreferences(), false)
+  assert.throws(() => parsePreferences({ ...defaultPreferences(), density: 'compact' }), /Invalid preferences/)
+  assert.deepEqual(normalizePreferences({ density: 'comfortable', showRuntimeDetails: true, theme: 'dark' }), { showRuntimeDetails: true, theme: 'dark' })
+  assert.deepEqual(normalizePreferences(defaultPreferences()), defaultPreferences())
+  assert.throws(() => normalizePreferences({ showRuntimeDetails: false, extra: true }), /Invalid preferences/)
+  assert.throws(() => normalizePreferences(null), /Invalid preferences/)
 })
 
 test('execution settings normalization drops removed legacy concurrency and fills required defaults', (): void => {
