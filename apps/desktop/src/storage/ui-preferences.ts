@@ -15,7 +15,6 @@ const removeSessionFromPreferences = (state: PreferencesState, projectId: string
   const resources = (state.preferences.resources ?? []).filter(keep)
   return {
     ...(resources.length ? { resources } : {}),
-    density: state.preferences.density,
     showRuntimeDetails: state.preferences.showRuntimeDetails,
     ...(state.preferences.theme ? { theme: state.preferences.theme } : {}),
     ...(reading.length ? { reading } : {}),
@@ -53,7 +52,6 @@ export const createUiPreferences = ({
           : state.preferences.resources
         return applyPreferences(state, {
           ...(resources ? { resources } : {}),
-          density: input.preferences.density,
           showRuntimeDetails: input.preferences.showRuntimeDetails,
           theme: input.preferences.theme ?? 'system',
           ...(reading ? { reading } : {}),

@@ -23,10 +23,10 @@ void app
     stage('app-ready')
     const credentials = await createCredentials(safeStorage, process.platform)
     if (credentials.protectedStorage) {
-      const path = join(profile, 'legacy-credential.bin')
-      // Create the previous API's bytes once; the second process must still decrypt them asynchronously.
-      if (!restart) await writeFile(path, safeStorage.encryptString('legacy-credential-fixture'), { mode: 0o600 })
-      assert.equal(await credentials.read('compatibility', (await readFile(path)).toString('base64')), 'legacy-credential-fixture')
+      const path = join(profile, 'persistent-credential.bin')
+      // Async encrypted bytes persist in the profile; the second process must decrypt them.
+      if (!restart) await writeFile(path, await safeStorage.encryptStringAsync('persistent-credential-fixture'), { mode: 0o600 })
+      assert.equal(await credentials.read('persistence', (await readFile(path)).toString('base64')), 'persistent-credential-fixture')
       assert.equal(await credentials.read('roundtrip', await credentials.encode('async-roundtrip-fixture', 'protected')), 'async-roundtrip-fixture')
     }
     credentials.close()

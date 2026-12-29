@@ -1,5 +1,5 @@
-import { exact, BlobRefSchema, LocalId, LocalName, Revision } from '@workspace/shared/common'
-import { LocalFileSchema, PermissionsSchema, UiPreferencesSchema } from '@workspace/shared/shell'
+import { exact, parseDto, BlobRefSchema, LocalId, LocalName, Revision } from '@workspace/shared/common'
+import { LocalFileSchema, PermissionsSchema, UiPreferencesSchema, normalizePreferences } from '@workspace/shared/shell'
 import { Type, type Static } from 'typebox'
 
 const GrantSchema = Type.Object(
@@ -35,6 +35,13 @@ export const ProjectsStateSchema = Type.Object(
   exact,
 )
 export const PreferencesStateSchema = Type.Object({ revision: Revision, preferences: UiPreferencesSchema }, exact)
+/** Read legacy preferences states after dropping the retired density field; reject all other extra keys. */
+export const normalizePreferencesState = (value: unknown): PreferencesState => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid preferences state')
+  const state = { ...(value as Record<string, unknown>) }
+  state.preferences = normalizePreferences(state.preferences)
+  return parseDto(PreferencesStateSchema, state)
+}
 export type DirectoryGrant = Static<typeof GrantSchema>
 export type ImportedFile = Static<typeof ImportedFileSchema>
 export type ProjectState = Static<typeof ProjectStateSchema>
