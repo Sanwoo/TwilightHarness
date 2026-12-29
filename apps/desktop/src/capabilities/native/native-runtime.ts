@@ -38,7 +38,7 @@ export const nativeHelperSupport = async (): Promise<{ phase: 'ready' | 'unsuppo
   try {
     await access(agentDesktopBinary(), constants.X_OK)
     await access(unpackedPath(fileURLToPath(new URL(`../../${workerResources.nativeHelper.file}`, import.meta.url))), constants.F_OK)
-    return { phase: 'ready', message: '原生控制资源已就绪；应用许可与 macOS 系统权限分别授权。' }
+    return { phase: 'ready', message: '原生控制组件已就绪。' }
   } catch (error: unknown) {
     return { phase: 'missing', message: `agent-desktop 原生资源缺失，请重新安装依赖或重新构建应用。${error instanceof Error ? error.message.slice(0, 200) : ''}` }
   }

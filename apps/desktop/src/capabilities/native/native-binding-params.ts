@@ -1,7 +1,7 @@
 /**
  * Module: capabilities/native/native-binding-params
  * Responsibility: native input validation, coordinate conversion, observation checks and result formatting.
- * Boundary: mutates only injected session caches; confirmation/approval belongs to app actions.
+ * Boundary: mutates only injected session caches; OS permission checks and dispatch state stay in the binding.
  */
 import { type NativeResult, type NativeToolInput, NativeObservationSchema, NativeWindowSchema, normalizeNativeKeyChord } from '@workspace/shared/capabilities'
 import { type JsonValue, parseDto, snapshotJsonValue } from '@workspace/shared/common'
@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto'
 import { Type } from 'typebox'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
 import { captureSchema, type Observation, type Screenshot, type Selection, type Session } from './native-contracts.ts'
-import type { NativeBindingContext, NativeBindingOptions } from './native-binding-contracts.ts'
+import type { NativeBindingOptions } from './native-binding-contracts.ts'
 
 /** Native tool inputs that address an already-selected app handle. */
 export type SelectedNativeInput = Exclude<NativeToolInput, { method: 'getCapabilities' | 'listApps' | 'findApps' | 'getApp' }>
@@ -97,7 +97,6 @@ export const formatNativeObservation = (owner: Session, selected: Selection, inp
 
 /** Save a verified native screenshot through the authorized image store. */
 export const captureNativeScreenshot = async (
-  context: NativeBindingContext,
   binding: NativeBindingOptions,
   owner: Session,
   selected: Selection,
@@ -114,7 +113,7 @@ export const captureNativeScreenshot = async (
   if (data.toString('base64') !== encoded) throw new Error('原生截图编码无效。')
   const [ref] = await saveImages([{ data, mediaType: 'image/png', name: 'native-window.png' }])
   signal.throwIfAborted()
-  if (!ref || !context.allowed(selected)) throw new Error('截图保存后应用许可已失效。')
+  if (!ref || owner.selections.get(selected.appHandle) !== selected) throw new Error('截图保存后应用选择已失效。')
   const screenshot: Screenshot = {
     id: randomUUID(),
     appHandle: selected.appHandle,

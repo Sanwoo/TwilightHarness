@@ -1,7 +1,7 @@
 /**
  * Module: capabilities/native/native-binding-execute
- * Responsibility: serialized native tool execution dispatch, approval checks and effect-unknown handling.
- * Boundary: mutates only injected session state and reads persisted permissions; app actions own confirmation.
+ * Responsibility: serialized native tool execution dispatch, system permission checks and effect-unknown handling.
+ * Boundary: mutates only injected session state; OS permission checks stay in the native binding.
  */
 import { type NativeResult, type NativeToolInput, NativeToolInputSchema } from '@workspace/shared/capabilities'
 import { JsonValueSchema, type JsonValue, parseDto, snapshotJsonValue } from '@workspace/shared/common'
@@ -30,7 +30,6 @@ const listNativeApps = async (context: NativeBindingContext, input: ListingNativ
 
 const executeGetApp = async (
   context: NativeBindingContext,
-  binding: NativeBindingOptions,
   state: NativeBindingState,
   owner: Session,
   signal: AbortSignal,
@@ -38,17 +37,7 @@ const executeGetApp = async (
   dispatch: NativeDispatchState,
 ): Promise<NativeResult> => {
   const selected = state.prepared ?? (await context.select(owner, input.params.selector, signal))
-  const saved = context.store.select((current) => current.applications[selected.value.identity.id])
-  if (selected.session !== owner || selected.revoked !== (saved?.revoked ?? 0) || context.blocked.has(selected.value.identity.id))
-    throw new ToolExecutionError('APP_ACCESS_REVOKED', '应用许可已改变，请重新选择。')
-  // Only operation approval-approved model execution reaches this branch without a saved grant.
-  if (!context.allowed(selected)) {
-    if (!binding.approvedSelection || !state.prepared) throw new ToolExecutionError('APP_ACCESS_REQUIRED', '请先在本机权限页明确授予此应用访问许可。')
-  }
-  // Persistent consent also records its Session use so revocation retains the refusal.
-  if (saved?.sessions[binding.sessionId] !== 'allow') {
-    await context.save(selected.value.identity, (previous) => ({ ...previous, identity: selected.value.identity, sessions: { ...previous.sessions, [binding.sessionId]: 'allow' } }))
-  }
+  if (selected.session !== owner) throw new ToolExecutionError('APP_SELECTION_INVALID', '应用选择已失效，请重新选择。')
   signal.throwIfAborted()
   owner.selections.set(selected.appHandle, selected)
   if (selected.value.pid === null) {
@@ -64,16 +53,15 @@ const executeGetApp = async (
 }
 
 const formatSelectedNativeResult = async (
-  context: NativeBindingContext,
   binding: NativeBindingOptions,
   owner: Session,
-  selected: Parameters<typeof captureNativeScreenshot>[3],
+  selected: Parameters<typeof captureNativeScreenshot>[2],
   input: SelectedNativeInput,
   raw: JsonValue,
   signal: AbortSignal,
 ): Promise<NativeResult> => {
   if (input.method === 'getState') return formatNativeObservation(owner, selected, input, raw)
-  if (input.method === 'screenshot') return captureNativeScreenshot(context, binding, owner, selected, input, raw, signal)
+  if (input.method === 'screenshot') return captureNativeScreenshot(binding, owner, selected, input, raw, signal)
   return formatNativeActionResult(owner, input, raw)
 }
 
@@ -86,7 +74,7 @@ const executeSelectedNative = async (
   dispatch: NativeDispatchState,
 ): Promise<NativeResult> => {
   const selected = owner.selections.get(input.params.appHandle)
-  if (!selected || !context.allowed(selected)) throw new ToolExecutionError('APP_ACCESS_REQUIRED', '应用未授权、句柄已失效或许可已撤销，请重新选择。')
+  if (!selected) throw new ToolExecutionError('APP_SELECTION_REQUIRED', '应用未选择或句柄已失效，请重新选择。')
   owner.view.selection = selected.value
   owner.view.appHandle = selected.appHandle
   const permissions = parseDto(osSchema, await owner.runtime.request('permissionStatus', {}, signal))
@@ -95,7 +83,7 @@ const executeSelectedNative = async (
   const params = prepareNativeParams(owner, selected, input)
   dispatch.input = !['getState', 'listWindows', 'screenshot'].includes(input.method)
   const raw = await owner.runtime.request(input.method, params, signal)
-  return formatSelectedNativeResult(context, binding, owner, selected, input, raw, signal)
+  return formatSelectedNativeResult(binding, owner, selected, input, raw, signal)
 }
 
 const executeNativeRequest = async (
@@ -109,7 +97,7 @@ const executeNativeRequest = async (
 ): Promise<NativeResult> => {
   if (input.method === 'getCapabilities') return readNativeCapabilities(owner, signal)
   if (input.method === 'listApps' || input.method === 'findApps') return listNativeApps(context, input)
-  if (input.method === 'getApp') return executeGetApp(context, binding, state, owner, signal, input, dispatch)
+  if (input.method === 'getApp') return executeGetApp(context, state, owner, signal, input, dispatch)
   return executeSelectedNative(context, binding, owner, signal, input, dispatch)
 }
 

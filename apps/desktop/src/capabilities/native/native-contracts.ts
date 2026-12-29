@@ -16,7 +16,6 @@ import {
   NativeWindowSchema,
 } from '@workspace/shared/capabilities'
 import { JsonValueSchema } from '@workspace/shared/common'
-import type { OperationApprovalScope } from '@workspace/shared/tasks'
 import { Type, type Static } from 'typebox'
 import type { NativeRuntime } from './native-runtime.ts'
 
@@ -54,7 +53,6 @@ export interface Selection {
   value: NativeSelection
   appHandle: string
   session: Session
-  revoked: number
 }
 export interface Observation {
   value: NativeObservation
@@ -78,23 +76,16 @@ export interface Session {
 }
 export interface NativeBinding {
   prepare: (input: NativeToolInput) => Promise<void>
-  approval: () => OperationApprovalScope | undefined
-  denied: () => Promise<void>
   execute: (input: NativeToolInput) => Promise<NativeResult>
 }
 export interface NativeService {
   status: () => Promise<NativeStatus>
   discover: (query?: string) => Promise<NativeApps>
-  inspect: (selector: string) => Promise<NativeSelection>
-  describe: (selectionId: string) => NativeSelection | undefined
-  consent: (selectionId: string, decision: 'always' | 'deny') => Promise<NativeStatus>
-  revoke: (id: string) => Promise<NativeStatus>
   permission: (permission: 'accessibility' | 'screenRecording', action: 'request' | 'settings') => Promise<NativeStatus>
   bind: (options: {
     sessionId: string
     signal: AbortSignal
     guard: () => Promise<void>
-    approvedSelection?: boolean
     saveImages?: (images: { data: Buffer; mediaType: 'image/png'; name: string }[]) => Promise<ImageAttachmentRef[]>
   }) => NativeBinding
   view: (sessionId: string) => NativeSessionView

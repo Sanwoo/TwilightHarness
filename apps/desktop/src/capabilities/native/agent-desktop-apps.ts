@@ -1,6 +1,6 @@
 /**
  * Module: capabilities/native/agent-desktop-apps
- * Responsibility: running/installed application discovery and stable consent identity construction.
+ * Responsibility: running/installed application discovery and stable application identity construction.
  * Boundary: CLI and macOS file metadata reads; no persistence or IPC policy.
  */
 import { createHash } from 'node:crypto'
@@ -48,11 +48,11 @@ const executablePath = async (pid: number): Promise<string | undefined> => {
   }
 }
 
-/** Build the stable consent identity shared by running and installed applications. */
+/** Build the stable application identity shared by running and installed applications. */
 export const appIdentity = (name: string, bundleId: string | undefined, path: string | undefined): NativeIdentity => {
   const bundle = bundleId?.trim()
   if (bundle) return { id: digest(`macos:bundle-id:${bundle}`), name, ...(path ? { executablePath: path } : {}), persistable: true }
-  if (!path) throw new Error('Application consent requires a bundle identifier or an executable path')
+  if (!path) throw new Error('Application selection requires a bundle identifier or an executable path')
   const resolved = resolvePath(path)
   return { id: digest(`macos:executable-path:${resolved}`), name, executablePath: resolved, persistable: true }
 }
@@ -171,7 +171,7 @@ export const findApps = async (binary: string, session: string, query: string, l
   return [...results.values()].slice(0, 1000)
 }
 
-/** Resolve one running or installed application for consent selection. */
+/** Resolve one running or installed application for selection. */
 export const resolveAppSelection = async (
   binary: string,
   session: string,

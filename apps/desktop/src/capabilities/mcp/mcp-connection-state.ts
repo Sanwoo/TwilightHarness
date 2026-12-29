@@ -12,6 +12,60 @@ import type { McpCatalogStore } from './mcp-catalog.ts'
 import type { McpSettingsStore } from './mcp-settings.ts'
 import { mcpMaxBytes } from './mcp-transport.ts'
 
+/** Bounded, lossless notification event projected from one ready MCP generation. */
+export interface McpNotificationEvent {
+  readonly serverName: string
+  readonly method: string
+  readonly params: JsonValue
+}
+export type McpNotificationListener = (event: McpNotificationEvent) => void
+
+export const mcpNotificationLimits = { methodLength: 200, paramsBytes: 64 * 1024 } as const
+
+/** Keep server-pushed notifications as immutable JSON data; malformed or oversized payloads are dropped. */
+export const projectNotification = (serverName: string, method: unknown, params: unknown): McpNotificationEvent | undefined => {
+  if (typeof method !== 'string' || method.length === 0 || method.length > mcpNotificationLimits.methodLength) return undefined
+  try {
+    const snapshot = params === undefined ? null : snapshotJsonValue(params)
+    if (Buffer.byteLength(JSON.stringify(snapshot)) > mcpNotificationLimits.paramsBytes) return undefined
+    return { serverName, method, params: snapshot }
+  } catch {
+    return undefined
+  }
+}
+
+export interface NotificationGeneration {
+  ready: boolean
+  closed: boolean
+  abort: AbortController
+}
+
+export interface NotificationConnectionState {
+  disposed: boolean
+  config: { enabled: boolean; serverName: string }
+  active: NotificationGeneration | undefined
+  notifications: ReadonlySet<McpNotificationListener>
+}
+
+/** Project a generation notification only while it is the active, enabled, ready, open generation. */
+export const forwardGenerationNotification = (state: NotificationConnectionState, generation: NotificationGeneration, method: unknown, params: unknown): void => {
+  if (state.disposed || !state.config.enabled || state.active !== generation || !generation.ready || generation.closed || generation.abort.signal.aborted) return
+  const event = projectNotification(state.config.serverName, method, params)
+  if (event) notifyNotificationListeners(state.notifications, event)
+}
+
+/** Fan out one notification while isolating subscriber failures from the connection and other listeners. */
+export const notifyNotificationListeners = (listeners: ReadonlySet<McpNotificationListener>, event: McpNotificationEvent): void => {
+  const recipients = [...listeners]
+  recipients.forEach((listener) => {
+    try {
+      void Promise.resolve(listener(event)).catch((): void => {})
+    } catch {
+      return
+    }
+  })
+}
+
 /** Public live connection surface consumed by the MCP service facade. */
 export interface McpLiveConnection {
   readonly config: McpServer
@@ -19,6 +73,7 @@ export interface McpLiveConnection {
   readonly instructions: string
   readonly ready: Promise<void>
   readonly toolPins: ToolCapabilityPin[]
+  onNotification: (listener: McpNotificationListener) => () => void
   refresh: () => Promise<void>
   resource: (request: McpResourceRequest, signal: AbortSignal) => Promise<JsonValue>
   callTool: (toolName: string, args: Record<string, unknown>, signal: AbortSignal) => Promise<{ texts: string[]; isError: boolean }>
@@ -54,6 +109,7 @@ export interface ConnectionState {
   syncChain: Promise<void>
   settling: Promise<void>
   values: Record<string, string>
+  notifications: Set<McpNotificationListener>
 }
 
 /** Bound a JSON snapshot to the MCP size limit before projection. */
@@ -122,6 +178,7 @@ const callConnectionTool = async (state: ConnectionState, toolName: string, args
 
 const disposeConnection = async (state: ConnectionState): Promise<void> => {
   state.disposed = true
+  state.notifications.clear()
   state.view.phase = 'closing'
   state.instructions = ''
   if (state.timer) clearTimeout(state.timer)
@@ -150,6 +207,13 @@ export const createConnectionSurface = (state: ConnectionState, refresh: () => P
   },
   get toolPins() {
     return state.definitions.map(registryToolPin)
+  },
+  onNotification: (listener) => {
+    if (state.disposed) return (): void => {}
+    state.notifications.add(listener)
+    return (): void => {
+      state.notifications.delete(listener)
+    }
   },
   refresh,
   resource: (request, signal) => readConnectionResource(state, request, signal),

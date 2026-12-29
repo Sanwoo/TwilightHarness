@@ -1,28 +1,9 @@
 /**
  * Module: kernel/policy/native
- * Responsibility: confirmations for native app consent and OS permissions.
- * Boundary: pure functions; selections are validated by main before use.
+ * Responsibility: confirmations for native OS permissions.
+ * Boundary: pure functions; permission requests are validated by main before use.
  */
-import type { NativeSelection } from '@workspace/shared/capabilities'
-import { escapedText, type TrustedConfirmationRequest } from './shared.ts'
-
-/** Confirmation for granting persistent consent to a native application. */
-export const nativeConsentConfirmation = (selection: Pick<NativeSelection, 'identity' | 'bundleId' | 'pid'>): TrustedConfirmationRequest => ({
-  kind: 'native-consent',
-  title: '允许应用持久访问',
-  message: `始终允许 Twilight Harness 访问「${escapedText(selection.identity.name)}」吗？`,
-  detail: [
-    `应用：${escapedText(selection.identity.name)}`,
-    `Bundle ID：${escapedText(selection.bundleId ?? '（无）')}`,
-    `可执行路径：${escapedText(selection.identity.executablePath ?? '（无）')}`,
-    `PID：${selection.pid ?? '（未运行）'}`,
-    `身份指纹：${escapedText(selection.identity.id)}`,
-    '',
-    '允许后，本机此 Profile 可以启动、观察、截图和控制该应用。此身份不认证发布者；系统辅助功能与屏幕录制权限需另行授予。',
-  ].join('\n'),
-  confirmLabel: '始终允许',
-  cancelLabel: '拒绝',
-})
+import type { TrustedConfirmationRequest } from './shared.ts'
 
 /** Confirmation for requesting or opening settings for an OS permission. */
 export const nativeOsPermissionConfirmation = (permission: 'accessibility' | 'screenRecording', action: 'request' | 'settings'): TrustedConfirmationRequest => ({

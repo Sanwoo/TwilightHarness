@@ -10,6 +10,7 @@ import { registryToolPin, ToolExecutionError, type ToolDefinition, type ToolRegi
 import type { McpCatalogStore } from './mcp-catalog.ts'
 import type { McpSettingsStore } from './mcp-settings.ts'
 import { startConnection, type McpLiveConnection } from './mcp-connection.ts'
+import { notifyNotificationListeners, type McpNotificationEvent, type McpNotificationListener } from './mcp-connection-state.ts'
 import { buildMcpResourceDefinitions } from './mcp-resource-tools.ts'
 
 /** Public MCP capability surface for one Profile. */
@@ -21,6 +22,8 @@ export interface McpService {
   pluginToolPins: (serverNames: readonly string[]) => ToolCapabilityPin[]
   setWithdrawnTools: (pins: readonly ToolCapabilityPin[]) => void
   setPluginServers: (servers: McpServer[], secrets?: Record<string, string | null>, persistence?: 'protected' | 'memory', retainedSecrets?: readonly string[]) => Promise<void>
+  /** Subscribe to bounded, lossless notifications from all enabled ready connections; returns an idempotent unsubscribe. */
+  onNotification: (listener: McpNotificationListener) => () => void
   ready: (signal?: AbortSignal) => Promise<void>
   previewSecrets: (refs: string[]) => Promise<Record<string, string>>
   save: (input: McpInput<'saveMcpSettings'>) => Promise<McpSettings>
@@ -31,11 +34,38 @@ export interface McpService {
   close: () => Promise<void>
 }
 
+export type { McpNotificationEvent, McpNotificationListener } from './mcp-connection-state.ts'
+
+/** Closed-aware notification fan-out shared by the service facade and connection bridges. */
+export class McpNotificationHub {
+  private readonly listeners = new Set<McpNotificationListener>()
+  private closed = false
+
+  subscribe(listener: McpNotificationListener): () => void {
+    if (this.closed) return (): void => {}
+    this.listeners.add(listener)
+    return (): void => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  emit(event: McpNotificationEvent): void {
+    if (this.closed) return
+    notifyNotificationListeners(this.listeners, event)
+  }
+
+  close(): void {
+    this.closed = true
+    this.listeners.clear()
+  }
+}
+
 interface McpServiceState {
   connections: Map<string, McpLiveConnection>
   closed: boolean
   resourceDefinitions: ToolDefinition[]
   resourceDiagnostic: string | null
+  notifications: McpNotificationHub
 }
 
 interface McpServiceDeps {
@@ -66,7 +96,10 @@ const syncMcpConnections = async (deps: McpServiceDeps, restart?: string): Promi
   }
   if (state.closed) return
   servers.forEach((server) => {
-    if (!state.connections.has(server.serverName)) state.connections.set(server.serverName, startConnection(server, settings, host, registry, catalog))
+    if (state.connections.has(server.serverName)) return
+    const connection = startConnection(server, settings, host, registry, catalog)
+    connection.onNotification((event) => state.notifications.emit(event))
+    state.connections.set(server.serverName, connection)
   })
   try {
     const definitions = buildMcpResourceDefinitions(servers, (request, signal) => readMcpResource(deps, request, signal))
@@ -126,6 +159,7 @@ const createMcpServiceView = (deps: McpServiceDeps, starting: Promise<void>): Mc
     pluginServers: () => settings.pluginServers(),
     readOAuth: (serverName) => settings.readOAuth(serverName),
     writeOAuth: (serverName, state, persistence) => settings.writeOAuth(serverName, state, persistence),
+    onNotification: (listener) => state.notifications.subscribe(listener),
     pluginToolPins: (serverNames) => {
       const names = new Set(serverNames)
       return [...state.connections.entries()].filter(([name]) => names.has(name)).flatMap(([, connection]) => connection.toolPins)
@@ -174,6 +208,7 @@ const createMcpServiceView = (deps: McpServiceDeps, starting: Promise<void>): Mc
       [...state.connections.values()].filter((connection) => !!connection.instructions).map((connection) => ({ serverName: connection.config.serverName, text: connection.instructions })),
     close: async () => {
       state.closed = true
+      state.notifications.close()
       await Promise.all([...state.connections.values()].map((connection) => connection.dispose()))
       await starting
       state.connections.clear()
@@ -185,7 +220,7 @@ const createMcpServiceView = (deps: McpServiceDeps, starting: Promise<void>): Mc
 /** Create the Profile's MCP service, starting enabled connections and registering shared resource tools. */
 export const createMcpService = (settings: McpSettingsStore, host: ProcessHost, registry: ToolRegistry, catalog: McpCatalogStore): McpService => {
   registry.rememberRetired(catalog.pins())
-  const state: McpServiceState = { connections: new Map(), closed: false, resourceDefinitions: [], resourceDiagnostic: null }
+  const state: McpServiceState = { connections: new Map(), closed: false, resourceDefinitions: [], resourceDiagnostic: null, notifications: new McpNotificationHub() }
   const deps: McpServiceDeps = { settings, host, registry, catalog, state }
   const starting = syncMcpConnections(deps).catch((): void => {})
   return createMcpServiceView(deps, starting)

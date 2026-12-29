@@ -9,6 +9,9 @@ export const mcpMaxBytes = mcpLimits.maxMessageBytes
 
 /** Keep the SDK's stdio identity/codec; the process host owns spawn, scrubbed environment and tree teardown. */
 class ManagedStdioTransport extends StdioClientTransport {
+  private readonly host: ProcessHost
+  private readonly config: Extract<McpServer, { transport: 'stdio' }>
+  private readonly env: Record<string, string>
   private readonly abort = new AbortController()
   private readonly buffer = new ReadBuffer({ maxBufferSize: mcpMaxBytes })
   private starting?: Promise<void>
@@ -17,12 +20,11 @@ class ManagedStdioTransport extends StdioClientTransport {
   private notified = false
   private cleanupFailed = false
 
-  constructor(
-    private readonly host: ProcessHost,
-    private readonly config: Extract<McpServer, { transport: 'stdio' }>,
-    private readonly env: Record<string, string>,
-  ) {
+  constructor(host: ProcessHost, config: Extract<McpServer, { transport: 'stdio' }>, env: Record<string, string>) {
     super({ command: config.command, args: config.args, stderr: 'pipe' })
+    this.host = host
+    this.config = config
+    this.env = env
   }
 
   override start = (): Promise<void> => {
