@@ -207,7 +207,7 @@ test('guarded worktree cleanup confirms context, updates history reason on block
   assert.match(f.requests.at(-1)?.title ?? '', /清理日程 Worktree/)
   const detail = f.requests.at(-1)?.detail ?? ''
   assert.match(detail, /dsh-test/)
-  assert.match(detail, /\.agents\/worktrees\/dsh-test/)
+  assert.match(detail, /\.agents[\\/]+worktrees[\\/]+dsh-test/)
   assert.match(detail, /仅清理任务已终态/)
   assert.equal(f.removeCalls.length, 1)
   const removed = await latestHistory(f.f, f.runRecord.runId)

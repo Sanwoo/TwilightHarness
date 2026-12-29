@@ -481,7 +481,7 @@ test('real createSchedules host runs script through startNode with cwd/policy/ti
   await settle(() => f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)?.runs.length === 1)
   assert.equal(fake.starts.length, 1)
   assert.equal(fake.starts[0]!.program, 'console.log("host")')
-  assert.ok(fake.starts[0]!.options.cwd.endsWith('/ScheduleProfile'))
+  assert.ok(fake.starts[0]!.options.cwd.replaceAll('\\', '/').endsWith('/ScheduleProfile'))
   assert.equal(fake.starts[0]!.options.policy.mode, 'read-only')
   assert.equal(fake.starts[0]!.options.timeoutMs, 20_000)
   const history = (await f.schedules.listRuns({ projectId: f.project.id, limit: 10 })).records.find((entry) => entry.scheduleId === created.id)!

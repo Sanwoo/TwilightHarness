@@ -809,7 +809,7 @@ test('host command preflight authorizes cwd/preset/timeout, guarded confirmation
   f.schedules.requestDrive()
   await settle(() => f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)?.runs.length === 1)
   assert.equal(fake.starts.length, 1)
-  assert.ok(fake.starts[0]!.launch.cwd.endsWith('/ScheduleProfile/scripts'))
+  assert.ok(fake.starts[0]!.launch.cwd.replaceAll('\\', '/').endsWith('/ScheduleProfile/scripts'))
   assert.equal(fake.starts[0]!.launch.policy.mode, 'read-only')
   assert.equal(fake.starts[0]!.launch.timeoutMs, 20_000)
   assert.equal(fake.starts[0]!.launch.pty, false)

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { realpathSync } from 'node:fs'
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -83,8 +84,8 @@ test('model provider keys persist as plaintext JSON, survive reopen, retain on b
     const raw = JSON.parse(await readFile(join(directory, 'models.json'), 'utf8')) as { snapshot: { state: { providers: Record<string, unknown>[] } } }
     assert.equal(raw.snapshot.state.providers[0]?.key, 'sk-plaintext-model-key')
     assert.equal('encrypted' in raw.snapshot.state.providers[0]!, false)
-    assert.equal((await stat(join(directory, 'models.json'))).mode & 0o777, 0o600)
-    assert.equal(collectBackup(directory).has('models.json'), false, 'plaintext model keys must never enter local backups')
+    if (process.platform !== 'win32') assert.equal((await stat(join(directory, 'models.json'))).mode & 0o777, 0o600)
+    assert.equal(collectBackup(realpathSync.native(directory)).has('models.json'), false, 'plaintext model keys must never enter local backups')
     assert.equal(await models.readKey({ provider: 'local', model: 'model-a' }), 'sk-plaintext-model-key')
   } finally {
     await models.close()

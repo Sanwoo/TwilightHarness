@@ -73,7 +73,7 @@ test('schedules.json backup validation accepts old sessionId records and recurri
       },
     ],
   }
-  const canonical = realpathSync(directory)
+  const canonical = realpathSync.native(directory)
   await writeFile(join(canonical, 'schedules.json'), Buffer.from(JSON.stringify(snapshotEnvelope(1, legacyState))))
   try {
     assert.ok(collectBackup(canonical).has('schedules.json'))
@@ -116,7 +116,7 @@ test('schedules.json backup validation accepts old sessionId records and recurri
 
 test('schedule-history.json backup validates bounded state and round-trips through isolated restore', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-schedule-history-backup-'))
-  const canonical = realpathSync(directory)
+  const canonical = realpathSync.native(directory)
   const { writeBackup, verifyBackup, restoreBackup } = await import('../src/storage/local-backup.ts')
   const record = {
     runId: 'run-1',
