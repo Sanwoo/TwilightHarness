@@ -41,7 +41,7 @@
 - [ ] 交付清单与安装包为当前 commit 产物；未签名说明已记录。
 - [ ] 无新增 `eslint-disable`、`@ts-ignore`、`any`、未登记 TODO/FIXME。
 - [ ] 无 React `act(...)` 告警、构建 warning 或 flaky 重跑。
-- [ ] 按 `docs/runbooks/development.md` 走通离线探针 → 模型引导 → 权限确认 → 历史分页 → 崩溃恢复 → 退出重启；确认正式界面无模拟文案/选择器且 `.harness` 未进入安装包。
+- [ ] 按 `docs/runbooks/development.md` 走通本地链路确认（Runtime 已就绪；普通界面无离线/本地探针入口）→ 模型引导 → 权限确认 → 历史分页 → 崩溃恢复 → 退出重启；内部 probe IPC/store 仅用于自动化测试与内部排障（`runtime-probe-store.test.ts` 与 IPC/契约测试）；确认正式界面无模拟文案/选择器且 `.harness` 未进入安装包。
 
 ## 失败处理
 

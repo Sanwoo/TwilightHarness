@@ -13,7 +13,7 @@
 | Scope                        | `{ scopeId, generation }` 身份对。scopeId 标识一次 Profile 存储实例，generation 标识一次 Runtime/存储重建。                           |
 | Generation                   | 见 Scope；任何存储冻结/恢复或重建后变化，旧请求失效。                                                                                 |
 | Receipt                      | 持久受理回执（例如日程投递、任务命令）；不等于下游执行结果。                                                                          |
-| Checkpoint                   | 任务/运行探针的已确认持久快照；退出与恢复以最近确认快照为准。                                                                         |
+| Checkpoint                   | 任务/运行探针的已确认持久快照（探针能力仅用于自动化测试与内部排障，普通界面不提供入口）；退出与恢复以最近确认快照为准。               |
 | Approval                     | 操作级批准（`operation-approval` 等），展示完整命令与参数，由 main 原生确认完成。                                                     |
 | Trusted Confirmation         | `kernel/policy/shared.ts` 定义的受信任确认请求；Renderer 只能请求，不能批准。                                                         |
 | Guarded Operation            | `guardedProfileOperation` 流程：inspect → 可选确认 → 重新 inspect 比对 binding → commit。                                             |

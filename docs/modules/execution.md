@@ -12,7 +12,7 @@
 - `control/task-controller.ts` + `task-state-transitions.ts` / `task-transition.ts`：命令串行、任务状态转移、取消与恢复修复。
 - `control/real-model-command-guard.ts`：真实模型发送的前置检查与确认 binding。
 - `agent/pi-scheduler.ts` / `pi-broker.ts` / `pi-actors`：代理并发、Runtime 请求转发与工具门禁。
-- `models/`：Provider 目录、模型切换事务、请求构建、重试与失败分类。
+- `models/`：Provider 目录（元数据与明文 API Key 保存于 Profile `models.json`，Renderer 视图仅暴露 `hasKey`）、模型切换事务、请求构建、重试与失败分类。
 - `tools/`：工具注册、内置工具与执行错误 `ToolExecutionError`。
 - `ptc/`、`runtime/`：PTC host 与 Runtime worker；PTC 在受管 Node 环境内通过 `@earendil-works/pi-codemode`（QuickJS WASM worker thread）执行，持久状态为 JSON `store/load`（`per-call` 新 VM；`persistent-in-memory` 与持久化 `vm-script` 共享 JSON 状态，不保留 live JS 变量/闭包）。
 

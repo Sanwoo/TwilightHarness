@@ -4,7 +4,7 @@ TwilightHarness 是一个以本机 Profile 为数据与权限边界的 Electron 
 
 ## 快速入口
 
-- 首次运行、离线探针与模拟会话：[docs/runbooks/development.md](docs/runbooks/development.md)
+- 首次运行、本地链路检查与模拟会话：[docs/runbooks/development.md](docs/runbooks/development.md)
 - 文档地图与阅读路线：[docs/README.md](docs/README.md)
 - 架构总览与信任边界：[docs/architecture/overview.md](docs/architecture/overview.md)
 - 权限矩阵与确认流程：[docs/reference/permission-matrix.md](docs/reference/permission-matrix.md)
