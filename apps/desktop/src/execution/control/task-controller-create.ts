@@ -1,6 +1,6 @@
 /** Task creation pipeline: model confirmation, structured submission admission, worktree setup and first turn start. */
 import { canonicalJson } from '@workspace/shared/common'
-import type { CreateWorktree } from '@workspace/shared/sessions'
+import type { CreateWorktree, InboxSource } from '@workspace/shared/sessions'
 import { type CreatedTask, type PiCreate, type TaskState, parsePlanCommand } from '@workspace/shared/tasks'
 import { modelRouteState } from '../../kernel/policy/index.ts'
 import { admitChatInput, buildChatContext, readChatSubmission, type ChatSubmission } from '../../sessions/chat-service.ts'
@@ -11,6 +11,7 @@ import { transcriptHasImages } from '../agent/context-compaction.ts'
 import { projectPiActor } from '../agent/pi-actor.ts'
 import { initializeTaskAgent } from './task-agent-initialization.ts'
 import type { ConfirmedModelSelection, TaskControllerResources } from './task-controller-types.ts'
+import type { TaskCreateOptions } from './task-controller-create-options.ts'
 import { setupSubmissionConversation, type SubmissionPlan } from './task-controller-submission.ts'
 
 /** Explicit dependencies for task creation and wakeup after durable admission. */
@@ -31,6 +32,8 @@ interface InitialTaskInput {
   headVersion: number
   chat?: ChatSubmission | undefined
   chatContext?: ReturnType<typeof buildChatContext> | undefined
+  taskId?: string | undefined
+  source?: InboxSource | undefined
 }
 
 const resolveSubmissionSession = (
@@ -70,8 +73,31 @@ const resolveSubmissionChat = (resources: TaskControllerResources, projectId: st
   return chat
 }
 
-const findExistingSubmission = (resources: TaskControllerResources, session: ConversationState | undefined, branchId: string | undefined, chat: ChatSubmission | undefined): TaskState | undefined =>
-  branchId ? undefined : session ? resources.findTask(session.rootTaskId) : chat ? resources.findTask(chat.taskId) : undefined
+const findExistingSubmission = (
+  resources: TaskControllerResources,
+  session: ConversationState | undefined,
+  branchId: string | undefined,
+  chat: ChatSubmission | undefined,
+  taskId: string | undefined,
+): TaskState | undefined => (taskId ? resources.findTask(taskId) : branchId ? undefined : session ? resources.findTask(session.rootTaskId) : chat ? resources.findTask(chat.taskId) : undefined)
+
+const assertStableWorktreeCompatible = (conversation: ConversationState | undefined, worktree: CreateWorktree | undefined): void => {
+  const pending = conversation?.pendingWorktree
+  const created = conversation?.worktree
+  if (!worktree) {
+    if (pending || created) throw new LocalOperationError('已存在的会话包含 Worktree，不能用无 Worktree 请求复用。')
+    return
+  }
+  if (pending) {
+    if (canonicalJson(pending) !== canonicalJson(worktree)) throw new LocalOperationError('已存在的会话 Worktree 请求不一致。')
+    if (created && created.repositoryRoot !== worktree.repository) throw new LocalOperationError('已存在的会话 Worktree 仓库不一致。')
+    return
+  }
+  if (!created) throw new LocalOperationError('已存在的任务没有匹配的 Worktree，不能用 Worktree 请求复用。')
+  if (created.repositoryRoot !== worktree.repository) throw new LocalOperationError('已存在的会话 Worktree 仓库不一致。')
+  const pinnedCommit = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(worktree.from)
+  if (!pinnedCommit || worktree.from.toLowerCase() !== created.baseCommit) throw new LocalOperationError('已存在的会话 Worktree 起点无法核验一致，不能复用。')
+}
 
 const validateExistingSubmission = (
   resources: TaskControllerResources,
@@ -81,16 +107,27 @@ const validateExistingSubmission = (
   branchId: string | undefined,
   existing: TaskState | undefined,
   chat: ChatSubmission | undefined,
+  taskId: string | undefined,
+  worktree: CreateWorktree | undefined,
 ): void => {
   if (session && !branchId && chat && chat.taskId !== session.rootTaskId) throw new Error('Submission session identity changed')
   if (session && !branchId && !existing && session.turns.length) throw new Error('此会话已经受理输入，请打开原会话。')
+  if (taskId && existing) {
+    if (existing.projectId !== projectId) throw new LocalOperationError('已存在的任务不属于该项目。')
+    if (!existing.agent) throw new LocalOperationError('已存在的任务缺少 Agent 状态，不能复用。')
+    if (existing.agent.mode !== 'real') throw new LocalOperationError('已存在的任务不是真实模型任务，不能复用。')
+    if (canonicalJson(existing.agent.model ?? null) !== canonicalJson(agent.model ?? null)) throw new LocalOperationError('已存在的任务模型配置不一致。')
+    if (resources.readArtifact(projectId, existing.agent.prompt) !== agent.prompt) throw new LocalOperationError('已存在的任务提示词不一致。')
+    const conversation = resources.conversations.find(taskId)
+    assertStableWorktreeCompatible(conversation, worktree)
+  }
   if (existing?.agent && (existing.agent.chatInputId !== agent.chatInputId || existing.agent.mode !== agent.mode || resources.readArtifact(projectId, existing.agent.prompt) !== agent.prompt))
     throw new Error('Submission task mismatch')
 }
 
-const prepareSubmissionPlan = (resources: TaskControllerResources, agent: PiCreate, chat: ChatSubmission | undefined): SubmissionPlan => {
+const prepareSubmissionPlan = (resources: TaskControllerResources, agent: PiCreate, chat: ChatSubmission | undefined, literalPrompt: boolean): SubmissionPlan => {
   const chatContext = chat ? admitChatInput(resources, chat, agent.mode, agent.model) : undefined
-  const planMode = parsePlanCommand(chat?.document.parts ?? agent.prompt)
+  const planMode = literalPrompt ? undefined : parsePlanCommand(chat?.document.parts ?? agent.prompt)
   const hasAttachments = !!chat && (chat.document.attachments.length > 0 || chat.document.parts.some((part) => part.kind !== 'text'))
   if (planMode && !planMode.active && hasAttachments) throw new LocalOperationError('/plan off 不能携带附件；输入已保留。')
   const modeOnly = !!planMode && !planMode.message && !hasAttachments
@@ -98,7 +135,7 @@ const prepareSubmissionPlan = (resources: TaskControllerResources, agent: PiCrea
 }
 
 const createInitialTaskState = async (resources: TaskControllerResources, input: InitialTaskInput): Promise<TaskState> => {
-  const { projectId, deviceId, agent, allowFakeModel, branchId, session, headVersion, chat, chatContext } = input
+  const { projectId, deviceId, agent, allowFakeModel, branchId, session, headVersion, chat, chatContext, taskId } = input
   if (branchId) return createForkTask(resources, projectId, branchId, agent, headVersion, chatContext, { allowFakeModel })
   if (session)
     return resources.createTurnTask({
@@ -122,7 +159,7 @@ const createInitialTaskState = async (resources: TaskControllerResources, input:
     ...resources.scope,
     expectedRevision: resources.revision(),
     projectId,
-    ...(chat ? { taskId: chat.taskId } : {}),
+    ...(chat ? { taskId: chat.taskId } : taskId ? { taskId } : {}),
     control: { project_version: headVersion, question_id: null, in_flight: false, receipts: [] },
   })
 }
@@ -166,10 +203,14 @@ export const createTaskSubmission = async (
   worktree?: CreateWorktree,
   sessionId?: string,
   prepared?: ConfirmedModelSelection,
+  options?: TaskCreateOptions,
 ): Promise<CreatedTask> => {
   const { resources, deviceId } = context
   if (!resources.projectSnapshot(projectId)) throw new Error('Local project required')
   if (forkId && sessionId) throw new Error('sessionId 与 forkId 不能同时指定。')
+  const taskId = options?.taskId
+  if (taskId && (forkId || sessionId || agent.chatInputId)) throw new LocalOperationError('指定 taskId 仅适用于没有分支、已有会话或结构化输入的新会话。')
+  if (options?.sessionPolicy && (forkId || sessionId || agent.chatInputId)) throw new LocalOperationError('会话策略覆盖仅适用于没有分支、已有会话或结构化输入的新会话。')
   const id = sessionId ?? forkId
   const { entry, session } = resolveSubmissionSession(resources, projectId, id, deviceId)
   const branchId = resolveBranchId(forkId, entry)
@@ -177,17 +218,38 @@ export const createTaskSubmission = async (
   const headVersion = resources.revision()
   await prepareCreateModel(context, projectId, agent, prepared)
   const chat = resolveSubmissionChat(resources, projectId, id, agent, prepared)
-  const existing = findExistingSubmission(resources, session, branchId, chat)
-  validateExistingSubmission(resources, projectId, agent, session, branchId, existing, chat)
+  const existing = findExistingSubmission(resources, session, branchId, chat, taskId)
+  validateExistingSubmission(resources, projectId, agent, session, branchId, existing, chat, taskId, worktree)
   const returnable = returnableExistingSubmission(resources, existing)
   if (returnable) {
     if (chat) buildChatContext(resources, chat, agent.mode, agent.model)
     return { taskId: returnable.taskId, projectId }
   }
-  const plan = prepareSubmissionPlan(resources, agent, chat)
-  let state = await createInitialTaskState(resources, { projectId, deviceId, agent, allowFakeModel: context.allowFakeModel, branchId, session, headVersion, chat, chatContext: plan.chatContext })
+  const plan = prepareSubmissionPlan(resources, agent, chat, options?.literalPrompt === true)
+  let state = await createInitialTaskState(resources, {
+    projectId,
+    deviceId,
+    agent,
+    allowFakeModel: context.allowFakeModel,
+    branchId,
+    session,
+    headVersion,
+    chat,
+    chatContext: plan.chatContext,
+    taskId,
+    source: options?.source,
+  })
   state = await applyCreateAgentState(context, state, agent, branchId, plan.chatContext, plan.modeOnly)
-  const setup = await setupSubmissionConversation(resources, state, agent, { session, branchId, plan, chat, worktree, headVersion })
+  const setup = await setupSubmissionConversation(resources, state, agent, {
+    session,
+    branchId,
+    plan,
+    chat,
+    worktree,
+    headVersion,
+    ...(options?.source ? { source: options.source } : {}),
+    ...(options?.sessionPolicy ? { sessionPolicy: options.sessionPolicy } : {}),
+  })
   state = setup.state
   if (setup.modeCompleted) return { taskId: state.taskId, projectId: state.projectId }
   // A retried branch submission may outlive its first execution; never register or reconnect it again.

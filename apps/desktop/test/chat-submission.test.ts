@@ -169,7 +169,6 @@ test('chat confirmation and model context use Host-normalized reference and atta
       models: [{ id: 'm1', name: 'M1', contextWindow: 100000, maxTokens: 1024, input: ['text', 'image'], reasoning: false }],
     },
     key: 'local-key',
-    persistence: 'memory',
   })
   await f.resources.models.select({ provider: 'local', model: 'm1' })
   const staged = await prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id: randomUUID(), document })

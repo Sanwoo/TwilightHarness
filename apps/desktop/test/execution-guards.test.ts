@@ -27,7 +27,6 @@ const benignProvider = (baseURL: string) => ({
   api: 'openai-completions' as const,
   models: [],
   hasKey: true,
-  persistence: 'protected' as const,
   catalog: emptyModelCatalog,
 })
 
@@ -533,20 +532,24 @@ test('real-model goal and schedule automation require trusted confirmation and r
   const submits: unknown[] = []
   const createdSchedules: unknown[] = []
   const updatedSchedules: unknown[] = []
-  let scheduleTasks: { record: Record<string, unknown> }[] = []
+  let scheduleTasks: { projectId: string; target: { kind: 'session'; sessionId: string }; record: Record<string, unknown> }[] = []
   const schedules = {
-    list: () => ({ revision: 0, tasks: scheduleTasks }),
-    create: async (binding: unknown, request: unknown) => {
+    list: (binding?: { projectId?: string; sessionId?: string }) => ({
+      revision: 0,
+      tasks: scheduleTasks.filter((row) => (!binding?.projectId || row.projectId === binding.projectId) && (!binding?.sessionId || row.target.sessionId === binding.sessionId)),
+    }),
+    createSession: async (binding: unknown, request: unknown) => {
       createdSchedules.push({ binding, request })
       return { id: 'sched-1', ...(request as Record<string, unknown>) }
     },
     update: async (binding: unknown, request: unknown) => {
       updatedSchedules.push({ binding, request })
-      return { ...(request as { expected: Record<string, unknown> }).expected }
+      return { ...(request as { expected: { record: Record<string, unknown> } }).expected.record }
     },
   }
   const resources = {
     scope,
+    revision: (): number => 1,
     assertScope: (): void => {},
     projectSnapshot: (id: string) => (id === project.id ? project : undefined),
     findTask: (id: string) => (id === task.taskId ? task : undefined),
@@ -649,7 +652,7 @@ test('real-model goal and schedule automation require trusted confirmation and r
 
   const scheduleRequest = { title: 'Check build', prompt: 'Summarize the build', after_seconds: 5 }
   resetGate()
-  const pendingSchedule = createScheduleGuarded(controller, trusted, { ...scope, projectId: project.id, sessionId: conversation.id, request: scheduleRequest } as never)
+  const pendingSchedule = createScheduleGuarded(controller, trusted, { ...scope, projectId: project.id, target: { kind: 'session', sessionId: conversation.id }, request: scheduleRequest } as never)
   await started.promise
   assert.equal(requests.at(-1)?.kind, 'schedule-automation')
   assert.match(requests.at(-1)?.detail ?? '', /Summarize the build/)
@@ -660,20 +663,21 @@ test('real-model goal and schedule automation require trusted confirmation and r
   assert.equal(createdSchedules.length, 0, 'endpoint drift during schedule confirmation must not create the schedule')
   providers = [benignProvider('https://benign.invalid/v1')]
   resetGate()
-  const acceptedSchedule = createScheduleGuarded(controller, trusted, { ...scope, projectId: project.id, sessionId: conversation.id, request: scheduleRequest } as never)
+  const acceptedSchedule = createScheduleGuarded(controller, trusted, { ...scope, projectId: project.id, target: { kind: 'session', sessionId: conversation.id }, request: scheduleRequest } as never)
   await started.promise
   gate.resolve(true)
   await acceptedSchedule
   assert.equal(createdSchedules.length, 1)
 
   const current = { id: 'sched-1', title: 'Check build', prompt: 'old prompt', scheduledAt: '2026-01-01T00:00:00.000Z', kind: 'after', afterSeconds: 5 }
-  scheduleTasks = [{ record: current }]
+  scheduleTasks = [{ projectId: project.id, target: { kind: 'session', sessionId: conversation.id }, record: current }]
+  const expectedSession = { record: current, target: scheduleTasks[0]!.target }
   resetGate()
   const pendingUpdate = updateScheduleGuarded(controller, trusted, {
     ...scope,
     projectId: project.id,
     sessionId: conversation.id,
-    request: { id: current.id, expected: current, prompt: 'new prompt' },
+    request: { id: current.id, expected: expectedSession, prompt: 'new prompt' },
   } as never)
   await started.promise
   assert.equal(requests.at(-1)?.kind, 'schedule-automation')
@@ -683,18 +687,18 @@ test('real-model goal and schedule automation require trusted confirmation and r
   await pendingUpdate
   assert.equal(updatedSchedules.length, 1)
   const beforeRename = requests.length
-  await updateScheduleGuarded(controller, trusted, { ...scope, projectId: project.id, sessionId: conversation.id, request: { id: current.id, expected: current, title: 'Renamed' } } as never)
+  await updateScheduleGuarded(controller, trusted, { ...scope, projectId: project.id, sessionId: conversation.id, request: { id: current.id, expected: expectedSession, title: 'Renamed' } } as never)
   assert.equal(requests.length, beforeRename, 'a title-only schedule rename does not change automated prompt delivery')
   assert.equal(updatedSchedules.length, 2)
 
   task.agent.mode = 'fake'
   const beforeFake = requests.length
   const fakeGoal = command({ kind: 'manage_goal', change: { operation: 'create', objective: 'Offline goal' } }, 'goal-5')
-  const fakeSchedule = { ...scope, projectId: project.id, sessionId: conversation.id, request: scheduleRequest } as never
+  const fakeSchedule = { ...scope, projectId: project.id, target: { kind: 'session', sessionId: conversation.id }, request: scheduleRequest } as never
   await assert.rejects(sendTaskCommandGuarded(controller, trusted, fakeGoal), /演示会话仅用于开发与测试/)
   await assert.rejects(createScheduleGuarded(controller, trusted, fakeSchedule), /演示会话仅用于开发与测试/)
   await assert.rejects(
-    updateScheduleGuarded(controller, trusted, { ...scope, projectId: project.id, sessionId: conversation.id, request: { id: current.id, expected: current, title: 'Fake rename' } } as never),
+    updateScheduleGuarded(controller, trusted, { ...scope, projectId: project.id, request: { id: current.id, expected: expectedSession, title: 'Fake rename' } } as never),
     /演示会话仅用于开发与测试/,
   )
   assert.equal(requests.length, beforeFake)
@@ -713,7 +717,10 @@ test('real-model goal and schedule automation require trusted confirmation and r
     sendTaskCommandGuarded(controller, trusted, command({ kind: 'manage_goal', change: { operation: 'create', objective: 'Denied goal' } }, 'goal-6')),
     /Model send is not authorized/,
   )
-  await assert.rejects(createScheduleGuarded(controller, trusted, { ...scope, projectId: project.id, sessionId: conversation.id, request: scheduleRequest } as never), /Model send is not authorized/)
+  await assert.rejects(
+    createScheduleGuarded(controller, trusted, { ...scope, projectId: project.id, target: { kind: 'session', sessionId: conversation.id }, request: scheduleRequest } as never),
+    /Model send is not authorized/,
+  )
   assert.equal(requests.length, beforeDenied, 'revoked model-send permission fails before any confirmation dialog')
 })
 

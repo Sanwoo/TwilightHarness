@@ -4,13 +4,14 @@
  * Boundary: mutates controller resources through explicit context; no IPC or confirmation authority.
  */
 import { canonicalJson } from '@workspace/shared/common'
-import { chatInputContent, type CreateWorktree } from '@workspace/shared/sessions'
+import { chatInputContent, type CreateWorktree, type InboxSource } from '@workspace/shared/sessions'
 import { type PiCreate, type TaskState, parsePlanCommand, selectPlanMode } from '@workspace/shared/tasks'
 import { buildChatContext, type ChatSubmission } from '../../sessions/chat-service.ts'
 import type { ConversationState } from '../../sessions/conversation-store.ts'
 import { startInboxTurn } from '../../sessions/inbox-execution.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
 import { operationApprovals } from '../approvals/operation-approvals.ts'
+import type { TaskSessionPolicy } from './task-controller-create-options.ts'
 import type { TaskControllerResources } from './task-controller-types.ts'
 
 /** Planned context and mode flags prepared before task persistence. */
@@ -28,6 +29,8 @@ export interface SubmissionSetup {
   chat?: ChatSubmission | undefined
   worktree?: CreateWorktree | undefined
   headVersion: number
+  source?: InboxSource | undefined
+  sessionPolicy?: TaskSessionPolicy | undefined
 }
 
 export const ensureSubmissionConversation = async (
@@ -57,14 +60,16 @@ export const applySubmissionWorktree = async (
   projectId: string,
   conversation: ConversationState,
   worktree: CreateWorktree | undefined,
+  sessionPolicy?: TaskSessionPolicy,
 ): Promise<TaskState> => {
   if (!worktree && !conversation.pendingWorktree) return state
   if (!worktree) throw new LocalOperationError('此输入的 Worktree 尚未准备完成，请重新选择工作区并发送。')
-  await operationApprovals(resources).initialize(state, state.agent!.sessionId, false)
+  // Main-session broker and workspace policy queries key approval policies by conversation.id.
+  await operationApprovals(resources).initialize(state, conversation.id, false, sessionPolicy)
   if (!conversation.worktree) {
     const cwd = conversation.pendingWorktree
-      ? (conversation.cwd ?? resources.workspace.processPolicy(projectId, state.taskId, state.agent!.sessionId, worktree.repository).cwd)
-      : resources.workspace.cwd(projectId, state.taskId, state.agent!.sessionId)
+      ? (conversation.cwd ?? resources.workspace.processPolicy(projectId, state.taskId, conversation.id, worktree.repository).cwd)
+      : resources.workspace.cwd(projectId, state.taskId, conversation.id)
     await resources.conversations.update(conversation.id, (saved) => {
       const next = { ...saved, pendingWorktree: worktree, held: true }
       if (cwd === undefined) delete next.cwd
@@ -95,7 +100,8 @@ export const setupSubmissionConversation = async (
 ): Promise<{ state: TaskState; modeCompleted: boolean }> => {
   if (!state.agent) return { state, modeCompleted: false }
   const conversation = await ensureSubmissionConversation(resources, state, agent, input.session, input.branchId, input.plan.planMode)
-  state = await applySubmissionWorktree(resources, state, state.projectId, conversation, input.worktree)
+  if (input.sessionPolicy) await operationApprovals(resources).initialize(state, conversation.id, false, input.sessionPolicy)
+  state = await applySubmissionWorktree(resources, state, state.projectId, conversation, input.worktree, input.sessionPolicy)
   if (input.plan.modeOnly && state.phase === 'ready') {
     state = await resources.updateTask(state.taskId, (saved) => ({ ...saved, phase: 'completed' }))
     return { state, modeCompleted: true }
@@ -107,7 +113,7 @@ export const setupSubmissionConversation = async (
       {
         id: conversation.firstTurnId,
         requestId: agent.chatInputId ?? conversation.firstTurnId,
-        source: { kind: 'user' },
+        source: input.source ?? { kind: 'user' },
         content: input.chat ? chatInputContent(input.chat.document) : [{ kind: 'text', text: agent.prompt }],
         target: input.plan.planMode ? 'next-step' : 'next-turn',
         wakeup: true,

@@ -51,7 +51,7 @@ export const resolveForgeContext = (resources: ForgeResources, abort: AbortContr
   const task = identity ? resources.readTask(identity.latestTaskId) : undefined
   const saved = task ? resources.conversations.find(task.taskId) : undefined
   if (!saved || !task?.agent || !resources.projectSnapshot(scope.projectId)?.permissions.fileAccess || !task.authorization?.fileAccess) throw new ForgeError('denied', '此会话的仓库文件权限不可用。')
-  const cwd = resources.workspace.processPolicy(scope.projectId, task.taskId, task.agent.sessionId, saved.cwd).cwd
+  const cwd = resources.workspace.processPolicy(scope.projectId, task.taskId, saved.id, saved.cwd).cwd
   const binding = saved.forge?.bindings.at(-1) ?? null
   return { saved, task, cwd, binding }
 }
@@ -60,8 +60,9 @@ type ForgeContext = ReturnType<typeof resolveForgeContext>
 
 /** Return a human-readable reason when remote PR operations are not currently allowed. */
 export const forgeOperationError = (runtime: ForgeRuntime, scope: ForgeScope, resolved?: ForgeContext): string | null => {
-  const { task } = resolved ?? resolveForgeContext(runtime.resources, runtime.abort, scope)
-  const policy = operationApprovals(runtime.resources).policy(task.taskId, task.agent!.sessionId)
+  const ctx = resolved ?? resolveForgeContext(runtime.resources, runtime.abort, scope)
+  const { task, saved } = ctx
+  const policy = operationApprovals(runtime.resources).policy(task.taskId, saved.id)
   if (!policy) return '会话操作权限尚未初始化。'
   if (policy.preset === 'read-only') return '当前会话为只读，不能修改远端 PR。'
   if (policy.policy !== 'ask' && policy.preset !== 'danger-full-access') return 'B09 策略禁止需要审批的远端操作。'

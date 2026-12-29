@@ -145,15 +145,18 @@ export const workspaceProcessPolicy = (
   directory?: string,
 ): { cwd: string; policy: import('@workspace/shared/capabilities').ProcessPolicy } => {
   const grantIds = context.host.grantIds?.(taskId, sessionId)
-  const sessionCwd = workspaceCwd(context.host, projectId, taskId, sessionId)
-  const base = directory && isAbsolute(directory) ? directory : sessionCwd
+  // An absolute directory already proves the target grant; avoid session cwd lookups that fail while a worktree is pending.
+  const absoluteDirectory = directory !== undefined && isAbsolute(directory) ? directory : undefined
+  const sessionCwd = absoluteDirectory ? undefined : workspaceCwd(context.host, projectId, taskId, sessionId)
+  const base = absoluteDirectory ?? sessionCwd
   if (!base) throw new ToolExecutionError('FS_ACCESS_DENIED', 'Select and authorize a workspace directory first')
   const target = resolveWorkspaceToolTarget(context, projectId, base, directory ?? '.', grantIds)
   if (!probeWorkspaceFile(target.path)?.isDirectory()) throw new ToolExecutionError('FS_NOT_DIRECTORY', 'Process cwd must be an authorized existing directory')
   const grants = context.host.project(projectId).grants.filter((grant) => grant.active && grant.kind === undefined && (!grantIds || grantIds.includes(grant.id)))
   // Reuse workspace's physical directory and device/inode checks for every requested process grant.
   grants.forEach((grant) => resolveWorkspaceToolTarget(context, projectId, grant.root, '.'))
-  const workspace = grants.find((grant) => grant.id === target.grantId) ?? (target.readOnly ? (grants.find((grant) => !!sessionCwd && containsPath(grant.root, sessionCwd)) ?? grants[0]) : undefined)
+  const workspace =
+    grants.find((grant) => grant.id === target.grantId) ?? (target.readOnly ? ((sessionCwd ? grants.find((grant) => containsPath(grant.root, sessionCwd)) : undefined) ?? grants[0]) : undefined)
   if (!workspace) throw new ToolExecutionError('FS_ACCESS_DENIED', 'Select and authorize a workspace directory first')
   return {
     cwd: target.path,
