@@ -55,7 +55,7 @@ export const resolveHookUpdatedArgs = async (
   }
 }
 
-/** Run PermissionRequest hooks before native approval; only deny blocks and allow never grants approval. */
+/** Run PermissionRequest hooks before operation approval; only deny blocks and allow never grants approval. */
 export const applyPermissionRequestHook = async (prepared: PreparedTool, options: ToolPreparationOptions, approval: OperationApprovalScope): Promise<void> => {
   const plugins = options.resources.plugins
   if (!plugins) return
@@ -132,7 +132,6 @@ export const requestToolApproval = async (prepared: PreparedTool, options: ToolP
     request: approval,
     signal: prepared.context.signal,
   })
-  if (outcome !== 'allowed-once' && prepared.call.name === 'native') await prepared.context.native?.denied()
   if (outcome !== 'allowed-once') throw new ToolExecutionError(`APPROVAL_${outcome.toUpperCase()}`, `Operation approval ${outcome}; the protected operation was not executed.`)
 }
 

@@ -1,5 +1,5 @@
 import { browserMethods, mcpMethods, type BrowserBridge, type BrowserView, type McpBridge } from '@workspace/shared/capabilities'
-import { quitChannels, quitMethods, type QuitBridge, localChannels, localMethods, type LocalBridge } from '@workspace/shared/shell'
+import { channels, quitChannels, quitMethods, type QuitBridge, localChannels, localMethods, type LocalBridge } from '@workspace/shared/shell'
 import { taskMethods, type TaskBridge } from '@workspace/shared/tasks'
 import { resourceMethods, workbenchMethods, type ResourceBridge } from '@workspace/shared/resources'
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
@@ -10,6 +10,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { createIpcRegistration } from '../src/platform/ipc/ipc-registration.ts'
+import { loadMainIpcBundle } from './fixtures/authorization.ts'
 
 interface Bridges {
   quitBridge: QuitBridge
@@ -170,4 +171,44 @@ test('real preload bindings and main registration share DTO validation, arity an
     registration.dispose()
   }
   assert.equal(handlers.size, 0)
+})
+
+test('main keeps the internal runtime probe channel wired to state.runtime.probe', async (): Promise<void> => {
+  const module = await loadMainIpcBundle('app/main-window.ts', {
+    app: {},
+    BrowserWindow: class {},
+    ipcMain: {},
+    nativeTheme: {},
+  })
+  const registerWindowCommands = module.registerWindowCommands as (registration: unknown, state: unknown, services: unknown, local: unknown, options: unknown) => void
+  assert.equal(typeof registerWindowCommands, 'function')
+  const handlers = new Map<string, () => unknown>()
+  let probes = 0
+  const state = {
+    quitting: false,
+    runtime: {
+      probe: (): void => {
+        probes++
+      },
+    },
+  }
+  registerWindowCommands(
+    {
+      noInput: (channel: string, action: () => unknown): void => {
+        handlers.set(channel, action)
+      },
+      method: (): void => {},
+    },
+    state,
+    {},
+    {},
+    { profileId: 'default' },
+  )
+  const probe = handlers.get(channels.probe)
+  assert.ok(probe, 'runtime probe channel remains registered')
+  assert.equal(probe(), undefined)
+  assert.equal(probes, 1)
+  state.quitting = true
+  assert.throws(probe, /Application is quitting/)
+  assert.equal(probes, 1)
 })

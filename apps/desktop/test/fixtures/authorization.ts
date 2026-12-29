@@ -36,6 +36,7 @@ export const loadMainIpcBundle = async (entry: string, electron: unknown): Promi
     external: ['electron'],
     // Worker-only import.meta.url paths are unreachable in this CJS test bundle; avoid noisy esbuild warnings.
     logOverride: { 'empty-import-meta': 'silent' },
+    define: { 'import.meta.url': JSON.stringify(import.meta.url) },
   })
   const module = { exports: {} }
   const require = createRequire(import.meta.url)

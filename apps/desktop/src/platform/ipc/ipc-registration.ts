@@ -6,7 +6,7 @@
 import { parseDto, type IpcMethod } from '@workspace/shared/common'
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
 import { Type, type Static, type TSchema } from 'typebox'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError, domainErrorCode } from '../../storage/local-error.ts'
 import { isTrustedDocument } from '../electron/window-policy.ts'
 import { notifyIpcFailure } from './ipc-observer.ts'
 
@@ -67,7 +67,10 @@ export const createIpcRegistration = (
       } catch (error: unknown) {
         notifyIpcFailure('failed', channel)
         const message = boundary.message?.(error) ?? boundary.fallback
-        throw new Error(message, boundary.preserveCause ? { cause: error } : undefined)
+        const publicError = new Error(message, boundary.preserveCause ? { cause: error } : undefined)
+        // Only expose the safe category name so Renderer can present storage recovery without transport text matching.
+        if (domainErrorCode(error) === 'storage-recovery') publicError.name = 'StorageRecoveryError'
+        throw publicError
       }
     })
   }

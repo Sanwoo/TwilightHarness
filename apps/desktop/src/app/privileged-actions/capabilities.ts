@@ -9,7 +9,6 @@ import { LocalOperationError } from '../../storage/local-error.ts'
 import {
   forgeActionConfirmation,
   mcpSettingsConfirmation,
-  nativeConsentConfirmation,
   nativeOsPermissionConfirmation,
   pluginActionConfirmation,
   requiresMcpSettingsConfirmation,
@@ -22,16 +21,7 @@ import { guardedProfileOperation, requireConfirmation } from '../guarded-operati
 import type { ProfileController } from '../profile-controller.ts'
 import type { CapabilityResources, ProfileScopeResources } from '../profile-resources.ts'
 
-type NativeConsentRequest = { selectionId: string; decision: 'always' | 'deny' }
 type NativeOsPermissionRequest = { permission: 'accessibility' | 'screenRecording'; action: 'request' | 'settings' }
-
-export const requestNativeConsentGuarded = async (native: Pick<NativeService, 'consent' | 'describe'>, trusted: TrustedConfirmation, input: NativeConsentRequest): Promise<NativeStatus> => {
-  if (input.decision === 'deny') return native.consent(input.selectionId, 'deny')
-  const selection = native.describe(input.selectionId)
-  if (!selection) throw new LocalOperationError('原生应用选择已过期或未知，请重新核对应用。')
-  await requireConfirmation(trusted, nativeConsentConfirmation(selection))
-  return native.consent(input.selectionId, 'always')
-}
 
 export const requestNativeOsPermissionGuarded = async (native: Pick<NativeService, 'permission'>, trusted: TrustedConfirmation, input: NativeOsPermissionRequest): Promise<NativeStatus> => {
   await requireConfirmation(trusted, nativeOsPermissionConfirmation(input.permission, input.action))

@@ -7,10 +7,19 @@ import type { ToolRegistry } from './tool-registry.ts'
 
 const descriptions: Record<keyof typeof piToolSchemas, string> = {
   schedule_create:
-    'Schedule one future followup in this Session. Supply exactly one of after_seconds, at, every_seconds (minimum 60), daily, weekly, cron. Local times use explicit UTC/IANA time_zone. Runs only while the app is running; delivery receipts confirm Inbox persistence, not execution. Subagents cannot use schedules.',
-  schedule_list: 'List this Session’s active schedules without waking it.',
-  schedule_update: 'Update an active schedule’s title, prompt, or one timing selector. Equivalent timing keeps its anchor. Ended schedules cannot be rearmed.',
-  schedule_delete: 'Delete a schedule and its delivery history. Already accepted Inbox messages remain.',
+    'Create a schedule in the current project using one selector: after_seconds, at, every_seconds (>=60), daily, weekly, cron or rrule. Local times need explicit UTC/IANA time_zone. Optional policy sets jitter/expiry/maxRuns/overlap/retry. Target defaults to this Session; new-session supports optional model, worktree and unattended executionPolicy. Requires native confirmation; runs only while the app is running. Subagents cannot use schedules; command/script schedules are hidden from Agent tools.',
+  schedule_list:
+    'List manageable (session and new-session) schedules in the current project as safe summaries without prompt content, including status, scheduledAt, target summary, policy and pending launch state, without waking sessions.',
+  schedule_update:
+    'Update a schedule in the current project (title, prompt, timing selector including rrule, policy, or new-session model/worktree/executionPolicy). Requires native user confirmation. Equivalent timing keeps its anchor. Ended or pending-launch schedules cannot be modified.',
+  schedule_delete:
+    'Delete a schedule in the current project while retaining run history. Requires native user confirmation. Schedules with a pending launch cannot be deleted; already accepted Inbox messages remain.',
+  schedule_pause:
+    'Pause an active periodic session/new-session schedule in the current project. Requires native user confirmation. One-shot and command/script schedules cannot be paused through Agent tools.',
+  schedule_resume:
+    'Resume a paused periodic session/new-session schedule in the current project after rechecking the current model route and permissions. Requires native user confirmation and resets the next occurrence after now; missed occurrences are not replayed.',
+  schedule_run:
+    'Immediately run an active session/new-session schedule in the current project as a manual run after native user confirmation. Does not change the schedule anchor and does not count toward maxRuns.',
   spawn_teammate: 'Lead only: create a named durable teammate using the current team expectedRevision. Members share the workspace; no worktree isolation.',
   list_agents: 'Read the Lead, named teammates, exact child IDs, provisioning phases, runtime availability and teamRevision.',
   send_message: 'Send a sender-framed message to a named teammate or lead. Steers a running target or explicitly resumes an inactive teammate through the basic child Host.',

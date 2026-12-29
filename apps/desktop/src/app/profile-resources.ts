@@ -29,6 +29,7 @@ import { createProfileStorage, repairProfileExecution } from './profile-resource
 import type { OpenedProfile, ProfileResourceHost, ProfileResourceScope, ProfileResourceState, ProfileStoreHandle } from './profile-resources-types.ts'
 
 export type {
+  AutomationApiResources,
   CapabilityResources,
   ConversationResources,
   ExecutionResources,

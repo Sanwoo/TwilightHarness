@@ -16,7 +16,7 @@ import { parseDevUrl } from './platform/electron/window-policy.ts'
 import { hostProfile, type LocalIdentity } from './profile/directory.ts'
 import { createProfileController } from './app/profile-controller.ts'
 import { installQuitFlow } from './app/quit-flow.ts'
-import { initializeLaunchProfile, type LaunchProfile } from './app/startup-profile.ts'
+import { initializeLaunchProfile, launchInBackground, type LaunchProfile } from './app/startup-profile.ts'
 import { startMainServices, type MainServices } from './app/main-services.ts'
 import { installRecovery } from './app/recovery.ts'
 import { createTrustedConfirmation } from './app/trusted-confirmation.ts'
@@ -135,8 +135,9 @@ const startDesktop = async (input: {
   iconPlatform: string
   appIcon: string
   allowFakeModel: boolean
+  background: boolean
 }): Promise<void> => {
-  const { state, diagnostics, launch, options, profile, here, iconPlatform, appIcon, allowFakeModel } = input
+  const { state, diagnostics, launch, options, profile, here, iconPlatform, appIcon, allowFakeModel, background } = input
   if (launch.error) throw launch.error
   diagnostics.mark('app-ready')
   const { devUrl, rendererPath, documentUrl, preloadPath, runtimePath, runtimeSource } = resolveStartupPaths(options, here)
@@ -148,6 +149,7 @@ const startDesktop = async (input: {
     manifestPin: app.isPackaged ? join(here, 'primary-runtime.sha256') : `${runtimeSource}.sha256`,
     publish: (channel, ...values): void => publishWindow(state, channel, ...values),
     lifecycle: state.lifecycle,
+    diagnostics,
     beforeStorage: (): void => installRecovery(state, { here, iconPlatform, appIcon }),
   })
   state.services = services
@@ -175,9 +177,19 @@ const startDesktop = async (input: {
       allowFakeModel,
       ...(options.registerHarnessIpc ? { registerHarnessIpc: options.registerHarnessIpc } : {}),
     })
-  await state.createWindow()
+  /** Background launch stays windowless while a tray or Dock recovery entry exists; otherwise fall back to a visible window. */
+  const hasTray = !!state.tray && !state.tray.isDestroyed()
+  const hasDock = process.platform === 'darwin' && !!app.dock?.isVisible()
+  const windowless = background && !state.restoreRequested && (hasTray || hasDock)
+  state.restoreRequested = false
+  if (!windowless) {
+    state.creatingWindow = state.createWindow().finally((): void => {
+      state.creatingWindow = undefined
+    })
+    await state.creatingWindow
+  }
   state.appState.send({ type: 'ready' })
-  diagnostics.mark('window-ready')
+  diagnostics.mark(windowless ? 'background-ready' : 'window-ready')
 }
 
 const createBootstrapDiagnostics = (state: DesktopRuntimeState): ReturnType<typeof createDiagnostics> =>
@@ -230,6 +242,15 @@ export const bootstrapDesktop = (options: DesktopBootstrapOptions = {}): void =>
   protocol.registerSchemesAsPrivileged([{ scheme: 'twilight-preview', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }])
   const testPath = process.argv.find((argument: string): boolean => argument.startsWith('--test-user-data='))?.slice('--test-user-data='.length)
   const desktopSmoke = process.argv.includes('--desktop-smoke')
+  let openedAtLogin = false
+  if (process.platform === 'darwin') {
+    try {
+      openedAtLogin = app.getLoginItemSettings().wasOpenedAtLogin
+    } catch {
+      openedAtLogin = false
+    }
+  }
+  const background = launchInBackground(process.argv, openedAtLogin)
   const profile = hostProfile(process.argv)
   configureTestUserData(testPath, desktopSmoke)
 
@@ -248,6 +269,6 @@ export const bootstrapDesktop = (options: DesktopBootstrapOptions = {}): void =>
   configureBootstrapLifecycle(state, profile, desktopSmoke)
   void app
     .whenReady()
-    .then(() => startDesktop({ state, diagnostics, launch, options, profile, here, iconPlatform, appIcon, allowFakeModel }))
+    .then(() => startDesktop({ state, diagnostics, launch, options, profile, here, iconPlatform, appIcon, allowFakeModel, background }))
     .catch((error: unknown): void => handleStartupFailure(state, diagnostics, desktopSmoke, error))
 }

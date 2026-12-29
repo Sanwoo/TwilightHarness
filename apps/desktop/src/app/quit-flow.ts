@@ -8,12 +8,17 @@ const confirmScheduledExit = async (state: DesktopRuntimeState, options: { deskt
   if (state.lifecycle.completedCount() !== 0 || options.desktopSmoke || !state.local) return true
   const active = state.local.activeScheduleCount()
   if (!active) return true
-  if (!state.window || state.window.isDestroyed()) await state.createWindow?.()
-  restoreWindow(state)
+  restoreWindow(state, { allowQuitting: true })
+  await state.creatingWindow?.catch((): void => {})
   const current = state.window
-  if (!current || current.isDestroyed()) throw new Error('请打开应用窗口后重试日程退出检查。')
+  const confirmationWindow = current && !current.isDestroyed() ? current : undefined
+  if (!confirmationWindow) {
+    // Fail closed; restoreRequested keeps the next activation able to surface the app.
+    state.appState.send({ type: 'cancel-quit' })
+    return false
+  }
   // Parentless macOS message boxes block main's control heartbeat. Use a window sheet.
-  const { response } = await dialog.showMessageBox(current, {
+  const { response } = await dialog.showMessageBox(confirmationWindow, {
     type: 'question',
     title: '退出 Twilight Harness',
     message: `仍有 ${active} 个启用的日程。`,
@@ -36,8 +41,8 @@ const confirmQuitPreparation = async (state: DesktopRuntimeState): Promise<boole
   if (result.status === 'blocked') {
     state.quitPreparation.cancel()
     state.appState.send({ type: 'cancel-quit' })
-    restoreWindow(state)
-    await dialog.showMessageBox(state.window, { type: 'info', title: '当前输入尚未处理完成', message: result.message, detail: '请完成或取消当前处理后退出。', buttons: ['返回应用'] })
+    restoreWindow(state, { allowQuitting: true })
+    await dialog.showMessageBox(state.window!, { type: 'info', title: '当前输入尚未处理完成', message: result.message, detail: '请完成或取消当前处理后退出。', buttons: ['返回应用'] })
     return false
   }
   if (result.status === 'failed') throw new Error(result.message || '退出前草稿保存未确认。')
@@ -50,16 +55,19 @@ const handleQuitFailure = async (state: DesktopRuntimeState, desktopSmoke: boole
   state.diagnostics?.recordError({ domainCategory: 'internal', code: 'quit_failure', operation: 'app.quit' })
   console.error('Graceful exit failed:', error)
   if (!desktopSmoke) {
-    restoreWindow(state)
-    const { response } = await dialog.showMessageBox({
-      type: 'error',
+    restoreWindow(state, { allowQuitting: true })
+    await state.creatingWindow?.catch((): void => {})
+    const parent = state.window && !state.window.isDestroyed() ? state.window : undefined
+    const box = {
+      type: 'error' as const,
       title: '尚未安全保存',
       message: '退出前的草稿或检查点保存失败或超时。',
       detail: '重试将再次等待保存。取消退出后不会继续新步骤。强制退出将丢弃未确认步骤，下次启动仅恢复最近确认快照。',
       buttons: ['取消', '重试保存并退出', '强制退出'],
       defaultId: 0,
       cancelId: 0,
-    })
+    }
+    const { response } = parent ? await dialog.showMessageBox(parent, box) : await dialog.showMessageBox(box)
     if (response !== 2) {
       state.quitPreparation?.cancel()
       state.appState.send({ type: 'cancel-quit' })

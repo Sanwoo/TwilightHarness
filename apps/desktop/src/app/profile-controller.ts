@@ -25,6 +25,7 @@ export const createProfileController = (options: ProfileControllerOptions): Prof
   const context: ProfileControllerContext = {
     options,
     profileState: createProfileStateMachine(),
+    controller: undefined,
     current: undefined,
     recoveryScope: undefined,
     stopped: new Set(),
@@ -52,6 +53,7 @@ export const createProfileController = (options: ProfileControllerOptions): Prof
     use: createUseAction(context, serial, services, verify),
     shutdown: createShutdownAction(context, queue, services),
   }
+  context.controller = controller
   registerProfileShutdown(context, controller)
   return controller
 }

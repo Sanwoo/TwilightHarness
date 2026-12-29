@@ -14,6 +14,7 @@ import type { PiOperation, PiReply, PiRun } from '../execution/runtime/runtime-p
 import type { SecretCrypto } from '../storage/credential-storage.ts'
 import type { LocalIdentity } from '../profile/directory.ts'
 import type { PluginRuntime } from './plugin-runtime.ts'
+import type { ProfileController } from '../kernel/contracts/controller.ts'
 import type { OpenedProfile, ProfileResources } from './profile-resources.ts'
 import type { LifecycleRegistry } from './lifecycle/registry.ts'
 import type { ProfileStateMachine } from '../profile/profile-state-machine.ts'
@@ -46,6 +47,7 @@ export interface ProfileControllerOptions extends PluginRuntime {
 export interface ProfileControllerContext {
   options: ProfileControllerOptions
   profileState: ProfileStateMachine
+  controller: Pick<ProfileController, 'use'> | undefined
   current: OpenedProfile | undefined
   recoveryScope: LocalScopeInput | undefined
   stopped: Set<string>
@@ -61,7 +63,7 @@ export type ProfileServiceMode = 'close' | 'recover'
 
 /** Profile service lifecycle entry created and torn down together. */
 export interface ProfileServiceDefinition {
-  create: (resources: ProfileResources) => void
+  create: (resources: ProfileResources) => Promise<void> | void
   stop?: (resources: ProfileResources, mode: ProfileServiceMode) => Promise<void> | undefined
 }
 
@@ -75,5 +77,6 @@ export interface ProfileServiceTable {
   ptc: ProfileServiceDefinition
   worktrees: ProfileServiceDefinition
   forge: ProfileServiceDefinition
+  automationApi: ProfileServiceDefinition
   schedules: ProfileServiceDefinition
 }

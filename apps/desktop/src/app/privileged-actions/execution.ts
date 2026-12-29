@@ -1,18 +1,25 @@
-import type { LocalInput, LocalOutput, LocalProject, LocalSnapshot } from '@workspace/shared/shell'
-import { canonicalJson } from '@workspace/shared/common'
+import { createHash } from 'node:crypto'
+import type { AutomationApiSaveResult, AutomationApiSettings, LocalInput, LocalOutput, LocalProject, LocalSnapshot } from '@workspace/shared/shell'
+import { AutomationApiSettingsSchema } from '@workspace/shared/shell'
+import { canonicalJson, parseDto } from '@workspace/shared/common'
 import type { ApprovalPolicyFact, ExecutionSettingsState, SetApprovalPolicy } from '@workspace/shared/tasks'
 import { operationApprovals } from '../../execution/approvals/operation-approvals.ts'
 import { isReadOnlyFakeSession } from '../../execution/control/legacy-fake.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
 import { projectFolderName, resolveDirectoryGrant } from '../../storage/local-files.ts'
 import { existingProjectFolderResult } from '../../storage/project-state.ts'
+import { assertProjectRemovable, removeProjectData } from '../project-removal.ts'
+import { automationApiBinding } from '../../automation/api/automation-api.ts'
 import {
   approvalPolicyConfirmation,
+  automationApiConfirmation,
   directoryGrantConfirmation,
   executionSettingsConfirmation,
   localPermissionsConfirmation,
   projectFolderGrantConfirmation,
+  projectRemovalConfirmation,
   requiresApprovalPolicyConfirmation,
+  requiresAutomationApiConfirmation,
   requiresExecutionSettingsConfirmation,
   requiresLocalPermissionsConfirmation,
   type FileAccessReenableContext,
@@ -20,7 +27,7 @@ import {
 } from '../../kernel/policy/index.ts'
 import { guardedProfileOperation, requireConfirmation } from '../guarded-operation.ts'
 import type { ProfileController } from '../profile-controller.ts'
-import type { ProfileScopeResources } from '../profile-resources.ts'
+import type { ProfileResources, ProfileScopeResources } from '../profile-resources.ts'
 
 export const saveExecutionSettingsGuarded = async (
   controller: Pick<ProfileController, 'use'>,
@@ -40,6 +47,43 @@ export const saveExecutionSettingsGuarded = async (
     },
     commit: (resources) => resources.saveExecutionSettings(input),
     driftMessage: '执行设置已变化，请刷新后重新确认。',
+  })
+
+const parseAutomationApiSettings = (value: unknown): AutomationApiSettings => {
+  try {
+    const normalized = value && typeof value === 'object' && !Array.isArray(value) && !('manageSchedules' in value) ? { ...(value as Record<string, unknown>), manageSchedules: false } : value
+    return parseDto(AutomationApiSettingsSchema, normalized)
+  } catch {
+    throw new LocalOperationError('自动化 API 端口必须为 1024-65535 的整数。')
+  }
+}
+
+export const saveAutomationApiGuarded = async (controller: Pick<ProfileController, 'use'>, trusted: TrustedConfirmation, input: LocalInput<'saveAutomationApi'>): Promise<AutomationApiSaveResult> =>
+  guardedProfileOperation({
+    controller,
+    trusted,
+    inspect: (resources) => {
+      resources.assertScope(input)
+      const next = parseAutomationApiSettings(input.settings)
+      const current = resources.automationApi.view(input)
+      if (current.revision !== input.expectedRevision) throw new LocalOperationError('自动化 API 设置已变化，请刷新后重新确认。')
+      const rotateToken = input.rotateToken === true
+      return {
+        ...(requiresAutomationApiConfirmation(current, next, rotateToken)
+          ? {
+              request: automationApiConfirmation({
+                previous: current,
+                next,
+                rotateToken,
+                protectedStorage: resources.automationApi.protectedStorage(),
+              }),
+            }
+          : {}),
+        binding: automationApiBinding(current),
+      }
+    },
+    commit: (resources) => resources.automationApi.save(input),
+    driftMessage: '自动化 API 设置、令牌或服务状态已变化，请刷新后重新确认。',
   })
 
 const projectPermissionBaseline = (resources: Pick<ProfileScopeResources, 'projectSnapshot' | 'revision'>, projectId: string): string | null => {
@@ -111,6 +155,124 @@ export const chooseDirectoryGuarded = async (
     if (projectPermissionBaseline(resources, input.projectId) !== planned.baseline) throw new LocalOperationError('项目授权已变化，请刷新后重新确认。')
     return resources.chooseDirectory(input, async () => target.root, target)
   })
+}
+
+const projectScheduleDigest = (resources: Pick<ProfileResources, 'scheduleStore'>, projectId: string): string => {
+  const state = resources.scheduleStore.read()
+  const tasks = state.tasks
+    .filter((row): boolean => row.projectId === projectId)
+    .map((row) => ({
+      id: row.record.id,
+      groupId: row.groupId,
+      target: row.target,
+      record: row.record,
+      policy: row.policy,
+      status: row.status,
+      completedRuns: row.completedRuns,
+      retryState: row.retryState,
+      pendingLaunch: row.pendingLaunch,
+    }))
+  const eventTriggers = (state.eventTriggers ?? [])
+    .filter((row): boolean => row.projectId === projectId)
+    .map((row) => ({
+      id: row.id,
+      title: row.title,
+      prompt: row.prompt,
+      target: row.target,
+      serverName: row.serverName,
+      method: row.method,
+      filter: row.filter,
+      policy: row.policy,
+      status: row.status,
+      completedRuns: row.completedRuns,
+      pendingLaunch: row.pendingLaunch,
+    }))
+  return createHash('sha256').update(canonicalJson({ tasks, eventTriggers })).digest('hex')
+}
+
+const projectRemovalInput = (
+  trustedOrInput: TrustedConfirmation | LocalInput<'removeProject'>,
+  input?: LocalInput<'removeProject'>,
+): { input: LocalInput<'removeProject'>; fallbackTrusted: TrustedConfirmation | undefined } =>
+  input ? { input, fallbackTrusted: trustedOrInput as TrustedConfirmation } : { input: trustedOrInput as LocalInput<'removeProject'>, fallbackTrusted: undefined }
+
+/** Prefer the live Profile confirmation channel; fail closed when unavailable and never fall back in production. */
+const projectRemovalTrusted = (controller: Pick<ProfileController, 'use'>, fallbackTrusted: TrustedConfirmation | undefined): TrustedConfirmation => ({
+  confirm: async (request, options) => {
+    let confirmation: Awaited<ReturnType<typeof controller.use<ProfileResources['confirmation']>>>
+    try {
+      confirmation = await controller.use((resources) => resources.confirmation)
+    } catch {
+      if (fallbackTrusted) return fallbackTrusted.confirm(request, options)
+      throw new LocalOperationError('主窗口原生确认不可用，无法删除项目。')
+    }
+    if (confirmation?.available()) {
+      try {
+        return await confirmation.confirm(request, options)
+      } catch (error: unknown) {
+        throw new LocalOperationError('主窗口原生确认不可用，无法删除项目。', { cause: error })
+      }
+    }
+    if (fallbackTrusted) return fallbackTrusted.confirm(request, options)
+    throw new LocalOperationError('主窗口原生确认不可用，无法删除项目。')
+  },
+})
+
+/** Permanently delete one project only after native confirmation and full quiescence precheck. */
+export const removeProjectGuarded = async (
+  controller: Pick<ProfileController, 'use'>,
+  trustedOrInput: TrustedConfirmation | LocalInput<'removeProject'>,
+  inputArg?: LocalInput<'removeProject'>,
+): Promise<LocalSnapshot> => {
+  const { input, fallbackTrusted } = projectRemovalInput(trustedOrInput, inputArg)
+  try {
+    return await guardedProfileOperation({
+      controller,
+      trusted: projectRemovalTrusted(controller, fallbackTrusted),
+      inspect: (resources) => {
+        resources.assertScope(input)
+        const project = resources.projectSnapshot(input.projectId)
+        if (!project) throw new LocalOperationError('项目不存在或已删除。')
+        if (resources.revision() !== input.expectedRevision) throw new LocalOperationError('项目列表已变化，请刷新后重新确认。')
+        assertProjectRemovable(resources, input.projectId)
+        const catalog = resources.conversations.catalog()
+        const sessionIds = new Set([
+          ...catalog.entries.filter((row): boolean => row.projectId === input.projectId).map((row): string => row.id),
+          ...resources.conversations
+            .identities()
+            .filter((row): boolean => row.projectId === input.projectId)
+            .map((row): string => row.id),
+        ])
+        const scheduleState = resources.scheduleStore.read()
+        const scheduleTaskCount = scheduleState.tasks.filter((row): boolean => row.projectId === input.projectId).length
+        const eventTriggerCount = (scheduleState.eventTriggers ?? []).filter((row): boolean => row.projectId === input.projectId).length
+        const scheduleDigest = projectScheduleDigest(resources, input.projectId)
+        return {
+          request: projectRemovalConfirmation({
+            project: { id: project.id, name: project.name },
+            ...(project.folder ? { folderPath: project.folder.path } : {}),
+            sessionCount: sessionIds.size,
+            scheduleTaskCount,
+            eventTriggerCount,
+          }),
+          binding: canonicalJson({
+            revision: resources.revision(),
+            project,
+            sessionCount: sessionIds.size,
+            scheduleTaskCount,
+            eventTriggerCount,
+            scheduleDigest,
+          }),
+        }
+      },
+      commit: (resources) => removeProjectData(resources, input),
+      driftMessage: '项目、会话或日程已变化，请刷新后重新确认。',
+    })
+  } catch (error: unknown) {
+    if (error instanceof LocalOperationError && error.message === 'Profile lifecycle requires recovery or shutdown retry')
+      throw new LocalOperationError('主窗口原生确认不可用，无法删除项目。', { cause: error })
+    throw error
+  }
 }
 
 export const openProjectFolderGuarded = async (

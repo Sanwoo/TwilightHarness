@@ -112,7 +112,7 @@ const readExistingSession = (state: LoadState, compressed: boolean): void => {
     closeSync(fd)
   }
   recoverTornPending(state, compressed)
-  if (!state.header) throw new StorageRecoveryError(session.acknowledged ? '本地日志回退，请恢复已确认的数据。' : 'Incomplete session header')
+  if (!state.header) throw new StorageRecoveryError(session.acknowledged ? '本地日志回退，请重新加载本机数据。' : '本地会话日志不完整，请重新加载本机数据。')
 }
 
 const loadSessionSeed = (state: LoadState): void => {
@@ -124,7 +124,7 @@ const loadSessionSeed = (state: LoadState): void => {
 
 const assertSeedIntegrity = (session: Session, seq: number): void => {
   if (session.header.seedEventCount !== undefined && (seq < session.header.seedEventCount || (session.header.inheritedEventCount ?? 0) > session.header.seedEventCount))
-    throw new StorageRecoveryError('分支历史种子不完整。')
+    throw new StorageRecoveryError('分支历史不完整，请重新加载本机数据。')
 }
 
 const finalizeSessionLoad = (ctx: SessionLoadContext, session: Session, state: LoadState): void => {

@@ -12,6 +12,7 @@ import { repairInterruptedTasks } from '../execution/agent/pi-tail-repair.ts'
 import { isReadOnlyFakeSession } from '../execution/control/legacy-fake.ts'
 import { userQuestions } from '../execution/control/user-questions.ts'
 import { operationApprovals } from '../execution/approvals/operation-approvals.ts'
+import { cancelProfileConfirmation } from './profile-confirmation.ts'
 import { clearResourceFacts } from '../resources/resource-service.ts'
 import { createWorkspaceChanges } from '../resources/workspace/workspace-changes.ts'
 import type { WorkspaceFiles } from '../resources/workspace/workspace-tools.ts'
@@ -43,7 +44,9 @@ interface ProfileStorageRuntime {
 const createProfileSealer = (runtime: ProfileStorageRuntime): (() => Promise<void>) => {
   return (): Promise<void> => {
     runtime.sealing ??= (async (): Promise<void> => {
-      const { state, handles, checkpoints } = runtime.input
+      const { state, handles, checkpoints, resources } = runtime.input
+      cancelProfileConfirmation(resources, true)
+      await resources.automationApi.suspend()
       state.active = false
       for (const handle of handles) await handle.drain()
       await checkpoints.seal()
@@ -58,6 +61,8 @@ const createProfileSealer = (runtime: ProfileStorageRuntime): (() => Promise<voi
 const createProfileReconciler = (runtime: ProfileStorageRuntime): (() => Promise<void>) => {
   return async (): Promise<void> => {
     runtime.input.guard(runtime.input.scope, true)
+    cancelProfileConfirmation(runtime.input.resources, false)
+    await runtime.input.resources.automationApi.suspend()
     runtime.input.state.active = false
     await runtime.input.resources.workspaceChanges?.dispose()
     clearResourceFacts(runtime.input.resources)
@@ -80,6 +85,8 @@ const createProfileReleaser = (runtime: ProfileStorageRuntime): (() => Promise<v
   return (): Promise<void> => {
     runtime.closing ??= (async (): Promise<void> => {
       const { resources, handles, workspace, state } = runtime.input
+      cancelProfileConfirmation(resources, true)
+      await resources.automationApi.close()
       const releases = [() => resources.workspaceChanges?.dispose(), ...handles.map((handle) => () => handle.close())]
       while (runtime.releaseStage < releases.length) {
         await releases[runtime.releaseStage]!()
@@ -103,6 +110,7 @@ export const createProfileStorage = (input: ProfileStorageInput): OpenedProfile[
     writable: (): boolean => input.state.active && !input.state.recoveryRequired && !input.state.disposed,
     freeze: (): void => {
       input.state.active = false
+      cancelProfileConfirmation(input.resources, false)
     },
     seal: createProfileSealer(runtime),
     reconcile: createProfileReconciler(runtime),

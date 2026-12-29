@@ -12,6 +12,7 @@ import { createProcessHost, type ProcessHost } from '../platform/process/process
 import type { RuntimeProbeStorage } from '../storage/runtime-probe-checkpoints.ts'
 import { openRuntimeProbeStorage } from '../storage/runtime-probe-store.ts'
 import { createBuiltinPlugins, type PluginRuntime } from './plugin-runtime.ts'
+import type { Diagnostics } from './diagnostics.ts'
 import { quitOrder, type LifecycleRegistry } from './lifecycle/registry.ts'
 
 export interface MainServices {
@@ -33,13 +34,22 @@ export interface MainServicesOptions {
   manifestPin: string
   publish: (channel: string, ...values: unknown[]) => void
   lifecycle: LifecycleRegistry
+  diagnostics?: Diagnostics | undefined
   beforeStorage?: () => void
 }
 
 /** Main-owned service creation and teardown are declared together here in one ordered lifecycle table. */
 export const startMainServices = async (options: MainServicesOptions): Promise<MainServices> => {
   const { lifecycle, publish } = options
-  const closeOutboundProxy = await installOutboundProxy(resolveOutboundProxy(outboundProxyEnvironment()))
+  const closeOutboundProxy = await installOutboundProxy(
+    resolveOutboundProxy(outboundProxyEnvironment(), (issue): void => {
+      options.diagnostics?.recordError({
+        domainCategory: 'platform',
+        code: `proxy_${issue.reason}`,
+        operation: `outbound_proxy.${issue.variable}`,
+      })
+    }),
+  )
   lifecycle.registerFinalizer('outbound-proxy', closeOutboundProxy)
 
   const pluginRuntime = createBuiltinPlugins()
@@ -56,7 +66,7 @@ export const startMainServices = async (options: MainServicesOptions): Promise<M
   lifecycle.register(quitOrder.primaryRuntimeCancel, 'primary-runtime-cancel', () => primaryRuntime.cancel())
   const processes = createProcessHost(primaryRuntime)
   lifecycle.register(quitOrder.processesClose, 'processes-close', () => processes.close())
-  const native = await openNativeService({
+  const native = openNativeService({
     directory: options.profileDirectory,
     processes,
     changed: (): void => publish(nativeChannels.changed),

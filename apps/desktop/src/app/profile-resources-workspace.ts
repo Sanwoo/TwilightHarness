@@ -42,7 +42,7 @@ export interface ProfileWorkspaceBundle {
 const workspaceCwdForProfile = (input: ProfileWorkspaceInput): ((taskId: string, sessionId?: string) => string | undefined) => {
   return (taskId, sessionId): string | undefined => {
     const resources = input.resources()
-    const child = sessionId ? resources.readTask(taskId).children.find((row) => row.work?.agent.sessionId === sessionId)?.work?.subagent : undefined
+    const child = sessionId ? resources.findTask(taskId)?.children.find((row) => row.work?.agent.sessionId === sessionId)?.work?.subagent : undefined
     if (child) return child.cwd
     const conversation = input.conversations.find(taskId)
     if (conversation?.pendingWorktree && !conversation.worktree) throw new LocalOperationError('Worktree 尚未创建成功，当前会话不能在原目录执行。')
@@ -103,8 +103,8 @@ const createProfileWorkspaceHost = (input: ProfileWorkspaceInput): WorkspaceHost
   grantIds: (taskId, sessionId) =>
     input
       .resources()
-      .readTask(taskId)
-      .children.find((row) => row.work?.agent.sessionId === sessionId)?.work?.subagent?.grantIds,
+      .findTask(taskId)
+      ?.children.find((row) => row.work?.agent.sessionId === sessionId)?.work?.subagent?.grantIds,
   preset: (taskId, sessionId) => operationApprovals(input.resources()).policy(taskId, sessionId)?.preset ?? 'workspace-write',
   readableRoots: () => input.resources().plugins?.readableRoots?.() ?? [],
   artifact: (projectId, bytes) => input.resources().writeArtifact({ ...input.scope, projectId }, bytes),

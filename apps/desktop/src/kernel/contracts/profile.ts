@@ -6,12 +6,14 @@
 import type { BrowserDownload, ImageAttachmentRef, ModelRoute, ModelSelection } from '@workspace/shared/capabilities'
 import type { LocalInput, LocalOutput, LocalProject, LocalScopeInput, LocalSequence, LocalSnapshot, ReadingAnchor, UiPreferencesView } from '@workspace/shared/shell'
 import type { SessionResourceLayout } from '@workspace/shared/resources'
-import type { ScheduleState } from '@workspace/shared/schedules'
+import type { ScheduleHistoryState, ScheduleState } from '@workspace/shared/schedules'
 import type { BlobRef, ExecutionSettingsState, TaskState } from '@workspace/shared/tasks'
 import type { ChatFile, ChatImageSource, SessionEvent, SessionHeader } from '@workspace/shared/sessions'
 
+import type { TrustedConfirmationRequest } from '../policy/shared.ts'
 import type { JobHistoryStore } from '../../automation/jobs/job-history.ts'
 import type { JobRegistry } from '../../automation/jobs/job-registry.ts'
+import type { AutomationApi } from '../../automation/api/automation-api.ts'
 import type { Schedules } from '../../automation/schedules/schedule-service.ts'
 import type { WorkflowHistory } from '../../automation/workflows/workflow-history.ts'
 import type { WorkflowHost } from '../../automation/workflows/workflow-host.ts'
@@ -28,6 +30,7 @@ import type { PiLifecycle } from '../../execution/agent/pi-lifecycle.ts'
 import type { TaskController } from '../../execution/control/task-controller.ts'
 import type { ModelRegistry } from '../../execution/models/model-registry.ts'
 import type { PtcHost } from '../../execution/ptc/ptc-host.ts'
+import type { ProcessHost } from '../../platform/process/process-host.ts'
 import type { PluginManager } from '../../extensions/plugins/plugin-manager.ts'
 import type { SkillSettingsStore } from '../../extensions/skills/skill-settings.ts'
 import type { ProcessTools } from '../../platform/process/process-tools.ts'
@@ -87,6 +90,10 @@ export interface ProjectResources {
   permissions: (input: LocalInput<'setLocalPermissions'>) => Promise<LocalSnapshot>
   saveDraft: (input: LocalInput<'saveDraft'>) => Promise<LocalSnapshot>
   loadDraft: (input: LocalInput<'loadDraft'>) => LocalOutput<'loadDraft'>
+  /** Remove only the profile-local immutable artifact/draft directory for one project. */
+  removeProjectArtifacts: (projectId: string) => void
+  /** Remove the project metadata row after all dependent data has been cleaned. */
+  removeProject: (input: LocalInput<'removeProject'>) => Promise<LocalSnapshot>
 }
 
 /** Workspace files, immutable artifacts, attachments and browser imports. */
@@ -136,17 +143,36 @@ export interface ExecutionResources {
   lifecycle: PiLifecycle
 }
 
+/** Main-owned native confirmation surface bound to the live Profile window. */
+export interface ProfileConfirmation {
+  /** Ask the user for trusted confirmation; resolves false when unavailable, stale or cancelled. */
+  confirm: (request: TrustedConfirmationRequest, options?: { signal?: AbortSignal }) => Promise<boolean>
+  available: () => boolean
+}
+
+/** Profile-level trusted confirmation channel for main-owned operations such as Agent tools. */
+export interface ConfirmationResources {
+  confirmation?: ProfileConfirmation | undefined
+}
+
+/** Profile-wide loopback automation HTTP API service and durable settings facade. */
+export interface AutomationApiResources {
+  automationApi: AutomationApi
+}
+
 /** Optional platform/tool services attached by the profile assembly. */
 export interface CapabilityResources {
   native?: NativeService | undefined
   plugins?: PluginManager | undefined
   schedules?: Schedules | undefined
   scheduleStore: DurableStore<ScheduleState>
+  scheduleHistoryStore: DurableStore<ScheduleHistoryState>
   jobs?: JobRegistry
   workflow?: WorkflowHost
   workflowHistory: WorkflowHistory
   jobHistory: JobHistoryStore
   worktrees?: Worktrees
+  processHost?: ProcessHost | undefined
   forge?: Forge
   processes?: ProcessTools
   ptc?: PtcHost
@@ -160,6 +186,17 @@ export interface CapabilityResources {
 
 /** Composed profile resource facets; domains must depend only on the narrow facet they need. */
 export interface ProfileResourceSet
-  extends PluginRuntime, TaskApi, ProfileScopeResources, ProjectResources, WorkspaceResources, ConversationResources, ModelChatResources, ExecutionResources, CapabilityResources {}
+  extends
+    PluginRuntime,
+    TaskApi,
+    ProfileScopeResources,
+    ProjectResources,
+    WorkspaceResources,
+    ConversationResources,
+    ModelChatResources,
+    ExecutionResources,
+    ConfirmationResources,
+    AutomationApiResources,
+    CapabilityResources {}
 
 export type { TaskApi } from '../../sessions/task-checkpoints.ts'
