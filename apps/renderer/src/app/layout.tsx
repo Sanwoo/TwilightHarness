@@ -15,6 +15,7 @@ import { useSessionObserver } from '../workbench/sessions/session-observer.ts'
 import { useTheme } from './theme.ts'
 import { useQuitPreparation } from './quit-preparation.ts'
 import { usePreferencesReady } from '../settings/preferences.ts'
+import { RuntimeResourcesBanner } from '../workbench/resources/runtime-resources.tsx'
 
 /** Share navigation and profile observation while routes own their independent content surfaces. */
 export const AppLayout = (): ReactElement => {
@@ -61,6 +62,7 @@ export const AppLayout = (): ReactElement => {
             </Button>
           </div>
         ) : null}
+        <RuntimeResourcesBanner />
         <Outlet />
       </SidebarInset>
       <Toaster theme={theme} />
