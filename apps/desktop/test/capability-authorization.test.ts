@@ -316,6 +316,42 @@ test('compromised renderer cannot self-escalate execution settings or local perm
     assert.match(requests.at(-1)?.detail ?? '', /"executionMode": "vm-script"/)
     assert.equal(resources.executionSettings().revision, downgraded.revision)
 
+    // Valid non-default subagent limits normalize before confirmation and persistence, so the prompt shows the exact stored result.
+    requests.length = 0
+    allow = false
+    const normalizedEscalation = {
+      ...downgraded.settings,
+      maxActiveSubagents: 8,
+      maxDepth: 1,
+      permissionPreset: 'danger-full-access' as const,
+      approvalPolicy: 'never' as const,
+    }
+    await assert.rejects(
+      saveExecutionSettingsGuarded(controller, trusted, {
+        ...resources.scope,
+        expectedRevision: downgraded.revision,
+        settings: normalizedEscalation,
+      }),
+    )
+    assert.equal(requests.length, 1)
+    assert.equal(requests[0]?.kind, 'execution-settings')
+    assert.match(requests[0]?.detail ?? '', /"maxActiveSubagents": 64/)
+    assert.match(requests[0]?.detail ?? '', /"maxDepth": 2/)
+    assert.doesNotMatch(requests[0]?.detail ?? '', /"maxActiveSubagents": 8/)
+    assert.doesNotMatch(requests[0]?.detail ?? '', /"maxDepth": 1/)
+    assert.equal(resources.executionSettings().revision, downgraded.revision, 'rejected normalized escalation must not persist')
+    allow = true
+    const normalizedSaved = await saveExecutionSettingsGuarded(controller, trusted, {
+      ...resources.scope,
+      expectedRevision: downgraded.revision,
+      settings: normalizedEscalation,
+    })
+    assert.equal(normalizedSaved.settings.maxActiveSubagents, 64)
+    assert.equal(normalizedSaved.settings.maxDepth, 2)
+    assert.equal(normalizedSaved.settings.permissionPreset, 'danger-full-access')
+    assert.equal(normalizedSaved.settings.approvalPolicy, 'never')
+    assert.deepEqual(resources.executionSettings().settings, normalizedSaved.settings)
+
     const snapshot = resources.snapshot()
     const project = snapshot.projects.find((row) => row.id === projectId)!
     assert.equal(project.permissions.fileAccess, false)

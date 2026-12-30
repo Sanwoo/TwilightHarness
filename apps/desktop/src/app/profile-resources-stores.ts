@@ -4,13 +4,13 @@
  * Boundary: owns only store opening order and validation; write-failure admission flags live in shared state.
  */
 import { defaultPreferences } from '@workspace/shared/shell'
-import { defaultExecutionSettings, ExecutionSettingsStateSchema, normalizeExecutionSettings } from '@workspace/shared/tasks'
+import { defaultExecutionSettings } from '@workspace/shared/tasks'
 import { parseDto } from '@workspace/shared/common'
 import { readdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { openDurableStore, type DurableStore } from '../storage/durable-store.ts'
 import { importLimits, readBlob } from '../storage/local-files.ts'
-import { normalizePreferencesState, ProjectsStateSchema, type PreferencesState, type ProjectState, type ProjectsState } from '../storage/profile-storage-schema.ts'
+import { normalizeExecutionSettingsState, normalizePreferencesState, ProjectsStateSchema, type PreferencesState, type ProjectState, type ProjectsState } from '../storage/profile-storage-schema.ts'
 import { openModelRegistry } from '../execution/models/model-registry.ts'
 import { openMcpCatalog } from '../capabilities/mcp/mcp-catalog.ts'
 import { openMcpSettings } from '../capabilities/mcp/mcp-settings.ts'
@@ -106,11 +106,7 @@ export const openProfilePreferenceStores = async (directory: string, freeze: () 
     name: 'execution-settings',
     limit: 16384,
     initial: { revision: 0, settings: defaultExecutionSettings() },
-    validate: (value) => {
-      if (!value || typeof value !== 'object' || Array.isArray(value)) return parseDto(ExecutionSettingsStateSchema, value)
-      const candidate = { ...(value as Record<string, unknown>), settings: normalizeExecutionSettings((value as Record<string, unknown>).settings) }
-      return parseDto(ExecutionSettingsStateSchema, candidate)
-    },
+    validate: normalizeExecutionSettingsState,
     onWriteFailure: freeze,
   })
   handles.push(execution)

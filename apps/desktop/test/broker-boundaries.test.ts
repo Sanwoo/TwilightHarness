@@ -153,6 +153,28 @@ test('tools reject escalation and recheck revoked file access before execution',
   assert.equal(f.current().phase, 'paused')
 })
 
+test('todo_write always allows multiple in_progress items without a hidden execution setting', async (): Promise<void> => {
+  const f = await createPiFixture()
+  const broker = createPiBroker({ resources: f.resources, task: f.current(), admit: async (): Promise<void> => {}, signal: f.abort.signal })
+  try {
+    await broker.handle({ kind: 'load' })
+    const reply = await call(broker, 'todo_write', {
+      todos: [
+        { content: 'first', status: 'in_progress' },
+        { content: 'second', status: 'in_progress' },
+      ],
+    })
+    assert.equal(reply.isError, false)
+    assert.deepEqual(
+      f.current().agent!.todos?.map((item): string => item.status),
+      ['in_progress', 'in_progress'],
+    )
+  } finally {
+    await broker.close()
+    releasePiAgent(f.current().agent!.sessionId)
+  }
+})
+
 test('unknown tool effects require review without replaying the operation', async (): Promise<void> => {
   const f = await createPiFixture()
   const broker = createPiBroker({ resources: f.resources, task: f.current(), admit: async (): Promise<void> => {}, signal: f.abort.signal })

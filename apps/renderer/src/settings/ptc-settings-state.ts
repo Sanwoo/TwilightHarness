@@ -3,12 +3,14 @@
  * Responsibility: PTC user setting draft, validation, read synchronization and save controller.
  * Boundary: owns plugin bridge reads/writes and draft conflict checks; controls live in ptc-settings-parts.
  */
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { toast } from 'sonner'
 import type { PtcUserSettings } from '@workspace/shared/capabilities'
 import { defaultPtcUserSettings, isValidPtcSettings, ptcSettingsIssues, ptcUserSettings, resolvePtcSettings, type PtcSettings, type PtcSettingsIssue } from '@workspace/shared/capabilities'
 import type { BuiltinPluginBridge } from '../plugins/builtin-plugin-types.ts'
-import { useSetting } from './use-setting.ts'
 import { createSessionDraft, type Draft } from '../app/session-draft.ts'
+import { settleAsync } from '../app/async-result.ts'
+import { useSetting } from './use-setting.ts'
 import { useLocalView } from '../app/local-state.ts'
 import { ipcErrorMessage } from '../app/ipc-error.ts'
 
@@ -19,9 +21,9 @@ export interface PtcSettingsController {
   config: PtcUserSettings
   setConfig: (update: PtcUserSettings | ((config: PtcUserSettings) => PtcUserSettings)) => void
   conflict: boolean
+  rebase: () => void
+  reload: () => void
   saving: boolean
-  feedback: { message: string; error: boolean } | null
-  setFeedback: (value: { message: string; error: boolean } | null) => void
   reading: { error: string; loading: boolean; reload: () => void }
   valid: boolean
   errors: Map<keyof PtcUserSettings, string>
@@ -43,6 +45,12 @@ const buildPtcErrors = (settings: PtcSettings): Map<keyof PtcUserSettings, strin
       .map(({ code }) => ['scriptPersistence' as const, issueMessages[code]] as const),
   )
 
+const isRevisionConflict = (error: unknown): boolean => {
+  const raw = error instanceof Error ? error.message : ''
+  const message = ipcErrorMessage(error, '')
+  return /RevisionConflict|Revision conflict/iu.test(raw) || /(?:插件)?设置已变化.*刷新/iu.test(message)
+}
+
 /** Synchronize PTC setting drafts with the plugin bridge and save validated values. */
 export const usePtcSettingsController = (bridge: BuiltinPluginBridge): PtcSettingsController => {
   const [state, setState] = useState<{ revision: number; value: PtcUserSettings } | null>(null)
@@ -51,34 +59,72 @@ export const usePtcSettingsController = (bridge: BuiltinPluginBridge): PtcSettin
   const { config } = draft.value
   const setConfig = (update: PtcUserSettings | ((config: PtcUserSettings) => PtcUserSettings)): void =>
     draft.change((current) => ({ config: typeof update === 'function' ? update(current.config) : update }))
-  const conflict = draft.edited && !!state && draft.value.revision !== state.revision
+  const [conflictError, setConflictError] = useState(false)
+  const [latestLoaded, setLatestLoaded] = useState(false)
+  const pendingRead = useRef<'discard' | 'rebase' | null>(null)
+  const conflict = conflictError || (draft.edited && !!state && draft.value.revision !== state.revision)
   const [saving, setSaving] = useState(false)
-  const [feedback, setFeedback] = useState<{ message: string; error: boolean } | null>(null)
   const reading = useSetting(
     bridge,
     'ptc',
     (saved: { revision: number; value: PtcUserSettings }): void => {
       setState({ revision: saved.revision, value: ptcUserSettings(saved.value) })
+      setLatestLoaded(true)
+      const intent = pendingRead.current
+      if (!intent) return
+      pendingRead.current = null
+      if (intent === 'discard') {
+        setConflictError(false)
+        draft.reset()
+      } else {
+        setConflictError(false)
+        draft.change({ revision: saved.revision })
+      }
     },
     'Node 程序设置读取失败。',
   )
   const resolved = resolvePtcSettings(config)
   const valid = isValidPtcSettings(resolved)
   const errors = buildPtcErrors(resolved)
+  const reload = (): void => {
+    if (conflict) {
+      pendingRead.current = 'discard'
+      reading.reload()
+      return
+    }
+    reading.reload()
+  }
+  const rebase = (): void => {
+    if (!state || saving || reading.loading) return
+    if (!latestLoaded) {
+      pendingRead.current = 'rebase'
+      reading.reload()
+      return
+    }
+    draft.change({ revision: state.revision })
+    setConflictError(false)
+    setLatestLoaded(false)
+  }
   const save = async (): Promise<void> => {
     if (!state || !valid || conflict || saving || reading.loading) return
     setSaving(true)
-    setFeedback(null)
-    try {
-      const saved = await bridge.writeSetting('ptc', draft.value.revision, config)
-      setState({ revision: saved.revision, value: ptcUserSettings(saved.value) })
+    const outcome = await settleAsync(() => bridge.writeSetting('ptc', draft.value.revision, config))
+    if (outcome.ok) {
+      setState({ revision: outcome.value.revision, value: ptcUserSettings(outcome.value.value) })
+      setConflictError(false)
+      setLatestLoaded(false)
       draft.reset(draft.value)
-      setFeedback({ message: '已保存，原保留环境已清理。', error: false })
-    } catch (error: unknown) {
-      setFeedback({ message: `保存未确认，请重新读取设置。${ipcErrorMessage(error, '')}`, error: true })
-    } finally {
-      setSaving(false)
+      toast.success('Node 程序设置已保存。', { id: 'ptc-settings-save' })
+    } else if (isRevisionConflict(outcome.error)) {
+      setConflictError(true)
+      setLatestLoaded(false)
+      pendingRead.current = null
+      reading.reload()
+      toast.error(`保存冲突，正在重新读取最新设置，请确认后重新保存。${ipcErrorMessage(outcome.error, '')}`, { id: 'ptc-settings-save' })
+    } else {
+      toast.error(`保存未确认，请重试。${ipcErrorMessage(outcome.error, '')}`, { id: 'ptc-settings-save' })
     }
+    setSaving(false)
   }
-  return { draft, state, config, setConfig, conflict, saving, feedback, setFeedback, reading, valid, errors, save }
+  return { draft, state, config, setConfig, conflict, rebase, reload, saving, reading, valid, errors, save }
 }

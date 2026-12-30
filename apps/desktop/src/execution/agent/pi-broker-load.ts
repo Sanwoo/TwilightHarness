@@ -70,7 +70,7 @@ const buildActorLoadReply = (ctx: PiBrokerContext, saved: PiActorState, agent: P
       ...(ctx.initialChild?.work?.activation ? { activationId: ctx.initialChild.work.activation.id } : {}),
       sessionId: agent.sessionId,
       turnId: ctx.turnId,
-      capabilities: todoCapabilities(webCapabilities(activeCapabilities(current, ctx.registry, ctx.skills), ctx.resources.web), ctx.allowParallelInProgress),
+      capabilities: todoCapabilities(webCapabilities(activeCapabilities(current, ctx.registry, ctx.skills), ctx.resources.web)),
       requestPrefix: createHash('sha256').update(`${ctx.task.taskId}/${ctx.task.version}/${ctx.actorId}/${ctx.actorAttempt}/${agent.sessionId}/${agent.contextVersion}`).digest('hex'),
     } satisfies PiLoad),
   )

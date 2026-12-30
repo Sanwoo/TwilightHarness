@@ -158,7 +158,6 @@ const sendFollowupInbox = async (
 }
 
 const applyFollowupUpdate = (
-  runtime: SchedulerRuntime,
   saved: TaskState,
   child: ChildState,
   inputs: FollowupInput[],
@@ -203,6 +202,6 @@ export const deliverSchedulerFollowup = async (runtime: SchedulerRuntime, root: 
   const payload = followupPayload(runtime, child, inputs)
   const inbox = !parent && runtime.resources.taskControl ? runtime.resources.conversations.find(runtime.task.taskId) : undefined
   await sendFollowupInbox(runtime, inbox, child, inputs, payload)
-  await runtime.resources.updateTask(runtime.task.taskId, (saved) => applyFollowupUpdate(runtime, saved, child, inputs, payload, parent, inbox))
+  await runtime.resources.updateTask(runtime.task.taskId, (saved) => applyFollowupUpdate(saved, child, inputs, payload, parent, inbox))
   return true
 }

@@ -1,7 +1,7 @@
 import { type CapabilityState, type ToolResult } from '@workspace/shared/capabilities'
 import { parseDto, snapshotJsonValue } from '@workspace/shared/common'
 
-import { type TaskState, questionParameters } from '@workspace/shared/tasks'
+import { AskUserQuestionSchema, type TaskState } from '@workspace/shared/tasks'
 
 import type { PiReply } from '../runtime/runtime-protocol.ts'
 import { toolFailure, type ToolContext, type ToolDefinition, type ToolRegistry } from './tool-registry.ts'
@@ -70,7 +70,6 @@ export interface ToolPreparationOptions extends Pick<
   actorAttempt: number
   rootState: () => TaskState
   capabilities: () => Promise<CapabilityState>
-  questionConfig: BuiltinContext['questionConfig']
   stopped: () => boolean
 }
 
@@ -78,7 +77,7 @@ export interface ToolPreparationOptions extends Pick<
 export const preparePiTool = async (prepared: PreparedTool, skip: boolean, options: ToolPreparationOptions): Promise<PreparedTool> => {
   const { call, intent, tool, context } = prepared
   const callSignal = context.signal
-  const { save, gate, registry, capabilities, questionConfig, stopped } = options
+  const { save, gate, registry, capabilities, stopped } = options
   if (skip || callSignal.aborted || stopped()) return denyPreparedTool(prepared, save, toolFailure('ABORTED_BEFORE_DISPATCH', 'Tool call stopped before dispatch', 'AbortError'))
   if (options.childId && (call.name === 'ask_user_question' || call.name === 'review'))
     return denyPreparedTool(
@@ -95,7 +94,7 @@ export const preparePiTool = async (prepared: PreparedTool, skip: boolean, optio
     await gate()
     await capabilities()
     assertToolAdmitted(call.name, options.permits)
-    prepared.args = snapshotJsonValue(parseDto(call.name === 'ask_user_question' ? questionParameters(questionConfig) : tool.parameters, call.arguments))
+    prepared.args = snapshotJsonValue(parseDto(call.name === 'ask_user_question' ? AskUserQuestionSchema : tool.parameters, call.arguments))
     await tool.authorize?.(prepared.args, context)
     await gate()
     assertToolStillAllowed(prepared, options, 'Tool permission changed before approval')
@@ -118,14 +117,7 @@ export const preparePiTool = async (prepared: PreparedTool, skip: boolean, optio
           return await denyPreparedTool(prepared, save, toolFailure('HOOK_DENIED', `插件 Hook 拒绝了该工具调用：${hookOutcome.deniedReason}`.slice(0, 2000)))
         }
         if (hookOutcome.updatedInput !== undefined) {
-          const mapped = await resolveHookUpdatedArgs(
-            call.name,
-            tool,
-            context,
-            prepared.args,
-            hookOutcome.updatedInput,
-            call.name === 'ask_user_question' ? questionParameters(questionConfig) : tool.parameters,
-          )
+          const mapped = await resolveHookUpdatedArgs(call.name, tool, context, prepared.args, hookOutcome.updatedInput, call.name === 'ask_user_question' ? AskUserQuestionSchema : tool.parameters)
           if (!mapped.ok) {
             return await denyPreparedTool(prepared, save, toolFailure('HOOK_DENIED', `插件 Hook 的 updatedInput 无法安全映射到 ${call.name}：${mapped.message}`.slice(0, 2000)))
           }
@@ -150,7 +142,7 @@ export const preparePiTool = async (prepared: PreparedTool, skip: boolean, optio
   try {
     await runToolBeforeExecute(prepared, options)
   } catch (error: unknown) {
-    return denyPreparedTool(prepared, save, preExecuteFailure(prepared, error, options.signal))
+    return denyPreparedTool(prepared, save, preExecuteFailure(error, options.signal))
   }
   return prepared
 }

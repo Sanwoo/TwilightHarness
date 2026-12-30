@@ -112,13 +112,7 @@ const loadSummaryApi = async (route: ModelRoute) =>
       ? (await import('@earendil-works/pi-ai/api/openai-responses.lazy')).openAIResponsesApi()
       : (await import('@earendil-works/pi-ai/api/anthropic-messages.lazy')).anthropicMessagesApi()
 
-const handleSummaryFetch = async (
-  ctx: CompactionExecutionContext,
-  tx: CompactionTransaction,
-  plan: SummaryPlan,
-  url: Parameters<typeof fetch>[0],
-  init?: Parameters<typeof fetch>[1],
-): Promise<Response> => {
+const handleSummaryFetch = async (ctx: CompactionExecutionContext, plan: SummaryPlan, url: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]): Promise<Response> => {
   await ctx.boundary()
   if (ctx.state().reservations?.find((row) => row.requestId === plan.requestId)?.dispatchedAt !== undefined) throw new Error('Implicit summary retry refused')
   plan.assertSummaryRoute()
@@ -144,11 +138,11 @@ const handleSummaryFetch = async (
 }
 
 const createSummaryFetch =
-  (ctx: CompactionExecutionContext, tx: CompactionTransaction, plan: SummaryPlan) =>
+  (ctx: CompactionExecutionContext, plan: SummaryPlan) =>
   async (url: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]): Promise<Response> =>
-    handleSummaryFetch(ctx, tx, plan, url, init)
+    handleSummaryFetch(ctx, plan, url, init)
 
-const finishSummaryRequest = async (ctx: CompactionExecutionContext, tx: CompactionTransaction, requestId: string, response: AssistantMessage | undefined): Promise<void> => {
+const finishSummaryRequest = async (ctx: CompactionExecutionContext, requestId: string, response: AssistantMessage | undefined): Promise<void> => {
   const raw = response ? JSON.stringify(response) : undefined
   const usage = raw ? readReportedUsage(raw) : undefined
   const ref = raw ? ctx.blob(raw) : undefined
@@ -196,7 +190,7 @@ const requestSummary = async (ctx: CompactionExecutionContext, tx: CompactionTra
       maxTokens: plan.maxTokens,
       maxRetries: 0,
       timeoutMs: 60000,
-      fetch: createSummaryFetch(ctx, tx, plan),
+      fetch: createSummaryFetch(ctx, plan),
     })
     response = await stream.result()
     if (
@@ -207,7 +201,7 @@ const requestSummary = async (ctx: CompactionExecutionContext, tx: CompactionTra
       throw new LocalOperationError(response.errorMessage ? `摘要失败：${response.errorMessage.slice(0, 350)}` : '摘要未返回完整文本；原视图未替换。')
     return response
   } finally {
-    await finishSummaryRequest(ctx, tx, plan.requestId, response)
+    await finishSummaryRequest(ctx, plan.requestId, response)
   }
 }
 

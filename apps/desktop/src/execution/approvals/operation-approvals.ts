@@ -11,9 +11,6 @@ import {
 import { randomUUID } from 'node:crypto'
 import { createApprovalRequester, type ApprovalConfirmation, type ApprovalRequest, type ApprovalResources, type ApprovalWait } from './operation-approvals-request.ts'
 
-/** Main-owned trusted confirmation channel for rendering an exact pending approval. */
-export type { ApprovalConfirmation } from './operation-approvals-request.ts'
-
 /** Initial policy override for a new unattended session; `never` rejects protected operations rather than approving them. */
 export interface TaskSessionPolicy {
   permissionPreset: Extract<PermissionPreset, 'read-only' | 'workspace-write'>

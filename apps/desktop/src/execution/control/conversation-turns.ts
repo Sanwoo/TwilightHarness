@@ -79,7 +79,6 @@ const resolveConversationInputs = (
   resources: ConversationExecutionResources,
   base: TaskState,
   previous: TaskState,
-  turn: ConversationTurn,
   chat: ReturnType<ModelChatResources['buildChatContext']> | undefined,
 ): { inputIds: string[]; historyContext: ReturnType<WorkspaceResources['writeArtifact']> } => {
   if (chat?.inputIds.length && !base.authorization?.fileAccess) throw new Error('Original task has no file authority')
@@ -131,7 +130,7 @@ const conversationAgent = (
 export const buildConversationTask = (resources: ConversationExecutionResources, conversation: ConversationState, turn: ConversationTurn): TaskState => {
   const { previous, root, base } = resolveConversationPredecessor(resources, conversation, turn)
   const chat = turn.chatInputId ? resources.buildChatContext(base.projectId, turn.chatInputId, root.agent!.mode, previous.agent!.model) : undefined
-  const { inputIds, historyContext } = resolveConversationInputs(resources, base, previous, turn, chat)
+  const { inputIds, historyContext } = resolveConversationInputs(resources, base, previous, chat)
   const prompt = resources.writeArtifact({ ...resources.scope, projectId: base.projectId }, Buffer.from(turn.text))
   return { ...base, agent: conversationAgent(resources, base, root, previous, turn, inputIds, historyContext, prompt) }
 }

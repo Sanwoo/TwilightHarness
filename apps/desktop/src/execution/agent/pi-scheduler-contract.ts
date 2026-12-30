@@ -52,7 +52,7 @@ export interface SchedulerRuntime {
 }
 
 /** Mutable close hook shared between an actor run and its finalizer. */
-export interface SchedulerCloseRef {
+interface SchedulerCloseRef {
   close: () => Promise<void>
 }
 

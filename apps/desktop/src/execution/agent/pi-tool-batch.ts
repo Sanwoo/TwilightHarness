@@ -10,9 +10,7 @@ import { createToolBatchState } from './pi-tool-batch-state.ts'
 
 /** Options binding one admitted tool batch to its host callbacks and per-call resources. */
 export interface ToolBatchOptions
-  extends
-    Omit<ToolExecutionOptions, 'attachments'>,
-    Pick<BuiltinContext, 'rootState' | 'permissions' | 'skills' | 'step' | 'actorId' | 'actorAttempt' | 'activations' | 'childId' | 'questionConfig' | 'allowParallelInProgress'> {
+  extends Omit<ToolExecutionOptions, 'attachments'>, Pick<BuiltinContext, 'rootState' | 'permissions' | 'skills' | 'step' | 'actorId' | 'actorAttempt' | 'activations' | 'childId'> {
   runId: string
   capabilities: () => Promise<CapabilityState>
   browserFactory?: ((signal: AbortSignal) => Promise<BrowserSession>) | undefined

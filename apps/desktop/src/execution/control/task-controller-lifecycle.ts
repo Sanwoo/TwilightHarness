@@ -96,7 +96,7 @@ export const maintenanceTaskControl = <T>(
 }
 
 /** Reconcile durable claims and completion before admitting each independent root. */
-export const advanceTaskConversations = async (context: TaskControllerContext): Promise<void> => {
+const advanceTaskConversations = async (context: TaskControllerContext): Promise<void> => {
   for (const root of activeTaskStates(context)) {
     await advanceConversation(context.resources, root, {
       isTurnIdle: (taskId) => !context.flights.has(taskId) || !!context.flights.get(taskId)?.turnIdle,
@@ -121,13 +121,13 @@ export const reconnectTaskControl = async (context: TaskControllerContext): Prom
 }
 
 /** Verify the profile scope and reconcile all active conversations before refresh completes. */
-export const refreshTaskControl = async (context: TaskControllerContext): Promise<void> => {
+const refreshTaskControl = async (context: TaskControllerContext): Promise<void> => {
   await context.options.verify()
   await advanceTaskConversations(context)
 }
 
 /** Run the trusted local executor after reconciling committed commands and installation ownership. */
-export const stepTaskFlight = async (context: TaskControllerContext, taskId: string): Promise<void> => {
+const stepTaskFlight = async (context: TaskControllerContext, taskId: string): Promise<void> => {
   const { resources, flights, options } = context
   if (flights.has(taskId)) return flights.get(taskId)!.done
   if (!context.state.connected || !options.agentExecutor) throw new Error('Local executor unavailable or busy')

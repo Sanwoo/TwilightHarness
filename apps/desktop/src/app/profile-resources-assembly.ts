@@ -124,8 +124,8 @@ const createProfileSettingsFacet = (
     return input.execution.read()
   },
   saveExecutionSettings: async (settingsInput) => {
-    if (settingsInput.settings.ptc) validatePtcSettings(resolvePtcSettings(settingsInput.settings.ptc))
     const nextSettings = normalizeExecutionSettings(settingsInput.settings)
+    if (nextSettings.ptc) validatePtcSettings(resolvePtcSettings(nextSettings.ptc))
     const previous = resolvePtcSettings(input.execution.read().settings.ptc)
     const saved = await input.execution.commit(
       settingsInput.expectedRevision,

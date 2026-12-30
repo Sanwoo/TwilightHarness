@@ -32,7 +32,7 @@ export const abortPtcEvaluation = (evaluation: Evaluation, runtime: PtcEvaluatio
 }
 
 /** Admit one program log chunk after checking settled state and output budgets. */
-export const admitPtcOutput = (evaluation: Evaluation, config: PtcSettings, text: string, truncated: boolean): void => {
+const admitPtcOutput = (evaluation: Evaluation, config: PtcSettings, text: string, truncated: boolean): void => {
   if (evaluation.settled) return
   const size = Buffer.byteLength(JSON.stringify(text)) + 1
   if (truncated || evaluation.bytes + size > config.maxOutputBytes - Math.min(4096, Math.floor(config.maxOutputBytes / 4)) || evaluation.logs.length >= 2048) {

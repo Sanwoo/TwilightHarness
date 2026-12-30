@@ -6,7 +6,7 @@ import type { ToolDeclarationsSchema } from '@workspace/shared/capabilities'
 import type { PiLoad, PiOperation, PiResponse } from './runtime-protocol.ts'
 
 /** Declaration metadata materialized into registered typed proxy tools. */
-export type ToolDeclaration = Static<typeof ToolDeclarationsSchema>[number]
+type ToolDeclaration = Static<typeof ToolDeclarationsSchema>[number]
 
 /** Options supplied to one desktop Pi runtime activation. */
 export interface PiRuntimeOptions {

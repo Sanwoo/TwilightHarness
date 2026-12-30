@@ -6,7 +6,7 @@ import { Type, type Static } from 'typebox'
 import { exact, LocalId, Revision } from '../common/identity.js'
 
 import { DelegateBatchSchema, subagentToolSchemas } from './delegation.js'
-import { TimedAskUserQuestionSchema, ReviewSchema } from './user-questions.js'
+import { AskUserQuestionSchema, ReviewSchema } from './user-questions.js'
 
 export const PiModeSchema = Type.Union([Type.Literal('fake'), Type.Literal('real')])
 const piSubmissionProperties = { model: Type.Optional(ModelSelectionSchema), prompt: Type.String({ minLength: 1, maxLength: 8000 }), chatInputId: Type.Optional(LocalId) }
@@ -24,7 +24,7 @@ export const piToolSchemas = {
   read_context: Type.Object({ id: LocalId, offset: Type.Integer({ minimum: 0 }), length: Type.Integer({ minimum: 1, maximum: 16000 }) }, exact),
   read_text: Type.Object({ fileId: LocalId, offset: Type.Integer({ minimum: 0 }), length: Type.Integer({ minimum: 1, maximum: 16000 }) }, exact),
   search_text: Type.Object({ query: Type.String({ minLength: 1, maxLength: 200 }) }, exact),
-  ask_user_question: TimedAskUserQuestionSchema,
+  ask_user_question: AskUserQuestionSchema,
   review: ReviewSchema,
   submit_text_draft: Type.Object({ text: Type.String({ maxLength: 100000 }) }, exact),
 } as const

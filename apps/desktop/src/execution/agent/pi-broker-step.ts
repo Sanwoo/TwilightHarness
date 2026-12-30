@@ -1,7 +1,7 @@
 /** Broker Step preparation, capability declarations, message commits and tool intent admission. */
 import { resolvePtcSettings, ptcToolParameters } from '@workspace/shared/capabilities'
 import { canonicalJson } from '@workspace/shared/common'
-import { questionParameters, teamToolSchemas } from '@workspace/shared/tasks'
+import { AskUserQuestionSchema, teamToolSchemas } from '@workspace/shared/tasks'
 import { goalHost } from '../../automation/goals/goal-host.ts'
 import { teamIdentity } from '../../sessions/agent-team.ts'
 import { webCapabilities } from '../../capabilities/web/web-tools.ts'
@@ -17,7 +17,7 @@ import { brokerEndTurn, brokerRequestLifecycleContext, brokerRootState, recordBr
 import { parsePiTranscript } from './pi-recovery.ts'
 
 /** Freeze tool admission and mode together before each Step, never during a tool batch or retry. */
-export const prepareStepCapabilities = async (ctx: PiBrokerContext, commitPlan = false): Promise<PiReply> => {
+const prepareStepCapabilities = async (ctx: PiBrokerContext, commitPlan = false): Promise<PiReply> => {
   const observation = await ctx.skills.observe?.(ctx.signal)
   const pinned = await brokerCapabilities(ctx)
   const current = refreshCapabilityCatalog(pinned, ctx.role, ctx.skills, ctx.registry, observation)
@@ -43,15 +43,15 @@ export const prepareStepCapabilities = async (ctx: PiBrokerContext, commitPlan =
   }
   const stepTools = ctx.tools!.pinStepTools(visible.enabled)
   return {
-    ...reply(JSON.stringify(todoCapabilities(visible, ctx.allowParallelInProgress))),
+    ...reply(JSON.stringify(todoCapabilities(visible))),
     planActive: plan?.active ?? false,
     declarations: stepTools.map((tool) => ({
       name: tool.name,
-      description: tool.name === 'todo_write' ? todoDescription(ctx.allowParallelInProgress) : tool.description,
+      description: tool.name === 'todo_write' ? todoDescription() : tool.description,
       parameters: Object.fromEntries(
         Object.entries(
           tool.name === 'ask_user_question'
-            ? questionParameters(ctx.questionConfig)
+            ? AskUserQuestionSchema
             : tool.name === 'run_code'
               ? ptcToolParameters(resolvePtcSettings(ctx.resources.executionSettings().settings.ptc))
               : tool.parameters,

@@ -1,5 +1,6 @@
 import { exact, parseDto, BlobRefSchema, LocalId, LocalName, Revision } from '@workspace/shared/common'
 import { LocalFileSchema, PermissionsSchema, UiPreferencesSchema, normalizePreferences } from '@workspace/shared/shell'
+import { ExecutionSettingsStateSchema, normalizeExecutionSettings, type ExecutionSettingsState } from '@workspace/shared/tasks'
 import { Type, type Static } from 'typebox'
 
 const GrantSchema = Type.Object(
@@ -34,13 +35,20 @@ export const ProjectsStateSchema = Type.Object(
   },
   exact,
 )
-export const PreferencesStateSchema = Type.Object({ revision: Revision, preferences: UiPreferencesSchema }, exact)
+const PreferencesStateSchema = Type.Object({ revision: Revision, preferences: UiPreferencesSchema }, exact)
 /** Read legacy preferences states after dropping the retired density field; reject all other extra keys. */
 export const normalizePreferencesState = (value: unknown): PreferencesState => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid preferences state')
   const state = { ...(value as Record<string, unknown>) }
   state.preferences = normalizePreferences(state.preferences)
   return parseDto(PreferencesStateSchema, state)
+}
+/** Read legacy execution settings after dropping retired fields and bounding subagent limits. */
+export const normalizeExecutionSettingsState = (value: unknown): ExecutionSettingsState => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid execution settings state')
+  const state = { ...(value as Record<string, unknown>) }
+  state.settings = normalizeExecutionSettings(state.settings)
+  return parseDto(ExecutionSettingsStateSchema, state)
 }
 export type DirectoryGrant = Static<typeof GrantSchema>
 export type ImportedFile = Static<typeof ImportedFileSchema>
