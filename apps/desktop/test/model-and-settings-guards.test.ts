@@ -404,14 +404,12 @@ test('guarded settings writes reject baseline drift between planning and commit'
         ready: true,
         activeMode: 'keyless' as const,
         reason: null,
-        persistence: 'unavailable' as const,
-        protectedStorage: false,
       }),
       save: async (input: { config: typeof requestedWebConfig }) => {
         webSaves++
         webConfig = input.config
         webRevision++
-        return { revision: webRevision, config: webConfig, hasKey: false, ready: true, activeMode: 'keyless' as const, reason: null, persistence: 'memory' as const, protectedStorage: false }
+        return { revision: webRevision, config: webConfig, hasKey: false, ready: true, activeMode: 'keyless' as const, reason: null }
       },
     },
   }
@@ -422,7 +420,7 @@ test('guarded settings writes reject baseline drift between planning and commit'
         webRevision++
       }),
       trusted,
-      { ...scope, expectedRevision: 2, config: requestedWebConfig, persistence: 'memory' },
+      { ...scope, expectedRevision: 2, config: requestedWebConfig },
     ),
     /网页检索设置已变化/,
   )

@@ -133,7 +133,7 @@ const openSettingsStores = async (host: ProfileResourceHost, directory: string, 
   handles.push(mcpCatalog)
   const mcpSettings = await openMcpSettings(directory, host.crypto, host.platform, freeze)
   handles.push(mcpSettings)
-  const webSettings = await openWebSettings(directory, host.crypto, host.platform, freeze)
+  const webSettings = await openWebSettings(directory, freeze)
   handles.push(webSettings)
   const skills = await openSkillSettings(directory, freeze)
   handles.push(skills)

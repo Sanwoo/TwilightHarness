@@ -1,14 +1,9 @@
 import type { LocalScopeInput } from '@workspace/shared/shell'
-import { Skeleton } from '@workspace/ui/components/skeleton'
 import type { ReactElement } from 'react'
-import { useState } from 'react'
-import { webSearchModeSummary, webServiceSubtitle, webServiceTitle } from './web-service-catalog.ts'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import { useWebSettingsController } from './web-settings-state.ts'
-import { WebAdvancedFields, WebConnectionFields, WebSearchServiceList, WebSettingsActions, WebSettingsFeedback, WebSettingsProblems } from './web-settings-parts.tsx'
-import { SettingsDetailBreadcrumb } from './settings-detail-breadcrumb.tsx'
-import { SettingsLoadingSkeleton } from './settings-feedback.tsx'
-
-type WebSettingsController = ReturnType<typeof useWebSettingsController>
+import { WebConnectionFields, WebServiceField, WebSettingsActions, WebSettingsProblems } from './web-settings-parts.tsx'
+import { SettingsPageHeader } from './settings-page-header.tsx'
 
 /** Web search settings panel keyed by the active local profile scope. */
 export const WebSettingsPanel = (scope: LocalScopeInput): ReactElement => <WebSettingsForm key={JSON.stringify([scope.scopeId, scope.generation])} {...scope} />
@@ -20,104 +15,46 @@ const WebReasonNotice = ({ reason }: { reason: string | null | undefined }): Rea
     </p>
   ) : null
 
-const WebServiceChooser = ({ controller, onOpen }: { controller: WebSettingsController; onOpen: () => void }): ReactElement => {
-  const { saved, busy, setKind } = controller
-  return (
-    <section aria-label="网页检索设置" className="settings-view">
-      <header className="settings-view-head is-top">
-        <h2 className="settings-page-title">网页检索</h2>
-        {saved ? <p className="settings-page-subtitle">{webSearchModeSummary(saved)}</p> : <Skeleton className="h-4 w-48" role="status" aria-busy="true" aria-label="正在读取搜索配置" />}
-        <WebReasonNotice reason={saved?.reason} />
-      </header>
-      <WebSettingsProblems controller={controller} />
-      <section aria-label="搜索服务" className="settings-section">
-        <h3 className="settings-section-title">搜索服务</h3>
-        {saved ? (
-          <WebSearchServiceList
-            saved={saved}
-            busy={busy}
-            onOpen={(kind): void => {
-              setKind(kind)
-              onOpen()
-            }}
-          />
-        ) : controller.reading.isError ? null : (
-          <SettingsLoadingSkeleton label="正在读取搜索配置…" rows={2} />
-        )}
-      </section>
-      <WebSettingsFeedback controller={controller} />
-    </section>
-  )
-}
-
-const WebFormFields = ({
-  config,
-  apiKey,
-  memory,
-  saved,
-  busy,
-  conflict,
-  setConfig,
-  setKey,
-  setMemory,
-  save,
-}: Pick<WebSettingsController, 'config' | 'memory' | 'saved' | 'busy' | 'conflict' | 'setConfig' | 'setKey' | 'setMemory' | 'save'> & { apiKey: string }): ReactElement => {
-  const canSaveKeyless = config.kind === 'keyless' && saved !== null && saved.config.kind !== 'keyless'
-  return (
-    <>
-      {config.kind === 'keyless' ? null : (
-        <>
-          <section aria-label="连接" className="settings-section">
-            <h3 className="settings-section-title">连接</h3>
-            <div className="settings-fields">
-              <WebConnectionFields config={config} apiKey={apiKey} memory={memory} saved={saved} busy={busy} setConfig={setConfig} setKey={setKey} setMemory={setMemory} />
-            </div>
-          </section>
-          <WebAdvancedFields config={config} saved={saved} busy={busy} setConfig={setConfig} />
-        </>
-      )}
-      {config.kind === 'keyless' ? (
-        canSaveKeyless ? (
-          <WebSettingsActions busy={busy} saved={saved} conflict={conflict} onClearKey={(): void => void save(true)} showDanger={false} />
-        ) : null
-      ) : (
-        <WebSettingsActions busy={busy} saved={saved} conflict={conflict} onClearKey={(): void => void save(true)} />
-      )}
-    </>
-  )
-}
-
-const WebServiceDetail = ({ controller, onBack }: { controller: WebSettingsController; onBack: () => void }): ReactElement => {
-  const { config, key, memory, saved, busy, conflict, setConfig, setKey, setMemory, save } = controller
-  const title = webServiceTitle(config.kind)
-  return (
-    <section aria-label="网页检索设置" className="settings-view">
-      <SettingsDetailBreadcrumb items={[{ label: '本机设置' }, { label: '网页检索', onClick: onBack }, { label: title }]} />
-      <header className="settings-view-head">
-        <h2 className="settings-page-title">{title}</h2>
-        <p className="settings-page-subtitle">{webServiceSubtitle(config.kind)}</p>
-        <WebReasonNotice reason={saved?.reason} />
-      </header>
-      <WebSettingsProblems controller={controller} />
-      <form
-        onSubmit={(event): void => {
-          event.preventDefault()
-          void save()
-        }}
-      >
-        <WebFormFields config={config} apiKey={key} memory={memory} saved={saved} busy={busy} conflict={conflict} setConfig={setConfig} setKey={setKey} setMemory={setMemory} save={save} />
-      </form>
-      <WebSettingsFeedback controller={controller} />
-    </section>
-  )
-}
-
 const WebSettingsForm = ({ scopeId, generation }: LocalScopeInput): ReactElement => {
   const controller = useWebSettingsController({ scopeId, generation })
-  const [view, setView] = useState<'chooser' | 'detail'>('chooser')
+  const { config, key, saved, busy, conflict, dirty, reading, setConfig, setKind, setKey, save } = controller
   return (
     <div className="settings-column">
-      {view === 'chooser' ? <WebServiceChooser controller={controller} onOpen={(): void => setView('detail')} /> : <WebServiceDetail controller={controller} onBack={(): void => setView('chooser')} />}
+      <section aria-label="网页检索设置" className="settings-view">
+        <SettingsPageHeader title="网页检索" />
+        <WebReasonNotice reason={saved?.reason} />
+        <WebSettingsProblems controller={controller} />
+        {saved ? (
+          <form
+            className="web-settings-form"
+            onSubmit={(event): void => {
+              event.preventDefault()
+              void save()
+            }}
+          >
+            <div className="settings-fields">
+              <WebServiceField config={config} saved={saved} busy={busy} setKind={setKind} />
+              <WebConnectionFields config={config} apiKey={key} saved={saved} busy={busy} setConfig={setConfig} setKey={setKey} />
+            </div>
+            <WebSettingsActions busy={busy} saved={saved} conflict={conflict} dirty={dirty} onClearKey={(): void => void save(true)} />
+          </form>
+        ) : reading.isError ? null : (
+          <div role="status" aria-label="正在读取搜索配置…" aria-busy="true" className="settings-fields">
+            <div className="settings-item-row settings-row-skeleton" aria-hidden="true">
+              <Skeleton className="h-4 w-20" />
+              <Skeleton className="settings-skeleton-control" />
+            </div>
+            <div className="flex flex-col gap-2" aria-hidden="true">
+              <Skeleton className="h-4 w-20" />
+              <Skeleton className="h-9 w-full rounded-md" />
+            </div>
+            <div className="flex flex-col gap-2" aria-hidden="true">
+              <Skeleton className="h-4 w-20" />
+              <Skeleton className="h-9 w-full rounded-md" />
+            </div>
+          </div>
+        )}
+      </section>
     </div>
   )
 }

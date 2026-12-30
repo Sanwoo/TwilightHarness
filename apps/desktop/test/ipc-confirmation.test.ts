@@ -377,16 +377,15 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
     expectedRevision: 1,
     config,
     ...extra,
-    persistence: 'memory',
   })
   const webResources = {
     scope,
     assertScope: (): void => {},
     webSettings: {
-      view: () => ({ revision: 1, config: defaultWebConfig, hasKey: false, ready: true, activeMode: 'keyless' as const, reason: null, persistence: 'unavailable' as const, protectedStorage: false }),
+      view: () => ({ revision: 1, config: defaultWebConfig, hasKey: false, ready: true, activeMode: 'keyless' as const, reason: null }),
       save: async (input: { config: typeof defaultWebConfig }) => {
         webSaves++
-        return { revision: webSaves + 1, config: input.config, hasKey: false, ready: true, activeMode: 'keyless' as const, reason: null, persistence: 'memory' as const, protectedStorage: false }
+        return { revision: webSaves + 1, config: input.config, hasKey: false, ready: true, activeMode: 'keyless' as const, reason: null }
       },
     },
   }
@@ -407,7 +406,7 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
     webAllow = false
     webRequests.length = 0
     await assert.rejects(handler(webWindow.event, webInput({ ...defaultWebConfig, baseURL: 'https://changed.invalid/v1' })))
-    assert.match(webRequests.at(-1)?.detail ?? '', /旧 Key 将被清除/)
+    assert.match(webRequests.at(-1)?.detail ?? '', /当前无已保存的 Key 可清除/)
     assert.equal(webSaves, 1)
     webRequests.length = 0
     await assert.rejects(handler(webWindow.event, webInput({ ...defaultWebConfig, baseURL: 'not-a-url' })), /有效的搜索/)

@@ -239,8 +239,6 @@ test('router uses keyless by default, prefers own API, and falls back to keyless
         ready: true,
         activeMode: 'keyless',
         reason: null,
-        persistence: 'memory',
-        protectedStorage: false,
       }) as WebSettings,
     resolve: async () => {
       if (resolved instanceof Error) throw resolved

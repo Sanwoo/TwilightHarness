@@ -73,18 +73,23 @@ const customHttpConfigSchema = Type.Object(
 )
 export const WebSearchConfigSchema = Type.Union([keylessConfigSchema, anthropicMessagesConfigSchema, openAiResponsesConfigSchema, vendorConfigSchema, customHttpConfigSchema])
 export type WebSearchConfig = Static<typeof WebSearchConfigSchema>
+const officialBaseURLs = {
+  'anthropic-messages': webDefaults.baseURL,
+  'openai-responses': 'https://api.openai.com/v1',
+} as const
+export const webSearchOfficialBaseURL = (kind: WebSearchConfigKind): string | null => (kind === 'anthropic-messages' || kind === 'openai-responses' ? officialBaseURLs[kind] : null)
 export const defaultWebSearchConfig = (): WebSearchConfig => ({ kind: 'keyless' })
 export const defaultOwnWebSearchConfig = (kind: OwnWebSearchProviderKind): WebSearchConfig => {
   if (kind === 'anthropic-messages')
     return {
       kind,
-      baseURL: webDefaults.baseURL,
+      baseURL: officialBaseURLs[kind],
       credentialRef: webDefaults.credentialRef,
       model: webDefaults.model,
       maxTokens: webDefaults.maxTokens,
       maxUses: webDefaults.maxUses,
     }
-  if (kind === 'openai-responses') return { kind, baseURL: 'https://api.openai.com/v1', credentialRef: 'OPENAI_API_KEY', model: 'gpt-6-luna', maxTokens: webDefaults.maxTokens }
+  if (kind === 'openai-responses') return { kind, baseURL: officialBaseURLs[kind], credentialRef: 'OPENAI_API_KEY', model: 'gpt-6-luna', maxTokens: webDefaults.maxTokens }
   if (kind === 'custom-http') return { kind, baseURL: 'https://example.com/search', credentialRef: 'CUSTOM_SEARCH_API_KEY', auth: 'bearer' }
   return { kind, credentialRef: `${kind.toUpperCase()}_API_KEY` }
 }
@@ -106,8 +111,6 @@ export const WebSettingsSchema = Type.Object(
     ready: Type.Boolean(),
     activeMode: Type.Union([Type.Literal('own'), Type.Literal('keyless')]),
     reason: Type.Union([Type.String({ maxLength: 500 }), Type.Null()]),
-    persistence: Type.Enum(['protected', 'memory', 'unavailable']),
-    protectedStorage: Type.Boolean(),
   },
   exact,
 )
@@ -126,7 +129,6 @@ export const webMethods = {
         config: WebSearchConfigSchema,
         key: Type.Optional(Type.String({ minLength: 1, maxLength: 4096, pattern: '^[^\\s\\x00-\\x1f\\x7f]+$' })),
         clearKey: Type.Optional(Type.Boolean()),
-        persistence: Type.Enum(['protected', 'memory']),
       },
       exact,
     ),

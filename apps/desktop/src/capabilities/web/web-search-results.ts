@@ -21,7 +21,7 @@ export const addSource = (sources: Map<string, WebSource>, raw: { url: string; t
   })
 }
 
-export const openCodeHitToSource = (hit: OpenCodeSearchHit, sources: Map<string, WebSource>): void => {
+const openCodeHitToSource = (hit: OpenCodeSearchHit, sources: Map<string, WebSource>): void => {
   const publishedAt = hit.time.published !== undefined ? new Date(hit.time.published).toISOString() : undefined
   addSource(sources, { url: hit.url, ...(hit.title ? { title: hit.title } : {}), ...(hit.content ? { content: hit.content } : {}), ...(publishedAt ? { publishedAt } : {}) })
 }
