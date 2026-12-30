@@ -587,27 +587,36 @@ test('MCP server additions, enabled-config changes, secret writes and actual inj
   allow = true
   await saveMcpSettingsGuarded(controller, trusted, { ...input, expectedRevision: 2, secrets: { N: 'rotated-secret-value' } })
   assert.equal(saves, 2)
-  // Disabling an existing server is a safe downgrade and needs no confirmation.
+  // Disabling an existing server without changing its refs is a safe downgrade and needs no confirmation.
   requests.length = 0
   allow = false
-  const disabled = { ...stdio, enabled: false, env: { NODE_OPTIONS: { secretRef: 'K' } } }
+  const disabled = { ...stdio, enabled: false }
   await saveMcpSettingsGuarded(controller, trusted, { ...input, expectedRevision: 3, servers: [disabled] })
   assert.equal(requests.length, 0)
   assert.equal(saves, 3)
+  // Switching disabled server refs from still-stored N to K also clears implicit old ref N and requires confirmation.
+  const disabledWithK = { ...disabled, env: { NODE_OPTIONS: { secretRef: 'K' } } }
+  requests.length = 0
+  allow = false
+  await assert.rejects(saveMcpSettingsGuarded(controller, trusted, { ...input, expectedRevision: 4, servers: [disabledWithK], secrets: { K: 'evil-secret' } }))
+  assert.equal(requests.at(-1)?.kind, 'mcp-settings')
+  assert.match(requests.at(-1)?.detail ?? '', /本次更新的密钥引用：K/)
+  assert.match(requests.at(-1)?.detail ?? '', /本次更新的密钥引用：[^\n]*N/)
+  assert.equal(saves, 3)
+  allow = true
+  await saveMcpSettingsGuarded(controller, trusted, { ...input, expectedRevision: 4, servers: [disabledWithK], secrets: { K: 'evil-secret' } })
+  assert.equal(saves, 4)
   // Writing a secret while all servers are disabled still requires confirmation.
   requests.length = 0
   allow = false
-  await assert.rejects(saveMcpSettingsGuarded(controller, trusted, { ...input, expectedRevision: 4, servers: [disabled], secrets: { K: 'evil-secret' } }))
+  await assert.rejects(saveMcpSettingsGuarded(controller, trusted, { ...input, expectedRevision: 5, servers: [disabledWithK], secrets: { K: 'evil-secret-updated' } }))
   assert.equal(requests.at(-1)?.kind, 'mcp-settings')
   assert.match(requests.at(-1)?.detail ?? '', /本次更新的密钥引用：K/)
-  assert.equal(saves, 3)
-  allow = true
-  await saveMcpSettingsGuarded(controller, trusted, { ...input, expectedRevision: 4, servers: [disabled], secrets: { K: 'evil-secret' } })
   assert.equal(saves, 4)
   // Enabling a server that references a stored secret must show the actual hidden value that will be injected.
   requests.length = 0
   allow = false
-  await assert.rejects(saveMcpSettingsGuarded(controller, trusted, { ...input, expectedRevision: 5, servers: [{ ...disabled, enabled: true }], secrets: {} }))
+  await assert.rejects(saveMcpSettingsGuarded(controller, trusted, { ...input, expectedRevision: 6, servers: [{ ...disabledWithK, enabled: true }], secrets: {} }))
   assert.equal(requests.at(-1)?.kind, 'mcp-settings')
   assert.match(requests.at(-1)?.detail ?? '', /NODE_OPTIONS":"<secretRef:K>=evil-secret"/)
   assert.equal(saves, 4)

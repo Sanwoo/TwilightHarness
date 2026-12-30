@@ -11,6 +11,7 @@ export const McpResourcePanel = ({
   uri,
   result,
   error,
+  disabled: disabledInput,
   onUriChange,
   onRead,
   onCancel,
@@ -19,34 +20,42 @@ export const McpResourcePanel = ({
   uri: string
   result?: string
   error?: string
+  disabled?: boolean
   onUriChange: (uri: string) => void
   onRead: (method: McpResourceRequest['method']) => void
   onCancel: () => void
-}): ReactElement => (
-  <SettingsDetails summary="共享资源">
-    <div className="settings-fields">
-      <Field className="settings-field">
-        <FieldLabel htmlFor="mcp-uri">资源 URI</FieldLabel>
-        <Input id="mcp-uri" value={uri} placeholder="file:///…" onChange={(event) => onUriChange(event.target.value)} />
-      </Field>
-    </div>
-    <div className="settings-inline-actions">
-      <SettingsTextButton disabled={reading} onClick={() => onRead('resources/list')}>
-        发现资源
-      </SettingsTextButton>
-      <SettingsTextButton disabled={reading} onClick={() => onRead('resources/templates/list')}>
-        资源模板
-      </SettingsTextButton>
-      <SettingsTextButton disabled={reading || !uri} onClick={() => onRead('resources/read')}>
-        读取资源
-      </SettingsTextButton>
-      {reading ? <SettingsTextButton onClick={onCancel}>取消读取</SettingsTextButton> : null}
-    </div>
-    {result ? (
-      <pre aria-label="MCP 资源结果" className="settings-code-block">
-        {result}
-      </pre>
-    ) : null}
-    {error ? <SettingsStatusLine error>{error}</SettingsStatusLine> : null}
-  </SettingsDetails>
-)
+}): ReactElement => {
+  const disabled = disabledInput === undefined ? false : disabledInput
+  return (
+    <SettingsDetails summary="共享资源">
+      <div className="settings-fields">
+        <Field className="settings-field">
+          <FieldLabel htmlFor="mcp-uri">资源 URI</FieldLabel>
+          <Input id="mcp-uri" value={uri} placeholder="file:///…" disabled={disabled} onChange={(event) => onUriChange(event.target.value)} />
+        </Field>
+      </div>
+      <div className="settings-inline-actions">
+        <SettingsTextButton disabled={disabled || reading} onClick={() => onRead('resources/list')}>
+          发现资源
+        </SettingsTextButton>
+        <SettingsTextButton disabled={disabled || reading} onClick={() => onRead('resources/templates/list')}>
+          资源模板
+        </SettingsTextButton>
+        <SettingsTextButton disabled={disabled || reading || !uri} onClick={() => onRead('resources/read')}>
+          读取资源
+        </SettingsTextButton>
+        {reading ? (
+          <SettingsTextButton disabled={disabled} onClick={onCancel}>
+            取消读取
+          </SettingsTextButton>
+        ) : null}
+      </div>
+      {result ? (
+        <pre aria-label="MCP 资源结果" className="settings-code-block">
+          {result}
+        </pre>
+      ) : null}
+      {error ? <SettingsStatusLine error>{error}</SettingsStatusLine> : null}
+    </SettingsDetails>
+  )
+}

@@ -222,7 +222,6 @@ const hookBinding = (source: string): string | undefined => parseGitMarketplaceS
 
 const toInspection = (
   parsed: ParsedAgentPlugin,
-  root: string,
   digest: string,
   marketplace: string,
   kind: 'local' | 'marketplace',
@@ -280,7 +279,7 @@ const inspectSourceValue = async (
   const target = await resolvePluginSource(source, cacheDirectory ?? '')
   const root = await inspectLocalAgentPlugin(target.root, signal)
   const entryName = target.kind === 'marketplace' ? hookBinding(target.source) : undefined
-  const inspection = toInspection(root.parsed, root.root, root.digest, target.marketplace, target.kind, target.kind === 'marketplace' ? target.source : `file:${root.root}`, entryName, target.gitSha)
+  const inspection = toInspection(root.parsed, root.digest, target.marketplace, target.kind, target.kind === 'marketplace' ? target.source : `file:${root.root}`, entryName, target.gitSha)
   return { root: root.root, inspected: root, inspection, ...(target.gitSha ? { gitSha: target.gitSha } : {}) }
 }
 
@@ -906,7 +905,7 @@ const executeAction = async (state: PluginManagerState, receipt: PluginReceipt, 
       })
     }
     await applyRuntime(state, true)
-    for (const key of removedOAuthKeys) await state.mcpRuntime?.writeOAuth?.(key, null)
+    for (const key of removedOAuthKeys) await clearPluginOAuth(state.mcpRuntime, key)
     receipt.changed = true
     receipt.application = 'applied'
     receipt.stage = request.action
@@ -946,7 +945,7 @@ const executeAction = async (state: PluginManagerState, receipt: PluginReceipt, 
       }
     })
     await applyRuntime(state, true)
-    for (const key of oauthKeys) await state.mcpRuntime?.writeOAuth?.(key, null)
+    for (const key of oauthKeys) await clearPluginOAuth(state.mcpRuntime, key)
     receipt.changed = true
     receipt.application = 'applied'
     return
@@ -1048,7 +1047,7 @@ const executeAction = async (state: PluginManagerState, receipt: PluginReceipt, 
     await rm(cacheRootForManifest(state, record), { recursive: true, force: true })
     if (request.removeData === true) await rm(pluginDataDirectory(state.directory, pluginId), { recursive: true, force: true })
     if (!retainCredentials) {
-      for (const key of pluginOAuthKeys) await state.mcpRuntime?.writeOAuth?.(key, null)
+      for (const key of pluginOAuthKeys) await clearPluginOAuth(state.mcpRuntime, key)
     }
     await removeRecord(state, record)
     removePluginHookDiagnostics(state, pluginId)
@@ -1160,6 +1159,15 @@ const performSetMcpSecret = async (
 
 const oauthStorageKey = (pluginId: string, serverName: string): string => `${pluginId}\0${serverName}`
 
+const clearPluginOAuth = async (runtime: PluginManagerState['mcpRuntime'], key: string): Promise<void> => {
+  if (!runtime) return
+  if (runtime.clearOAuth) {
+    await runtime.clearOAuth(key)
+    return
+  }
+  await runtime.writeOAuth?.(key, null)
+}
+
 const oauthTarget = (state: PluginManagerState, pluginId: string, serverName: string) => {
   const record = findRecord(state, pluginId)
   if (!record) throw new Error('Installed plugin required')
@@ -1182,7 +1190,11 @@ const performAuthorizeMcp = async (
   await runOAuthAuthorization({
     serverName: key,
     oauth,
-    store: { readOAuth: state.mcpRuntime.readOAuth, writeOAuth: state.mcpRuntime.writeOAuth },
+    store: {
+      readOAuth: state.mcpRuntime.readOAuth,
+      writeOAuth: state.mcpRuntime.writeOAuth,
+      ...(state.mcpRuntime.oauthEpoch ? { oauthEpoch: state.mcpRuntime.oauthEpoch } : {}),
+    },
     openExternal: state.openExternal,
     ...(server.url ? { resourceUrl: server.url } : {}),
     ...(options.clientSecret ? { clientSecret: options.clientSecret } : {}),
@@ -1194,8 +1206,20 @@ const performAuthorizeMcp = async (
 
 const performClearMcpOAuth = async (state: PluginManagerState, pluginId: string, serverName: string): Promise<void> => {
   const { record } = oauthTarget(state, pluginId, serverName)
-  if (!state.mcpRuntime?.writeOAuth) throw new Error('MCP 服务尚未就绪')
-  await clearOAuthAuthorization({ readOAuth: state.mcpRuntime.readOAuth!, writeOAuth: state.mcpRuntime.writeOAuth }, oauthStorageKey(pluginIdOf(record), serverName))
+  if (!state.mcpRuntime) throw new Error('MCP 服务尚未就绪')
+  const key = oauthStorageKey(pluginIdOf(record), serverName)
+  if (state.mcpRuntime.clearOAuth) await state.mcpRuntime.clearOAuth(key)
+  else {
+    if (!state.mcpRuntime.writeOAuth || !state.mcpRuntime.readOAuth) throw new Error('MCP 服务尚未就绪')
+    await clearOAuthAuthorization(
+      {
+        readOAuth: state.mcpRuntime.readOAuth,
+        writeOAuth: state.mcpRuntime.writeOAuth,
+        ...(state.mcpRuntime.oauthEpoch ? { oauthEpoch: state.mcpRuntime.oauthEpoch } : {}),
+      },
+      key,
+    )
+  }
   await state.mcpRuntime.reconnect?.(serverName)
 }
 

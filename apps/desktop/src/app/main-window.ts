@@ -118,7 +118,7 @@ const registerWindowDomains = (
   registerProfileConfirmation(local, window, options.documentUrl, options.trustedConfirmation),
   registerNativeIpc(services.native, local, window, options.documentUrl, options.trustedConfirmation),
   registerSpeechIpc(services.speech, local, window, options.documentUrl),
-  registerMcpIpc(local, window, options.documentUrl, options.trustedConfirmation),
+  registerMcpIpc(local, window, options.documentUrl, options.trustedConfirmation, services.openExternal),
   registerResourceIpc(local, window, options.documentUrl, services.primaryRuntime, options.trustedConfirmation),
   registerBrowserIpc(local, window, options.documentUrl),
   registerLocalIpc(

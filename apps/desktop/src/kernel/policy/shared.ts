@@ -15,6 +15,7 @@ type TrustedConfirmationKind =
   | 'plugin-management'
   | 'plugin-settings'
   | 'mcp-settings'
+  | 'mcp-oauth'
   | 'real-model-task'
   | 'real-model-turn'
   | 'real-model-child'

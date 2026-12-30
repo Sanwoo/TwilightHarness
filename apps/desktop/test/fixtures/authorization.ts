@@ -43,6 +43,8 @@ export const loadMainIpcBundle = async (entry: string, electron: unknown): Promi
   runInNewContext(bundled.outputFiles[0]!.text, {
     URL,
     URLSearchParams,
+    fetch,
+    Buffer,
     process,
     TextEncoder,
     TextDecoder,

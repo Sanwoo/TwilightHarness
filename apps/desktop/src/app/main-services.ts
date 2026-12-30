@@ -22,6 +22,7 @@ export interface MainServices {
   native: NativeService
   speech: SpeechService
   plugins: PluginManager
+  openExternal: (url: string) => Promise<void>
   releasePluginTool: () => void
   storage: RuntimeProbeStorage
 }
@@ -78,10 +79,11 @@ export const startMainServices = async (options: MainServicesOptions): Promise<M
     publish: (status): void => publish(speechChannels.changed, status),
   })
   lifecycle.register(quitOrder.speechClose, 'speech-close', () => speech.close())
+  const openExternal = (url: string): Promise<void> => shell.openExternal(url)
   const plugins = await openPluginManager({
     directory: options.profileDirectory,
     trustedSkills: pluginRuntime.trustedSkills,
-    openExternal: (url) => shell.openExternal(url),
+    openExternal,
   })
   lifecycle.register(quitOrder.pluginsClose, 'plugins-close', () => plugins.close())
   const releasePluginTool = registerPluginManagerTool(toolRegistry)
@@ -89,5 +91,5 @@ export const startMainServices = async (options: MainServicesOptions): Promise<M
   options.beforeStorage?.()
   const storage = await openRuntimeProbeStorage(options.profileDirectory)
   lifecycle.register(quitOrder.storageDrain, 'storage-drain', () => storage.drain())
-  return { pluginRuntime, primaryRuntime, processes, native, speech, plugins, releasePluginTool, storage }
+  return { pluginRuntime, primaryRuntime, processes, native, speech, plugins, openExternal, releasePluginTool, storage }
 }

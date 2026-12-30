@@ -20,7 +20,7 @@ export interface McpNotificationEvent {
 }
 export type McpNotificationListener = (event: McpNotificationEvent) => void
 
-export const mcpNotificationLimits = { methodLength: 200, paramsBytes: 64 * 1024 } as const
+const mcpNotificationLimits = { methodLength: 200, paramsBytes: 64 * 1024 } as const
 
 /** Keep server-pushed notifications as immutable JSON data; malformed or oversized payloads are dropped. */
 export const projectNotification = (serverName: string, method: unknown, params: unknown): McpNotificationEvent | undefined => {

@@ -1,28 +1,35 @@
-/** Draft, polling, resource-read and mutation state for the MCP settings panel. */
+/** Polling, draft validation, OAuth, resource reads and mutations for the MCP settings panel. */
 
 import type { LocalScopeInput } from '@workspace/shared/shell'
-import { type McpResourceRequest, type McpServer, type McpSettings, McpServerSchema } from '@workspace/shared/capabilities'
-import { parseDto } from '@workspace/shared/common'
+import { type McpResourceRequest, type McpServer, type McpSettings } from '@workspace/shared/capabilities'
 import { useEffect, useRef, useState, type MutableRefObject } from 'react'
+import { toast } from 'sonner'
 import { useMergeState } from '../hooks/use-merge-state.ts'
 import { useVisiblePolling } from '../hooks/use-visible-polling.ts'
-import { createSessionDraft } from '../app/session-draft.ts'
 import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { desktopClient } from '../app/clients/settings.ts'
-
-const mcpSelection = createSessionDraft<{ name: string | null }>()
-const mcpDrafts = createSessionDraft<{ revision: number; config: McpServer; args: string; bindings: string; secretRef: string; secret: string; memory: boolean; uri: string }>()
+import { settleAsync } from '../app/async-result.ts'
+import {
+  bindRows,
+  buildMcpSubmission,
+  editorFromServer,
+  editorMatchesSaved,
+  newBindingRow,
+  newMcpEditor,
+  switchAuthMode,
+  suggestMcpServerName,
+  useMcpSettingsDraft,
+  type McpAuthMode,
+  type McpBindingKind,
+  type McpBindingRow,
+  type McpEditorState,
+  type McpOAuthDraft,
+} from './mcp-settings-draft.ts'
 
 interface McpPanelState {
   busy: boolean
-  error: string
-  notice: string
+  oauthBusy: boolean
 }
-type PanelUpdate = (update: Partial<McpPanelState> | ((state: McpPanelState) => Partial<McpPanelState>)) => void
-type McpSelection = ReturnType<typeof mcpSelection.useDraft>
-type McpDraft = ReturnType<typeof mcpDrafts.useDraft>
-
-const emptyServer = (): McpServer => ({ serverName: '', transport: 'stdio', command: '', args: [], env: {}, enabled: false })
 
 interface ResourceReadContext {
   scopeId: string
@@ -59,32 +66,6 @@ const performMcpResourceRead = async (context: ResourceReadContext, method: McpR
   }
 }
 
-const buildSubmittedServer = ({
-  config,
-  args,
-  bindings,
-  saved,
-  editing,
-  secret,
-  secretRef,
-}: {
-  config: McpServer
-  args: string
-  bindings: string
-  saved: McpSettings
-  editing: string | null
-  secret: string
-  secretRef: string
-}): McpServer => {
-  const next = parseDto(
-    McpServerSchema,
-    config.transport === 'stdio' ? { ...config, args: args ? args.split('\n') : [], env: JSON.parse(bindings) as unknown } : { ...config, headers: JSON.parse(bindings) as unknown },
-  )
-  if (saved.servers.some((server) => server.serverName === next.serverName && server.serverName !== editing)) throw new Error('serverName 必须唯一。')
-  if (secret && !/^[A-Za-z][A-Za-z0-9_-]{0,79}$/.test(secretRef)) throw new Error('请填写有效的秘密引用名称。')
-  return next
-}
-
 /** Poll confirmed MCP settings and keep the last successful state visible while retrying. */
 const useMcpSettingsSync = (scopeId: string, generation: string) => {
   const [saved, setSaved] = useState<McpSettings | null>(null)
@@ -102,40 +83,13 @@ const useMcpSettingsSync = (scopeId: string, generation: string) => {
   return { saved, setSaved, readError, loading: saved === null && !readError }
 }
 
-/** Track the selected server and its locally edited configuration draft. */
-const useMcpSettingsDraft = (scopeId: string, generation: string, saved: McpSettings | null) => {
-  const selection = mcpSelection.useDraft({ scopeId, generation }, 'server', { name: null })
-  const editing = selection.value.name
-  const initial = saved?.servers.find((server) => server.serverName === editing) ?? emptyServer()
-  const draft = mcpDrafts.useDraft({ scopeId, generation }, JSON.stringify(editing), {
-    revision: saved?.revision ?? 0,
-    config: initial,
-    args: initial.transport === 'stdio' ? initial.args.join('\n') : '',
-    bindings: JSON.stringify(initial.transport === 'stdio' ? initial.env : initial.headers, null, 2),
-    secretRef: '',
-    secret: '',
-    memory: false,
-    uri: '',
-  })
-  const { config, args, bindings, secretRef, secret, memory, uri } = draft.value
-  const conflict = draft.edited && !!saved && draft.value.revision !== saved.revision
-  const setConfig = (config: McpServer): void => draft.change({ config })
-  const setArgs = (args: string): void => draft.change({ args })
-  const setBindings = (bindings: string): void => draft.change({ bindings })
-  const setSecretRef = (secretRef: string): void => draft.change({ secretRef })
-  const setSecret = (secret: string): void => draft.change({ secret })
-  const setMemory = (memory: boolean): void => draft.change({ memory })
-  const setUri = (uri: string): void => draft.change({ uri })
-  return { selection, draft, editing, conflict, config, args, bindings, secretRef, secret, memory, uri, setConfig, setArgs, setBindings, setSecretRef, setSecret, setMemory, setUri }
-}
-
-/** Manage one cancellable shared-resource read for the selected MCP server. */
+/** Manage one cancellable shared-resource read for the open saved MCP server dialog. */
 const useMcpResourceRead = (scopeId: string, generation: string, editing: string | null, uri: string) => {
   const [resource, setResource] = useState({ key: '', value: '' })
   const [resourceError, setResourceError] = useState({ key: '', message: '' })
   const [readingKey, setReadingKey] = useState<string | null>(null)
   const requestId = useRef<{ key: string; id: string } | null>(null)
-  const readKey = JSON.stringify([scopeId, generation, editing])
+  const readKey = JSON.stringify([scopeId, generation, editing, uri])
   const reading = readingKey === readKey
   useEffect(
     () => () => {
@@ -143,7 +97,7 @@ const useMcpResourceRead = (scopeId: string, generation: string, editing: string
       requestId.current = null
       if (pending) void desktopClient.cancelMcpResource({ scopeId, generation, requestId: pending.id }).catch(() => {})
     },
-    [scopeId, generation, editing],
+    [scopeId, generation, editing, uri],
   )
   const cancelPending = (): void => {
     const pending = requestId.current
@@ -153,9 +107,13 @@ const useMcpResourceRead = (scopeId: string, generation: string, editing: string
   const resetResource = (): void => {
     setReadingKey(null)
     setResource({ key: '', value: '' })
+    setResourceError({ key: '', message: '' })
   }
   const cancelActive = (): void => {
-    if (requestId.current) void desktopClient.cancelMcpResource({ scopeId, generation, requestId: requestId.current.id })
+    const pending = requestId.current
+    requestId.current = null
+    setReadingKey(null)
+    if (pending) void desktopClient.cancelMcpResource({ scopeId, generation, requestId: pending.id }).catch(() => {})
   }
   const read = (method: McpResourceRequest['method']): Promise<void> => {
     if (!editing || reading) return Promise.resolve()
@@ -164,126 +122,231 @@ const useMcpResourceRead = (scopeId: string, generation: string, editing: string
   return { resource, resourceError, reading, read, cancelPending, resetResource, cancelActive, readKey }
 }
 
-interface McpEditorActionOptions {
-  scopeId: string
-  generation: string
-  saved: McpSettings | null
-  setSaved: (value: McpSettings) => void
-  update: PanelUpdate
-  selection: McpSelection
-  draft: McpDraft
-  editing: string | null
-  conflict: boolean
-  config: McpServer
-  args: string
-  bindings: string
-  secretRef: string
-  secret: string
-  memory: boolean
-  resource: ReturnType<typeof useMcpResourceRead>
+/** Read whether the saved manual OAuth server currently holds an access token. */
+const useMcpOAuthStatus = (scopeId: string, generation: string, saved: McpSettings | null, editing: string | null, active: boolean) => {
+  const savedServer = editing ? saved?.servers.find((server) => server.serverName === editing) : undefined
+  const required = Boolean(savedServer?.transport === 'streamable-http' && savedServer.oauth)
+  const identity = required && savedServer?.transport === 'streamable-http' ? JSON.stringify([savedServer.url, savedServer.oauth]) : ''
+  const key = JSON.stringify([scopeId, generation, editing, identity])
+  const [state, setState] = useState({ key: '', authorized: false, error: '' })
+  useEffect(() => {
+    if (!active || !required || !editing) return
+    let live = true
+    void desktopClient.getMcpOAuthStatus({ scopeId, generation, serverName: editing }).then(
+      (value): void => {
+        if (live) setState({ key, authorized: value.authorized, error: '' })
+      },
+      (error: unknown): void => {
+        if (live) setState({ key, authorized: false, error: ipcErrorMessage(error, 'OAuth 授权状态读取失败。') })
+      },
+    )
+    return (): void => {
+      live = false
+    }
+  }, [active, required, editing, key, scopeId, generation])
+  const current = state.key === key ? state : { key, authorized: false, error: '' }
+  return {
+    authorized: required && current.authorized,
+    error: required ? current.error : '',
+    setAuthorized: (authorized: boolean): void => setState({ key, authorized, error: '' }),
+    reset: (): void => setState({ key: '', authorized: false, error: '' }),
+  }
 }
 
-/** Edit, persist and validate the currently selected MCP server draft. */
-const useMcpSettingsEditorActions = ({
-  scopeId,
-  generation,
-  saved,
-  setSaved,
-  update,
-  selection,
-  draft,
-  editing,
-  conflict,
-  config,
-  args,
-  bindings,
-  secretRef,
-  secret,
-  memory,
-  resource,
-}: McpEditorActionOptions) => {
+/** Compose confirmed settings, modal editor draft, OAuth status and server mutations. */
+export const useMcpSettingsController = ({ scopeId, generation }: LocalScopeInput) => {
   const scope = { scopeId, generation }
-  const edit = (server?: McpServer): void => {
+  const [{ busy, oauthBusy }, update] = useMergeState((): McpPanelState => ({ busy: false, oauthBusy: false }))
+  const sync = useMcpSettingsSync(scopeId, generation)
+  const { saved, setSaved, readError, loading } = sync
+  const draftState = useMcpSettingsDraft(scope, saved)
+  const { editor, conflict } = draftState
+  const resource = useMcpResourceRead(scopeId, generation, editor.editing, editor.uri)
+  const savedServer = editor.editing ? saved?.servers.find((server) => server.serverName === editor.editing) : undefined
+  const connection = editor.editing ? saved?.connections.find((row) => row.serverName === editor.editing) : undefined
+  const oauth = useMcpOAuthStatus(scopeId, generation, saved, editor.editing, editor.open)
+  const oauthReady = Boolean(saved && savedServer && savedServer.transport === 'streamable-http' && savedServer.oauth && editor.authMode === 'oauth' && editorMatchesSaved(editor, saved, savedServer))
+
+  const changeEditor = (updateValue: Partial<McpEditorState> | ((current: McpEditorState) => Partial<McpEditorState>), options: { suggestName?: boolean } = {}): void => {
+    draftState.change((current) => {
+      const partial = typeof updateValue === 'function' ? updateValue(current) : updateValue
+      const next = { ...current, ...partial }
+      if (options.suggestName && !next.nameEdited) return { ...partial, serverName: suggestMcpServerName(next.transport, { command: next.command, args: next.args, url: next.url }) }
+      return partial
+    })
+  }
+  const clearResource = (): void => {
     resource.cancelPending()
     resource.resetResource()
-    selection.change({ name: server?.serverName ?? null })
-    update({ error: '', notice: '' })
   }
-  const save = async (servers: McpServer[], secrets: Record<string, string | null> = {}, expectedRevision = saved?.revision ?? 0): Promise<boolean> => {
-    if (!saved) return false
-    update({ busy: true, error: '', notice: '' })
-    try {
-      const result = await desktopClient.saveMcpSettings({ ...scope, expectedRevision, servers, secrets, persistence: memory || !saved.protectedStorage ? 'memory' : 'protected' })
-      setSaved(result)
-      update({ notice: 'MCP 设置已保存。' })
-      return true
-    } catch (error: unknown) {
-      update({ error: ipcErrorMessage(error, 'MCP 设置未保存。') })
-      return false
-    } finally {
-      update({ busy: false })
-    }
-  }
-  const submit = async (): Promise<boolean> => {
-    if (!saved || conflict) return false
-    try {
-      const next = buildSubmittedServer({ config, args, bindings, saved, editing, secret, secretRef })
-      if (await save([...saved.servers.filter((server) => server.serverName !== editing), next], secret ? { [secretRef]: secret } : {}, draft.value.revision)) {
-        draft.reset(draft.value)
-        selection.reset(selection.value)
-        return true
-      }
-      return false
-    } catch (error: unknown) {
-      update({ error: ipcErrorMessage(error, '请检查 MCP 配置。') })
-      return false
-    }
-  }
-  return { edit, save, submit }
-}
 
-interface McpServerListActionOptions {
-  scopeId: string
-  generation: string
-  saved: McpSettings | null
-  setSaved: (value: McpSettings) => void
-  update: PanelUpdate
-  editing: string | null
-  edit: (server?: McpServer) => void
-  save: (servers: McpServer[], secrets?: Record<string, string | null>, expectedRevision?: number) => Promise<boolean>
-}
-
-/** Server inventory mutations bound to the confirmed revision and active draft. */
-const useMcpServerListActions = ({ scopeId, generation, saved, setSaved, update, editing, edit, save }: McpServerListActionOptions) => {
-  const scope = { scopeId, generation }
-  const toggle = (server: McpServer): void => {
-    if (saved) void save(saved.servers.map((row) => (row.serverName === server.serverName ? { ...row, enabled: !row.enabled } : row)))
-  }
-  const reconnect = (server: McpServer): void => {
-    update({ error: '' })
-    void desktopClient
-      .reconnectMcp({ ...scope, serverName: server.serverName })
-      .then(setSaved)
-      .catch(() => update({ error: '重连未完成。' }))
-  }
-  const remove = (server: McpServer): void => {
+  const openAdd = (): void => {
     if (!saved) return
-    void save(saved.servers.filter((row) => row.serverName !== server.serverName))
-    if (editing === server.serverName) edit()
+    clearResource()
+    oauth.reset()
+    draftState.setEditor(newMcpEditor(saved))
   }
-  const revoke = (secretRef: string): void => {
-    if (saved) void save(saved.servers, { [secretRef]: null })
+  const openEdit = (server: McpServer): void => {
+    if (!saved) return
+    clearResource()
+    oauth.reset()
+    draftState.setEditor(editorFromServer(server, saved))
   }
-  return { toggle, reconnect, remove, revoke }
+  const cancelDialog = (): void => {
+    clearResource()
+    oauth.reset()
+    draftState.reset()
+  }
+  const reloadDraft = (): void => {
+    if (!saved || !editor.open) return
+    const currentSaved = editor.editing ? saved.servers.find((server) => server.serverName === editor.editing) : undefined
+    clearResource()
+    draftState.setEditor(currentSaved ? editorFromServer(currentSaved, saved) : newMcpEditor(saved))
+  }
+  const rebaseDraft = (): void => {
+    if (saved) draftState.change({ revision: saved.revision })
+  }
+
+  const persist = async (servers: McpServer[], secrets: Record<string, string | null>, expectedRevision: number): Promise<McpSettings | null> => {
+    if (!saved) return null
+    update({ busy: true })
+    const outcome = await settleAsync(() => desktopClient.saveMcpSettings({ ...scope, expectedRevision, servers, secrets, persistence: 'protected' }))
+    if (outcome.ok) setSaved(outcome.value)
+    else toast.error(ipcErrorMessage(outcome.error, 'MCP 设置未保存。'), { id: 'mcp-settings' })
+    update({ busy: false })
+    return outcome.ok ? outcome.value : null
+  }
+
+  const submit = async (): Promise<boolean> => {
+    if (!saved || conflict || busy || oauthBusy) return false
+    let submission
+    try {
+      submission = buildMcpSubmission(editor, saved)
+    } catch (errorValue: unknown) {
+      toast.error(ipcErrorMessage(errorValue, '请检查 MCP 配置。'), { id: 'mcp-settings' })
+      return false
+    }
+    const result = await persist(submission.servers, submission.secrets, editor.revision)
+    if (!result) return false
+    clearResource()
+    draftState.reset()
+    toast.success('MCP 设置已保存。', { id: 'mcp-settings-save' })
+    return true
+  }
+
+  const toggle = (server: McpServer): void => {
+    if (!saved || busy || oauthBusy) return
+    const servers = saved.servers.map((row) => (row.serverName === server.serverName ? { ...row, enabled: !row.enabled } : row))
+    void persist(servers, {}, saved.revision).then((result): void => {
+      if (result) toast.success(server.enabled ? `已停用 ${server.serverName}。` : `已启用 ${server.serverName}。`, { id: 'mcp-settings-toggle' })
+    })
+  }
+
+  const reconnect = async (server: McpServer): Promise<void> => {
+    if (!saved || busy || oauthBusy) return
+    update({ busy: true })
+    const outcome = await settleAsync(() => desktopClient.reconnectMcp({ ...scope, serverName: server.serverName }))
+    if (outcome.ok) setSaved(outcome.value)
+    else toast.error(ipcErrorMessage(outcome.error, '重连未完成。'), { id: 'mcp-settings-reconnect' })
+    update({ busy: false })
+  }
+
+  const remove = async (server: McpServer): Promise<boolean> => {
+    if (!saved || busy || oauthBusy) return false
+    const result = await persist(
+      saved.servers.filter((row) => row.serverName !== server.serverName),
+      {},
+      saved.revision,
+    )
+    if (!result) return false
+    clearResource()
+    oauth.reset()
+    draftState.reset()
+    toast.success(`已移除 ${server.serverName}。`, { id: 'mcp-server-remove' })
+    return true
+  }
+
+  const authorizeOAuth = async (): Promise<void> => {
+    if (!saved || !savedServer || !oauthReady || busy || oauthBusy) return
+    const previousSavedRevision = saved.revision
+    const previousDraftRevision = editor.revision
+    update({ oauthBusy: true })
+    const outcome = await settleAsync(() => desktopClient.authorizeMcpOAuth({ ...scope, serverName: savedServer.serverName }))
+    if (outcome.ok) {
+      setSaved(outcome.value)
+      if (previousDraftRevision === previousSavedRevision) draftState.change({ revision: outcome.value.revision })
+      oauth.setAuthorized(true)
+      toast.success('OAuth 授权已完成。', { id: 'mcp-oauth' })
+    } else {
+      toast.error(ipcErrorMessage(outcome.error, 'OAuth 授权未完成。'), { id: 'mcp-oauth' })
+    }
+    update({ oauthBusy: false })
+  }
+
+  const clearOAuth = async (): Promise<void> => {
+    if (!saved || !savedServer || savedServer.transport !== 'streamable-http' || !savedServer.oauth || busy || oauthBusy) return
+    const previousSavedRevision = saved.revision
+    const previousDraftRevision = editor.revision
+    update({ oauthBusy: true })
+    const outcome = await settleAsync(() => desktopClient.clearMcpOAuth({ ...scope, serverName: savedServer.serverName }))
+    if (outcome.ok) {
+      setSaved(outcome.value)
+      if (previousDraftRevision === previousSavedRevision) draftState.change({ revision: outcome.value.revision })
+      oauth.setAuthorized(false)
+      toast.success('OAuth 授权已清除。', { id: 'mcp-oauth' })
+    } else {
+      toast.error(ipcErrorMessage(outcome.error, 'OAuth 授权未清除。'), { id: 'mcp-oauth' })
+    }
+    update({ oauthBusy: false })
+  }
+
+  return {
+    scopeId,
+    generation,
+    loading,
+    readError,
+    saved,
+    savedServer,
+    connection,
+    busy,
+    oauthBusy,
+    editor,
+    conflict,
+    resource,
+    oauth: {
+      authorized: oauth.authorized,
+      error: oauth.error,
+      ready: oauthReady,
+      authorize: authorizeOAuth,
+      clear: clearOAuth,
+    },
+    openAdd,
+    openEdit,
+    cancelDialog,
+    reloadDraft,
+    rebaseDraft,
+    submit,
+    toggle,
+    reconnect,
+    remove,
+    setServerName: (serverName: string): void => changeEditor({ serverName, nameEdited: true }),
+    setTransport: (transport: McpServer['transport']): void => changeEditor({ transport }, { suggestName: true }),
+    setEnabled: (enabled: boolean): void => changeEditor({ enabled }),
+    setCommand: (command: string): void => changeEditor({ command }, { suggestName: true }),
+    setArgs: (args: string): void => changeEditor({ args }, { suggestName: true }),
+    setCwd: (cwd: string): void => changeEditor({ cwd }),
+    setUrl: (url: string): void => changeEditor({ url }, { suggestName: true }),
+    setAuthMode: (authMode: McpAuthMode): void => changeEditor((current) => switchAuthMode(current, authMode)),
+    setBearer: (bearer: string): void => changeEditor({ bearer, ...(bearer ? { bearerCleared: false } : {}) }),
+    clearBearer: (): void => changeEditor({ bearer: '', bearerCleared: true }),
+    setOAuth: (patch: Partial<McpOAuthDraft>): void => changeEditor((current) => ({ oauth: { ...current.oauth, ...patch } })),
+    addBindingRow: (kind: McpBindingKind): void => changeEditor((current) => (kind === 'env' ? { env: [...current.env, newBindingRow()] } : { headers: [...current.headers, newBindingRow()] })),
+    updateBindingRow: (kind: McpBindingKind, id: string, patch: Partial<McpBindingRow>): void =>
+      changeEditor((current) => (kind === 'env' ? { env: bindRows(current.env, id, patch) } : { headers: bindRows(current.headers, id, patch) })),
+    removeBindingRow: (kind: McpBindingKind, id: string): void =>
+      changeEditor((current) => (kind === 'env' ? { env: current.env.filter((row) => row.id !== id) } : { headers: current.headers.filter((row) => row.id !== id) })),
+    setUri: (uri: string): void => changeEditor({ uri }),
+  }
 }
 
-/** Compose confirmed settings, local draft, resource browsing and server mutations. */
-export const useMcpSettingsController = ({ scopeId, generation }: LocalScopeInput) => {
-  const [{ busy, error, notice }, update] = useMergeState((): McpPanelState => ({ busy: false, error: '', notice: '' }))
-  const sync = useMcpSettingsSync(scopeId, generation)
-  const draft = useMcpSettingsDraft(scopeId, generation, sync.saved)
-  const resource = useMcpResourceRead(scopeId, generation, draft.editing, draft.uri)
-  const editor = useMcpSettingsEditorActions({ scopeId, generation, saved: sync.saved, setSaved: sync.setSaved, update, ...draft, ...resource, resource })
-  const list = useMcpServerListActions({ scopeId, generation, saved: sync.saved, setSaved: sync.setSaved, update, editing: draft.editing, edit: editor.edit, save: editor.save })
-  return { ...sync, ...draft, ...resource, ...editor, ...list, busy, error, notice, update, scopeId, generation }
-}
+export type McpSettingsController = ReturnType<typeof useMcpSettingsController>

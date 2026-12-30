@@ -58,8 +58,15 @@ export interface PluginManager {
 /** Narrow MCP service surface consumed by plugin lifecycle; secrets and connections remain MCP-owned. */
 export interface McpPluginRuntime {
   view: () => import('@workspace/shared/capabilities').McpSettings
-  readOAuth?: (serverName: string) => Promise<import('../../capabilities/mcp/mcp-settings.ts').McpOAuthState | null>
-  writeOAuth?: (serverName: string, state: import('../../capabilities/mcp/mcp-settings.ts').McpOAuthState | null, persistence?: 'protected' | 'memory') => Promise<void>
+  readOAuth?: (serverName: string, binding?: string) => Promise<import('../../capabilities/mcp/mcp-settings.ts').McpOAuthState | null>
+  writeOAuth?: (
+    serverName: string,
+    state: import('../../capabilities/mcp/mcp-settings.ts').McpOAuthState | null,
+    persistence?: 'protected' | 'memory',
+    options?: import('../../capabilities/mcp/mcp-settings.ts').McpOAuthWriteOptions,
+  ) => Promise<void>
+  oauthEpoch?: (serverName: string) => number
+  clearOAuth?: (serverName: string, options?: import('../../capabilities/mcp/mcp-settings.ts').McpOAuthWriteOptions) => Promise<void>
   reconnect?: (serverName: string) => Promise<unknown>
   callTool?: (serverName: string, toolName: string, args: Record<string, unknown>, signal: AbortSignal) => Promise<{ texts: string[]; isError: boolean }>
   pluginToolPins?: (serverNames: readonly string[]) => import('@workspace/shared/capabilities').ToolCapabilityPin[]
