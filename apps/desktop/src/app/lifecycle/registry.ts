@@ -3,10 +3,10 @@
  * Responsibility: ordered, dependency-aware, idempotent shutdown steps and finalizers.
  * Boundary: owns only lifecycle ordering; services own their own teardown.
  */
-export type LifecycleScope = 'app' | 'profile' | 'window'
+type LifecycleScope = 'app' | 'profile' | 'window'
 
 /** Declarative ownership description. Order is a shared cross-domain priority; dependencies refine it. */
-export interface LifecycleServiceDescriptor {
+interface LifecycleServiceDescriptor {
   id: string
   scope: LifecycleScope
   /** Lower values stop earlier. */

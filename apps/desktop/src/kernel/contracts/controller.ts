@@ -8,7 +8,7 @@ import type { LocalScopeInput, LocalSnapshot } from '@workspace/shared/shell'
 import type { LocalIdentity, PluginRuntime, ProfileResourceSet, ProfileScopeResources, TaskApi } from './profile.ts'
 
 /** Narrow view of profile resources available before the full store set is ready. */
-export type TransientResources = Pick<ProfileScopeResources, 'scope' | 'projectSnapshot'> & Pick<TaskApi, 'findTask'>
+type TransientResources = Pick<ProfileScopeResources, 'scope' | 'projectSnapshot'> & Pick<TaskApi, 'findTask'>
 
 /** Domain-facing profile lifecycle port; the app composition root provides the implementation. */
 export interface ProfileController extends Pick<PluginRuntime, 'builtin'> {

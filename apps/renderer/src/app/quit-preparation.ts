@@ -8,6 +8,31 @@ import { useQuitState } from './quit-state.ts'
 import type { QuitPreparationResult } from '@workspace/shared/shell'
 import { getDesktopBridge } from './clients/app.ts'
 
+const prepareQuit = async (requestId: string): Promise<QuitPreparationResult> => {
+  let result: QuitPreparationResult
+  try {
+    const scope = useLocalView.getState().snapshot ?? undefined
+    const speech = useSpeechView.getState()
+    const capture = currentSpeechCapture()
+    const recording = speech.phase !== 'idle' && (!capture || (scope?.scopeId === capture.scope.scopeId && scope.generation === capture.scope.generation))
+    const input =
+      pendingChatAttachment(scope) ??
+      speech.pending.find((item) => item.scope.scopeId === scope?.scopeId && item.scope.generation === scope.generation)?.scope ??
+      (recording ? capture?.scope : undefined)
+    if (input || recording) {
+      result = { requestId, status: 'blocked', message: '请回到工作台输入框，完成附件导入或处理待插入的语音转写，再退出。' }
+      useQuitState.setState({ preparing: false, input })
+    } else {
+      if (scope) await flushAllStructuredDrafts(scope)
+      await flushPendingSessionDeletes()
+      result = { requestId, status: 'ready', message: '' }
+    }
+  } catch {
+    result = { requestId, status: 'failed', message: '草稿保存未确认，内容仍保留在应用中。' }
+  }
+  return result
+}
+
 /** Keep the fixed exit handshake alive across route changes, before main releases draft storage. */
 export const useQuitPreparation = (): boolean => {
   const preparing = useQuitState((state) => state.preparing)
@@ -30,32 +55,13 @@ export const useQuitPreparation = (): boolean => {
       }
       current = request.requestId
       useQuitState.setState({ preparing: true, input: undefined })
-      void (async (): Promise<void> => {
-        let result: QuitPreparationResult
-        try {
-          const scope = useLocalView.getState().snapshot ?? undefined
-          const speech = useSpeechView.getState()
-          const capture = currentSpeechCapture()
-          const recording = speech.phase !== 'idle' && (!capture || (scope?.scopeId === capture.scope.scopeId && scope.generation === capture.scope.generation))
-          const input =
-            pendingChatAttachment(scope) ??
-            speech.pending.find((item) => item.scope.scopeId === scope?.scopeId && item.scope.generation === scope.generation)?.scope ??
-            (recording ? capture?.scope : undefined)
-          if (input || recording) {
-            result = { requestId: request.requestId, status: 'blocked', message: '请回到工作台输入框，完成附件导入或处理待插入的语音转写，再退出。' }
-            useQuitState.setState({ preparing: false, input })
-          } else {
-            if (scope) await flushAllStructuredDrafts(scope)
-            await flushPendingSessionDeletes()
-            result = { requestId: request.requestId, status: 'ready', message: '' }
-          }
-        } catch {
-          result = { requestId: request.requestId, status: 'failed', message: '草稿保存未确认，内容仍保留在应用中。' }
-        }
-        if (current === request.requestId) await bridge.completeQuitPreparation(result)
-      })().catch((): void => {
-        // Main owns timeout/retry if the acknowledgement channel is no longer available.
-      })
+      void prepareQuit(request.requestId)
+        .then(async (result): Promise<void> => {
+          if (current === request.requestId) await bridge.completeQuitPreparation(result)
+        })
+        .catch((): void => {
+          // Main owns timeout/retry if the acknowledgement channel is no longer available.
+        })
     })
     return (): void => {
       current = null

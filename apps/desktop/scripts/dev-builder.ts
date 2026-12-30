@@ -6,7 +6,7 @@ interface Changes {
 }
 
 /** Classify watched inputs, not emitted output, before coalescing a build cycle. */
-export const developmentChanges = (root: string, directory: string, path: string): Changes => {
+export const developmentChanges = (root: string, path: string): Changes => {
   const workspacePath = relative(root, path).split(sep).join('/')
   const dependencyConfig = ['pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json'].includes(workspacePath)
   return {

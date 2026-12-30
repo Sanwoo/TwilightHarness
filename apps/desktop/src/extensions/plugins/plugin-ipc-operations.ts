@@ -75,7 +75,6 @@ const assertUpdateIdentity = (request: PluginAction, inspection: PluginInspectio
 }
 
 const resolveManagedPluginRequest = async (
-  context: PluginIpcContext,
   plugins: PluginManager,
   operationId: string,
   lifecycle: AbortController,
@@ -117,7 +116,7 @@ const executeManagedPluginOperation = async (
     return resources.plugins
   })
   if (lifecycle.signal.aborted) throw new OperationCancelledError()
-  const { record, managedRequest, inspection } = await resolveManagedPluginRequest(context, plugins, operationId, lifecycle, guard, request)
+  const { record, managedRequest, inspection } = await resolveManagedPluginRequest(plugins, operationId, lifecycle, guard, request)
   const retained =
     managedRequest.action === 'clear-retained-credentials'
       ? (() => {

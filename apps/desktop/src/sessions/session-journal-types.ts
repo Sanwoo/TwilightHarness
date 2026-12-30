@@ -13,7 +13,7 @@ export interface JournalEntry {
   metadata: unknown
 }
 /** Rebuildable index metadata for one journal session. */
-export interface Index {
+interface Index {
   bytes: number
   seq: number
   fingerprint?: string | undefined

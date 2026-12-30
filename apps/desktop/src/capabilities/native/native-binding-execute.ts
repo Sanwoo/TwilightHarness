@@ -65,14 +65,7 @@ const formatSelectedNativeResult = async (
   return formatNativeActionResult(owner, input, raw)
 }
 
-const executeSelectedNative = async (
-  context: NativeBindingContext,
-  binding: NativeBindingOptions,
-  owner: Session,
-  signal: AbortSignal,
-  input: SelectedNativeInput,
-  dispatch: NativeDispatchState,
-): Promise<NativeResult> => {
+const executeSelectedNative = async (binding: NativeBindingOptions, owner: Session, signal: AbortSignal, input: SelectedNativeInput, dispatch: NativeDispatchState): Promise<NativeResult> => {
   const selected = owner.selections.get(input.params.appHandle)
   if (!selected) throw new ToolExecutionError('APP_SELECTION_REQUIRED', '应用未选择或句柄已失效，请重新选择。')
   owner.view.selection = selected.value
@@ -98,7 +91,7 @@ const executeNativeRequest = async (
   if (input.method === 'getCapabilities') return readNativeCapabilities(owner, signal)
   if (input.method === 'listApps' || input.method === 'findApps') return listNativeApps(context, input)
   if (input.method === 'getApp') return executeGetApp(context, state, owner, signal, input, dispatch)
-  return executeSelectedNative(context, binding, owner, signal, input, dispatch)
+  return executeSelectedNative(binding, owner, signal, input, dispatch)
 }
 
 const failNativeOperation = (context: NativeBindingContext, owner: Session, input: NativeToolInput, signal: AbortSignal, dispatch: NativeDispatchState, error: unknown): never => {

@@ -9,7 +9,7 @@ export interface SecretCrypto {
 export const hasProtectedStorage = async (crypto: SecretCrypto, platform: string): Promise<boolean> =>
   (await crypto.isAsyncEncryptionAvailable()) && (platform !== 'linux' || ['gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6'].includes(crypto.getSelectedStorageBackend?.() ?? ''))
 
-/** Keep model secrets in the profile lifetime; only OS-encrypted bytes may reach the store. */
+/** Keep protected-storage secrets in the profile lifetime; only OS-encrypted bytes may reach the store. */
 export const createCredentials = async (
   crypto: SecretCrypto,
   platform: string,

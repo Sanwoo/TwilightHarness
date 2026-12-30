@@ -34,7 +34,7 @@ export interface Turn {
 }
 
 /** Recorded change summary and comparison rows retained for one session turn. */
-export interface WorkspaceChangeRecord {
+interface WorkspaceChangeRecord {
   taskId: string
   summary: WorkspaceChangesSummary
   comparisons: Comparison[]

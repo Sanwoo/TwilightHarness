@@ -4,7 +4,7 @@ import type { ProfileScopePort } from '../kernel/contracts/profile.ts'
 import { LocalOperationError, OperationCancelledError } from '../storage/local-error.ts'
 
 /** A renderer-requested change is planned from current main state, optionally confirmed, then committed only if that state still matches. */
-export interface GuardedInspection<Binding = string> {
+interface GuardedInspection<Binding = string> {
   /** Present when the transition expands authority or triggers a non-reversible external effect. */
   request?: TrustedConfirmationRequest
   /** Canonical main-state snapshot compared after the prompt; never renderer-supplied. */
@@ -16,7 +16,7 @@ export const requireConfirmation = async (trusted: TrustedConfirmation, request:
 }
 
 /** The operation only needs the serialized profile queue; each caller declares the resource facets it reads. */
-export interface GuardedOperationController<Resources> {
+interface GuardedOperationController<Resources> {
   use: <T>(operation: (resources: Resources) => T | Promise<T>) => Promise<T>
 }
 

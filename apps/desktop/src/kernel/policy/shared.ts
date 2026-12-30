@@ -3,7 +3,7 @@
  * Responsibility: trusted confirmation contract, untrusted text escaping and shared policy display helpers.
  * Boundary: pure functions and types only.
  */
-export type TrustedConfirmationKind =
+type TrustedConfirmationKind =
   | 'operation-approval'
   | 'execution-settings'
   | 'local-permissions'

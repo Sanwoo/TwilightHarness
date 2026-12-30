@@ -466,6 +466,3 @@ export const runWorkbenchScenario = async (scenario: string): Promise<void> => {
       throw new Error(`Supported scenarios: B01, B02, B03, B04, B05 (received ${scenario})`)
   }
 }
-
-/** Backward-compatible default entrypoint for the primary end-to-end journey. */
-export const runWorkbenchChecks = (): Promise<void> => runB01()

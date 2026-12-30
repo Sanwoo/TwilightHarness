@@ -73,7 +73,7 @@ const parseWindowNumber = (id: string): number | undefined => {
   return Number.isSafeInteger(value) && value > 0 ? value : undefined
 }
 
-export const toNativeWindow = (raw: Record<string, unknown>, state: HelperState): NativeWindow | undefined => {
+const toNativeWindow = (raw: Record<string, unknown>, state: HelperState): NativeWindow | undefined => {
   const id = typeof raw['id'] === 'string' ? raw['id'] : ''
   const windowId = parseWindowNumber(id)
   const pid = Number(raw['pid'])

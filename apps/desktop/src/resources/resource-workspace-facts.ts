@@ -11,7 +11,7 @@ import { readResourceTasks, resourceTaskIds } from './resource-tasks.ts'
 import type { ResourceResources } from './resource-types.ts'
 
 /** Issued workspace target with a flag distinguishing image resources from text files. */
-export interface WorkspaceFactTarget {
+interface WorkspaceFactTarget {
   target: WorkspaceTarget
   image: boolean
 }

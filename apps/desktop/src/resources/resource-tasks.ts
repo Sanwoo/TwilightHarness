@@ -28,7 +28,7 @@ export const readResourceTasks = (resources: PresentedResources, input: Resource
   new Map([...ids].map((taskId) => [taskId, known.get(taskId) ?? readConversationTask(resources, { ...input, taskId }).task]))
 
 /** Resolve presented events for a child attempt or the addressed conversation's tasks. */
-export const presentedEvents = (resources: PresentedResources, input: Static<typeof PresentedFilesInput>, tasks: ReadonlyMap<string, TaskState>): PresentedEvent[] => {
+const presentedEvents = (resources: PresentedResources, input: Static<typeof PresentedFilesInput>, tasks: ReadonlyMap<string, TaskState>): PresentedEvent[] => {
   if (input.child) {
     if (!input.taskVersion) throw new Error('Child task version required')
     const { actor } = resolveSubagent(resources, { ...input, taskVersion: input.taskVersion, child: input.child })

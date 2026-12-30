@@ -61,7 +61,7 @@ const getNativeSession = async (state: NativeServiceState, id: string): Promise<
   return value
 }
 
-const selectNativeApp = async (state: NativeServiceState, owner: Session, selector: string, signal: AbortSignal): Promise<Selection> => {
+const selectNativeApp = async (owner: Session, selector: string, signal: AbortSignal): Promise<Selection> => {
   const raw = parseDto(selectedSchema, await owner.runtime.request('getApp', { selector }, signal))
   return {
     value: { selectionId: randomUUID(), identity: raw.authorization, pid: raw.pid, ...(raw.bundleId ? { bundleId: raw.bundleId } : {}) },
@@ -109,7 +109,7 @@ export const createNativeServiceState = (options: NativeServiceOptions): NativeS
     closed: false,
     emptyView: () => ({ selection: null, appHandle: null, observation: null, lastResult: null, error: null }),
     session: (id) => getNativeSession(state, id),
-    select: (owner, selector, signal) => selectNativeApp(state, owner, selector, signal),
+    select: (owner, selector, signal) => selectNativeApp(owner, selector, signal),
     invalidate: (owner) => invalidateNativeSession(state, owner),
     status: () => nativeServiceStatus(state),
     discover: (query) => discoverNativeApps(state, query),

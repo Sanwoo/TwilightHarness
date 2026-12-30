@@ -1,13 +1,14 @@
 import { create } from 'zustand'
 import type { LocalScopeInput } from '@workspace/shared/shell'
 
-const editors = new Set<() => void>()
+const editorCallbacks = new Set<() => void>()
 let epoch = 0
+const currentEpoch = (): number => epoch
 
 /** Profile changes retire both retained input and callbacks from the previous runtime. */
 export const clearSessionDrafts = (): void => {
   epoch++
-  editors.forEach((clear) => clear())
+  editorCallbacks.forEach((clear) => clear())
 }
 
 export interface Draft<T> {
@@ -22,23 +23,23 @@ export const createSessionDraft = <T extends object>(): {
   useDraft: (scope: LocalScopeInput | null | undefined, identity: string, initial: T) => Draft<T>
 } => {
   const useEntries = create<Record<string, T>>(() => ({}))
-  editors.add(() => useEntries.setState({}, true))
+  editorCallbacks.add(() => useEntries.setState({}, true))
   const useDraft = (scope: LocalScopeInput | null | undefined, identity: string, initial: T): Draft<T> => {
     const key = JSON.stringify([scope?.scopeId, scope?.generation, identity])
     const saved = useEntries((state) => state[key])
-    const ownedEpoch = epoch
+    const ownedEpoch = currentEpoch()
     return {
       value: saved ?? initial,
       edited: saved !== undefined,
       change: (update): void => {
-        if (ownedEpoch !== epoch) return
+        if (ownedEpoch !== currentEpoch()) return
         useEntries.setState((state) => {
           const current = state[key] ?? initial
           return { [key]: { ...current, ...(typeof update === 'function' ? update(current) : update) } }
         })
       },
       reset: (expected): void => {
-        if (ownedEpoch !== epoch || (expected && useEntries.getState()[key] !== expected)) return
+        if (ownedEpoch !== currentEpoch() || (expected && useEntries.getState()[key] !== expected)) return
         const entries = { ...useEntries.getState() }
         delete entries[key]
         useEntries.setState(entries, true)

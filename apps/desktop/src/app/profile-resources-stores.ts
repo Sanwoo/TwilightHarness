@@ -221,7 +221,7 @@ const validConversationTask = (conversation: ConversationState, task: TaskState)
 }
 
 /** Verify every active local task conversation still belongs to its persisted owner and turn. */
-export const validateTaskConversations = async (
+const validateTaskConversations = async (
   checkpoints: ProfileHistoryStores['checkpoints'],
   conversations: ProfileHistoryStores['conversations'],
   identity: ProfileResourceHost['identity'],
@@ -235,7 +235,7 @@ export const validateTaskConversations = async (
 }
 
 /** Remove leftover partial artifact files; folders without files are expected. */
-export const cleanupPartialArtifacts = (projects: DurableStore<ProjectsState>, artifacts: string): void => {
+const cleanupPartialArtifacts = (projects: DurableStore<ProjectsState>, artifacts: string): void => {
   for (const row of projects.read().projects) {
     const folder = join(artifacts, row.id)
     try {
