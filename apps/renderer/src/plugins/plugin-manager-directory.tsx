@@ -9,6 +9,7 @@ import type { PluginManagerView, PluginRecord } from '@workspace/shared/capabili
 import { Button } from '@workspace/ui/components/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@workspace/ui/components/dropdown-menu'
 import { Input } from '@workspace/ui/components/input'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import { cn } from '@workspace/ui/lib/utils'
 import { pluginDirectoryFilters, pluginIssueItems, type PluginBuiltinCapability, type PluginDirectoryFilter } from './plugin-manager-model.ts'
 import { pluginDirectoryEmptyCopy, pluginDirectorySections, type PluginDirectorySection, type PluginDirectorySectionOptions } from './plugin-manager-directory-data.tsx'
@@ -174,11 +175,18 @@ const EmptyDirectory = ({
   onRefresh,
   onOpenAdd,
 }: Pick<PluginDirectoryProps, 'loadFailed' | 'busy' | 'refreshing' | 'filter' | 'query' | 'onRefresh' | 'onOpenAdd'> & { loading: boolean }): ReactElement => {
-  const copy = loading
-    ? { title: '正在读取已安装插件…', description: '读取完成后会显示已安装插件、内置能力与需要处理的问题。' }
-    : loadFailed
-      ? { title: '插件目录暂时不可用', description: '读取插件目录失败，请查看上方错误后重试刷新。' }
-      : pluginDirectoryEmptyCopy(filter, query)
+  if (loading)
+    return (
+      <div role="status" aria-label="正在读取已安装插件…" aria-busy="true" className="plugin-directory-empty">
+        <Skeleton className="h-10 w-10 rounded-lg" />
+        <Skeleton className="h-5 w-44" />
+        <Skeleton className="h-4 w-72 max-w-full" />
+        <Button type="button" variant="outline" size="sm" className="plugin-btn plugin-btn-sm" disabled={busy || refreshing} onClick={onRefresh}>
+          刷新插件
+        </Button>
+      </div>
+    )
+  const copy = loadFailed ? { title: '插件目录暂时不可用', description: '读取插件目录失败，请查看上方错误后重试刷新。' } : pluginDirectoryEmptyCopy(filter, query)
   return (
     <div className="plugin-directory-empty">
       <span className="plugin-empty-glyph">
@@ -186,7 +194,7 @@ const EmptyDirectory = ({
       </span>
       <h2>{copy.title}</h2>
       <p>{copy.description}</p>
-      {loading || loadFailed ? (
+      {loadFailed ? (
         <Button type="button" variant="outline" size="sm" className="plugin-btn plugin-btn-sm" disabled={busy || refreshing} onClick={onRefresh}>
           刷新插件
         </Button>

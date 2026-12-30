@@ -19,7 +19,7 @@ import {
 } from './plugin-manager-model.ts'
 import { pluginRestartRequired, pluginStatusLabel, pluginStatusTone } from './plugin-manager-state.ts'
 
-export interface PluginDirectoryEntry {
+interface PluginDirectoryEntry {
   key: string
   title: string
   description: string

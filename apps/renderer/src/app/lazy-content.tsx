@@ -5,6 +5,7 @@
  */
 import { Component, lazy, Suspense, type ComponentType, type FunctionComponent, type LazyExoticComponent, type ReactElement, type ReactNode } from 'react'
 import { Button } from '@workspace/ui/components/button'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 
 /** React caches a rejected lazy loader; a retry must create a fresh lazy instance as well as reset its boundary. */
 export const lazyContent = <P extends object>(load: () => Promise<{ default: FunctionComponent<P> }>, label: string, options: { fallback?: ReactNode } = {}): ComponentType<P> => {
@@ -27,10 +28,13 @@ export const lazyContent = <P extends object>(load: () => Promise<{ default: Fun
       return (
         <Suspense
           fallback={
-            options.fallback ?? (
-              <p role="status" className="p-4 text-sm">
-                正在载入{label}…
-              </p>
+            options.fallback !== undefined ? (
+              options.fallback
+            ) : (
+              <div role="status" aria-busy="true" aria-label={`正在载入${label}…`} className="flex flex-col gap-3 p-4">
+                <Skeleton className="h-5 w-40" />
+                <Skeleton className="h-32 w-full" />
+              </div>
             )
           }
         >

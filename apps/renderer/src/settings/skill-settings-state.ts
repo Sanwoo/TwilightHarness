@@ -1,6 +1,7 @@
 /** Draft, catalog synchronization and save actions for the Skills settings panel. */
 
 import { useEffect, useRef, useState, type MutableRefObject } from 'react'
+import { toast } from 'sonner'
 import type { SkillSettings, SkillRoot } from '@workspace/shared/capabilities'
 import type { LocalSnapshot } from '@workspace/shared/shell'
 import type { BuiltinPluginBridge } from '../plugins/builtin-plugin-types.ts'
@@ -175,6 +176,7 @@ const useSkillSettingsSaveActions = ({ settings, bridge, setSettings, setBusy, s
       draft.reset(draft.value)
       selection.change({ editing: null })
       setLoadedFile(null)
+      toast.success(editing ? 'Skill 根路径已保存。' : '已添加 Skill 根。', { id: 'skill-root-save' })
     })
   }
   return { save, submitRoot }
@@ -203,7 +205,9 @@ const useSkillRootActions = ({ settings, save, draft, selection, editing }: Skil
   const removeRoot = (rootId: string): void => {
     if (!settings) return
     void save(settings.roots.filter((entry) => entry.id !== rootId)).then((accepted) => {
-      if (!accepted || editing !== rootId) return
+      if (!accepted) return
+      toast.success('已移除 Skill 根。', { id: 'skill-root-remove' })
+      if (editing !== rootId) return
       draft.reset(draft.value)
       selection.change({ editing: null })
     })

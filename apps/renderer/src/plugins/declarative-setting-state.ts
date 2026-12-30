@@ -3,12 +3,14 @@
  * Responsibility: declarative plugin setting draft, bridge read synchronization and save controller.
  * Boundary: owns plugin slot reads/writes and conflict state; settings views stay in declarative-setting.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
 import type { LocalScopeInput } from '@workspace/shared/shell'
 import type { JsonValue } from '@workspace/shared/common'
 import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { createSessionDraft } from '../app/session-draft.ts'
 import { desktopClient } from '../app/clients/plugins.ts'
+import { settleAsync } from '../app/async-result.ts'
 import {
   parseDeclarativeSchemaForm,
   schemaFormAcceptsValue,
@@ -29,7 +31,6 @@ export interface DeclarativeSettingController {
   setDraft: (text: string) => void
   setField: (key: string, value: SchemaFormValue) => void
   busy: boolean
-  message: string
   loading: boolean
   conflict: boolean
   readingError: string
@@ -95,7 +96,7 @@ const draftPayload = (draft: string, schemaForm: DeclarativeSchemaForm | null, f
 
 /** Synchronize a declarative plugin setting draft with the main process revision. */
 export const useDeclarativeSettingController = (pluginId: string, id: string, scope: LocalScopeInput, schema: JsonValue | undefined): DeclarativeSettingController => {
-  const parsedForm = useMemo(() => parseDeclarativeSchemaForm(schema), [schema])
+  const parsedForm = parseDeclarativeSchemaForm(schema)
   const { saved, accept, loading, readingError, setAttempt } = useDeclarativeSnapshot(pluginId, id, scope)
   const schemaForm = activeSchemaForm(parsedForm, saved.value)
   const baseFormValues = schemaForm ? schemaFormValues(schemaForm, saved.value ?? undefined) : null
@@ -110,7 +111,7 @@ export const useDeclarativeSettingController = (pluginId: string, id: string, sc
   const errors = validation?.errors ?? emptyErrors
   const valid = schemaForm ? validation !== null && validation.value !== null : true
   const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState('')
+  const feedbackId = `declarative-setting-${pluginId}-${id}`
   const conflict = editor.edited && saved.revision !== null && revision !== saved.revision
   const setDraft = (text: string): void => editor.change({ text })
   const setField = (key: string, value: SchemaFormValue): void => {
@@ -121,20 +122,19 @@ export const useDeclarativeSettingController = (pluginId: string, id: string, sc
     if (revision === null || !valid) return
     const payload = draftPayload(draft, schemaForm, formValues)
     if (payload === undefined) {
-      setMessage('请输入合法的 JSON 设置。')
+      toast.error('请输入合法的 JSON 设置。', { id: feedbackId })
       return
     }
     setBusy(true)
-    setMessage('')
-    try {
-      accept(await desktopClient.writeBuiltinSetting({ ...scope, id: id as 'browser' | 'skills' | 'ptc', expectedRevision: revision, value: payload }))
+    const outcome = await settleAsync(() => desktopClient.writeBuiltinSetting({ ...scope, id: id as 'browser' | 'skills' | 'ptc', expectedRevision: revision, value: payload }))
+    setBusy(false)
+    if (outcome.ok) {
+      accept(outcome.value)
       editor.reset(editor.value)
-      setMessage('已保存')
-    } catch (error: unknown) {
-      setMessage(ipcErrorMessage(error, '设置保存失败'))
+      toast.success('已保存', { id: feedbackId })
+    } else {
+      toast.error(ipcErrorMessage(outcome.error, '设置保存失败'), { id: feedbackId })
       setAttempt((value) => value + 1)
-    } finally {
-      setBusy(false)
     }
   }
   const retry = (): void => setAttempt((value) => value + 1)
@@ -142,5 +142,5 @@ export const useDeclarativeSettingController = (pluginId: string, id: string, sc
   const rebase = (): void => {
     if (saved.revision !== null) editor.change({ revision: saved.revision })
   }
-  return { draft, schemaForm, formValues, errors, revision, setDraft, setField, busy, message, loading, conflict, readingError, valid, retry, reload, rebase, save }
+  return { draft, schemaForm, formValues, errors, revision, setDraft, setField, busy, loading, conflict, readingError, valid, retry, reload, rebase, save }
 }

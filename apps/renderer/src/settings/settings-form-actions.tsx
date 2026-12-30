@@ -3,21 +3,10 @@ import type { ReactElement } from 'react'
 import { DraftConflict } from '../app/draft-conflict.tsx'
 import { SettingsStatusLine, SettingsQuietButton } from './settings-feedback.tsx'
 
-export interface SettingsFeedback {
-  message: string
-  error: boolean
-}
-
-const SettingsFormMessages = ({ error, feedback }: { error: string; feedback: SettingsFeedback | null }): ReactElement => (
-  <>
-    {error ? <SettingsStatusLine error>{error}</SettingsStatusLine> : null}
-    {feedback ? <SettingsStatusLine error={feedback.error}>{feedback.message}</SettingsStatusLine> : null}
-  </>
-)
-
-/** Shared save, draft-conflict and reload controls for built-in plugin settings forms. */
+/** Shared conditional save, draft-conflict and read-recovery controls for built-in plugin settings forms. */
 export const SettingsFormActions = ({
   label,
+  showReload,
   canSave,
   saving,
   loading,
@@ -25,11 +14,10 @@ export const SettingsFormActions = ({
   reload,
   rebase,
   save,
-  feedback,
-  setFeedback,
   error,
 }: {
   label: string
+  showReload: boolean
   canSave: boolean
   saving: boolean
   loading: boolean
@@ -37,8 +25,6 @@ export const SettingsFormActions = ({
   reload: () => void
   rebase: () => void
   save: () => void
-  feedback: SettingsFeedback | null
-  setFeedback: (value: SettingsFeedback | null) => void
   error: string
 }): ReactElement => (
   <>
@@ -47,20 +33,16 @@ export const SettingsFormActions = ({
         <DraftConflict disabled={saving || loading} reload={reload} rebase={rebase} />
       </div>
     ) : null}
-    <div className="settings-form-actions">
+    <div className="settings-form-actions is-end">
+      {showReload ? (
+        <SettingsQuietButton disabled={saving || loading} onClick={reload}>
+          重新读取设置
+        </SettingsQuietButton>
+      ) : null}
       <Button type="button" disabled={!canSave || saving || loading || conflict} onClick={save}>
         {label}
       </Button>
-      <SettingsQuietButton
-        disabled={saving || loading}
-        onClick={(): void => {
-          setFeedback(null)
-          reload()
-        }}
-      >
-        重新读取设置
-      </SettingsQuietButton>
     </div>
-    <SettingsFormMessages error={error} feedback={feedback} />
+    {error ? <SettingsStatusLine error>{error}</SettingsStatusLine> : null}
   </>
 )

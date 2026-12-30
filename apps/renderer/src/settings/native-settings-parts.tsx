@@ -5,9 +5,8 @@
  */
 import type { ReactElement } from 'react'
 import type { NativeStatus } from '@workspace/shared/capabilities'
-import { Skeleton } from '@workspace/ui/components/skeleton'
 import { desktopClient } from '../app/clients/settings.ts'
-import { SettingsTextButton } from './settings-feedback.tsx'
+import { SettingsRowSkeleton, SettingsTextButton } from './settings-feedback.tsx'
 
 export type RunNativeOperation = (operation: () => Promise<void>) => void
 type SetNativeStatus = (status: NativeStatus) => void
@@ -28,20 +27,20 @@ const NativePermissionRow = ({
 }: {
   permission: 'accessibility' | 'screenRecording'
   label: string
-  status: NativeStatus | null
+  status: NativeStatus
   ready: boolean
   busy: boolean
   run: RunNativeOperation
   setStatus: SetNativeStatus
 }): ReactElement => {
-  const granted = status?.os[permission] === true
+  const granted = status.os[permission] === true
   return (
-    <div className="settings-item-row" aria-busy={!status}>
+    <div className="settings-item-row">
       <div className="settings-item-copy">
         <span className="settings-row-name">{label}</span>
-        {status ? <span className="settings-item-desc">{granted ? '已授权' : '未授权'}</span> : <Skeleton className="h-3 w-16" role="status" aria-busy="true" aria-label={`${label}状态读取中`} />}
+        <span className="settings-item-desc">{granted ? '已授权' : '未授权'}</span>
       </div>
-      {status ? <NativePermissionActions permission={permission} granted={granted} ready={ready} busy={busy} run={run} setStatus={setStatus} /> : null}
+      <NativePermissionActions permission={permission} granted={granted} ready={ready} busy={busy} run={run} setStatus={setStatus} />
     </div>
   )
 }
@@ -90,24 +89,37 @@ const NativePermissionActions = ({
 /** macOS accessibility and screen recording permission rows with request and settings actions. */
 export const NativePermissionsSection = ({
   status,
+  loading,
+  refreshing,
   ready,
   busy,
   run,
   setStatus,
 }: {
   status: NativeStatus | null
+  loading: boolean
+  refreshing: boolean
   ready: boolean
   busy: boolean
   run: RunNativeOperation
   setStatus: SetNativeStatus
 }): ReactElement => (
-  <section aria-label="系统权限" className="settings-section">
-    {permissionRows.map(({ permission, label }) => (
-      <NativePermissionRow key={permission} permission={permission} label={label} status={status} ready={ready} busy={busy} run={run} setStatus={setStatus} />
-    ))}
+  <section aria-label="系统权限" className="settings-section" aria-busy={refreshing}>
+    {loading ? (
+      <SettingsRowSkeleton label="正在读取系统权限" rows={2} />
+    ) : status ? (
+      permissionRows.map(({ permission, label }) => (
+        <NativePermissionRow key={permission} permission={permission} label={label} status={status} ready={ready} busy={busy} run={run} setStatus={setStatus} />
+      ))
+    ) : null}
     {status && status.phase !== 'ready' && status.message ? (
       <p role="status" className="settings-status-line">
         {status.message}
+      </p>
+    ) : null}
+    {refreshing && status ? (
+      <p role="status" aria-busy="true" className="settings-status-line">
+        正在刷新系统权限…
       </p>
     ) : null}
   </section>

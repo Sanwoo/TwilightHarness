@@ -8,7 +8,12 @@ export const useDialogReturnFocus = (): { onOpenAutoFocus: () => void; onCloseAu
       trigger.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null
     },
     onCloseAutoFocus: (event): void => {
-      const target = trigger.current?.isConnected && trigger.current.getClientRects().length ? trigger.current : document.getElementById('workspace-main')
+      const target =
+        trigger.current?.isConnected &&
+        trigger.current.getClientRects().length &&
+        !trigger.current.closest('[data-slot="sidebar"][data-mobile="true"], [data-slot="dialog-content"][data-state="closed"], [data-slot="sheet-content"][data-state="closed"], [inert]')
+          ? trigger.current
+          : document.getElementById('workspace-main')
       if (!target) return
       event.preventDefault()
       target.focus({ preventScroll: true })

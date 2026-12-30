@@ -32,7 +32,7 @@ const RawJsonField = ({ pluginId, id, draft, disabled, onChange }: { pluginId: s
 }
 
 const SettingActions = ({ id, controller }: { id: string; controller: DeclarativeSettingController }): ReactElement => {
-  const { revision, busy, loading, conflict, valid, retry, save, readingError, message } = controller
+  const { revision, busy, loading, conflict, valid, retry, save, readingError } = controller
   return (
     <>
       <div className="settings-form-actions">
@@ -44,7 +44,6 @@ const SettingActions = ({ id, controller }: { id: string; controller: Declarativ
         </SettingsQuietButton>
       </div>
       {!loading && readingError ? <SettingsStatusLine error>{readingError}</SettingsStatusLine> : null}
-      {message ? <SettingsStatusLine>{message}</SettingsStatusLine> : null}
     </>
   )
 }

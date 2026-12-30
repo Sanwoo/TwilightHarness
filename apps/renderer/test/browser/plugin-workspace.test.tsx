@@ -2,10 +2,12 @@ import axe from 'axe-core'
 import { act, type ReactElement } from 'react'
 import { matchRoutes, MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router'
 import { expect, test } from 'vitest'
+import { toast } from 'sonner'
 import { page } from 'vitest/browser'
 import type { BuiltinCatalog, PluginAction, PluginCatalog, PluginInspection, PluginManagerView, PluginReceipt, PluginRecord } from '@workspace/shared/capabilities'
 import { defaultPreferences } from '@workspace/shared/shell'
 import { SidebarProvider } from '@workspace/ui/components/sidebar'
+import { Toaster } from '@workspace/ui/components/sonner'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { PluginProvider } from '../../src/plugins/plugin-runtime.tsx'
 import { appRoutes } from '../../src/app/routes.tsx'
@@ -71,17 +73,22 @@ const receipt = (operationId: string, request: PluginAction, overrides: Partial<
   ...overrides,
 })
 
-const renderPanel = (fixture: ReturnType<typeof mountBrowserTest>): Promise<void> =>
-  settleBrowserTest(() => {
+const renderPanel = (fixture: ReturnType<typeof mountBrowserTest>): Promise<void> => {
+  toast.dismiss()
+  return settleBrowserTest(() => {
     useLocalView.setState({ snapshot: local })
     fixture.root.render(
-      <SettingsBreadcrumbProvider>
-        <PluginProvider>
-          <PluginManagerPanel />
-        </PluginProvider>
-      </SettingsBreadcrumbProvider>,
+      <>
+        <SettingsBreadcrumbProvider>
+          <PluginProvider>
+            <PluginManagerPanel />
+          </PluginProvider>
+        </SettingsBreadcrumbProvider>
+        <Toaster />
+      </>,
     )
   })
+}
 
 const sectionTitles = (container: HTMLElement): string[] => [...container.querySelectorAll('.plugin-directory-sections .plugin-section-title')].map((node) => node.textContent ?? '')
 

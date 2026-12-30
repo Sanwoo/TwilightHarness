@@ -21,34 +21,37 @@ export const useSpeechView = create<SpeechView>()(() => ({ status: null, error: 
 let statusUsers = 0
 let statusOff: (() => void) | undefined
 let statusEpoch = 0
+const attachSpeechStatus = (bridge: NonNullable<ReturnType<typeof getDesktopBridge>>): (() => void) => {
+  statusUsers++
+  if (!statusOff) {
+    const epoch = ++statusEpoch
+    let updated = false
+    statusOff = bridge.onSpeechChanged((status): void => {
+      updated = true
+      useSpeechView.setState({ status, error: '' })
+    })
+    void bridge.getSpeechStatus().then(
+      (status): void => {
+        if (epoch === statusEpoch && !updated) useSpeechView.setState({ status, error: '' })
+      },
+      (error: unknown): void => {
+        if (epoch === statusEpoch && !updated) useSpeechView.setState({ error: error instanceof Error ? error.message : '语音状态读取失败。' })
+      },
+    )
+  }
+  return (): void => {
+    if (--statusUsers === 0) {
+      statusEpoch++
+      statusOff?.()
+      statusOff = undefined
+    }
+  }
+}
 export const useSpeechStatus = (): void => {
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     const bridge = getDesktopBridge()
     if (!bridge) return
-    statusUsers++
-    if (!statusOff) {
-      const epoch = ++statusEpoch
-      let updated = false
-      statusOff = bridge.onSpeechChanged((status): void => {
-        updated = true
-        useSpeechView.setState({ status, error: '' })
-      })
-      void bridge.getSpeechStatus().then(
-        (status): void => {
-          if (epoch === statusEpoch && !updated) useSpeechView.setState({ status, error: '' })
-        },
-        (error: unknown): void => {
-          if (epoch === statusEpoch && !updated) useSpeechView.setState({ error: error instanceof Error ? error.message : '语音状态读取失败。' })
-        },
-      )
-    }
-    return (): void => {
-      if (--statusUsers === 0) {
-        statusEpoch++
-        statusOff?.()
-        statusOff = undefined
-      }
-    }
+    return attachSpeechStatus(bridge)
   }, [])
 }
 

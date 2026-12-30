@@ -5,13 +5,12 @@ import type { ReactElement } from 'react'
 import { Switch } from '@workspace/ui/components/switch'
 import { SelectControl } from '@workspace/ui/composites/select-control'
 import { getDesktopBridge } from '../app/clients/settings.ts'
-import { SettingsStatusLine } from './settings-feedback.tsx'
+import { SettingsPageHeader } from './settings-page-header.tsx'
 
 interface PreferencesProps {
   preferences: Preferences
   hydrated: boolean
   saving: boolean
-  preferenceError: string | null
   updatePreferences: (next: Preferences) => Promise<void>
 }
 
@@ -68,12 +67,12 @@ const TogglePreferenceRow = ({
   onCheckedChange: (checked: boolean) => void
 }): ReactElement => <PreferenceRow label={label} description={description} control={<Switch id={id} aria-label={label} checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />} />
 
-/** Interface preference controls and save feedback. */
-export const GeneralSettingsSections = ({ preferences, hydrated, saving, preferenceError, updatePreferences }: PreferencesProps): ReactElement => {
+/** Interface preference controls with automatic persistence. */
+export const GeneralSettingsSections = ({ preferences, hydrated, saving, updatePreferences }: PreferencesProps): ReactElement => {
   const disabled = !getDesktopBridge() || !hydrated || saving
   return (
-    <section aria-label="界面偏好" data-hydrated={hydrated} data-saving={saving} className="settings-section">
-      <h2 className="settings-section-title">界面偏好</h2>
+    <section aria-label="通用偏好" aria-busy={saving} data-hydrated={hydrated} data-saving={saving} className="settings-view">
+      <SettingsPageHeader title="通用偏好" />
       <div className="settings-fields">
         <ThemePreferenceRow preferences={preferences} disabled={disabled} updatePreferences={updatePreferences} />
         <TogglePreferenceRow
@@ -85,8 +84,6 @@ export const GeneralSettingsSections = ({ preferences, hydrated, saving, prefere
           onCheckedChange={(checked): void => void updatePreferences({ ...preferences, showRuntimeDetails: checked })}
         />
       </div>
-      {saving ? <SettingsStatusLine>正在保存…</SettingsStatusLine> : null}
-      {preferenceError ? <SettingsStatusLine error>{preferenceError}</SettingsStatusLine> : null}
     </section>
   )
 }

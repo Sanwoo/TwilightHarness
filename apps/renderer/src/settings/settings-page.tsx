@@ -1,4 +1,4 @@
-/** Offline desktop shell settings page with category navigation and runtime health diagnostics. */
+/** Offline desktop shell settings page with category navigation. */
 
 import type { ReactElement } from 'react'
 import { SidebarTrigger } from '@workspace/ui/components/sidebar'
@@ -22,7 +22,7 @@ const categories = [
 
 const defaultCategory = categories[0]
 
-/** Render the offline desktop shell settings page with category navigation and runtime status. */
+/** Render the offline desktop shell settings page with category navigation. */
 export const SettingsPage = (): ReactElement => {
   const [params, setParams] = useSearchParams()
   const activeCategory = categories.find((category) => category.id === params.get('tab')) ?? defaultCategory
@@ -33,7 +33,7 @@ export const SettingsPage = (): ReactElement => {
   const hydrated = usePreferencesReady()
   const vertical = useMediaQuery('(min-width: 1100px)')
   const categoryTitle = activeCategory.title
-  const { saving, preferenceError, status, readError, updatePreferences } = useSettingsPageState(tab)
+  const { saving, updatePreferences } = useSettingsPageState()
   if (params.get('tab') === 'plugins') {
     const query = new URLSearchParams(params)
     query.delete('tab')
@@ -59,9 +59,6 @@ export const SettingsPage = (): ReactElement => {
             hydrated={hydrated}
             saving={saving}
             preferences={preferences}
-            status={status}
-            preferenceError={preferenceError}
-            readError={readError}
             updatePreferences={updatePreferences}
           />
         </div>

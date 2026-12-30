@@ -3,13 +3,22 @@ import { Button } from '@workspace/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@workspace/ui/components/dialog'
 import { Mic, Square, X } from 'lucide-react'
 import { TooltipHint } from '@workspace/ui/composites/tooltip-hint'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { lazyContent } from '../../../app/lazy-content.tsx'
 import { getDesktopBridge } from '../../../app/clients/sessions.ts'
 import { cancelSpeechCapture, currentSpeechCapture, discardSpeechTranscript, useSpeechStatus, useSpeechView } from './speech-state.ts'
 import { insertSpeechTranscript, startSpeechFlow } from './speech-input-actions.ts'
 
-const SpeechSettings = lazyContent(async () => ({ default: (await import('../../../settings/speech-settings.tsx')).SpeechSettings }), '语音设置')
+const SpeechSettings = lazyContent(async () => ({ default: (await import('../../../settings/speech-settings.tsx')).SpeechSettings }), '语音设置', {
+  fallback: (
+    <div role="status" aria-label="正在载入语音设置…" aria-busy="true" className="flex flex-col gap-4">
+      <Skeleton className="h-6 w-40" />
+      <Skeleton className="h-10 w-full" />
+      <Skeleton className="h-10 w-full" />
+    </div>
+  ),
+})
 
 const SpeechSettingsDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }): ReactElement => (
   <Dialog open={open} onOpenChange={onOpenChange}>

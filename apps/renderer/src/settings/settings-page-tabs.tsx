@@ -1,6 +1,6 @@
 /** Category tabs and their scoped settings panels for the settings page. */
 
-import type { Preferences, RuntimeStatus, LocalSnapshot } from '@workspace/shared/shell'
+import type { Preferences, LocalSnapshot } from '@workspace/shared/shell'
 import type { ReactElement } from 'react'
 import { useRef } from 'react'
 import { Button } from '@workspace/ui/components/button'
@@ -28,9 +28,6 @@ interface SettingsTabProps {
   hydrated: boolean
   saving: boolean
   preferences: Preferences
-  status: RuntimeStatus | null
-  preferenceError: string | null
-  readError: string | null
   updatePreferences: (next: Preferences) => Promise<void>
 }
 
@@ -58,7 +55,7 @@ const NativeSettingsTab = (): ReactElement => (
   </TabsContent>
 )
 
-/** Local projects, project details and speech input resources. */
+/** Local speech input resources only; project settings entry lives in the sidebar dialog. */
 const ResourcesSettingsTab = (): ReactElement => (
   <TabsContent value="resources">
     <ContentBoundary>
@@ -67,10 +64,10 @@ const ResourcesSettingsTab = (): ReactElement => (
   </TabsContent>
 )
 
-/** Execution policy, PTC, runtime resources and sandbox health. */
-const ExecutionRuntimeSettingsTab = ({ local, localError, status, readError }: Pick<SettingsTabProps, 'local' | 'localError' | 'status' | 'readError'>): ReactElement => (
+/** Execution policy, PTC and automation API settings. */
+const ExecutionRuntimeSettingsTab = ({ local, localError }: Pick<SettingsTabProps, 'local' | 'localError'>): ReactElement => (
   <TabsContent value="execution">
-    <ContentBoundary>{local ? <ExecutionRuntimeSettings snapshot={local} busy={false} status={status} readError={readError} /> : <SettingsLoadingNotice localError={localError} />}</ContentBoundary>
+    <ContentBoundary>{local ? <ExecutionRuntimeSettings snapshot={local} busy={false} /> : <SettingsLoadingNotice localError={localError} />}</ContentBoundary>
   </TabsContent>
 )
 
@@ -98,7 +95,7 @@ const GeneralSettingsTab = ({ props }: { props: SettingsTabProps }): ReactElemen
   <TabsContent value="general">
     <ContentBoundary>
       <div className="settings-column">
-        <GeneralSettingsSections preferences={props.preferences} hydrated={props.hydrated} saving={props.saving} preferenceError={props.preferenceError} updatePreferences={props.updatePreferences} />
+        <GeneralSettingsSections preferences={props.preferences} hydrated={props.hydrated} saving={props.saving} updatePreferences={props.updatePreferences} />
       </div>
     </ContentBoundary>
   </TabsContent>
@@ -125,7 +122,7 @@ export const SettingsPageTabs = (props: SettingsTabProps): ReactElement => {
       </TabsList>
       <NativeSettingsTab />
       <ResourcesSettingsTab />
-      <ExecutionRuntimeSettingsTab local={props.local} localError={props.localError} status={props.status} readError={props.readError} />
+      <ExecutionRuntimeSettingsTab local={props.local} localError={props.localError} />
       <ModelsSettingsTab local={props.local} localError={props.localError} />
       <WebSettingsTab local={props.local} localError={props.localError} />
       <McpSettingsTab local={props.local} localError={props.localError} />

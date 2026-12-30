@@ -44,10 +44,15 @@ test('native settings show macOS system permissions and request actions', async 
   })
   try {
     await settleBrowserTest(() => fixture.root.render(<NativeSettings />))
-    expect(fixture.container.querySelector('[data-slot="skeleton"]')).not.toBeNull()
+    const loading = fixture.container.querySelector<HTMLElement>('[role="status"][aria-label="正在读取系统权限"]')
+    expect(loading).not.toBeNull()
+    expect(loading!.querySelectorAll('.settings-row-skeleton')).toHaveLength(2)
+    expect(loading!.querySelectorAll('.settings-skeleton-copy')).toHaveLength(2)
+    expect(loading!.querySelectorAll('.settings-skeleton-action')).toHaveLength(2)
     expect(fixture.container.textContent).not.toContain('读取中')
     expect(fixture.container.textContent).not.toContain('已授权应用')
     await settleBrowserTest(() => firstRead.resolve(status))
+    expect(fixture.container.querySelector('[data-slot="skeleton"]')).toBeNull()
     expect(fixture.container.textContent).toContain('系统权限')
     expect(fixture.container.textContent).toContain('未授权')
     expect(fixture.container.textContent).not.toContain('应用权限')
@@ -137,12 +142,101 @@ test('native settings strip Electron IPC wrappers from read and permission cance
   try {
     await settleBrowserTest(() => fixture.root.render(<NativeSettings />))
     expect(fixture.container.querySelector('[role="alert"]')?.textContent).toBe('原生权限读取失败。')
+    expect(fixture.container.querySelector('[data-slot="skeleton"]')).toBeNull()
+    expect(fixture.container.querySelector('[aria-busy="true"]')).toBeNull()
+    expect(fixture.container.querySelector('.settings-item-row')).toBeNull()
+    expect(fixture.container.textContent).not.toContain('辅助功能')
     expect(fixture.container.textContent).not.toContain('Error invoking remote method')
     await clickButton('刷新')
     await clickFirst('请求权限')
     expect(fixture.container.querySelector('[role="alert"]')?.textContent).toBe('操作已取消。')
     expect(fixture.container.textContent).not.toContain('Error invoking remote method')
     expect(fixture.container.textContent).not.toContain('OperationCancelledError')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('native settings show pending refresh feedback after a read failure and clear the error on success', async () => {
+  const status: NativeStatus = {
+    phase: 'ready',
+    platform: 'darwin',
+    helper: '',
+    signing: 'development-adhoc',
+    message: 'Ready',
+    os: { accessibility: false, screenRecording: false },
+  }
+  const retry = Promise.withResolvers<NativeStatus>()
+  let reads = 0
+  const fixture = mountBrowserTest({
+    getNativeStatus: () => {
+      reads++
+      if (reads === 1) return Promise.reject(new Error("Error invoking remote method 'native:status': Error: 原生权限读取失败。"))
+      return retry.promise
+    },
+    onNativeChanged: () => () => {},
+    requestNativeOsPermission: async () => status,
+  })
+  try {
+    await settleBrowserTest(() => fixture.root.render(<NativeSettings />))
+    expect(fixture.container.querySelector('[role="alert"]')?.textContent).toBe('原生权限读取失败。')
+    const refreshButton = (): HTMLButtonElement => [...fixture.container.querySelectorAll('button')].find((button) => button.textContent?.trim() === '刷新')!
+    await settleBrowserTest(() => {
+      refreshButton().click()
+    })
+    expect(reads).toBe(2)
+    expect(refreshButton().disabled).toBe(true)
+    expect(refreshButton().getAttribute('aria-busy')).toBe('true')
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+    const loading = fixture.container.querySelector<HTMLElement>('[role="status"][aria-label="正在读取系统权限"]')
+    expect(loading).not.toBeNull()
+    expect(loading!.getAttribute('aria-busy')).toBe('true')
+    await settleBrowserTest(() => retry.resolve(status))
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+    expect(refreshButton().disabled).toBe(false)
+    expect(refreshButton().getAttribute('aria-busy')).toBe('false')
+    expect(fixture.container.querySelector('[role="status"][aria-label="正在读取系统权限"]')).toBeNull()
+    expect(fixture.container.textContent).toContain('未授权')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('native settings keep cached status visible across remounts while refreshing in the background', async () => {
+  const status: NativeStatus = {
+    phase: 'ready',
+    platform: 'darwin',
+    helper: '',
+    signing: 'development-adhoc',
+    message: 'Ready',
+    os: { accessibility: false, screenRecording: true },
+  }
+  const refresh = Promise.withResolvers<NativeStatus>()
+  let reads = 0
+  const fixture = mountBrowserTest({
+    getNativeStatus: () => {
+      reads++
+      return reads === 1 ? Promise.resolve(status) : refresh.promise
+    },
+    onNativeChanged: () => () => {},
+    requestNativeOsPermission: async () => status,
+  })
+  try {
+    await settleBrowserTest(() => fixture.root.render(<NativeSettings />))
+    await settleBrowserTest()
+    expect(fixture.container.textContent).toContain('屏幕录制')
+    expect(fixture.container.textContent).toContain('未授权')
+    expect(fixture.container.textContent).toContain('已授权')
+    await settleBrowserTest(() => fixture.root.render(null))
+    await settleBrowserTest(() => fixture.root.render(<NativeSettings />))
+    expect(reads).toBe(2)
+    expect(fixture.container.querySelector('[data-slot="skeleton"]')).toBeNull()
+    expect(fixture.container.textContent).toContain('未授权')
+    expect([...fixture.container.querySelectorAll('button')].find((button) => button.textContent?.trim() === '刷新')?.getAttribute('aria-busy')).toBe('true')
+    expect(fixture.container.querySelector('[role="status"][aria-busy="true"]')?.textContent).toContain('正在刷新系统权限')
+    await settleBrowserTest(() => refresh.resolve(status))
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+    expect(fixture.container.querySelector('[role="status"][aria-busy="true"]')).toBeNull()
   } finally {
     await fixture.dispose()
   }

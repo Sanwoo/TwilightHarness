@@ -6,7 +6,7 @@
 import type { JsonValue } from '@workspace/shared/common'
 
 type Primitive = string | number | boolean
-export type SchemaOption = { value: Primitive; label: string }
+type SchemaOption = { value: Primitive; label: string }
 export type SchemaField =
   | { key: string; label: string; description?: string; kind: 'boolean'; required: boolean }
   | { key: string; label: string; description?: string; kind: 'string'; required: boolean; minLength?: number; maxLength?: number }
@@ -65,7 +65,7 @@ const parseSchemaField = (key: string, schema: unknown, required: boolean): Sche
 
 /** Only plain objects with supported primitive fields use the form renderer; other schemas keep JSON editing. */
 const formKeywords = new Set(['type', 'properties', 'required', 'additionalProperties', 'title', 'description', '$schema', '$id'])
-export const parseDeclarativeSchemaForm = (schema: JsonValue | undefined): DeclarativeSchemaForm | null => {
+const parseSchemaForm = (schema: JsonValue | undefined): DeclarativeSchemaForm | null => {
   const root = asSchemaRecord(schema)
   if (!root || root.type !== 'object' || Object.keys(root).some((keyword) => !formKeywords.has(keyword))) return null
   if (root.additionalProperties !== undefined && root.additionalProperties !== false) return null
@@ -75,6 +75,16 @@ export const parseDeclarativeSchemaForm = (schema: JsonValue | undefined): Decla
   const required = new Set(Array.isArray(root.required) ? root.required.filter((key): key is string => typeof key === 'string') : [])
   const fields = keys.map((key) => parseSchemaField(key, properties[key], required.has(key)))
   return fields.every((field): field is SchemaField => field !== null) ? { fields } : null
+}
+
+const parsedSchemaForms = new WeakMap<object, DeclarativeSchemaForm | null>()
+export const parseDeclarativeSchemaForm = (schema: JsonValue | undefined): DeclarativeSchemaForm | null => {
+  if (!schema || typeof schema !== 'object') return parseSchemaForm(schema)
+  const cached = parsedSchemaForms.get(schema)
+  if (cached !== undefined) return cached
+  const parsed = parseSchemaForm(schema)
+  parsedSchemaForms.set(schema, parsed)
+  return parsed
 }
 
 /** Keep raw JSON editing when a saved object contains keys the schema form does not own. */

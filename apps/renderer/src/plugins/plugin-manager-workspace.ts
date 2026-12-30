@@ -3,7 +3,7 @@
  * Responsibility: navigation, directory filter state, breadcrumb registration and command flows for the plugin workspace.
  * Boundary: renderer-side view state only; catalog reads and plugin mutations remain delegated to plugin-manager-state actions.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PluginAction, PluginInspection, PluginManagerView, PluginReceipt, PluginRecord } from '@workspace/shared/capabilities'
 import type { SettingsBreadcrumbItem } from '@workspace/ui/composites/settings-breadcrumb'
 import { pluginRecordId, type PluginBuiltinCapability, type PluginDirectoryFilter, type PluginWorkspaceView } from './plugin-manager-model.ts'
@@ -28,7 +28,7 @@ export const usePluginWorkspaceNavigation = (view: PluginManagerView | null): Pl
   const [builtin, setBuiltin] = useState<PluginBuiltinCapability>('browser')
   const [highlightId, setHighlightId] = useState<string | null>(null)
   const activeViewRef = useRef<PluginWorkspaceView>('directory')
-  const selectedRecord = useMemo(() => (selectedId && view ? view.plugins.find((record) => pluginRecordId(record) === selectedId) : undefined), [selectedId, view])
+  const selectedRecord = selectedId && view ? view.plugins.find((record) => pluginRecordId(record) === selectedId) : undefined
   const activeView: PluginWorkspaceView = currentView === 'plugin' && (!view || !selectedRecord) ? 'directory' : currentView
 
   useLayoutEffect(() => {
@@ -41,11 +41,11 @@ export const usePluginWorkspaceNavigation = (view: PluginManagerView | null): Pl
     return () => window.clearTimeout(timeout)
   }, [highlightId])
 
-  const backToDirectory = useCallback((): void => {
+  const backToDirectory = (): void => {
     setSelectedId(null)
     setHighlightId(null)
     setView('directory')
-  }, [])
+  }
   const showInstalledPlugin = (pluginId: string): boolean => {
     if (activeViewRef.current !== 'add') return false
     setSelectedId(null)
@@ -87,12 +87,10 @@ export const usePluginDirectoryState = (): PluginDirectoryState => {
 /** Keep the outer toolbar breadcrumb synchronized with workspace depth without duplicating navigation UI. */
 export const usePluginBreadcrumbs = (navigation: PluginWorkspaceNavigation): SettingsBreadcrumbItem[] => {
   const { activeView, selectedRecord, backToDirectory } = navigation
-  return useMemo(() => {
-    if (activeView === 'directory') return [{ label: '插件' }]
-    const back: SettingsBreadcrumbItem = { label: '插件', onClick: backToDirectory }
-    const current = activeView === 'plugin' ? selectedRecord?.manifest.id : activeView === 'add' ? '添加插件' : activeView === 'builtin' ? '内置能力' : '问题与诊断'
-    return [back, { label: current ?? '插件' }]
-  }, [activeView, backToDirectory, selectedRecord?.manifest.id])
+  if (activeView === 'directory') return [{ label: '插件' }]
+  const back: SettingsBreadcrumbItem = { label: '插件', onClick: backToDirectory }
+  const current = activeView === 'plugin' ? selectedRecord?.manifest.id : activeView === 'add' ? '添加插件' : activeView === 'builtin' ? '内置能力' : '问题与诊断'
+  return [back, { label: current ?? '插件' }]
 }
 
 interface PluginCommandOptions {
