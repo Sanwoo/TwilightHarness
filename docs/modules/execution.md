@@ -25,6 +25,8 @@
 - 取消与超时使用 AbortSignal；不吞掉原因。
 - 模型请求仅对有界可重试失败（空响应、限流、服务端、超时、传输）退避重试，最多 5 次、延迟 500ms 起且上限 10s；鉴权、4xx、上下文溢出不再重试，历史 `always` 策略仅保留事件可读性（见 [ADR-0019](../adr/0019-settings-simplification.md)）。
 - 工具批次上限固定为 10（对齐 DSH agent-loop），由工具 `isConcurrencySafe` 元数据决定并行；MCP 仅在显式只读或非破坏性幂等且非开放世界注解下并行。PTC 用户配置只保留语法与持久化，六个资源限额由 `ptcDeploymentLimits` 统一提供；PTC 输出/超时/权限变化清空 JSON 状态，失败求值不提交 store 写入（见 [ADR-0020](../adr/0020-third-party-harness-substitutes.md)）。模型目录默认每 10 分钟自动同步并保留手动刷新；旧 Provider 字段在 Profile 打开时归一化。
+- 内置运行环境状态自检只做轻量元数据校验（清单锚点、兼容性、payload 清单结构与入口存在性），启动时异步进行且不阻塞窗口；完整 payload 哈希校验保留在 `RuntimeResolver.resolve()`/`prepare()`，首次使用自动离线准备语义不变。仅真正 `failed` 时由 Renderer 全局非阻塞横幅提供可重试“修复运行环境”或不可重试安装/磁盘指引，`ready`/`unprepared`/`unsupported`/`cancelled` 静默（见 [ADR-0044](../adr/0044-runtime-resources-startup-self-check.md)）。
+- 执行设置保留两个独立权限维度：沙箱权限 `permissionPreset` 与审批策略 `approvalPolicy`（缺省审批策略按当前预设默认值回退读取），提升为 `danger-full-access` 或有效策略变为 `never` 仍由 main 原生确认；子代理并发/深度对齐 OpenCode 默认（最大嵌套深度固定 `2`、最大活跃子代理固定内部安全上限 `64`），不再在设置 UI 暴露。运行期 `ask_user_question` 固定 legacy 持续等待（`userQuestions` 服务的显式 timed 能力仍保留），待办固定允许多项 `in_progress`，不再读取已移除的全局 `userQuestions`/`allowParallelInProgress` 设置；旧 Profile 由 `normalizeExecutionSettings` 删除旧字段并忽略旧子代理上限、回填固定默认（见 [ADR-0042](../adr/0042-execution-settings-model-simplification.md)）。项目级/工具或命令级细粒度 `allow`/`ask`/`deny` 策略引擎不在当前模型内，作为后续独立设计项。
 
 ## 测试入口
 

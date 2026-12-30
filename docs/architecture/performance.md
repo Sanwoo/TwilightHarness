@@ -8,11 +8,11 @@
 
 | 指标                      | 当前预算 |
 | ------------------------- | -------- |
-| 总 JS/CSS gzip            | 980 KiB  |
+| 总 JS/CSS gzip            | 1010 KiB |
 | 最大单 chunk gzip         | 140 KiB  |
 | markdown-vendor 分组 gzip | 50 KiB   |
 
-报告写入 `apps/renderer/coverage/bundle-report.json` 并随 CI 产物上传。预算来自当前基线加安全余量；优化或新增依赖后按下文规则收紧。
+报告写入 `apps/renderer/coverage/bundle-report.json` 并随 CI 产物上传。预算来自当前基线加安全余量；优化或新增依赖后按下文规则收紧。2026-12-30 将非 shadcn 渲染器源码与共享复合组件纳入 React Compiler 覆盖并移除手动 `memo`/`useMemo`/`useCallback` 后，编译器自动生成的缓存代码使总 gzip 实测为 1000.5 KiB，因此总预算由 980 KiB 上调至 1010 KiB。
 
 ## 共享逻辑微基准（手动/发布前）
 
