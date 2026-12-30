@@ -8,6 +8,7 @@ import type { ResourceScope } from '@workspace/shared/resources'
 import { Button } from '@workspace/ui/components/button'
 import { Field, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import type { ReactElement } from 'react'
 import { ForgeConfirmDialog } from './forge-confirm-dialog.tsx'
 import { ForgeDiffBrowser } from './forge-diff-browser.tsx'
@@ -105,32 +106,44 @@ const ForgeNotices = ({
   busy: boolean
   error: string
   readError: string
-}): ReactElement => (
-  <>
-    {binding?.ref ? <p className="break-all">已绑定 {forgeReferenceUrl(binding.ref)}</p> : <p>此 Session 尚未绑定 PR。</p>}
-    {view?.updatedAt ? <p className="text-muted-foreground text-xs">最近观察 {new Date(view.updatedAt).toLocaleString()}</p> : null}
-    {view?.refreshing || busy ? <p role="status">正在读取或执行…</p> : null}
-    {error ? <p role="alert">{error}</p> : null}
-    {readError ? <p role="alert">{readError}</p> : null}
-    {view?.error ? (
-      <p role="alert">
-        {view.error.message}（{view.error.code}）
-      </p>
-    ) : null}
-    {view?.action ? (
-      <div role="status" className="rounded-md border p-3">
-        <p>
-          {view.action.action} · {view.action.outcome === 'pending' ? '结果尚未确认' : view.action.outcome}
+}): ReactElement => {
+  const initialLoading = !view && !error && !readError
+  return (
+    <>
+      {binding?.ref ? <p className="break-all">已绑定 {forgeReferenceUrl(binding.ref)}</p> : <p>此 Session 尚未绑定 PR。</p>}
+      {view?.updatedAt ? <p className="text-muted-foreground text-xs">最近观察 {new Date(view.updatedAt).toLocaleString()}</p> : null}
+      {initialLoading ? (
+        <div role="status" aria-label="正在读取 PR 状态…" aria-busy="true" className="flex flex-col gap-2">
+          <Skeleton className="h-4 w-40" />
+          <Skeleton className="h-16 w-full" />
+        </div>
+      ) : busy ? (
+        <p role="status" className="text-muted-foreground text-xs">
+          正在更新 PR 状态…
         </p>
-        <p>{view.action.message}</p>
-      </div>
-    ) : null}
-  </>
-)
+      ) : null}
+      {error ? <p role="alert">{error}</p> : null}
+      {readError ? <p role="alert">{readError}</p> : null}
+      {view?.error ? (
+        <p role="alert">
+          {view.error.message}（{view.error.code}）
+        </p>
+      ) : null}
+      {view?.action ? (
+        <div role="status" className="rounded-md border p-3">
+          <p>
+            {view.action.action} · {view.action.outcome === 'pending' ? '结果尚未确认' : view.action.outcome}
+          </p>
+          <p>{view.action.message}</p>
+        </div>
+      ) : null}
+    </>
+  )
+}
 
 /** Render the Forge PR panel sections and route confirmations through the model's gated run wrapper. */
 export const ForgePanelContent = ({ scope, model }: { scope: ResourceScope; model: ForgePanelModel }): ReactElement => (
-  <section aria-label="GitHub PR" className="flex min-w-0 flex-col gap-4 text-sm">
+  <section aria-label="GitHub PR" aria-busy={model.busy || model.view?.refreshing || false} className="flex min-w-0 flex-col gap-4 text-sm">
     <ForgeHeader
       view={model.view}
       busy={model.busy}
@@ -145,7 +158,7 @@ export const ForgePanelContent = ({ scope, model }: { scope: ResourceScope; mode
     </p>
     <ForgeReferenceForm scope={scope} reference={model.reference} busy={model.busy} view={model.view} binding={model.binding} onReference={model.setReference} onBind={model.bind} />
     <ForgeCandidates view={model.view} binding={model.binding} busy={model.busy} bind={model.bind} />
-    <ForgeNotices view={model.view} binding={model.binding} busy={model.busy} error={model.error} readError={model.readError} />
+    <ForgeNotices view={model.view} binding={model.binding} busy={model.busy || Boolean(model.view?.refreshing)} error={model.error} readError={model.readError} />
     {model.snapshot ? (
       <>
         <ForgeSnapshotSummary

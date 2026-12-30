@@ -4,6 +4,7 @@ import type { ReactElement } from 'react'
 import { Link } from 'react-router'
 import { Button } from '@workspace/ui/components/button'
 import { Input } from '@workspace/ui/components/input'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import { Textarea } from '@workspace/ui/components/textarea'
 import { Field, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
 import { SelectControl } from '@workspace/ui/composites/select-control'
@@ -128,10 +129,12 @@ export const NativeScreenshotPanel = ({ controller }: { controller: NativeResour
       onLoad={(): void => setImage((saved) => (saved?.key === imageKey ? { ...saved, loaded: true } : saved))}
       onError={(): void => setImage((saved) => (saved?.key === imageKey ? { ...saved, src: '', loaded: false, error: '截图无法显示，请重新截取窗口。' } : saved))}
     />
-  ) : (
+  ) : currentImage?.error ? (
     <p role="status" className="text-muted-foreground text-sm">
-      {currentImage?.error || '正在读取截图…'}
+      {currentImage.error}
     </p>
+  ) : (
+    <Skeleton className="h-48 w-full max-w-xl rounded border" role="status" aria-busy="true" aria-label="正在读取截图…" />
   )
 }
 

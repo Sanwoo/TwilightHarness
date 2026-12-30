@@ -1,6 +1,6 @@
 /** Retained format/offset state, cancellable reads, window activation and scroll restoration for resource previews. */
 
-import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { type PreviewFormat, type Resource, type ResourceContent, type ResourceScope, filePreviewFormats, resourceKey } from '@workspace/shared/resources'
 import { startResourceRead } from './resource-read.ts'
 import { resourceFailureMessage, resourceViewKey, useResourceState, useRetainedResource } from './resource-state.ts'
@@ -22,13 +22,10 @@ const usePreviewWindowState = (scope: ResourceScope, resource: Resource, access:
   const [htmlActiveState, setHtmlActive] = useState<{ key: string; entry: ActiveHtmlPreview | null }>({ key: '', entry: null })
   const htmlActive = htmlActiveState.key === previewWindowLifecycle ? htmlActiveState.entry : null
   const htmlActiveRef = useRef<ActiveHtmlPreview | null>(null)
-  const retainHtmlActive = useCallback(
-    (entry: ActiveHtmlPreview | null): void => {
-      htmlActiveRef.current = entry
-      setHtmlActive({ key: previewWindowLifecycle, entry })
-    },
-    [previewWindowLifecycle],
-  )
+  const retainHtmlActive = (entry: ActiveHtmlPreview | null): void => {
+    htmlActiveRef.current = entry
+    setHtmlActive({ key: previewWindowLifecycle, entry })
+  }
   useEffect(() => {
     return (): void => {
       const entry = htmlActiveRef.current

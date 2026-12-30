@@ -39,9 +39,9 @@ export const TaskComposer = ({
   document,
   onDocumentChange,
   onSubmit,
-  submitLabel = '创建本机任务',
-  disabled = false,
-  busy = false,
+  submitLabel: submitLabelInput,
+  disabled: disabledInput,
+  busy: busyInput,
   children,
   toolbar,
   attachments,
@@ -50,6 +50,9 @@ export const TaskComposer = ({
   onReference,
   onAttach,
 }: ComposerProps): ReactElement => {
+  const submitLabel = submitLabelInput === undefined ? '创建本机任务' : submitLabelInput
+  const disabled = disabledInput === undefined ? false : disabledInput
+  const busy = busyInput === undefined ? false : busyInput
   const id = useId()
   const canSubmit = !disabled && !busy && !!chatText(document).trim()
   return (

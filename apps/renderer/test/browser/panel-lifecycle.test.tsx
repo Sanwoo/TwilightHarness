@@ -109,6 +109,20 @@ test('history visibility retires pending reads while preserving the reading wind
   }
 })
 
+test('a lazy import with a null fallback renders nothing until loaded', async () => {
+  const pending = Promise.withResolvers<{ default: () => ReactElement }>()
+  const Content = lazyContent(async () => pending.promise, '项目设置', { fallback: null })
+  const fixture = mountBrowserTest()
+  try {
+    await settleBrowserTest(() => fixture.root.render(<Content />))
+    expect(fixture.container.textContent).not.toContain('正在载入项目设置')
+    await settleBrowserTest(() => pending.resolve({ default: (): ReactElement => <p>项目设置已载入</p> }))
+    expect(fixture.container.textContent).toContain('项目设置已载入')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 test('a failed lazy import creates a new loader on retry without removing surrounding controls', async () => {
   let loads = 0
   const pending = Promise.withResolvers<{ default: () => ReactElement }>()

@@ -1,6 +1,7 @@
 import type { ResourceScope } from '@workspace/shared/resources'
 import { useRef, useState } from 'react'
 import { desktopClient } from '../../app/clients/resources.ts'
+import { settleAsync } from '../../app/async-result.ts'
 
 export const previewWindowOpenedMessage = '已在主进程管理的独立无桥沙箱预览窗口打开。'
 
@@ -13,15 +14,10 @@ export const usePreviewWindowOpen = (url: string, failureMessage: string): { bus
     lock.current = true
     setBusy(true)
     setMessage('')
-    try {
-      await desktopClient.openPreviewWindow({ url })
-      setMessage(previewWindowOpenedMessage)
-    } catch {
-      setMessage(failureMessage)
-    } finally {
-      lock.current = false
-      setBusy(false)
-    }
+    const outcome = await settleAsync(() => desktopClient.openPreviewWindow({ url }))
+    setMessage(outcome.ok ? previewWindowOpenedMessage : failureMessage)
+    lock.current = false
+    setBusy(false)
   }
   return { busy, message, open }
 }

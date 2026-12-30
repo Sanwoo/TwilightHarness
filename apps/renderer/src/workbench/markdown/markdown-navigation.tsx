@@ -124,7 +124,8 @@ const useMarkdownNavigation = (
 }
 
 /** Route web clicks through the main-process policy and local references through authorized resource identities. */
-export const MarkdownLink = ({ href = '', children }: ComponentProps<'a'>): ReactElement => {
+export const MarkdownLink = ({ href: hrefInput, children }: ComponentProps<'a'>): ReactElement => {
+  const href = hrefInput === undefined ? '' : hrefInput
   const navigation = useMarkdownNavigation(href, false)
   const content = <LinkedImageContext.Provider value={true}>{children}</LinkedImageContext.Provider>
   return (
@@ -176,7 +177,8 @@ export const MarkdownLink = ({ href = '', children }: ComponentProps<'a'>): Reac
 }
 
 /** Load only an explicitly requested, authorized raster image; remote/data/path image URLs never reach an img element. */
-export const MarkdownImage = ({ src, alt = '' }: ComponentProps<'img'>): ReactElement => {
+export const MarkdownImage = ({ src, alt: altInput }: ComponentProps<'img'>): ReactElement => {
+  const alt = altInput === undefined ? '' : altInput
   const linked = useContext(LinkedImageContext)
   const navigation = useMarkdownNavigation(typeof src === 'string' ? src : '', true)
   // A linked image uses its outer navigation action, never nested buttons or two actions per click.

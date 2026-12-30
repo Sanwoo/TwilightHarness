@@ -1,8 +1,17 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { chatText, parseChatDocument } from '@workspace/shared/sessions'
+import { chatText, parseChatDocument, type ChatDocument } from '@workspace/shared/sessions'
 import { $writeDocument, $readParts } from './chat-editor-nodes.ts'
 import type { ChatInputProps } from './chat-input.tsx'
+
+const isValidChatDocument = (document: ChatDocument, maxLength: number | undefined): boolean => {
+  try {
+    parseChatDocument(document)
+    return chatText(document).length <= (maxLength ?? 8000)
+  } catch {
+    return false
+  }
+}
 
 /** Synchronize one controlled document, validate edits, and leave selection-only changes out of business saves. */
 export const DocumentPlugin = (props: Pick<ChatInputProps, 'document' | 'onDocumentChange' | 'disabled' | 'maxLength'> & { onNotice: (message: string) => void }): null => {
@@ -27,10 +36,7 @@ export const DocumentPlugin = (props: Pick<ChatInputProps, 'document' | 'onDocum
         if (tags.has('external-draft') || (!dirtyElements.size && !dirtyLeaves.size)) return
         editorState.read((): void => {
           const document = { ...current.current.document, parts: $readParts() }
-          try {
-            parseChatDocument(document)
-            if (chatText(document).length > (current.current.maxLength ?? 8000)) throw new Error('limit')
-          } catch {
+          if (!isValidChatDocument(document, current.current.maxLength)) {
             current.current.onNotice(`输入过长或引用过多（最多 ${current.current.maxLength ?? 8000} 字）。`)
             queueMicrotask((): void => editor.setEditorState(prevEditorState))
             return

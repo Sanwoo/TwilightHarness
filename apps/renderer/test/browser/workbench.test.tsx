@@ -135,3 +135,36 @@ test('task stream previews wait for committed records and ignore replaced access
     },
   )
 })
+
+test('task stream subscriptions stay stable across re-renders with unchanged inputs', async (): Promise<void> => {
+  let subscribes = 0
+  let unsubscribes = 0
+  const View = ({ tick }: { tick: number }): ReactElement => {
+    const { stream } = useTaskStream({ scope: { ...scope }, projectId: 'project', taskId: 'task', version: 1, access: 'a', enabled: true })
+    return (
+      <span>
+        {tick}:{stream?.text ?? 'no preview'}
+      </span>
+    )
+  }
+  await withWorkbench(
+    {
+      getTaskStream: async () => null,
+      onTaskStream: () => {
+        subscribes++
+        return (): void => {
+          unsubscribes++
+        }
+      },
+    },
+    async (root): Promise<void> => {
+      await settle(() => root.render(<View tick={0} />))
+      expect(subscribes).toBe(1)
+      await settle(() => root.render(<View tick={1} />))
+      await settle(() => root.render(<View tick={2} />))
+      expect(subscribes).toBe(1)
+      expect(unsubscribes).toBe(0)
+    },
+  )
+  expect(unsubscribes).toBe(1)
+})

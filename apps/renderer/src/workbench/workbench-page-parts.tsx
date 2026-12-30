@@ -6,16 +6,18 @@ import { Button } from '@workspace/ui/components/button'
 import { SidebarTrigger } from '@workspace/ui/components/sidebar'
 import { TooltipHint } from '@workspace/ui/composites/tooltip-hint'
 import { Alert, AlertDescription } from '@workspace/ui/components/alert'
-import { Skeleton } from '@workspace/ui/components/skeleton'
 import { lazyContent } from '../app/lazy-content.tsx'
 import { refreshLocalView, useLocalView } from '../app/local-state.ts'
 import { getDesktopBridge } from '../app/clients/sessions.ts'
 import { refreshWorkbench, useWorkbench } from './workbench-state.ts'
 import { newConversation, openProjectFolder, useWorkspaceShell } from './workspace-shell.ts'
 import { NewTask } from './conversation/new-task.tsx'
+import { HomeComposerSkeleton, HomeConversationSkeleton } from './workbench-skeletons.tsx'
 import type { HomePageController } from './workbench-page-state.ts'
 
-const TaskConversation = lazyContent(async () => ({ default: (await import('./conversation/task-conversation.tsx')).TaskConversation }), '会话')
+const TaskConversation = lazyContent(async () => ({ default: (await import('./conversation/task-conversation.tsx')).TaskConversation }), '会话', {
+  fallback: <HomeConversationSkeleton />,
+})
 
 /** Open a local folder as a project without asking for a separate project name. */
 const ProjectStart = (): ReactElement => {
@@ -164,29 +166,35 @@ const WelcomeHeading = ({ session }: { session: HomePageController['session'] })
   </div>
 )
 
-const WorkspaceLoadingNotice = ({ error }: { error: string | null }): ReactElement => (
-  <div role="status" className="flex w-full max-w-xl flex-col gap-4">
-    <Skeleton className="h-28 w-full" />
-    <p className="text-muted-foreground text-sm">{error ? '工作区读取未完成。' : '正在恢复工作区…'}</p>
-    <Button
-      variant="outline"
-      onClick={(): void => {
-        void refreshLocalView()
-      }}
-    >
-      重试读取
-    </Button>
-  </div>
-)
+const WorkspaceLoadingNotice = ({ error }: { error: string | null }): ReactElement =>
+  error ? (
+    <div role="alert" className="welcome-start">
+      <div className="flex flex-col gap-4">
+        <p className="text-muted-foreground text-sm">工作区读取未完成。</p>
+        <Button
+          variant="outline"
+          onClick={(): void => {
+            void refreshLocalView()
+          }}
+        >
+          重试读取
+        </Button>
+      </div>
+    </div>
+  ) : (
+    <div role="status" aria-label="正在恢复工作区…" aria-busy="true" className="welcome-start">
+      <HomeComposerSkeleton />
+    </div>
+  )
 
 const SessionOpeningNotice = ({ sessionError, projectId }: { sessionError: string | null | undefined; projectId: string }): ReactElement => (
-  <div role="status">
+  <div role="status" aria-busy={!sessionError} aria-label={sessionError ? undefined : '正在打开会话…'} className="welcome-start">
     {sessionError ? (
       <Button variant="outline" onClick={() => void newConversation(projectId)}>
         重试打开会话
       </Button>
     ) : (
-      '正在打开会话…'
+      <HomeComposerSkeleton />
     )}
   </div>
 )

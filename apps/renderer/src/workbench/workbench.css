@@ -256,6 +256,18 @@
   width: 100%;
   max-width: 760px;
 }
+.home-composer-skeleton {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 136px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: var(--composer-shadow);
+}
 .model-setup-panel {
   width: 100%;
   max-width: 760px;
@@ -400,7 +412,7 @@
 }
 .project-nav-button {
   height: 36px;
-  padding: 0 68px 0 10px;
+  padding: 0 96px 0 10px;
   gap: 4px;
   font-weight: 500;
   color: var(--foreground);

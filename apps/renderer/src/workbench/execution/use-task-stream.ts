@@ -34,7 +34,7 @@ export const useTaskStream = ({
   version,
   access,
   enabled,
-  visible = true,
+  visible: visibleInput,
   child,
   conversationId,
 }: {
@@ -50,6 +50,7 @@ export const useTaskStream = ({
   child?: ChildAddress | undefined
   conversationId?: string | undefined
 }): { stream: TaskStream; failed: boolean } => {
+  const visible = visibleInput === undefined ? true : visibleInput
   const childId = child?.id
   const childAttempt = child?.attempt
   const input = useMemo(

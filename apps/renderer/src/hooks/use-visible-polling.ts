@@ -4,7 +4,7 @@ import { usePageVisible } from './use-page-visible.ts'
 /** One read at a time; a scope change or hidden window cannot publish a late response. */
 export const useVisiblePolling = <T>(key: string, interval: number | null, read: () => Promise<T>, accept: (value: T) => void, fail: (error: unknown) => void, enabled = true): void => {
   const visible = usePageVisible()
-  const pending = useRef<Promise<T> | undefined>(undefined)
+  const pending = useRef<Promise<void> | undefined>(undefined)
   const load = useEffectEvent(read)
   const publish = useEffectEvent(accept)
   const reject = useEffectEvent(fail)
@@ -16,21 +16,25 @@ export const useVisiblePolling = <T>(key: string, interval: number | null, read:
       // A previous visibility epoch may still own a request; wait without publishing its response.
       await pending.current?.catch(() => {})
       if (!active) return
-      let request: Promise<T> | undefined
-      try {
-        request = load()
-        pending.current = request
-        const value = await request
-        if (active) publish(value)
-      } catch (error: unknown) {
-        if (active) reject(error)
-      } finally {
-        if (pending.current === request) pending.current = undefined
-        if (active && interval !== null)
-          timer = setTimeout(() => {
-            void refresh()
-          }, interval)
-      }
+      const request = Promise.resolve().then(async (): Promise<void> => {
+        if (!active) return
+        try {
+          const value = await load()
+          if (active) publish(value)
+        } catch (error: unknown) {
+          if (active) reject(error)
+        }
+      })
+      pending.current = request
+      void request
+        .finally(() => {
+          if (pending.current === request) pending.current = undefined
+          if (active && interval !== null)
+            timer = setTimeout(() => {
+              void refresh()
+            }, interval)
+        })
+        .catch(() => {})
     }
     void refresh()
     return () => {

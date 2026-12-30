@@ -1,7 +1,8 @@
 import type { LocalScopeInput } from '@workspace/shared/shell'
 import type { ResourceContent, ResourceScope, WorkspaceChangesIndex, WorkspaceChangesSummary, WorkspaceFileDiff } from '@workspace/shared/resources'
 import { Button } from '@workspace/ui/components/button'
-import { useContext, useMemo, type ReactElement } from 'react'
+import { Skeleton } from '@workspace/ui/components/skeleton'
+import { useContext, type ReactElement } from 'react'
 import { HistoryRequestContext } from '../conversation/conversation-history-context.ts'
 import { useResourceAccess } from './resource-catalog.ts'
 import { ResourceOpenButton } from './resource-open-button.tsx'
@@ -49,10 +50,7 @@ export const TurnWorkspaceChanges = ({
   const childId = history?.child?.id
   const sessionId = index?.sessionId
   const turnId = index?.turnId
-  const openingScope = useMemo(
-    (): ResourceScope | null => turnChangesScope(scope.scopeId, scope.generation, projectId, taskId, conversationId, childId, sessionId, turnId),
-    [scope.scopeId, scope.generation, projectId, taskId, conversationId, childId, sessionId, turnId],
-  )
+  const openingScope: ResourceScope | null = turnChangesScope(scope.scopeId, scope.generation, projectId, taskId, conversationId, childId, sessionId, turnId)
   const access = useResourceAccess(projectId)
   const revision = useWorkbench((state) => state.catalogRevisions[taskId] ?? '')
   const key = JSON.stringify([openingScope, index, access])
@@ -67,9 +65,17 @@ export const TurnWorkspaceChanges = ({
   if (!openingScope) return null
   if (!result.data && !result.isError)
     return (
-      <p role="status" className="conversation-note">
-        正在读取本轮工作区变化…
-      </p>
+      <div role="status" aria-label="正在读取本轮工作区变化…" aria-busy="true" className="my-3 grid min-w-0 gap-2 rounded-lg border p-3">
+        <div className="flex items-center justify-between gap-2" aria-hidden="true">
+          <Skeleton className="h-4 w-40" />
+          <Skeleton className="h-4 w-20" />
+        </div>
+        <Skeleton className="h-3 w-2/3" aria-hidden="true" />
+        <div className="grid gap-2 border-t pt-2" aria-hidden="true">
+          <Skeleton className="h-4 w-1/2" />
+          <Skeleton className="h-4 w-2/3" />
+        </div>
+      </div>
     )
   if (result.isError)
     return (

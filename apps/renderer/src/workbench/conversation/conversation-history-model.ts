@@ -26,7 +26,7 @@ export interface ReaderConfig {
 }
 
 /** Explicit reading model owned by one controller; every authority generation replaces this object. */
-export interface ReaderModel {
+interface ReaderModel {
   key: string
   input: ConversationHistoryRequest
   enabled: boolean

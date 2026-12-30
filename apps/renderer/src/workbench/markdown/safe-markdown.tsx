@@ -1,4 +1,4 @@
-import { createContext, memo, useContext, useDeferredValue, type ComponentProps, type ReactElement } from 'react'
+import { createContext, useContext, useDeferredValue, type ComponentProps, type ReactElement } from 'react'
 import Markdown, { type Components, type ExtraProps } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
@@ -55,7 +55,7 @@ const components: Components = {
 }
 
 /** Render the entire supplied document using maintained grammars; all truncation belongs to the authorized reading layer. */
-const MarkdownDocument = memo(({ text }: { text: string }): ReactElement => {
+const MarkdownDocument = ({ text }: { text: string }): ReactElement => {
   const file = useContext(MarkdownFileContext)
   return (
     <div className="markdown-preview">
@@ -64,14 +64,15 @@ const MarkdownDocument = memo(({ text }: { text: string }): ReactElement => {
       </Markdown>
     </div>
   )
-})
+}
 
 /** Stream parsing yields to input; durable and interrupted messages always publish their final text immediately. */
-export const SafeMarkdown = memo(({ text, pending = false }: { text: string; pending?: boolean }): ReactElement => {
+export const SafeMarkdown = ({ text, pending: pendingInput }: { text: string; pending?: boolean }): ReactElement => {
+  const pending = pendingInput === undefined ? false : pendingInput
   const deferred = useDeferredValue(text)
   return (
     <StreamingContext.Provider value={pending}>
       <MarkdownDocument text={pending ? deferred : text} />
     </StreamingContext.Provider>
   )
-})
+}

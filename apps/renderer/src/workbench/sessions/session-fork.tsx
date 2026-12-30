@@ -11,6 +11,7 @@ import { useWorkspaceShell } from '../workspace-shell.ts'
 import { HistoryRequestContext } from '../conversation/conversation-history-context.ts'
 import type { ConversationEntry } from '../execution/task-presentation.ts'
 import { desktopClient } from '../../app/clients/sessions.ts'
+import { settleAsync } from '../../app/async-result.ts'
 
 interface ForkTarget {
   scope: LocalScopeInput
@@ -40,11 +41,12 @@ const useForkSession = ({ scope, projectId, conversationId, turn, atSeq }: ForkT
   const navigated = useRef(false)
   /** Persist a branch intent and navigate only if the originating profile is still active. */
   const fork = async (): Promise<void> => {
-    if (!request.current) return
+    const requestId = request.current
+    if (!requestId) return
     setBusy(true)
     setError('')
-    try {
-      const entry = await desktopClient.forkSession(request.current)
+    const outcome = await settleAsync(async () => {
+      const entry = await desktopClient.forkSession(requestId)
       const snapshot = useLocalView.getState().snapshot
       if (snapshot?.scopeId !== scope.scopeId || snapshot.generation !== scope.generation) return
       await refreshWorkbench(scope)
@@ -55,25 +57,25 @@ const useForkSession = ({ scope, projectId, conversationId, turn, atSeq }: ForkT
       useWorkspaceShell.setState({ creating: true, sessionId: entry.id, draft: '', sessionError: '' })
       setOpen(false)
       request.current = null
-    } catch (error: unknown) {
-      setError(error instanceof Error ? error.message : '分支未确认。请核对来源和连接后重试。')
-    } finally {
-      setBusy(false)
-    }
+    })
+    if (!outcome.ok) setError(outcome.error instanceof Error ? outcome.error.message : '分支未确认。请核对来源和连接后重试。')
+    setBusy(false)
   }
   const openDialog = (): void => {
     navigated.current = false
-    request.current ??= {
-      scopeId: scope.scopeId,
-      generation: scope.generation,
-      projectId,
-      conversationId,
-      taskId: turn.taskId,
-      taskVersion: turn.taskVersion,
-      attempt: turn.attempt,
-      requestId: crypto.randomUUID(),
-      ...(atSeq !== undefined ? { atSeq } : {}),
-      ...(history?.child ? { child: history.child } : {}),
+    if (!request.current) {
+      request.current = {
+        scopeId: scope.scopeId,
+        generation: scope.generation,
+        projectId,
+        conversationId,
+        taskId: turn.taskId,
+        taskVersion: turn.taskVersion,
+        attempt: turn.attempt,
+        requestId: crypto.randomUUID(),
+        ...(atSeq !== undefined ? { atSeq } : {}),
+        ...(history?.child ? { child: history.child } : {}),
+      }
     }
   }
   const changeOpen = (value: boolean): void => {
@@ -132,7 +134,8 @@ const ForkSessionDialog = ({ label, atSeq, model }: { label: string; atSeq?: num
 }
 
 /** Fork a confirmed round once; retries keep the same identity and never start a task. */
-export const ForkSessionButton = ({ scope, projectId, conversationId, turn, atSeq, label = '从此轮创建分支' }: ForkTarget & { label?: string }): ReactElement => {
+export const ForkSessionButton = ({ scope, projectId, conversationId, turn, atSeq, label: labelInput }: ForkTarget & { label?: string }): ReactElement => {
+  const label = labelInput === undefined ? '从此轮创建分支' : labelInput
   const model = useForkSession({ scope, projectId, conversationId, turn, atSeq })
   return <ForkSessionDialog label={label} atSeq={atSeq} model={model} />
 }

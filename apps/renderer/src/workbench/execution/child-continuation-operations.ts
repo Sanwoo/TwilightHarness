@@ -13,14 +13,14 @@ export type ContinuationChild = Extract<Resource, { kind: 'subagent' }>
 /** One subagent directory row for the addressed child. */
 export type ContinuationChildRow = SubagentDirectory[number]
 /** Identity and navigation snapshot captured when a continuation command starts. */
-export interface ContinuationOperation {
+interface ContinuationOperation {
   epoch: number
   navigation: number
   workbench: number
   focused: boolean
 }
 /** In-flight acknowledgement and command state for one continuation attempt. */
-export interface ContinuationAttempt extends ContinuationOperation {
+interface ContinuationAttempt extends ContinuationOperation {
   busy: boolean
   input?: TaskInput<'sendTaskCommand'> | undefined
   receipt?: TaskReceipt | undefined

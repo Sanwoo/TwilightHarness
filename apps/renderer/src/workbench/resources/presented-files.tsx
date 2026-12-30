@@ -1,4 +1,4 @@
-import { useContext, useMemo, useState, type ReactElement } from 'react'
+import { useContext, useState, type ReactElement } from 'react'
 import type { LocalScopeInput } from '@workspace/shared/shell'
 import { type Resource, type ResourceList, type ResourceScope, resourceKey } from '@workspace/shared/resources'
 import { Button } from '@workspace/ui/components/button'
@@ -10,27 +10,23 @@ import { useWorkbench } from '../workbench-state.ts'
 import { localQueryKey, useLocalQuery } from '../../app/query-client.ts'
 import { useReadingVisible } from '../../hooks/reading-visibility.ts'
 import { desktopClient } from '../../app/clients/resources.ts'
+import { settleAsync } from '../../app/async-result.ts'
 
 /** Opening always goes through main; copying a registered path grants no filesystem access. */
-export const PresentedFileActions = ({ scope, resource, path, preview = false }: { scope: ResourceScope; resource: Resource; path: string; preview?: boolean }): ReactElement => {
+export const PresentedFileActions = ({ scope, resource, path, preview: previewInput }: { scope: ResourceScope; resource: Resource; path: string; preview?: boolean }): ReactElement => {
+  const preview = previewInput === undefined ? false : previewInput
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const act = async (action: 'copy' | 'open'): Promise<void> => {
     setBusy(true)
     setNotice('')
-    try {
-      if (action === 'copy') {
-        await desktopClient.copyMessage({ text: path })
-        setNotice('路径已复制')
-      } else {
-        await desktopClient.openSourceFile({ ...scope, resource })
-        setNotice('已用系统应用打开')
-      }
-    } catch (error: unknown) {
-      setNotice(resourceFailureMessage(error))
-    } finally {
-      setBusy(false)
-    }
+    const outcome = await settleAsync(async () => {
+      if (action === 'copy') await desktopClient.copyMessage({ text: path })
+      else await desktopClient.openSourceFile({ ...scope, resource })
+    })
+    if (outcome.ok) setNotice(action === 'copy' ? '路径已复制' : '已用系统应用打开')
+    else setNotice(resourceFailureMessage(outcome.error))
+    setBusy(false)
   }
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -87,21 +83,17 @@ export const PresentedFiles = ({ scope, projectId, taskId, turnId }: { scope: Lo
   const childId = history?.child?.id
   const childAttempt = history?.child?.attempt
   const taskVersion = history?.taskVersion
-  const input = useMemo(
-    () =>
-      conversationId
-        ? {
-            scopeId: scope.scopeId,
-            generation: scope.generation,
-            projectId,
-            conversationId,
-            taskId: ownerTask,
-            turnIds: turnIds ?? [turnId],
-            ...(childId !== undefined && childAttempt !== undefined ? { child: { id: childId, attempt: childAttempt }, ...(taskVersion !== undefined ? { taskVersion } : {}) } : {}),
-          }
-        : null,
-    [scope.scopeId, scope.generation, projectId, conversationId, childId, childAttempt, taskVersion, ownerTask, turnId, turnIds],
-  )
+  const input = conversationId
+    ? {
+        scopeId: scope.scopeId,
+        generation: scope.generation,
+        projectId,
+        conversationId,
+        taskId: ownerTask,
+        turnIds: turnIds ?? [turnId],
+        ...(childId !== undefined && childAttempt !== undefined ? { child: { id: childId, attempt: childAttempt }, ...(taskVersion !== undefined ? { taskVersion } : {}) } : {}),
+      }
+    : null
   const access = useResourceAccess(projectId)
   const revision = useWorkbench((state) => (input ? (state.catalogRevisions[input.taskId] ?? '') : ''))
   const key = JSON.stringify([input, access])

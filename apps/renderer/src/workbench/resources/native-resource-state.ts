@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import type { NativeSessionView, NativeToolInput } from '@workspace/shared/capabilities'
 import type { ResourceScope } from '@workspace/shared/resources'
 import { desktopClient } from '../../app/clients/resources.ts'
+import { settleAsync } from '../../app/async-result.ts'
 
 /** Action labels for the native AX operation selector. */
 export const nativeActions = {
@@ -55,6 +56,9 @@ const useNativeSession = (scope: ResourceScope, visible: boolean) => {
   return { view, setView, readError, setReadError, sequence }
 }
 
+const nextNativeRead = (sequence: { current: { value: number } }): number => ++sequence.current.value
+const isNativeReadCurrent = (sequence: { current: { value: number } }, id: number): boolean => id === sequence.current.value
+
 const useNativeCommand = (scope: ResourceScope, session: ReturnType<typeof useNativeSession>, setWindowId: (value: string) => void) => {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -62,26 +66,24 @@ const useNativeCommand = (scope: ResourceScope, session: ReturnType<typeof useNa
   const run = async (input: NativeToolInput): Promise<void> => {
     setBusy(true)
     setError('')
-    try {
-      await desktopClient.executeNative({ scope, input })
+    const outcome = await settleAsync(() => desktopClient.executeNative({ scope, input }))
+    if (outcome.ok) {
       if (input.method === 'getApp') setWindowId('')
-    } catch (error: unknown) {
-      setError(error instanceof Error ? error.message : '原生操作失败。')
+    } else {
+      setError(outcome.error instanceof Error ? outcome.error.message : '原生操作失败。')
       if (input.method === 'getState') setWindowId('')
-    } finally {
-      const id = ++sequence.current.value
-      try {
-        const next = await desktopClient.getNativeView(scope)
-        if (id === sequence.current.value) {
-          setView(next)
-          setReadError('')
-        }
-      } catch (error: unknown) {
-        if (id === sequence.current.value) setReadError(error instanceof Error ? error.message : '会话资源已失效。')
-      } finally {
-        setBusy(false)
+    }
+    const id = nextNativeRead(sequence)
+    const viewOutcome = await settleAsync(() => desktopClient.getNativeView(scope))
+    if (isNativeReadCurrent(sequence, id)) {
+      if (viewOutcome.ok) {
+        setView(viewOutcome.value)
+        setReadError('')
+      } else {
+        setReadError(viewOutcome.error instanceof Error ? viewOutcome.error.message : '会话资源已失效。')
       }
     }
+    setBusy(false)
   }
   return { busy, error, setError, run }
 }

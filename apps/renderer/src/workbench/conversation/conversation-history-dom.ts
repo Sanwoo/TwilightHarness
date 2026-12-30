@@ -35,7 +35,7 @@ export const saveAnchor = (runtime: ReaderRuntime): void => {
 }
 
 /** Scroll and layout notifications share one geometry read per animation frame. */
-export const scheduleCapture = (runtime: ReaderRuntime): void => {
+const scheduleCapture = (runtime: ReaderRuntime): void => {
   if (runtime.frame !== undefined) return
   runtime.frame = requestAnimationFrame((): void => {
     runtime.frame = undefined
@@ -49,7 +49,7 @@ export const scheduleCapture = (runtime: ReaderRuntime): void => {
 }
 
 /** Restore the semantic landing anchor; false aborts compensation for incomplete expanded messages. */
-const applyLandingAnchor = (runtime: ReaderRuntime, node: HTMLDivElement, reader: ReaderRuntime['model']): boolean => {
+const applyLandingAnchor = (node: HTMLDivElement, reader: ReaderRuntime['model']): boolean => {
   const anchor = reader.landing ?? reader.anchor
   if (!anchor) return true
   const message = node.querySelector<HTMLElement>(`[data-turn-task="${CSS.escape(anchor.taskId)}"] [data-message-id="${CSS.escape(anchor.messageId)}"]`)
@@ -73,7 +73,7 @@ export const landViewport = (runtime: ReaderRuntime): void => {
   if (!node || !node.clientHeight || !reader.ready || !reader.visible || runtime.scrollPending) return
   reader.programmatic = true
   if (reader.following && !window.getSelection()?.toString()) node.scrollTop = node.scrollHeight
-  else if (!applyLandingAnchor(runtime, node, reader)) return
+  else if (!applyLandingAnchor(node, reader)) return
   scheduleCapture(runtime)
 }
 

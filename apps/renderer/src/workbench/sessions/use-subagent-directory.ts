@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import type { SubagentDirectory, SubagentDirectoryRequest } from '@workspace/shared/resources'
-import { useCallback, useEffect } from 'react'
+import { useEffect } from 'react'
 import { useLocalView } from '../../app/local-state.ts'
 import { localQueries, localQueryKey, useInactiveLocalQueryCancellation } from '../../app/query-client.ts'
 import { useWorkbench } from '../workbench-state.ts'
@@ -46,11 +46,11 @@ export const useSubagentDirectory = (input: SubagentDirectoryRequest, visible = 
     if (active) void refetch({ cancelRefetch: false })
   }, [active, key, models, modelSend, revision, refetch])
   useInactiveLocalQueryCancellation(queryKey, active)
-  const refresh = useCallback(async (): Promise<SubagentDirectory | undefined> => {
+  const refresh = async (): Promise<SubagentDirectory | undefined> => {
     if (!active) return
     const result = await refetch({ cancelRefetch: false })
     return result.isSuccess ? result.data : undefined
-  }, [active, refetch])
+  }
   return {
     rows: key && !result.isError ? (result.data ?? empty) : empty,
     error: key && result.isError ? '子代理目录不可用，请核验执行版本与权限后重试。' : '',

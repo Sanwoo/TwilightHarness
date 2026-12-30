@@ -1,4 +1,5 @@
 import { ipcErrorMessage } from '../../app/ipc-error.ts'
+import { settleAsync } from '../../app/async-result.ts'
 import { type ReactElement, useRef, useState } from 'react'
 import type { SessionAction, SessionEntry } from '@workspace/shared/sessions'
 import { SessionActionDialog, SessionActionsMenu } from './session-actions-parts.tsx'
@@ -29,14 +30,10 @@ const useSessionActionHandlers = (entry: SessionEntry, act: (action: SessionActi
   const submit = async (action: SessionAction): Promise<void> => {
     setBusy(true)
     setError('')
-    try {
-      await act(action)
-      setDialog(null)
-    } catch (failure: unknown) {
-      setError(ipcErrorMessage(failure, '操作未确认，请刷新后重试。'))
-    } finally {
-      setBusy(false)
-    }
+    const outcome = await settleAsync(() => act(action))
+    if (outcome.ok) setDialog(null)
+    else setError(ipcErrorMessage(outcome.error, '操作未确认，请刷新后重试。'))
+    setBusy(false)
   }
   const closeDialog = (): void => {
     setDialog(null)

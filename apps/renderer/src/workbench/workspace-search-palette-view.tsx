@@ -1,5 +1,5 @@
 /** Presentational pieces of the modal sidebar search palette built on shadcn Command. */
-import { useMemo, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from 'react'
+import type { KeyboardEvent, ReactElement, ReactNode, RefObject } from 'react'
 import { Folder, MessageSquare, Search, X } from 'lucide-react'
 import { CommandEmpty, CommandGroup, CommandItem, CommandList } from '@workspace/ui/components/command'
 import { paletteRowValue, scopeOptions, type PaletteRow, type ProjectRow, type SearchScope, type SessionRow } from './workspace-search-palette-model.ts'
@@ -11,7 +11,7 @@ const stopCommandNavigation = (event: KeyboardEvent<HTMLButtonElement>): void =>
 }
 
 const HighlightedText = ({ text, query }: { text: string; query: string }): ReactElement => {
-  const parts = useMemo(() => (query ? text.split(new RegExp(`(${escapeRegExp(query)})`, 'gi')) : null), [text, query])
+  const parts = query ? text.split(new RegExp(`(${escapeRegExp(query)})`, 'gi')) : null
   return <>{parts ? parts.map((part, index) => (index % 2 === 1 ? <mark key={index}>{part}</mark> : part)) : text}</>
 }
 
@@ -84,7 +84,7 @@ export const PaletteResults = ({ sessionRows, projectRows, query, busy, listRef,
   </CommandList>
 )
 
-export const PaletteEmpty = ({ busy }: { busy: boolean }): ReactElement => (
+const PaletteEmpty = ({ busy }: { busy: boolean }): ReactElement => (
   <CommandEmpty className="search-palette-empty">
     <div className="search-palette-empty-body" role="status">
       <span className="search-palette-empty-icon">{busy ? <span className="search-palette-spinner" aria-hidden="true" /> : <Search aria-hidden="true" />}</span>

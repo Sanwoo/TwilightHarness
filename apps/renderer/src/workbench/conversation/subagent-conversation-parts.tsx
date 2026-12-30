@@ -22,7 +22,7 @@ import { ConversationTurn } from './conversation-turn.tsx'
 export type SubagentResource = Extract<Resource, { kind: 'subagent' }>
 
 /** Select one recorded subagent attempt without leaving the parent conversation. */
-export const SubagentAttemptSelect = ({ scope, resource, attempts }: { scope: ResourceScope; resource: SubagentResource; attempts: number[] }): ReactElement => (
+const SubagentAttemptSelect = ({ scope, resource, attempts }: { scope: ResourceScope; resource: SubagentResource; attempts: number[] }): ReactElement => (
   <SelectControl
     ariaLabel="选择子代理尝试"
     triggerClassName="w-32"
@@ -76,7 +76,7 @@ export const SubagentHeader = ({
 )
 
 /** Render one turn execution activity panel with authorized outcomes and retry status. */
-export const SubagentTurnProcess = ({
+const SubagentTurnProcess = ({
   scope,
   resource,
   input,

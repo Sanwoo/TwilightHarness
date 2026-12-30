@@ -1,4 +1,5 @@
 import { useState, type ReactElement } from 'react'
+import { settleAsync } from '../../app/async-result.ts'
 import type { ApprovalPolicyFact, OperationApproval } from '@workspace/shared/tasks'
 import type { LocalScopeInput } from '@workspace/shared/shell'
 import { SelectControl } from '@workspace/ui/composites/select-control'
@@ -103,14 +104,12 @@ export const OperationApprovalPanel = ({
   const submit = async (operation: () => Promise<unknown>): Promise<void> => {
     setBusy(true)
     setError('')
-    try {
+    const outcome = await settleAsync(async () => {
       await operation()
       await refreshWorkbench(scope)
-    } catch {
-      setError('审批策略变更未确认，请刷新后核对当前策略。')
-    } finally {
-      setBusy(false)
-    }
+    })
+    if (!outcome.ok) setError('审批策略变更未确认，请刷新后核对当前策略。')
+    setBusy(false)
   }
   if (!policy && !approvals.length) return null
   return (

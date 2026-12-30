@@ -6,6 +6,7 @@ import { RotateCcw, X } from 'lucide-react'
 import { Button } from '@workspace/ui/components/button'
 import { Badge } from '@workspace/ui/components/badge'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@workspace/ui/components/dialog'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import type { ChatAttachment, ChatReference, ChatScope } from '@workspace/shared/sessions'
 import { useDialogReturnFocus } from '../../../hooks/use-dialog-return-focus.ts'
 
@@ -160,7 +161,13 @@ const ChatPreviewBody = ({
   onPage: (next: { identity: string; offset: number; attempt: number; previous: number[] }) => void
 }): ReactElement => (
   <>
-    {busy ? <p role="status">正在读取…</p> : null}
+    {busy ? (
+      <div role="status" aria-label="正在读取文件预览…" aria-busy="true" className="flex flex-col gap-3">
+        <Skeleton className="h-4 w-32" />
+        <Skeleton className="h-4 w-2/3" />
+        <Skeleton className="h-40 w-full" />
+      </div>
+    ) : null}
     {error ? (
       <p role="alert">
         {error}
@@ -175,7 +182,8 @@ const ChatPreviewBody = ({
 )
 
 /** Read a file through the existing resource API and keep an explicit retry for revocation or missing snapshots. */
-export const ChatFilePreview = ({ scope, taskId = 'new', reference, onClose }: { scope: ChatScope; taskId?: string; reference: ChatReference | null; onClose: () => void }): ReactElement => {
+export const ChatFilePreview = ({ scope, taskId: taskIdInput, reference, onClose }: { scope: ChatScope; taskId?: string; reference: ChatReference | null; onClose: () => void }): ReactElement => {
+  const taskId = taskIdInput === undefined ? 'new' : taskIdInput
   const focus = useDialogReturnFocus()
   const access = useResourceAccess(scope.projectId)
   const identity = JSON.stringify([scope, taskId, reference])

@@ -127,9 +127,10 @@ export const ConversationQueue = (props: ConversationQueueProps): ReactElement |
   const retained = Object.values(draft.value.edits)
   if (!rows.length && !retained.length) return null
   const resumable = !!conversation?.held && canResume && conversation.turns.some((turn) => turn.status === 'waiting' && turn.wakeup)
+  const hasHiddenTurns = (conversation?.turnCount ?? 0) > (conversation?.turns.length ?? 0)
   return (
     <section aria-label="发送队列" className="conversation-queue flex max-h-64 min-w-0 flex-col gap-3 overflow-y-auto rounded-xl border p-3 text-sm">
-      {(conversation?.turnCount ?? 0) > (conversation?.turns.length ?? 0) ? <p>还有已保存的历史要求，可在对话历史中读取；排队项随处理进度继续显示。</p> : null}
+      {hasHiddenTurns ? <p>还有已保存的历史要求，可在对话历史中读取；排队项随处理进度继续显示。</p> : null}
       <QueueHeader
         count={rows.length}
         canResume={resumable}

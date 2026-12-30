@@ -3,9 +3,11 @@ import { Check, Copy } from 'lucide-react'
 import { Button } from '@workspace/ui/components/button'
 import { TooltipHint } from '@workspace/ui/composites/tooltip-hint'
 import { desktopClient, getDesktopBridge } from '../../app/clients/sessions.ts'
+import { settleAsync } from '../../app/async-result.ts'
 
 /** Copy the actual message text and announce success or a recoverable clipboard failure. */
-export const MessageCopy = ({ text, code = false }: { text: string; code?: boolean }): ReactElement => {
+export const MessageCopy = ({ text, code: codeInput }: { text: string; code?: boolean }): ReactElement => {
+  const code = codeInput === undefined ? false : codeInput
   const [feedback, setFeedback] = useState('')
   const [busy, setBusy] = useState(false)
   const lifetime = useRef(0)
@@ -31,17 +33,18 @@ export const MessageCopy = ({ text, code = false }: { text: string; code?: boole
             clearTimeout(timer.current)
             setBusy(true)
             setFeedback('')
-            try {
+            const outcome = await settleAsync(async () => {
               if (getDesktopBridge()) await desktopClient.copyMessage({ text })
               else await navigator.clipboard.writeText(text)
-              if (owned !== lifetime.current) return
+            })
+            if (owned !== lifetime.current) return
+            if (outcome.ok) {
               setFeedback('已复制')
               timer.current = setTimeout((): void => setFeedback(''), 1800)
-            } catch {
-              if (owned === lifetime.current) setFeedback('复制失败，请选中文本复制')
-            } finally {
-              if (owned === lifetime.current) setBusy(false)
+            } else {
+              setFeedback('复制失败，请选中文本复制')
             }
+            setBusy(false)
           }}
         >
           {feedback === '已复制' ? <Check /> : <Copy />}

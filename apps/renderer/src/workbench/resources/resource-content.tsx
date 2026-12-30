@@ -2,13 +2,15 @@ import { ReadingVisibility } from '../../hooks/reading-visibility.ts'
 import { ContentBoundary } from '../../app/content-boundary.tsx'
 import { lazyContent } from '../../app/lazy-content.tsx'
 import { useState, type ReactElement } from 'react'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import type { ResourceScope, Resource } from '@workspace/shared/resources'
 import { ResourcePreview } from './resource-preview.tsx'
 
 const fallback = (
-  <p role="status" className="resource-note">
-    正在载入资源…
-  </p>
+  <div role="status" aria-label="正在载入资源…" aria-busy="true" className="flex flex-col gap-3">
+    <Skeleton className="h-6 w-40" />
+    <Skeleton className="h-32 w-full" />
+  </div>
 )
 const NativeResource = lazyContent(async () => ({ default: (await import('./native-resource.tsx')).NativeResource }), '资源', { fallback })
 const BrowserResource = lazyContent(async () => ({ default: (await import('./browser-resource.tsx')).BrowserResource }), '资源', { fallback })
@@ -20,13 +22,14 @@ export const ResourceBody = ({
   scope,
   resource,
   sourcePath,
-  visible = true,
+  visible: visibleInput,
 }: {
   scope: ResourceScope
   resource: Resource
   sourcePath?: string | undefined
   visible?: boolean
 }): ReactElement | null => {
+  const visible = visibleInput === undefined ? true : visibleInput
   const [opened, setOpened] = useState(visible)
   // Restored, unvisited tabs must not compete with the visible document for conversion capacity.
   if (visible && !opened) setOpened(true)

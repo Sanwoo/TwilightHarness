@@ -63,7 +63,11 @@ const useContinuationIdentity = (scope: ResourceScope, resource: ContinuationChi
     return useResourceState.subscribe((next, previous): void => {
       const before = previous.sessions[sessionKey]?.layout
       const after = next.sessions[sessionKey]?.layout
-      if (before?.active !== after?.active || before?.mode !== after?.mode) activity.current.navigation++
+      const beforeActive = before?.active
+      const afterActive = after?.active
+      const beforeMode = before?.mode
+      const afterMode = after?.mode
+      if (beforeActive !== afterActive || beforeMode !== afterMode) activity.current.navigation++
     })
   }, [sessionKey, visible])
   return { key, sessionKey, tabKey, panel, setPanel, activity }
