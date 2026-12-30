@@ -1,14 +1,15 @@
-import react from '@vitejs/plugin-react'
+import babel from '@rolldown/plugin-babel'
+import react, { reactCompilerPreset } from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { defineConfig } from 'vitest/config'
 import { playwright } from '@vitest/browser-playwright'
-import vite from './vite.config.ts'
+import vite, { compilerExclude, compilerLogger } from './vite.config.ts'
 
 export default defineConfig({
-  // Keep per-case fixture closures outside React Compiler hoisting, as in the original harness.
-  plugins: [react(), tailwindcss()],
+  // Compile app source under the React Compiler while keeping shadcn components and per-case test fixture closures untouched.
+  plugins: [react(), babel({ presets: [reactCompilerPreset({ logger: compilerLogger })], exclude: [...compilerExclude, /[/\\]test[/\\]/] }), tailwindcss()],
   resolve: vite.resolve ?? {},
   optimizeDeps: {
     include: [

@@ -31,7 +31,7 @@ export const SelectControl = ({
   ariaDescribedBy,
   placeholder,
   triggerClassName,
-  triggerSize = 'default',
+  triggerSize: triggerSizeInput,
   contentClassName,
   contentPosition,
   contentAlign,
@@ -39,22 +39,25 @@ export const SelectControl = ({
   options,
   children,
   ...props
-}: SelectControlProps): ReactElement => (
-  <Select {...props}>
-    <SelectTrigger id={id} aria-label={ariaLabel} aria-invalid={ariaInvalid} aria-describedby={ariaDescribedBy} className={triggerClassName} size={triggerSize}>
-      <SelectValue placeholder={placeholder} />
-    </SelectTrigger>
-    <SelectContent className={contentClassName} position={contentPosition} align={contentAlign} {...contentProps}>
-      <SelectGroup>
-        {children ??
-          options?.map((option) => (
-            <SelectItem key={option.value} value={option.value} disabled={option.disabled}>
-              {option.label}
-            </SelectItem>
-          ))}
-      </SelectGroup>
-    </SelectContent>
-  </Select>
-)
+}: SelectControlProps): ReactElement => {
+  const triggerSize = triggerSizeInput === undefined ? 'default' : triggerSizeInput
+  return (
+    <Select {...props}>
+      <SelectTrigger id={id} aria-label={ariaLabel} aria-invalid={ariaInvalid} aria-describedby={ariaDescribedBy} className={triggerClassName} size={triggerSize}>
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent className={contentClassName} position={contentPosition} align={contentAlign} {...contentProps}>
+        <SelectGroup>
+          {children ??
+            options?.map((option) => (
+              <SelectItem key={option.value} value={option.value} disabled={option.disabled}>
+                {option.label}
+              </SelectItem>
+            ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  )
+}
 
 export type { SelectControlOption, SelectControlProps }
