@@ -54,41 +54,46 @@ export interface ScheduleSessionBinding {
   projectId: string
   sessionId: string
 }
-export interface ScheduleProjectBinding {
+interface ScheduleProjectBinding {
   projectId: string
 }
-export interface ScheduleCreateBinding extends ScheduleProjectBinding {
+interface ScheduleCreateBinding extends ScheduleProjectBinding {
   target: ScheduleTarget
 }
-export interface ScheduleUpdateOptions {
+interface ScheduleUpdateOptions {
   route?: ModelRouteState | undefined
   signal?: AbortSignal | undefined
   guard?: (() => void) | undefined
 }
-export interface ScheduleReconfirmRequest {
+interface ScheduleRunOptions {
+  source?: 'manual' | 'api' | undefined
+  input?: string | undefined
+  signal?: AbortSignal | undefined
+}
+interface ScheduleReconfirmRequest {
   id: string
   expected: ScheduleTaskExpectation
   target?: ScheduleNewSessionTarget | undefined
 }
-export type ScheduleHistoryListRequest = Omit<SharedHistoryListRequest, 'scopeId' | 'generation'>
-export type ScheduleHistoryUpdateRequest = Omit<SharedHistoryUpdateRequest, 'scopeId' | 'generation'>
-export type ScheduleHistoryMarkAllReadRequest = Omit<SharedHistoryMarkAllReadRequest, 'scopeId' | 'generation'>
-export interface ScheduleGroupBinding {
+type ScheduleHistoryListRequest = Omit<SharedHistoryListRequest, 'scopeId' | 'generation'>
+type ScheduleHistoryUpdateRequest = Omit<SharedHistoryUpdateRequest, 'scopeId' | 'generation'>
+type ScheduleHistoryMarkAllReadRequest = Omit<SharedHistoryMarkAllReadRequest, 'scopeId' | 'generation'>
+interface ScheduleGroupBinding {
   projectId: string
   groupId: string
 }
-export interface ScheduleGroupCreateRequest {
+interface ScheduleGroupCreateRequest {
   projectIds: string[]
   target: ScheduleTarget
   request: ScheduleCreate
 }
-export interface ScheduleGroupUpdateRequest {
+interface ScheduleGroupUpdateRequest {
   sourceProjectId: string
   groupId: string
   request: ScheduleUpdate
   route?: ModelRouteState | undefined
 }
-export interface ScheduleEventTriggerCreateRequest {
+interface ScheduleEventTriggerCreateRequest {
   projectId: string
   target: ScheduleEventTarget
   title: string
@@ -98,7 +103,7 @@ export interface ScheduleEventTriggerCreateRequest {
   filter?: JsonValue | undefined
   policy?: SchedulePolicy | undefined
 }
-export interface ScheduleEventTriggerUpdateRequest {
+interface ScheduleEventTriggerUpdateRequest {
   projectId: string
   id: string
   title?: string | undefined
@@ -149,7 +154,7 @@ export interface Schedules {
   findRun: (query: { projectId: string; runId?: string | undefined; taskId?: string | undefined }) => Promise<ScheduleHistoryRecord | undefined>
   worktreeCleanupCandidates: (now: number) => Promise<ScheduleHistoryRecord[]>
   recordWorktreeCleanup: (runId: string, state: 'removed' | 'blocked', reason?: string) => Promise<ScheduleHistoryRecord>
-  runNow: (binding: ScheduleProjectBinding, id: string, sourceOrSignal?: 'manual' | 'api' | AbortSignal, source?: 'manual' | 'api') => Promise<ScheduleRun>
+  runNow: (binding: ScheduleProjectBinding, id: string, sourceOrSignalOrOptions?: 'manual' | 'api' | AbortSignal | ScheduleRunOptions, source?: 'manual' | 'api') => Promise<ScheduleRun>
   requestDrive: () => void
   suspend: () => void
   dispose: () => Promise<void>
@@ -1039,8 +1044,15 @@ export const createScheduleService = (store: DurableStore<ScheduleState>, option
     worktreeCleanupCandidates: (now) => worktreeCleanupCandidates(context, now),
     recordWorktreeCleanup: (runId, state, reason) => recordWorktreeCleanup(context, runId, state, reason),
     runNow: (binding, id, sourceOrSignal, explicitSource) => {
-      const signal = typeof sourceOrSignal === 'string' ? undefined : sourceOrSignal
-      const source = typeof sourceOrSignal === 'string' ? sourceOrSignal : (explicitSource ?? 'manual')
+      const runOptions: ScheduleRunOptions =
+        typeof sourceOrSignal === 'string'
+          ? { source: sourceOrSignal }
+          : sourceOrSignal instanceof AbortSignal
+            ? { signal: sourceOrSignal, ...(explicitSource ? { source: explicitSource } : {}) }
+            : { ...(sourceOrSignal ?? {}), ...(explicitSource ? { source: explicitSource } : {}) }
+      const signal = runOptions.signal
+      const source = runOptions.source ?? 'manual'
+      const input = typeof runOptions.input === 'string' && runOptions.input.trim().length > 0 ? runOptions.input : undefined
       return serial(async () => {
         signal?.throwIfAborted()
         options.assertProject?.(binding.projectId)
@@ -1048,7 +1060,7 @@ export const createScheduleService = (store: DurableStore<ScheduleState>, option
         if (!task) throw new Error('日程不存在。')
         if (task.target.kind === 'session') options.assertTarget({ projectId: binding.projectId, sessionId: task.target.sessionId })
         return task.record.id
-      }).then((taskId) => runtime.runNow(taskId, source))
+      }).then((taskId) => runtime.runNow(taskId, source, input))
     },
     requestDrive: runtime.requestDrive,
     suspend: runtime.suspend,

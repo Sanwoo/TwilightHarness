@@ -1,5 +1,5 @@
 /** Toolbar, schedule cards, directory list and editor dialog for the schedules view. */
-import type { LocalScopeInput } from '@workspace/shared/shell'
+import type { AutomationApiView, LocalScopeInput } from '@workspace/shared/shell'
 import type { ScheduleDirectory, ScheduleTask } from '@workspace/shared/schedules'
 import { isRecurringScheduleRecord } from '@workspace/shared/schedules'
 import type { SessionEntry } from '@workspace/shared/sessions'
@@ -9,9 +9,11 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import type { ReactElement } from 'react'
 import type { useDialogReturnFocus } from '../hooks/use-dialog-return-focus.ts'
 import { ConfirmAction } from '../app/confirm-action.tsx'
+import { ScheduleListSkeleton } from './schedule-skeleton.tsx'
 import { ScheduleDeliveries } from './schedule-deliveries.tsx'
 import { ScheduleEditor } from './schedule-editor.tsx'
 import { ScheduleRuns } from './schedule-runs.tsx'
+import { ScheduleTriggerSection } from './schedule-trigger.tsx'
 import { commandPermissionLabels, executionPolicyLabel, kinds, modelSelectionLabel, targetLabels, timeText, worktreeText } from './schedule-utils.ts'
 
 type ScheduleDirectoryRow = { kind: 'task'; task: ScheduleTask } | { kind: 'group'; groupId: string; tasks: ScheduleTask[] }
@@ -42,7 +44,7 @@ export const SchedulesToolbar = ({
   canCreate,
   canStopSession,
   busy,
-  unreadCount = 0,
+  unreadCount: unreadCountInput,
   onNew,
   onRefresh,
   onStopSession,
@@ -54,35 +56,41 @@ export const SchedulesToolbar = ({
   onNew: () => void
   onRefresh: () => void
   onStopSession: () => void
-}): ReactElement => (
-  <div className="flex flex-wrap items-center gap-2">
-    <Button size="sm" disabled={!canCreate} onClick={onNew}>
-      新建日程
-    </Button>
-    {unreadCount > 0 ? (
-      <Badge variant="secondary" aria-label={`未读 ${unreadCount}`}>
-        未读 {unreadCount}
-      </Badge>
-    ) : null}
-    <Button variant="outline" size="sm" onClick={onRefresh}>
-      刷新日程
-    </Button>
-    {canStopSession ? (
-      <Button variant="outline" size="sm" disabled={busy} onClick={onStopSession}>
-        停止会话日程
+}): ReactElement => {
+  const unreadCount = unreadCountInput === undefined ? 0 : unreadCountInput
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button size="sm" disabled={!canCreate} onClick={onNew}>
+        新建日程
       </Button>
-    ) : null}
-  </div>
-)
+      {unreadCount > 0 ? (
+        <Badge variant="secondary" aria-label={`未读 ${unreadCount}`}>
+          未读 {unreadCount}
+        </Badge>
+      ) : null}
+      <Button variant="outline" size="sm" onClick={onRefresh}>
+        刷新日程
+      </Button>
+      {canStopSession ? (
+        <Button variant="outline" size="sm" disabled={busy} onClick={onStopSession}>
+          停止会话日程
+        </Button>
+      ) : null}
+    </div>
+  )
+}
 
 /** One schedule task with target metadata, actions, recent runs and lazily mounted delivery history. */
-export const ScheduleTaskCard = ({
+const ScheduleTaskCard = ({
   task,
   session,
   sessionsById,
   projectsById,
   turns,
   busy,
+  automationApiView,
+  automationApiLoaded,
+  automationApiError,
   onOpen,
   onOpenSession,
   onRun,
@@ -90,7 +98,7 @@ export const ScheduleTaskCard = ({
   onReconfirm,
   onEdit,
   onRemove,
-  grouped = false,
+  grouped: groupedInput,
 }: {
   task: ScheduleTask
   session?: SessionEntry | undefined
@@ -98,6 +106,9 @@ export const ScheduleTaskCard = ({
   projectsById: ReadonlyMap<string, { name: string }>
   turns: ReadonlyMap<string, { status: string }>
   busy: boolean
+  automationApiView: AutomationApiView | null
+  automationApiLoaded: boolean
+  automationApiError: boolean
   onOpen: () => void
   onOpenSession: (sessionId: string) => void
   onRun: () => void
@@ -107,6 +118,7 @@ export const ScheduleTaskCard = ({
   onRemove?: (() => void) | undefined
   grouped?: boolean | undefined
 }): ReactElement => {
+  const grouped = groupedInput === undefined ? false : groupedInput
   const target = task.target
   const inactivated = task.status === 'inactive'
   const recurring = isRecurringScheduleRecord(task.record)
@@ -226,6 +238,7 @@ export const ScheduleTaskCard = ({
       {inactivated && !recurring ? <p className="text-muted-foreground text-xs">一次性日程已停用，无法恢复；可重新创建日程。</p> : null}
       <ScheduleRuns task={task} executionKind={target.kind === 'command' ? 'command' : target.kind === 'script' ? 'script' : undefined} sessionsById={sessionsById} onOpenSession={onOpenSession} />
       {target.kind === 'session' ? <ScheduleDeliveries task={task} turns={turns} /> : null}
+      <ScheduleTriggerSection task={task} view={automationApiView} loaded={automationApiLoaded} loadError={automationApiError} />
     </article>
   )
 }
@@ -238,6 +251,9 @@ export const SchedulesDirectoryList = ({
   projectsById,
   turnsById,
   busy,
+  automationApiView,
+  automationApiLoaded,
+  automationApiError,
   onOpen,
   onOpenSession,
   onRun,
@@ -247,7 +263,7 @@ export const SchedulesDirectoryList = ({
   onRemove,
   onGroupEdit,
   onGroupRemove,
-  emptyText = '暂无日程',
+  emptyText: emptyTextInput,
   status,
 }: {
   directory: ScheduleDirectory | null
@@ -256,6 +272,9 @@ export const SchedulesDirectoryList = ({
   projectsById: ReadonlyMap<string, { name: string }>
   turnsById: ReadonlyMap<string, { status: string }>
   busy: boolean
+  automationApiView: AutomationApiView | null
+  automationApiLoaded: boolean
+  automationApiError: boolean
   onOpen: (task: ScheduleTask) => void
   onOpenSession: (sessionId: string) => void
   onRun: (task: ScheduleTask) => void
@@ -268,7 +287,8 @@ export const SchedulesDirectoryList = ({
   emptyText?: string | undefined
   status?: 'active' | 'inactive' | undefined
 }): ReactElement => {
-  if (!directory) return <p role="status">正在读取日程…</p>
+  const emptyText = emptyTextInput === undefined ? '暂无日程' : emptyTextInput
+  if (!directory) return <ScheduleListSkeleton label="正在读取日程…" />
   if (!directory.tasks.length) return <p className="text-muted-foreground text-sm">{emptyText}</p>
   const seenGroups = new Set<string>()
   const rows = directory.tasks.flatMap((task): ScheduleDirectoryRow[] => {
@@ -286,6 +306,9 @@ export const SchedulesDirectoryList = ({
       projectsById={projectsById}
       turns={turnsById}
       busy={busy}
+      automationApiView={automationApiView}
+      automationApiLoaded={automationApiLoaded}
+      automationApiError={automationApiError}
       onOpen={(): void => onOpen(task)}
       onOpenSession={onOpenSession}
       onRun={(): void => onRun(task)}

@@ -6,8 +6,10 @@ import { Button } from '@workspace/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@workspace/ui/components/dialog'
 import { useEffect, useState, type ReactElement } from 'react'
 import { desktopClient } from '../app/clients/automation.ts'
+import { settleAsync } from '../app/async-result.ts'
 import { useDialogReturnFocus } from '../hooks/use-dialog-return-focus.ts'
 import { useVisiblePolling } from '../hooks/use-visible-polling.ts'
+import { ScheduleListSkeleton } from './schedule-skeleton.tsx'
 import { ScheduleCommandOutput } from './schedule-command-output.tsx'
 import { ScheduleEventTriggerEditor } from './schedule-event-trigger-editor.tsx'
 import { ScheduleRuns } from './schedule-runs.tsx'
@@ -55,45 +57,36 @@ export const ScheduleEventTriggersPanel = ({
   )
   useEffect(() => {
     let active = true
-    const readMcpServers = async (): Promise<void> => {
-      try {
-        const settings = await desktopClient.getMcpSettings({ scopeId, generation })
-        if (!active) return
-        const names = [...settings.servers, ...(settings.pluginServers ?? [])].filter((server) => server.enabled).map((server) => server.serverName)
+    void settleAsync(() => desktopClient.getMcpSettings({ scopeId, generation })).then((outcome) => {
+      if (!active) return
+      if (outcome.ok) {
+        const names = [...outcome.value.servers, ...(outcome.value.pluginServers ?? [])].filter((server) => server.enabled).map((server) => server.serverName)
         setEnabledServers([...new Set(names)])
         setServerCatalogReady(true)
         setServerError('')
-      } catch (failure: unknown) {
+      } else {
         // MCP settings are only used as an optional server-name suggestion list; backend still validates enabled servers.
-        if (active) {
-          setEnabledServers([])
-          setServerCatalogReady(false)
-          setServerError(errorText(failure))
-        }
+        setEnabledServers([])
+        setServerCatalogReady(false)
+        setServerError(errorText(outcome.error))
       }
-    }
-    void readMcpServers()
+    })
     return () => {
       active = false
     }
   }, [scopeId, generation, revision])
   useEffect(() => {
     let active = true
-    const loadHistory = async (): Promise<void> => {
-      try {
-        const page = await desktopClient.listScheduleRuns({ scopeId, generation, projectId, limit: 30 })
-        if (active) {
-          setHistory(page.records)
-          setHistoryError('')
-        }
-      } catch (failure: unknown) {
-        if (active) {
-          setHistory([])
-          setHistoryError(errorText(failure))
-        }
+    void settleAsync(() => desktopClient.listScheduleRuns({ scopeId, generation, projectId, limit: 30 })).then((outcome) => {
+      if (!active) return
+      if (outcome.ok) {
+        setHistory(outcome.value.records)
+        setHistoryError('')
+      } else {
+        setHistory([])
+        setHistoryError(errorText(outcome.error))
       }
-    }
-    void loadHistory()
+    })
     return () => {
       active = false
     }
@@ -102,14 +95,10 @@ export const ScheduleEventTriggersPanel = ({
   const mutate = async (operation: () => Promise<unknown>): Promise<void> => {
     setBusy(true)
     setError('')
-    try {
-      await operation()
-      refresh()
-    } catch (failure: unknown) {
-      setError(errorText(failure))
-    } finally {
-      setBusy(false)
-    }
+    const outcome = await settleAsync(operation)
+    if (outcome.ok) refresh()
+    else setError(errorText(outcome.error))
+    setBusy(false)
   }
   const openSession = (sessionId: string): void => onOpenSession(sessionId)
   return (
@@ -141,11 +130,11 @@ export const ScheduleEventTriggersPanel = ({
           ) : null}
         </div>
       ) : null}
-      {!directory ? (
-        <p role="status">正在读取事件触发器…</p>
-      ) : !directory.eventTriggers.length ? (
+      {!directory && !readError ? (
+        <ScheduleListSkeleton label="正在读取事件触发器…" />
+      ) : directory && !directory.eventTriggers.length ? (
         <p className="text-muted-foreground text-sm">暂无事件触发器</p>
-      ) : (
+      ) : directory ? (
         directory.eventTriggers.map((trigger) => {
           const target = trigger.target
           const pending = !!trigger.pendingLaunch
@@ -238,7 +227,7 @@ export const ScheduleEventTriggersPanel = ({
             </article>
           )
         })
-      )}
+      ) : null}
       <p className="text-muted-foreground text-xs">
         MCP 事件 payload 为不可信数据，仅作为提示上下文，不会自动批准工具或权限。事件触发器仅在本应用运行且对应 MCP 服务器已连接时生效；存在频率限制，重叠触发会跳过并记录原因。
       </p>

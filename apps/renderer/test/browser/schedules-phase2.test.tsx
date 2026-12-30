@@ -791,6 +791,208 @@ test('history discards stale load-more responses and keeps loaded records when r
   }
 })
 
+test('history reports refresh progress and hides previous filter results while loading', async () => {
+  const initial = historyRecord({ runId: 'refresh-1', title: 'Initial Run', finishedAt: '2026-01-01T00:00:05.000Z' })
+  const refreshed = historyRecord({ runId: 'refresh-2', title: 'Refreshed Run', finishedAt: '2026-01-01T00:01:05.000Z' })
+  const archived = historyRecord({
+    runId: 'archived-loading-1',
+    title: 'Archived Run',
+    archivedAt: '2026-01-02T00:00:00.000Z',
+    readAt: '2026-01-02T00:00:00.000Z',
+    finishedAt: '2026-01-01T00:00:05.000Z',
+  })
+  let hold = false
+  let held: { resolve: (page: HistoryPage) => void } | undefined
+  const listInputs: { archived?: boolean }[] = []
+  const fixture = mountBrowserTest({
+    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    listScheduleRuns: async (input) => {
+      listInputs.push(input)
+      const result: HistoryPage = input.archived === true ? { revision: 1, records: [archived], unreadCount: 0 } : { revision: 1, records: [initial], unreadCount: 1 }
+      if (!hold) return result
+      return new Promise<HistoryPage>((resolve) => {
+        held = { resolve }
+      })
+    },
+  })
+  try {
+    await settleBrowserTest(() => {
+      setSessions([session])
+      setLocalSnapshot([projectRow(scope.projectId, 'Schedule Project', '/tmp/schedule-project')])
+      renderApp(fixture)
+    })
+    await openHistory()
+    await waitUntil(() => document.querySelector('[data-schedule-run-id="refresh-1"]') !== null, '初始历史加载')
+
+    hold = true
+    held = undefined
+    await clickButton('刷新历史')
+    await waitUntil(() => held !== undefined, '刷新请求发出')
+    expect(document.querySelector('[data-schedule-run-id="refresh-1"]')).not.toBeNull()
+    const refreshStatus = [...document.querySelectorAll('[role="status"]')].find((node) => node.textContent?.includes('正在刷新运行历史…'))
+    expect(refreshStatus).toBeDefined()
+    expect(refreshStatus?.getAttribute('aria-busy')).toBe('true')
+    expect(document.querySelector('.grid[aria-busy="true"]')).not.toBeNull()
+    await act(async () => {
+      held!.resolve({ revision: 1, records: [refreshed], unreadCount: 1 })
+      await wait(0)
+    })
+    await waitUntil(() => document.querySelector('[data-schedule-run-id="refresh-2"]') !== null, '刷新历史完成')
+    expect(document.querySelector('[data-schedule-run-id="refresh-1"]')).toBeNull()
+    expect([...document.querySelectorAll('[role="status"]')].some((node) => node.textContent?.includes('正在刷新运行历史…'))).toBe(false)
+
+    hold = true
+    held = undefined
+    await choose('归档筛选', '已归档')
+    await waitUntil(() => held !== undefined, '筛选请求发出')
+    expect(document.querySelector('[data-schedule-run-id="refresh-2"]')).toBeNull()
+    expect(document.body.textContent).not.toContain('Refreshed Run')
+    const loadingStatus = document.querySelector('[role="status"][aria-label="正在读取运行历史…"]')
+    expect(loadingStatus).not.toBeNull()
+    expect(loadingStatus?.getAttribute('aria-busy')).toBe('true')
+    const loadingBadges = [...document.querySelectorAll('[data-slot="badge"]')].map((node) => node.textContent ?? '')
+    expect(loadingBadges.some((text) => text.startsWith('未读'))).toBe(false)
+    expect(document.querySelector('[data-slot="skeleton"]')).not.toBeNull()
+    await act(async () => {
+      held!.resolve({ revision: 1, records: [archived], unreadCount: 0 })
+      await wait(0)
+    })
+    await waitUntil(() => document.querySelector('[data-schedule-run-id="archived-loading-1"]') !== null, '筛选历史加载完成')
+    expect(listInputs.at(-1)).toMatchObject({ archived: true })
+    expect(document.querySelector('[role="status"][aria-label="正在读取运行历史…"]')).toBeNull()
+    expect([...document.querySelectorAll('[data-slot="badge"]')].map((node) => node.textContent)).toContain('未读 0')
+  } finally {
+    await fixture.dispose()
+    clearWorkbench()
+  }
+})
+
+test('history hides a failed filter error after switching filters and loads the new filter normally', async () => {
+  const active = historyRecord({ runId: 'error-active-1', title: 'Active Failure Run', finishedAt: '2026-01-01T00:00:05.000Z' })
+  const archived = historyRecord({
+    runId: 'error-archived-1',
+    title: 'Archived After Failure',
+    archivedAt: '2026-01-02T00:00:00.000Z',
+    finishedAt: '2026-01-01T00:00:05.000Z',
+  })
+  let failActive = true
+  let holdArchived = false
+  let resolveArchived: ((page: HistoryPage) => void) | undefined
+  const listInputs: { archived?: boolean }[] = []
+  const fixture = mountBrowserTest({
+    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    listScheduleRuns: async (input) => {
+      listInputs.push(input)
+      if (input.archived === true) {
+        const page: HistoryPage = { revision: 1, records: [archived], unreadCount: 1 }
+        if (!holdArchived) return page
+        return new Promise<HistoryPage>((resolve) => {
+          resolveArchived = resolve
+        })
+      }
+      if (failActive) throw new Error('当前筛选读取失败')
+      return { revision: 1, records: [active], unreadCount: 1 }
+    },
+  })
+  try {
+    await settleBrowserTest(() => {
+      setSessions([session])
+      setLocalSnapshot([projectRow(scope.projectId, 'Schedule Project', '/tmp/schedule-project')])
+      renderApp(fixture)
+    })
+    await openHistory()
+    await waitUntil(() => document.body.textContent?.includes('当前筛选读取失败') === true, '初始筛选失败提示')
+    await act(async () => {
+      await expect.element(page.getByRole('button', { name: '重试', exact: true })).toBeVisible()
+    })
+
+    holdArchived = true
+    resolveArchived = undefined
+    await choose('归档筛选', '已归档')
+    await waitUntil(() => resolveArchived !== undefined, '新筛选请求发出')
+    expect(document.body.textContent).not.toContain('当前筛选读取失败')
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+    expect([...document.querySelectorAll('button')].some((button) => button.textContent?.trim() === '重试')).toBe(false)
+    expect(document.querySelector('.grid[aria-busy="true"]')).not.toBeNull()
+    const loadingBadges = [...document.querySelectorAll('[data-slot="badge"]')].map((node) => node.textContent ?? '')
+    expect(loadingBadges.some((text) => text.startsWith('未读'))).toBe(false)
+    await act(async () => {
+      resolveArchived!({ revision: 1, records: [archived], unreadCount: 1 })
+      await wait(0)
+    })
+    await waitUntil(() => document.querySelector('[data-schedule-run-id="error-archived-1"]') !== null, '归档筛选加载完成')
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+    expect([...document.querySelectorAll('[data-slot="badge"]')].map((node) => node.textContent)).toContain('未读 1')
+
+    holdArchived = false
+    failActive = false
+    await choose('归档筛选', '未归档')
+    await waitUntil(() => document.querySelector('[data-schedule-run-id="error-active-1"]') !== null, '切回未归档加载完成')
+    expect(listInputs.at(-1)).toMatchObject({ archived: false })
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+    expect([...document.querySelectorAll('[data-slot="badge"]')].map((node) => node.textContent)).toContain('未读 1')
+  } finally {
+    await fixture.dispose()
+    clearWorkbench()
+  }
+})
+
+test('history ignores a stale record update response after the unread filter changes', async () => {
+  let records: ScheduleHistoryRecord[] = [
+    historyRecord({
+      runId: 'update-stale-1',
+      title: 'Filtered Update Run',
+      finishedAt: '2026-01-01T00:00:05.000Z',
+      readAt: '2026-01-01T00:01:00.000Z',
+    }),
+  ]
+  let resolveUpdate: (() => void) | undefined
+  const fixture = mountBrowserTest({
+    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    listScheduleRuns: async (input) => {
+      const matching = records.filter((record) => record.projectId === input.projectId && (input.archived === undefined || (record.archivedAt !== undefined) === input.archived))
+      const unreadCount = matching.filter((record) => record.readAt === undefined).length
+      const filtered = input.unread === undefined ? matching : matching.filter((record) => (record.readAt === undefined) === input.unread)
+      return { revision: 1, records: filtered, unreadCount }
+    },
+    updateScheduleRun: async (input) => {
+      const current = records.find((record) => record.runId === input.runId)!
+      const { readAt: _readAt, ...unread } = current
+      records = records.map((record) => (record.runId === input.runId ? unread : record))
+      return new Promise<ScheduleHistoryRecord>((resolve) => {
+        resolveUpdate = () => resolve(unread)
+      })
+    },
+  })
+  try {
+    await settleBrowserTest(() => {
+      setSessions([session])
+      setLocalSnapshot([projectRow(scope.projectId, 'Schedule Project', '/tmp/schedule-project')])
+      renderApp(fixture)
+    })
+    await openHistory()
+    await choose('未读筛选', '仅已读')
+    await waitUntil(() => document.querySelector('[data-schedule-run-id="update-stale-1"]') !== null, '仅已读筛选加载完成')
+    await clickWithin('[data-schedule-run-id="update-stale-1"]', '标为未读')
+    await act(async () => {
+      await expect.poll(() => resolveUpdate !== undefined).toBe(true)
+    })
+    await choose('未读筛选', '仅未读')
+    await waitUntil(() => buttonsWithin('[data-schedule-run-id="update-stale-1"]').some((button) => button.textContent?.trim() === '标为已读'), '仅未读筛选加载完成')
+    expect([...document.querySelectorAll('[data-slot="badge"]')].map((node) => node.textContent)).toContain('未读 1')
+    await act(async () => {
+      resolveUpdate?.()
+      await wait(0)
+    })
+    await settleBrowserTest()
+    expect(document.querySelector('[data-schedule-run-id="update-stale-1"]')).not.toBeNull()
+    expect([...document.querySelectorAll('[data-slot="badge"]')].map((node) => node.textContent)).toContain('未读 1')
+  } finally {
+    await fixture.dispose()
+    clearWorkbench()
+  }
+})
+
 test('worktree cleanup false refreshes history and shows the recorded blocked reason without dropping records', async () => {
   let blocked = false
   const cleanups: unknown[] = []
@@ -1722,6 +1924,98 @@ test('pending event trigger disables edit, delete and status changes', async () 
     expect(document.body.textContent).toContain('触发器正在启动，暂不能修改或切换状态。')
   } finally {
     await editorFixture.dispose()
+    clearWorkbench()
+  }
+})
+
+test('new-session event trigger ignores stale selection and requires an explicit available model', async () => {
+  const creates: unknown[] = []
+  let doneCount = 0
+  const fixture = mountBrowserTest({
+    createScheduleEventTrigger: async (input) => {
+      creates.push(input)
+      return eventTrigger()
+    },
+  })
+  try {
+    await settleBrowserTest(() => {
+      setSessions([session])
+      const ready = localSnapshot(scope, { projects: [projectRow(scope.projectId, 'Schedule Project', '/tmp/schedule-project')], models: modelCatalog(['m1']) })
+      useLocalView.setState({
+        snapshot: { ...ready, models: { ...ready.models, selection: { provider: 'removed', model: 'gone' } } },
+        projectAccess: {},
+        accessKey: '{}',
+        busy: false,
+        error: null,
+      })
+      fixture.root.render(
+        <MemoryRouter>
+          <ScheduleEventTriggerEditor
+            scope={scope}
+            projectId={scope.projectId}
+            sessions={[session]}
+            enabledServers={['mcp-one']}
+            serverCatalogReady
+            done={() => {
+              doneCount++
+            }}
+            close={() => {}}
+          />
+        </MemoryRouter>,
+      )
+    })
+    await choose('触发器目标', '新建会话')
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toBeEnabled()
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toHaveTextContent('请选择模型')
+    expect(document.body.textContent).not.toContain('（已保存）')
+    expect(document.body.textContent).toContain('请选择可用模型后再保存。')
+    await expect.element(page.getByRole('button', { name: '保存触发器', exact: true })).toBeDisabled()
+    const options = await openSelect('模型')
+    expect(options).toEqual(['Local / M1'])
+    expect(options.some((option) => option.includes('已保存'))).toBe(false)
+    await chooseOption('Local / M1')
+    await fill('触发器标题', 'Explicit Trigger')
+    await fill('提示词', 'Prompt')
+    await fill('MCP 服务器名称', 'mcp-one')
+    await settleBrowserTest()
+    await expect.element(page.getByRole('button', { name: '保存触发器', exact: true })).toBeEnabled()
+    await act(async () => {
+      await page.getByRole('button', { name: '保存触发器', exact: true }).click()
+    })
+    await settleBrowserTest()
+    expect(creates).toHaveLength(1)
+    expect(creates[0]).toMatchObject({
+      projectId: scope.projectId,
+      target: { kind: 'new-session', model: { provider: 'local', model: 'm1' } },
+      title: 'Explicit Trigger',
+      prompt: 'Prompt',
+      serverName: 'mcp-one',
+    })
+    expect(doneCount).toBe(1)
+  } finally {
+    await fixture.dispose()
+    clearWorkbench()
+  }
+
+  const emptyFixture = mountBrowserTest()
+  try {
+    await settleBrowserTest(() => {
+      setSessions([session])
+      const ready = localSnapshot(scope, { projects: [projectRow(scope.projectId, 'Schedule Project', '/tmp/schedule-project')], models: modelCatalog([]) })
+      useLocalView.setState({ snapshot: ready, projectAccess: {}, accessKey: '{}', busy: false, error: null })
+      emptyFixture.root.render(
+        <MemoryRouter>
+          <ScheduleEventTriggerEditor scope={scope} projectId={scope.projectId} sessions={[session]} enabledServers={['mcp-one']} serverCatalogReady done={() => {}} close={() => {}} />
+        </MemoryRouter>,
+      )
+    })
+    await choose('触发器目标', '新建会话')
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toBeDisabled()
+    expect(document.body.textContent).not.toContain('（已保存）')
+    expect(document.body.textContent).toContain('暂无可选模型，请先在“本机设置 → 模型”连接服务并同步模型目录。')
+    await expect.element(page.getByRole('button', { name: '保存触发器', exact: true })).toBeDisabled()
+  } finally {
+    await emptyFixture.dispose()
     clearWorkbench()
   }
 })

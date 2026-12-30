@@ -1,4 +1,5 @@
 import type { ModelSelection } from '@workspace/shared/capabilities'
+import type { LocalSnapshot } from '@workspace/shared/shell'
 import {
   DEFAULT_SCHEDULE_WORKTREE_CLEANUP_DAYS,
   type RecurringScheduleRecord,
@@ -58,6 +59,36 @@ export const commandPermissionLabels: Record<ScheduleCommandTarget['permissionPr
 }
 
 export const modelSelectionLabel = (model: ModelSelection): string => `${model.provider}/${model.model}${model.reasoningEffort ? ` · ${model.reasoningEffort}` : ''}`
+
+export interface ScheduleModelOption {
+  value: string
+  label: string
+  selection: ModelSelection
+  reasoning: boolean
+}
+
+/** Keyed catalog models from ready catalogs that can be chosen for a new-session schedule or event trigger target. */
+export const scheduleModelOptions = (models: LocalSnapshot['models'] | undefined): ScheduleModelOption[] =>
+  (models?.providers ?? []).flatMap((provider) =>
+    provider.hasKey && provider.catalog.status === 'ready'
+      ? provider.catalog.models.map((entry) => ({
+          value: JSON.stringify([provider.id, entry.id]),
+          label: `${provider.name} / ${entry.name}`,
+          selection: { provider: provider.id, model: entry.id },
+          reasoning: entry.reasoning,
+        }))
+      : [],
+  )
+
+/** Only a selection that still exists in the available catalog options may be prefilled or submitted. */
+export const modelSelectionAvailable = (options: readonly ScheduleModelOption[], selection: ModelSelection | null | undefined): selection is ModelSelection =>
+  !!selection && options.some((option) => option.selection.provider === selection.provider && option.selection.model === selection.model)
+
+/** Resolve a usable fallback/saved selection; stale selections return undefined instead of becoming pseudo options. */
+export const availableModelSelection = (models: LocalSnapshot['models'] | undefined, selection: ModelSelection | null | undefined): ModelSelection | undefined => {
+  const options = scheduleModelOptions(models)
+  return modelSelectionAvailable(options, selection) ? selection : undefined
+}
 export const oneShotKind = (kind: ScheduleRecord['kind'] | ScheduleTiming['kind']): boolean => kind === 'after' || kind === 'at'
 
 export type ExecutionPolicyChoice = 'inherit' | ScheduleExecutionPolicy['permissionPreset']

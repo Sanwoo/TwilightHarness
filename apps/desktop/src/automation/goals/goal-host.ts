@@ -11,7 +11,7 @@ export class GoalError extends LocalOperationError {
     this.code = code
   }
 }
-export interface GoalAttempt {
+interface GoalAttempt {
   source: GoalSource
   content: import('@workspace/shared/sessions').InboxSend['content']
   messageId: string

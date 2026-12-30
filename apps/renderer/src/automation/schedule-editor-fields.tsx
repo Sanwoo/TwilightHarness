@@ -13,10 +13,12 @@ import { Textarea } from '@workspace/ui/components/textarea'
 import type { ReactElement } from 'react'
 import type { Draft } from '../app/session-draft.ts'
 import {
+  availableModelSelection,
   commandPermissionLabels,
   executionPolicyLabels,
   kinds,
-  modelSelectionLabel,
+  modelSelectionAvailable,
+  scheduleModelOptions,
   schedulePresets,
   targetLabels,
   timeText,
@@ -62,21 +64,11 @@ export const NewSessionFields = ({
   busy: boolean
   onChange: (update: Partial<NewSessionFieldValue>) => void
 }): ReactElement => {
-  const modelOptions = (models?.providers ?? []).flatMap((provider) =>
-    provider.catalog.models.map((entry) => ({
-      value: JSON.stringify([provider.id, entry.id]),
-      label: `${provider.name} / ${entry.name}`,
-      selection: { provider: provider.id, model: entry.id },
-      reasoning: entry.reasoning,
-    })),
-  )
-  const selectedModelValue = model ? JSON.stringify([model.provider, model.model]) : ''
-  const selectedOption = modelOptions.find((option) => option.value === selectedModelValue)
-  const modelSelectOptions =
-    selectedOption || !model
-      ? modelOptions.map(({ value, label }) => ({ value, label }))
-      : [...modelOptions.map(({ value, label }) => ({ value, label })), { value: selectedModelValue, label: `${modelSelectionLabel(model)}（已保存）` }]
-  const reasoningAvailable = !!selectedOption?.reasoning || !!model?.reasoningEffort
+  const modelOptions = scheduleModelOptions(models)
+  const selectedOption = modelSelectionAvailable(modelOptions, model) ? modelOptions.find((option) => option.value === JSON.stringify([model.provider, model.model])) : undefined
+  const modelSelectOptions = modelOptions.map(({ value, label }) => ({ value, label }))
+  const selectedModelValue = selectedOption?.value ?? ''
+  const reasoningAvailable = !!selectedOption && (selectedOption.reasoning || !!model?.reasoningEffort)
   const readOnlyPolicy = executionPolicy === 'read-only'
   const worktreeDisabled = busy || grouped || readOnlyPolicy
   return (
@@ -104,6 +96,13 @@ export const NewSessionFields = ({
           }}
           options={modelSelectOptions}
         />
+        {modelSelectOptions.length ? (
+          selectedOption ? null : (
+            <p className="text-muted-foreground text-xs">请选择可用模型后再保存。</p>
+          )
+        ) : (
+          <p className="text-muted-foreground text-xs">暂无可选模型，请先在“本机设置 → 模型”连接服务并同步模型目录。</p>
+        )}
       </Field>
       {model && reasoningAvailable ? (
         <Field>
@@ -198,7 +197,7 @@ export const NewSessionFields = ({
 }
 
 /** Project checkboxes for single-project or multi-project group new-session schedules. */
-export const ScheduleProjectFields = ({
+const ScheduleProjectFields = ({
   projects,
   projectIds,
   locked,
@@ -238,7 +237,7 @@ export const ScheduleProjectFields = ({
   </FieldSet>
 )
 
-export const ScheduleNewSessionFields = ({
+const ScheduleNewSessionFields = ({
   models,
   projects,
   projectIds,
@@ -418,7 +417,7 @@ export const ScheduleDeliveryFields = ({
   prompt,
   locked,
   busy,
-  allowNewSession = true,
+  allowNewSession: allowNewSessionInput,
   updateDraft,
 }: {
   sessions: SessionEntry[]
@@ -446,9 +445,11 @@ export const ScheduleDeliveryFields = ({
   allowNewSession?: boolean | undefined
   updateDraft: DraftChange
 }): ReactElement => {
+  const allowNewSession = allowNewSessionInput === undefined ? true : allowNewSessionInput
   const session = sessions.find((entry) => entry.id === sessionId)
   const targetKinds: ScheduleDraft['targetKind'][] = locked && grouped ? ['new-session'] : allowNewSession ? (Object.keys(targetLabels) as ScheduleDraft['targetKind'][]) : ['session']
   const targetOptions = targetKinds.map((value) => ({ value, label: targetLabels[value] }))
+  const fallbackModel = availableModelSelection(models, models?.selection)
   return (
     <>
       <Field>
@@ -473,9 +474,10 @@ export const ScheduleDeliveryFields = ({
                     ? state.projectIds
                     : fallbackProject
                   : state.projectIds
+              const currentModel = availableModelSelection(models, state.model)
               return {
                 targetKind: next,
-                ...(next === 'new-session' && !state.model && models?.selection ? { model: models.selection } : {}),
+                ...(next === 'new-session' ? { model: currentModel ?? fallbackModel } : {}),
                 ...(nextProjectIds.length ? { projectIds: nextProjectIds } : {}),
                 ...(singleProject
                   ? {

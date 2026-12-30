@@ -20,7 +20,7 @@ const AutomationApiStateSchema = Type.Object(
   },
   { additionalProperties: false },
 )
-export type AutomationApiState = Static<typeof AutomationApiStateSchema>
+type AutomationApiState = Static<typeof AutomationApiStateSchema>
 
 export interface AutomationApiTokenUpdate {
   value: string | null
@@ -48,8 +48,9 @@ const normalizeAutomationApiState = (value: unknown): unknown => {
   const settings = record.settings
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return value
   const settingsRecord = settings as Record<string, unknown>
-  if ('manageSchedules' in settingsRecord) return value
-  return { ...record, settings: { ...settingsRecord, manageSchedules: false } }
+  if (!('manageSchedules' in settingsRecord)) return value
+  const { manageSchedules: _removed, ...cleaned } = settingsRecord
+  return { ...record, settings: cleaned }
 }
 
 /** Open the profile-local automation API store and memory/ciphertext token cache. */
@@ -61,7 +62,7 @@ export const openAutomationApiStorage = async (directory: string, crypto: Secret
     limit: 64 * 1024,
     initial: {
       revision: 0,
-      settings: { enabled: false, port: DEFAULT_AUTOMATION_API_PORT, manageSchedules: false },
+      settings: { enabled: false, port: DEFAULT_AUTOMATION_API_PORT },
       tokenEncrypted: null,
       tokenHint: null,
     },
@@ -93,7 +94,7 @@ export const openAutomationApiStorage = async (directory: string, crypto: Secret
         if (!tokenEncrypted) throw new Error('Protected token encoding unavailable')
         return { tokenEncrypted, tokenHint }
       } catch {
-        throw new Error('自动化 API 令牌无法使用系统受保护存储加密。')
+        throw new Error('本机触发接口令牌无法使用系统受保护存储加密。')
       }
     },
     commit: async (expectedRevision: number, guard: () => void, next: AutomationApiState, tokenUpdate?: AutomationApiTokenUpdate): Promise<AutomationApiState> => {

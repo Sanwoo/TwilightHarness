@@ -67,7 +67,7 @@ export const saveAutomationApiGuarded = async (controller: Pick<ProfileControlle
       resources.assertScope(input)
       const next = parseAutomationApiSettings(input.settings)
       const current = resources.automationApi.view(input)
-      if (current.revision !== input.expectedRevision) throw new LocalOperationError('自动化 API 设置已变化，请刷新后重新确认。')
+      if (current.revision !== input.expectedRevision) throw new LocalOperationError('本机触发接口设置已变化，请刷新后重新确认。')
       const rotateToken = input.rotateToken === true
       return {
         ...(requiresAutomationApiConfirmation(current, next, rotateToken)
@@ -84,7 +84,7 @@ export const saveAutomationApiGuarded = async (controller: Pick<ProfileControlle
       }
     },
     commit: (resources) => resources.automationApi.save(input),
-    driftMessage: '自动化 API 设置、令牌或服务状态已变化，请刷新后重新确认。',
+    driftMessage: '本机触发接口设置、令牌或服务状态已变化，请刷新后重新确认。',
   })
 
 const projectPermissionBaseline = (resources: Pick<ProfileScopeResources, 'projectSnapshot' | 'revision'>, projectId: string): string | null => {

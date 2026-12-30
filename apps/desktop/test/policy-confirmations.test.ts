@@ -94,7 +94,6 @@ test('automation API confirmations cover enable, port, rotate, disabled rotation
     revision: 1,
     enabled: false,
     port: 4789,
-    manageSchedules: false,
     running: false,
     boundPort: null,
     tokenConfigured: false,
@@ -105,7 +104,6 @@ test('automation API confirmations cover enable, port, rotate, disabled rotation
     revision: 2,
     enabled: true,
     port: 4789,
-    manageSchedules: false,
     running: true,
     boundPort: 4789,
     tokenConfigured: true,
@@ -113,21 +111,19 @@ test('automation API confirmations cover enable, port, rotate, disabled rotation
     token: secretToken,
   }
 
-  assert.equal(requiresAutomationApiConfirmation(disabled, { enabled: false, port: 4789, manageSchedules: false }, false), false)
-  assert.equal(requiresAutomationApiConfirmation(disabled, { enabled: true, port: 4789, manageSchedules: false }, false), true)
-  assert.equal(requiresAutomationApiConfirmation(disabled, { enabled: false, port: 4789, manageSchedules: false }, true), true)
-  assert.equal(requiresAutomationApiConfirmation(enabled, { enabled: true, port: 4789, manageSchedules: false }, false), false)
-  assert.equal(requiresAutomationApiConfirmation(enabled, { enabled: true, port: 4790, manageSchedules: false }, false), true)
-  assert.equal(requiresAutomationApiConfirmation(enabled, { enabled: true, port: 4789, manageSchedules: false }, true), true)
-  assert.equal(requiresAutomationApiConfirmation({ ...enabled, tokenConfigured: false }, { enabled: true, port: 4789, manageSchedules: false }, false), true)
-  assert.equal(requiresAutomationApiConfirmation({ ...enabled, manageSchedules: false }, { enabled: true, port: 4789, manageSchedules: true }, false), true)
-  assert.equal(requiresAutomationApiConfirmation({ ...enabled, manageSchedules: true }, { enabled: true, port: 4789, manageSchedules: false }, false), false)
+  assert.equal(requiresAutomationApiConfirmation(disabled, { enabled: false, port: 4789 }, false), false)
+  assert.equal(requiresAutomationApiConfirmation(disabled, { enabled: true, port: 4789 }, false), true)
+  assert.equal(requiresAutomationApiConfirmation(disabled, { enabled: false, port: 4789 }, true), true)
+  assert.equal(requiresAutomationApiConfirmation(enabled, { enabled: true, port: 4789 }, false), false)
+  assert.equal(requiresAutomationApiConfirmation(enabled, { enabled: true, port: 4790 }, false), true)
+  assert.equal(requiresAutomationApiConfirmation(enabled, { enabled: true, port: 4789 }, true), true)
+  assert.equal(requiresAutomationApiConfirmation({ ...enabled, tokenConfigured: false }, { enabled: true, port: 4789 }, false), true)
 
-  const enable = automationApiConfirmation({ previous: disabled, next: { enabled: true, port: 48790, manageSchedules: false }, rotateToken: false, protectedStorage: false })
+  const enable = automationApiConfirmation({ previous: disabled, next: { enabled: true, port: 48790 }, rotateToken: false, protectedStorage: false })
   assert.equal(enable.kind, 'automation-api')
-  assert.equal(enable.title, '修改本地自动化 HTTP API')
-  assert.equal(enable.message, '允许启用本地自动化 HTTP API 吗？')
-  assert.equal(enable.confirmLabel, '确认自动化 API 设置')
+  assert.equal(enable.title, '修改本机触发接口')
+  assert.equal(enable.message, '允许启用本机触发接口吗？')
+  assert.equal(enable.confirmLabel, '确认本机触发接口设置')
   assert.equal(enable.cancelLabel, '取消')
   for (const expected of [
     '启用状态：已停用 → 已启用',
@@ -135,6 +131,7 @@ test('automation API confirmations cover enable, port, rotate, disabled rotation
     'Authorization: Bearer token',
     'POST /v1/projects/<projectId>/schedules/<scheduleId>/run',
     '来源标记为 api',
+    '外部上下文（作为不可信数据处理，不授予任何工具、权限或审批）',
     '不能创建、修改或删除日程、事件触发器或其他配置，也不能触发事件触发器',
     '轮换令牌：否',
     '拒绝带 Origin 头的浏览器请求，不提供 CORS 头',
@@ -143,38 +140,39 @@ test('automation API confirmations cover enable, port, rotate, disabled rotation
   ]) {
     assert.ok(enable.detail.includes(expected), `enable confirmation missing: ${expected}`)
   }
+  assert.equal(enable.detail.includes('日程管理'), false)
   assert.equal(JSON.stringify(enable).includes(secretToken), false)
 
-  const disabledPortChange = automationApiConfirmation({ previous: disabled, next: { enabled: false, port: 48790, manageSchedules: false }, rotateToken: false, protectedStorage: false })
+  const disabledPortChange = automationApiConfirmation({ previous: disabled, next: { enabled: false, port: 48790 }, rotateToken: false, protectedStorage: false })
   assert.equal(disabledPortChange.kind, 'automation-api')
-  assert.equal(disabledPortChange.title, '修改本地自动化 HTTP API')
-  assert.equal(disabledPortChange.message, '允许更新本地自动化 HTTP API 吗？')
-  assert.equal(disabledPortChange.confirmLabel, '确认自动化 API 设置')
+  assert.equal(disabledPortChange.title, '修改本机触发接口')
+  assert.equal(disabledPortChange.message, '允许更新本机触发接口吗？')
+  assert.equal(disabledPortChange.confirmLabel, '确认本机触发接口设置')
   assert.ok(disabledPortChange.detail.includes('启用状态：已停用 → 已停用'))
   assert.ok(disabledPortChange.detail.includes('监听端口：48790'))
   assert.equal(JSON.stringify(disabledPortChange).includes(secretToken), false)
 
-  const portChange = automationApiConfirmation({ previous: enabled, next: { enabled: true, port: 48790, manageSchedules: false }, rotateToken: false, protectedStorage: true })
+  const portChange = automationApiConfirmation({ previous: enabled, next: { enabled: true, port: 48790 }, rotateToken: false, protectedStorage: true })
   assert.equal(portChange.kind, 'automation-api')
-  assert.equal(portChange.title, '修改本地自动化 HTTP API')
-  assert.equal(portChange.message, '允许更新本地自动化 HTTP API 吗？')
-  assert.equal(portChange.confirmLabel, '确认自动化 API 设置')
+  assert.equal(portChange.title, '修改本机触发接口')
+  assert.equal(portChange.message, '允许更新本机触发接口吗？')
+  assert.equal(portChange.confirmLabel, '确认本机触发接口设置')
   assert.ok(portChange.detail.includes('监听端口：48790'))
   assert.ok(portChange.detail.includes('轮换令牌：否'))
   assert.ok(portChange.detail.includes('系统受保护存储可用：令牌加密后写入当前本机 Profile，明文令牌不落盘。'))
   assert.equal(JSON.stringify(portChange).includes(secretToken), false)
 
-  const rotateEnabled = automationApiConfirmation({ previous: enabled, next: { enabled: true, port: 4789, manageSchedules: false }, rotateToken: true, protectedStorage: true })
+  const rotateEnabled = automationApiConfirmation({ previous: enabled, next: { enabled: true, port: 4789 }, rotateToken: true, protectedStorage: true })
   assert.equal(rotateEnabled.kind, 'automation-api')
-  assert.equal(rotateEnabled.title, '修改本地自动化 HTTP API')
-  assert.equal(rotateEnabled.message, '允许更新本地自动化 HTTP API 吗？')
-  assert.equal(rotateEnabled.confirmLabel, '确认自动化 API 设置')
+  assert.equal(rotateEnabled.title, '修改本机触发接口')
+  assert.equal(rotateEnabled.message, '允许更新本机触发接口吗？')
+  assert.equal(rotateEnabled.confirmLabel, '确认本机触发接口设置')
   assert.ok(rotateEnabled.detail.includes('轮换令牌：是（旧令牌立即失效）'))
   assert.equal(JSON.stringify(rotateEnabled).includes(secretToken), false)
 
-  const disabledFromEnabled = automationApiConfirmation({ previous: enabled, next: { enabled: false, port: 4789, manageSchedules: false }, rotateToken: true, protectedStorage: false })
+  const disabledFromEnabled = automationApiConfirmation({ previous: enabled, next: { enabled: false, port: 4789 }, rotateToken: true, protectedStorage: false })
   assert.equal(disabledFromEnabled.title, '停用并轮换令牌')
-  assert.equal(disabledFromEnabled.message, '允许停用本地自动化 HTTP API 并轮换令牌吗？')
+  assert.equal(disabledFromEnabled.message, '允许停用本机触发接口并轮换令牌吗？')
   assert.equal(disabledFromEnabled.confirmLabel, '停用并轮换令牌')
   assert.ok(disabledFromEnabled.detail.includes('启用状态：已启用 → 已停用'))
   assert.ok(disabledFromEnabled.detail.includes('轮换令牌：是（旧令牌立即失效）'))
@@ -183,50 +181,17 @@ test('automation API confirmations cover enable, port, rotate, disabled rotation
 
   const disabledWhileDisabled = automationApiConfirmation({
     previous: { ...disabled, tokenConfigured: true, tokenHint: '••••alue' },
-    next: { enabled: false, port: 4789, manageSchedules: false },
+    next: { enabled: false, port: 4789 },
     rotateToken: true,
     protectedStorage: false,
   })
   assert.equal(disabledWhileDisabled.title, '轮换令牌并保持停用')
-  assert.equal(disabledWhileDisabled.message, '允许轮换本地自动化 HTTP API 令牌并保持停用吗？')
+  assert.equal(disabledWhileDisabled.message, '允许轮换本机触发接口令牌并保持停用吗？')
   assert.equal(disabledWhileDisabled.confirmLabel, '轮换令牌并保持停用')
   assert.ok(disabledWhileDisabled.detail.includes('启用状态：已停用 → 已停用'))
   assert.ok(disabledWhileDisabled.detail.includes('轮换令牌：是（旧令牌立即失效）'))
   assert.ok(disabledWhileDisabled.detail.includes('轮换后服务状态：保持停用，不启动监听；旧令牌立即失效且不可恢复，新令牌仅在本次成功响应中一次性显示。'))
   assert.equal(JSON.stringify(disabledWhileDisabled).includes(secretToken), false)
-})
-
-test('automation API manageSchedules confirmation explains scoped management and revocation boundary', () => {
-  const previous = {
-    revision: 1,
-    enabled: true,
-    port: 4789,
-    manageSchedules: false,
-    running: true,
-    boundPort: 4789,
-    tokenConfigured: true,
-    tokenHint: '••••1234',
-  }
-  const request = automationApiConfirmation({
-    previous,
-    next: { enabled: true, port: 4789, manageSchedules: true },
-    rotateToken: false,
-    protectedStorage: false,
-  })
-  assert.equal(request.kind, 'automation-api')
-  assert.ok(request.detail.includes('日程管理能力：已停用 → 已启用'))
-  assert.ok(request.detail.includes('仅已有会话/新建会话目标的提示词日程'))
-  assert.ok(request.detail.includes('固定命令/脚本日程'))
-  assert.ok(request.detail.includes('日程管理开关关闭后立即撤销管理能力'))
-  assert.equal(request.detail.includes('不能创建、修改或删除日程'), false)
-  const revoke = automationApiConfirmation({
-    previous: { ...previous, manageSchedules: true },
-    next: { enabled: true, port: 4789, manageSchedules: false },
-    rotateToken: false,
-    protectedStorage: false,
-  })
-  assert.ok(revoke.detail.includes('日程管理能力：已启用 → 已停用'))
-  assert.ok(revoke.detail.includes('不能创建、修改或删除日程'))
 })
 
 test('schedule pause confirmation documents paused semantics and escapes untrusted schedule text', () => {

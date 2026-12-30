@@ -38,7 +38,8 @@ export class ScheduleLogError extends Error {
 
 /** Typed validation failure for user-supplied schedule selectors and fields. */
 export class ScheduleInputError extends Error {
-  readonly code: 'invalid_prompt' | 'invalid_selector' | 'invalid_rule' | 'invalid_time_zone' | 'not_future' | 'time_out_of_range' | 'frequency_too_high' | 'subagent_session'
+  readonly code:
+    'invalid_prompt' | 'invalid_selector' | 'invalid_rule' | 'invalid_time_zone' | 'not_future' | 'time_out_of_range' | 'frequency_too_high' | 'subagent_session' | 'api_input_unsupported_target'
   constructor(code: ScheduleInputError['code'], message: string, options?: ErrorOptions) {
     super(message, options)
     this.name = 'ScheduleInputError'

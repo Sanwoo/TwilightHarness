@@ -367,6 +367,249 @@ test('periodic new-session editor allows worktree cleanup while editing persists
   }
 })
 
+test('new-session schedule uses the profile selection only as optional prefill and explains missing models', async () => {
+  const project = browserLocalSnapshot([{ id: 'm1', name: 'M1' }]).projects
+  const chooseNewSessionTarget = async (): Promise<void> => {
+    await clickButton('新建日程')
+    await act(async () => {
+      await page.getByRole('combobox', { name: '日程目标' }).click()
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    })
+    await act(async () => {
+      await page.getByRole('option', { name: '新建会话', exact: true }).click()
+    })
+    await settleBrowserTest()
+  }
+
+  const emptyFixture = mountBrowserTest({ getSchedules: async () => ({ revision: 1, tasks: [] }) })
+  try {
+    await settleBrowserTest(() => {
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      useLocalView.setState({ snapshot: localSnapshot(scope, { projects: project, models: { selection: null, providers: [] } }), projectAccess: {}, accessKey: '{}', busy: false, error: null })
+      emptyFixture.root.render(
+        <MemoryRouter>
+          <SchedulesContent scope={scope} projectId={scope.projectId} close={() => {}} />
+        </MemoryRouter>,
+      )
+    })
+    await chooseNewSessionTarget()
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toBeDisabled()
+    expect(document.body.textContent).toContain('暂无可选模型，请先在“本机设置 → 模型”连接服务并同步模型目录。')
+    expect(document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.disabled).toBe(true)
+  } finally {
+    await emptyFixture.dispose()
+    clearWorkbench()
+  }
+
+  const readyFixture = mountBrowserTest({ getSchedules: async () => ({ revision: 1, tasks: [] }) })
+  try {
+    await settleBrowserTest(() => {
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      const ready = browserLocalSnapshot([{ id: 'm1', name: 'M1' }])
+      useLocalView.setState({
+        snapshot: { ...ready, models: { ...ready.models, selection: null } },
+        projectAccess: {},
+        accessKey: '{}',
+        busy: false,
+        error: null,
+      })
+      readyFixture.root.render(
+        <MemoryRouter>
+          <SchedulesContent scope={scope} projectId={scope.projectId} close={() => {}} />
+        </MemoryRouter>,
+      )
+    })
+    await chooseNewSessionTarget()
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toBeEnabled()
+    await act(async () => {
+      await page.getByRole('combobox', { name: '模型' }).click()
+    })
+    await act(async () => {
+      await page.getByRole('option', { name: 'Local / M1', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toHaveTextContent('Local / M1')
+  } finally {
+    await readyFixture.dispose()
+    clearWorkbench()
+  }
+})
+
+test('new-session schedule model options exclude non-ready catalogs even when stale models remain', async () => {
+  const chooseNewSessionTarget = async (): Promise<void> => {
+    await clickButton('新建日程')
+    await act(async () => {
+      await page.getByRole('combobox', { name: '日程目标' }).click()
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    })
+    await act(async () => {
+      await page.getByRole('option', { name: '新建会话', exact: true }).click()
+    })
+    await settleBrowserTest()
+  }
+
+  for (const status of ['error', 'loading'] as const) {
+    const fixture = mountBrowserTest({ getSchedules: async () => ({ revision: 1, tasks: [] }) })
+    try {
+      await settleBrowserTest(() => {
+        useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+        const ready = browserLocalSnapshot([{ id: 'm1', name: 'M1' }])
+        const provider = ready.models.providers[0]!
+        useLocalView.setState({
+          snapshot: {
+            ...ready,
+            models: {
+              selection: { provider: 'local', model: 'm1' },
+              providers: [
+                {
+                  ...provider,
+                  catalog: { ...provider.catalog, status, error: status === 'error' ? '目录失败' : null },
+                },
+              ],
+            },
+          },
+          projectAccess: {},
+          accessKey: '{}',
+          busy: false,
+          error: null,
+        })
+        fixture.root.render(
+          <MemoryRouter>
+            <SchedulesContent scope={scope} projectId={scope.projectId} close={() => {}} />
+          </MemoryRouter>,
+        )
+      })
+      await chooseNewSessionTarget()
+      await expect.element(page.getByRole('combobox', { name: '模型' })).toBeDisabled()
+      expect(document.body.textContent).toContain('暂无可选模型，请先在“本机设置 → 模型”连接服务并同步模型目录。')
+      expect(document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.disabled).toBe(true)
+    } finally {
+      await fixture.dispose()
+      clearWorkbench()
+    }
+  }
+})
+
+test('stale profile selection never becomes a saved new-session schedule model', async () => {
+  const project = browserLocalSnapshot([{ id: 'm1', name: 'M1' }]).projects
+  const chooseNewSessionTarget = async (): Promise<void> => {
+    await clickButton('新建日程')
+    await act(async () => {
+      await page.getByRole('combobox', { name: '日程目标' }).click()
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    })
+    await act(async () => {
+      await page.getByRole('option', { name: '新建会话', exact: true }).click()
+    })
+    await settleBrowserTest()
+  }
+
+  const removedFixture = mountBrowserTest({ getSchedules: async () => ({ revision: 1, tasks: [] }) })
+  try {
+    await settleBrowserTest(() => {
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      useLocalView.setState({
+        snapshot: localSnapshot(scope, { projects: project, models: { selection: { provider: 'removed', model: 'gone' }, providers: [] } }),
+        projectAccess: {},
+        accessKey: '{}',
+        busy: false,
+        error: null,
+      })
+      removedFixture.root.render(
+        <MemoryRouter>
+          <SchedulesContent scope={scope} projectId={scope.projectId} close={() => {}} />
+        </MemoryRouter>,
+      )
+    })
+    await chooseNewSessionTarget()
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toBeDisabled()
+    expect(document.body.textContent).not.toContain('（已保存）')
+    expect(document.body.textContent).toContain('暂无可选模型，请先在“本机设置 → 模型”连接服务并同步模型目录。')
+    expect(document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.disabled).toBe(true)
+  } finally {
+    await removedFixture.dispose()
+    clearWorkbench()
+  }
+
+  const creates: unknown[] = []
+  const readyFixture = mountBrowserTest({
+    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    createSchedule: async (input) => {
+      creates.push(input)
+      return {
+        id: 'created',
+        title: input.request.title,
+        prompt: input.request.prompt,
+        kind: 'after',
+        afterSeconds: input.request.after_seconds ?? 60,
+        scheduledAt: '2026-01-01T00:01:00.000Z',
+      } as never
+    },
+  })
+  try {
+    await settleBrowserTest(() => {
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      const ready = browserLocalSnapshot([{ id: 'm1', name: 'M1' }])
+      useLocalView.setState({
+        snapshot: { ...ready, models: { ...ready.models, selection: { provider: 'removed', model: 'gone' } } },
+        projectAccess: {},
+        accessKey: '{}',
+        busy: false,
+        error: null,
+      })
+      readyFixture.root.render(
+        <MemoryRouter>
+          <SchedulesContent scope={scope} projectId={scope.projectId} close={() => {}} />
+        </MemoryRouter>,
+      )
+    })
+    await chooseNewSessionTarget()
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toBeEnabled()
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toHaveTextContent('请选择模型')
+    expect(document.body.textContent).not.toContain('（已保存）')
+    expect(document.body.textContent).toContain('请选择可用模型后再保存。')
+    expect(document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.disabled).toBe(true)
+
+    await act(async () => {
+      await page.getByRole('combobox', { name: '模型' }).click()
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    })
+    const options = [...document.querySelectorAll('[role="option"]')].map((node) => node.textContent?.trim())
+    expect(options).toEqual(['Local / M1'])
+    expect(options.some((option) => option?.includes('已保存'))).toBe(false)
+    await act(async () => {
+      await page.getByRole('option', { name: 'Local / M1', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toHaveTextContent('Local / M1')
+    await act(async () => {
+      await page.getByLabelText('日程名称', { exact: true }).fill('Explicit Model')
+    })
+    await act(async () => {
+      await page.getByLabelText('投递内容', { exact: true }).fill('Prompt')
+    })
+    await settleBrowserTest()
+    expect(document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.disabled).toBe(false)
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click()
+    })
+    await settleBrowserTest()
+    expect(creates).toHaveLength(1)
+    expect(creates[0]).toMatchObject({ projectId: scope.projectId, target: { kind: 'new-session', model: { provider: 'local', model: 'm1' } } })
+  } finally {
+    await readyFixture.dispose()
+    clearWorkbench()
+  }
+})
+
 test('session-level schedule entry does not offer the new-session target', async () => {
   const fixture = mountBrowserTest({
     getSchedules: async () => ({ revision: 1, tasks: [] }),

@@ -10,7 +10,6 @@ import type { createSerialQueue } from '@workspace/shared/common'
 import type { DurableStore } from '../storage/durable-store.ts'
 import { createUiPreferences } from '../storage/ui-preferences.ts'
 import { createAutomationApi } from '../automation/api/automation-api.ts'
-import { createAutomationApiScheduleManager } from './automation-api-schedules.ts'
 import { createProjectOperations } from '../storage/project-state.ts'
 import { createAttachmentOperations } from '../resources/attachments/attachment-operations.ts'
 import { createBrowserImporter } from '../capabilities/browser/browser-import.ts'
@@ -206,12 +205,10 @@ export const buildProfileResources = (input: BuildProfileResourcesInput): Profil
   const projectOperations = createProfileProjectOperations(input, owner)
   const attachmentOperations = createProfileAttachmentOperations(input, owner)
   const browserImport = createProfileBrowserImport(input, workspaceBundle.workspace)
-  const automationApiScheduleManager = createAutomationApiScheduleManager(owner)
   const automationApi = createAutomationApi({
     storage: input.capabilities.automationApiStorage,
     guard: (scope) => input.guard(scope),
     schedules: () => owner().schedules,
-    manage: () => automationApiScheduleManager,
   })
   const resources: ProfileResources = {
     ...base,

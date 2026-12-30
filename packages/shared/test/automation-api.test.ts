@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ValidationError, parseDto } from '@workspace/shared/common'
 import {
+  AUTOMATION_API_INPUT_MAX_LENGTH,
   AUTOMATION_API_TOKEN_MAX_LENGTH,
   AUTOMATION_API_TOKEN_MIN_LENGTH,
+  AutomationApiRunBodySchema,
   AutomationApiSaveInput,
   AutomationApiSaveResultSchema,
   AutomationApiSettingsSchema,
@@ -25,27 +27,26 @@ const view = (overrides: Record<string, unknown> = {}) => ({
   boundPort: 4789,
   tokenConfigured: true,
   tokenHint: '***abcd',
-  manageSchedules: false,
   ...overrides,
 })
 
 test('automation API settings and view schemas validate exact fields and boundaries', () => {
   assert.equal(DEFAULT_AUTOMATION_API_PORT, 4789)
+  assert.equal(AUTOMATION_API_INPUT_MAX_LENGTH, 4000)
   assert.equal(AUTOMATION_API_TOKEN_MIN_LENGTH, 16)
   assert.equal(AUTOMATION_API_TOKEN_MAX_LENGTH, 512)
   assert.equal(MIN_AUTOMATION_API_TOKEN_LENGTH, 32)
-  assert.doesNotThrow(() => parseDto(AutomationApiSettingsSchema, { enabled: true, port: 1024, manageSchedules: false }))
-  assert.doesNotThrow(() => parseDto(AutomationApiSettingsSchema, { enabled: false, port: 65535, manageSchedules: true }))
+  assert.doesNotThrow(() => parseDto(AutomationApiSettingsSchema, { enabled: true, port: 1024 }))
+  assert.doesNotThrow(() => parseDto(AutomationApiSettingsSchema, { enabled: false, port: 65535 }))
   for (const settings of [
-    { enabled: 'yes', port: 4789, manageSchedules: false },
-    { enabled: true, port: 1023, manageSchedules: false },
-    { enabled: true, port: 65536, manageSchedules: false },
-    { enabled: true, port: 4789.5, manageSchedules: false },
-    { enabled: true, manageSchedules: false },
-    { port: 4789, manageSchedules: false },
-    { enabled: true, port: 4789 },
-    { enabled: true, port: 4789, manageSchedules: 'yes' },
-    { enabled: true, port: 4789, manageSchedules: false, extra: true },
+    { enabled: 'yes', port: 4789 },
+    { enabled: true, port: 1023 },
+    { enabled: true, port: 65536 },
+    { enabled: true, port: 4789.5 },
+    { enabled: true },
+    { port: 4789 },
+    { enabled: true, port: 4789, manageSchedules: false },
+    { enabled: true, port: 4789, extra: true },
   ]) {
     assert.throws(() => parseDto(AutomationApiSettingsSchema, settings), isValidationError)
   }
@@ -61,25 +62,34 @@ test('automation API settings and view schemas validate exact fields and boundar
     view({ boundPort: '4789' }),
     view({ tokenHint: 1234 }),
     view({ tokenHint: 'x'.repeat(65) }),
-    { revision: 1, enabled: true, port: 4789, manageSchedules: false, boundPort: null, tokenConfigured: false, tokenHint: null },
+    { revision: 1, enabled: true, port: 4789, boundPort: null, tokenConfigured: false, tokenHint: null },
     { ...view(), extra: true },
+    view({ manageSchedules: false }),
   ]) {
     assert.throws(() => parseDto(AutomationApiViewSchema, value), isValidationError)
+  }
+  assert.doesNotThrow(() => parseDto(AutomationApiRunBodySchema, {}))
+  assert.doesNotThrow(() => parseDto(AutomationApiRunBodySchema, { input: 'context' }))
+  assert.doesNotThrow(() => parseDto(AutomationApiRunBodySchema, { input: '' }))
+  assert.doesNotThrow(() => parseDto(AutomationApiRunBodySchema, { input: 'x'.repeat(AUTOMATION_API_INPUT_MAX_LENGTH) }))
+  for (const body of [{ input: null }, { input: 1 }, { input: ['a'] }, { input: 'x'.repeat(AUTOMATION_API_INPUT_MAX_LENGTH + 1) }, { input: 'ok', extra: true }, { extra: true }]) {
+    assert.throws(() => parseDto(AutomationApiRunBodySchema, body), isValidationError)
   }
 })
 
 test('automation API save input/result schemas enforce commit fields, rotation flag and token bounds', () => {
-  const input = { ...scope, expectedRevision: 2, settings: { enabled: true, port: 4789, manageSchedules: false } }
+  const input = { ...scope, expectedRevision: 2, settings: { enabled: true, port: 4789 } }
   assert.doesNotThrow(() => parseDto(AutomationApiSaveInput, input))
   assert.doesNotThrow(() => parseDto(AutomationApiSaveInput, { ...input, rotateToken: false }))
   assert.doesNotThrow(() => parseDto(AutomationApiSaveInput, { ...input, rotateToken: true }))
   for (const bad of [
     { ...input, rotateToken: 'yes' },
     { ...input, expectedRevision: -1 },
-    { ...scope, expectedRevision: 1, settings: { enabled: true, port: 80, manageSchedules: false } },
-    { ...scope, expectedRevision: 1, settings: { enabled: true, port: 4789, manageSchedules: false }, settingsExtra: true },
+    { ...scope, expectedRevision: 1, settings: { enabled: true, port: 80 } },
+    { ...scope, expectedRevision: 1, settings: { enabled: true, port: 4789, manageSchedules: false } },
+    { ...scope, expectedRevision: 1, settings: { enabled: true, port: 4789 }, settingsExtra: true },
     { ...scope, expectedRevision: 1 },
-    { ...scope, expectedRevision: 1, settings: { enabled: true, port: 4789, manageSchedules: false }, extra: true },
+    { ...scope, expectedRevision: 1, settings: { enabled: true, port: 4789 }, extra: true },
   ]) {
     assert.throws(() => parseDto(AutomationApiSaveInput, bad), isValidationError)
   }
@@ -107,7 +117,8 @@ test('local methods contract exposes project removal and automation API get/save
   assert.doesNotThrow(() => parseDto(localMethods.getAutomationApi.output, view()))
 
   assert.equal(localMethods.saveAutomationApi.channel, 'automation-api:save')
-  assert.doesNotThrow(() => parseDto(localMethods.saveAutomationApi.input, { ...scope, expectedRevision: 0, settings: { enabled: false, port: 4789, manageSchedules: false }, rotateToken: true }))
+  assert.doesNotThrow(() => parseDto(localMethods.saveAutomationApi.input, { ...scope, expectedRevision: 0, settings: { enabled: false, port: 4789 }, rotateToken: true }))
   assert.doesNotThrow(() => parseDto(localMethods.saveAutomationApi.output, { view: view(), token: 'b'.repeat(32) }))
-  assert.throws(() => parseDto(localMethods.saveAutomationApi.input, { ...scope, settings: { enabled: true, port: 4789, manageSchedules: false } }), isValidationError)
+  assert.throws(() => parseDto(localMethods.saveAutomationApi.input, { ...scope, settings: { enabled: true, port: 4789 } }), isValidationError)
+  assert.throws(() => parseDto(localMethods.saveAutomationApi.input, { ...scope, expectedRevision: 0, settings: { enabled: true, port: 4789, manageSchedules: false } }), isValidationError)
 })

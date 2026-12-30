@@ -1,6 +1,7 @@
 /** Presentational job directory rows, output paging and history entries. */
 import { type JobDirectory, type JobListRequest, type JobOutput, type JobView, jobTerminal } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import { Disclosure } from '@workspace/ui/composites/disclosure'
 import { useState, type ReactElement } from 'react'
 import { localQueryKey, useLocalQuery } from '../app/query-client.ts'
@@ -61,7 +62,15 @@ const JobOutputView = ({ input, job, visible }: { input: JobListRequest; job: Jo
           </div>
         </>
       ) : (
-        <p role="status">正在读取输出…</p>
+        <div role="status" aria-label="正在读取输出…" aria-busy="true" className="flex flex-col gap-2">
+          <Skeleton className="h-4 w-40" />
+          <Skeleton className="h-32 w-full rounded border" />
+          <div className="flex flex-wrap gap-2" aria-hidden="true">
+            <Skeleton className="h-8 w-20 rounded-md" />
+            <Skeleton className="h-8 w-16 rounded-md" />
+            <Skeleton className="h-8 w-16 rounded-md" />
+          </div>
+        </div>
       )}
     </section>
   )
@@ -132,7 +141,7 @@ export const JobDirectorySection = ({
   error,
   loading,
   refresh,
-  readOnly = false,
+  readOnly: readOnlyInput,
 }: {
   input: JobListRequest
   directory: JobDirectory | null
@@ -140,35 +149,42 @@ export const JobDirectorySection = ({
   loading: boolean
   refresh: () => void
   readOnly?: boolean
-}): ReactElement => (
-  <>
-    <Button className="mt-3" variant="ghost" size="sm" disabled={loading} onClick={refresh}>
-      刷新 Jobs
-    </Button>
-    {error ? (
-      <p role="alert">{error}</p>
-    ) : directory ? (
-      <>
-        <h3 className="mt-3 text-sm font-medium">当前 Host</h3>
-        {directory.live.length ? (
-          directory.live.map((job) => <JobRow key={job.id} input={input} job={job} refresh={refresh} readOnly={readOnly} />)
-        ) : (
-          <p className="text-muted-foreground text-sm">暂无 Job</p>
-        )}
-        {directory.history.length ? (
-          <>
-            <h3 className="mt-3 text-sm font-medium">历史记录 · 不恢复进程</h3>
-            {directory.history.map(({ job, event }) => (
-              <p key={job.id} className="my-2 text-xs break-all">
-                {event === 'job/registered' ? '结束状态未记录' : statuses[job.status]} · {job.kind} · {jobTitle(job)} · {job.id}
-                {job.resourcesMayRemain ? ' · 清理未确认' : ''} · 输出已释放或不属于当前 Host
-              </p>
-            ))}
-          </>
-        ) : null}
-      </>
-    ) : (
-      <p role="status">正在读取 Job…</p>
-    )}
-  </>
-)
+}): ReactElement => {
+  const readOnly = readOnlyInput === undefined ? false : readOnlyInput
+  return (
+    <>
+      <Button className="mt-3" variant="ghost" size="sm" disabled={loading} onClick={refresh}>
+        刷新 Jobs
+      </Button>
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : directory ? (
+        <>
+          <h3 className="mt-3 text-sm font-medium">当前 Host</h3>
+          {directory.live.length ? (
+            directory.live.map((job) => <JobRow key={job.id} input={input} job={job} refresh={refresh} readOnly={readOnly} />)
+          ) : (
+            <p className="text-muted-foreground text-sm">暂无 Job</p>
+          )}
+          {directory.history.length ? (
+            <>
+              <h3 className="mt-3 text-sm font-medium">历史记录 · 不恢复进程</h3>
+              {directory.history.map(({ job, event }) => (
+                <p key={job.id} className="my-2 text-xs break-all">
+                  {event === 'job/registered' ? '结束状态未记录' : statuses[job.status]} · {job.kind} · {jobTitle(job)} · {job.id}
+                  {job.resourcesMayRemain ? ' · 清理未确认' : ''} · 输出已释放或不属于当前 Host
+                </p>
+              ))}
+            </>
+          ) : null}
+        </>
+      ) : (
+        <div role="status" aria-label="正在读取 Job…" aria-busy="true" className="flex flex-col gap-2">
+          <Skeleton className="mt-3 h-4 w-20" />
+          <Skeleton className="my-1 h-14 w-full rounded-lg border" />
+          <Skeleton className="my-1 h-14 w-full rounded-lg border" />
+        </div>
+      )}
+    </>
+  )
+}

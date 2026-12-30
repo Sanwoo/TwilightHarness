@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react'
 import { useState } from 'react'
 import { SidebarTrigger } from '@workspace/ui/components/sidebar'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import { SelectControl } from '@workspace/ui/composites/select-control'
 import { SchedulesContent } from './schedules-dialog.tsx'
 import { useLocalView } from '../app/local-state.ts'
@@ -44,9 +45,30 @@ export const ScheduledPage = (): ReactElement => {
           </div>
         ) : null}
         {!local ? (
-          <p role="status" className="text-muted-foreground text-sm">
-            正在读取项目…
-          </p>
+          <div role="status" aria-label="正在读取项目…" aria-busy="true" className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div className="flex min-w-0 flex-col gap-2">
+                <Skeleton className="h-7 w-36" />
+                <Skeleton className="h-4 w-80 max-w-full" />
+              </div>
+              <Skeleton className="h-9 w-64 max-w-full" />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2" aria-hidden="true">
+              <div className="flex flex-wrap gap-2">
+                <Skeleton className="h-8 w-20 rounded-md" />
+                <Skeleton className="h-8 w-24 rounded-md" />
+                <Skeleton className="h-8 w-20 rounded-md" />
+              </div>
+              <Skeleton className="h-8 w-24 rounded-md" />
+            </div>
+            <div className="flex gap-2" aria-hidden="true">
+              <Skeleton className="h-8 w-20 rounded-md" />
+              <Skeleton className="h-8 w-24 rounded-md" />
+              <Skeleton className="h-8 w-28 rounded-md" />
+              <Skeleton className="h-8 w-20 rounded-md" />
+            </div>
+            <Skeleton className="h-44 w-full rounded-xl" aria-hidden="true" />
+          </div>
         ) : !projectId ? (
           <p className="text-muted-foreground text-sm">请先打开项目，再管理定时日程。</p>
         ) : (

@@ -11,10 +11,23 @@ import { Textarea } from '@workspace/ui/components/textarea'
 import { Disclosure } from '@workspace/ui/composites/disclosure'
 import { SelectControl } from '@workspace/ui/composites/select-control'
 import { useState, type ReactElement } from 'react'
+import { toast } from 'sonner'
 import { desktopClient } from '../app/clients/automation.ts'
+import { settleAsync } from '../app/async-result.ts'
 import { useLocalView } from '../app/local-state.ts'
 import { CommandTargetFields, NewSessionFields, ScriptTargetFields } from './schedule-editor-fields.tsx'
-import { buildExecutionPolicy, errorText, parseEventPolicyDraft, parseWorktreeDraft, targetLabels, type ExecutionPolicyChoice, type ScheduleDraft } from './schedule-utils.ts'
+import {
+  availableModelSelection,
+  buildExecutionPolicy,
+  errorText,
+  modelSelectionAvailable,
+  parseEventPolicyDraft,
+  parseWorktreeDraft,
+  scheduleModelOptions,
+  targetLabels,
+  type ExecutionPolicyChoice,
+  type ScheduleDraft,
+} from './schedule-utils.ts'
 
 type TriggerTargetKind = ScheduleDraft['targetKind']
 
@@ -126,6 +139,8 @@ export const ScheduleEventTriggerEditor = ({
 }): ReactElement => {
   const local = useLocalView((state) => state.snapshot)
   const models = local?.models
+  const modelOptions = scheduleModelOptions(models)
+  const fallbackModel = availableModelSelection(models, models?.selection)
   const project = (local?.projects ?? []).find((entry) => entry.id === projectId)
   const [localZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
   const [nowMs] = useState(Date.now)
@@ -135,7 +150,7 @@ export const ScheduleEventTriggerEditor = ({
     return {
       targetKind,
       sessionId: target?.kind === 'session' ? target.sessionId : (sessions[0]?.id ?? ''),
-      model: target?.kind === 'new-session' ? target.model : (models?.selection ?? undefined),
+      model: target?.kind === 'new-session' ? (modelSelectionAvailable(modelOptions, target.model) ? target.model : undefined) : fallbackModel,
       worktreeEnabled: target?.kind === 'new-session' && !!target.worktree,
       worktreeRepository: target?.kind === 'new-session' ? (target.worktree?.repository ?? '') : '',
       worktreeFrom: target?.kind === 'new-session' ? (target.worktree?.from ?? 'HEAD') : 'HEAD',
@@ -159,6 +174,7 @@ export const ScheduleEventTriggerEditor = ({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const update = (change: Partial<TriggerDraft>): void => setDraft((state) => ({ ...state, ...change }))
+  const model = modelSelectionAvailable(modelOptions, draft.model) ? draft.model : undefined
   const pendingLaunch = !!trigger?.pendingLaunch
   const inputDisabled = busy || pendingLaunch
   const filterResult = parseFilterText(draft.filterText)
@@ -189,7 +205,7 @@ export const ScheduleEventTriggerEditor = ({
   const scriptTimeout = Number(scriptTimeoutText)
   const scriptTimeoutInvalid = draft.targetKind === 'script' && (!/^\d+$/.test(scriptTimeoutText) || !Number.isInteger(scriptTimeout) || scriptTimeout < 1 || scriptTimeout > 300)
   const executionHint = commandTimeoutInvalid || scriptTimeoutInvalid ? '超时秒数必须为 1-300 的整数。' : commandCwdInvalid ? '工作目录不能超过 2048 个字符。' : ''
-  const targetIncomplete = draft.targetKind === 'session' ? !session : draft.targetKind === 'new-session' ? !draft.model : false
+  const targetIncomplete = draft.targetKind === 'session' ? !session : draft.targetKind === 'new-session' ? !model : false
   const submitInvalid =
     pendingLaunch ||
     targetIncomplete ||
@@ -209,7 +225,7 @@ export const ScheduleEventTriggerEditor = ({
     if (busy || submitInvalid) return
     setBusy(true)
     setError('')
-    try {
+    const outcome = await settleAsync(async () => {
       if (policy?.expiresAt !== undefined && Date.parse(policy.expiresAt) <= Date.now() && (trigger === undefined || policyChanged)) throw new Error('过期时间必须晚于当前时间。')
       const executionPolicyValue = draft.targetKind === 'new-session' ? buildExecutionPolicy(draft.executionPolicy) : undefined
       const target: ScheduleEventTargetWish =
@@ -218,7 +234,7 @@ export const ScheduleEventTriggerEditor = ({
           : draft.targetKind === 'new-session'
             ? {
                 kind: 'new-session',
-                model: draft.model!,
+                model: model!,
                 ...(draft.worktreeEnabled ? { worktree: parseWorktreeDraft(draft) } : {}),
                 ...(executionPolicyValue ? { executionPolicy: executionPolicyValue } : {}),
               }
@@ -253,11 +269,10 @@ export const ScheduleEventTriggerEditor = ({
         await desktopClient.createScheduleEventTrigger({ ...common, target, ...(policy ? { policy } : {}), ...(hasFilter ? filterFields : {}) })
       }
       done()
-    } catch (error: unknown) {
-      setError(errorText(error))
-    } finally {
-      setBusy(false)
-    }
+      toast.success(trigger ? '触发器已保存。' : '触发器已创建。', { id: 'event-trigger-save' })
+    })
+    setBusy(false)
+    if (!outcome.ok) setError(errorText(outcome.error))
   }
   const promptLabel = draft.targetKind === 'command' ? '命令' : draft.targetKind === 'script' ? '脚本内容' : '提示词'
   const promptPlaceholder = draft.targetKind === 'command' ? 'echo hello' : draft.targetKind === 'script' ? "console.log('hello')" : undefined
@@ -279,9 +294,10 @@ export const ScheduleEventTriggerEditor = ({
             disabled={inputDisabled}
             onValueChange={(value): void => {
               const targetKind = value as TriggerTargetKind
+              const currentModel = availableModelSelection(models, draft.model)
               update({
                 targetKind,
-                ...(targetKind === 'new-session' && !draft.model && models?.selection ? { model: models.selection } : {}),
+                ...(targetKind === 'new-session' ? { model: currentModel ?? fallbackModel } : {}),
                 ...(targetKind === 'session' && !draft.sessionId && sessions[0] ? { sessionId: sessions[0].id } : {}),
               })
             }}
@@ -306,7 +322,7 @@ export const ScheduleEventTriggerEditor = ({
             <p className="text-muted-foreground text-xs">项目：{project?.name ?? projectId}</p>
             {draft.targetKind === 'new-session' ? (
               <NewSessionFields
-                model={draft.model}
+                model={model}
                 models={models}
                 worktreeEnabled={draft.worktreeEnabled}
                 worktreeRepository={draft.worktreeRepository}

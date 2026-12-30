@@ -25,7 +25,7 @@ import type { JobHandle, JobRecord, JobRegistry, JobRegistryOptions, JobSpec } f
 
 export type { JobHandle, JobOutcome, JobProducer, JobRegistry } from './job-types.ts'
 
-const createJobRecord = (id: string, spec: JobSpec, initial: JobView, abort: AbortController, settled: Promise<void>, resolve: () => void, touched: number): JobRecord => ({
+const createJobRecord = (spec: JobSpec, initial: JobView, abort: AbortController, settled: Promise<void>, resolve: () => void, touched: number): JobRecord => ({
   authorizeRead: spec.authorizeRead,
   view: initial,
   buffer: Buffer.alloc(0),
@@ -82,7 +82,7 @@ const startJob = (ctx: JobRegistryContext, spec: JobSpec): string => {
   const abort = new AbortController()
   const { promise: settled, resolve } = Promise.withResolvers<void>()
   // Register before invoking the starter, so synchronous output and concurrent starts share the same admission boundary.
-  const job = createJobRecord(id, spec, initial, abort, settled, resolve, ++ctx.state.access)
+  const job = createJobRecord(spec, initial, abort, settled, resolve, ++ctx.state.access)
   const handle = createJobHandle(job, id, abort)
   // run must return the real cancellation/result handles synchronously.
   ctx.records.set(id, job)

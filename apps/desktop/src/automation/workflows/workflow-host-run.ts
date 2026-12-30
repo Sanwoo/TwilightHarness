@@ -21,7 +21,7 @@ interface WorkflowRunState extends WorkflowChannelState {
 }
 
 /** Runtime context shared by all phases of one supervised workflow run. */
-export interface WorkflowRunContext extends Omit<WorkflowChannelContext, 'state'> {
+interface WorkflowRunContext extends Omit<WorkflowChannelContext, 'state'> {
   processes: ProcessHost
   runId: string
   source: JobSource

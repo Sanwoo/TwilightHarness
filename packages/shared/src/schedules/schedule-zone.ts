@@ -100,7 +100,7 @@ export const pad = (value: number, width: number): string => String(value).padSt
 export const clockMilliseconds = (time: ClockTime): number => time.hour * 3_600_000 + time.minute * 60_000 + time.second * 1000 + time.millisecond
 
 /** Time-zone offset in milliseconds at one instant, derived through Temporal. */
-export const zoneOffsetAt = (timeZone: string, epoch: number): number => {
+const zoneOffsetAt = (timeZone: string, epoch: number): number => {
   if (timeZone === 'UTC') return 0
   return Temporal.Instant.fromEpochMilliseconds(epoch).toZonedDateTimeISO(timeZone).offsetNanoseconds / 1_000_000
 }
