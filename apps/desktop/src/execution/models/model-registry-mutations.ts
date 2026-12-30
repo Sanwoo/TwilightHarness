@@ -35,7 +35,8 @@ export const saveRegistryProvider = async (context: ModelRegistryContext, input:
   assertValidProviderInput(provider)
   const expectedRevision = context.store.revision()
   const previous = savedProvider(context, provider.id)
-  const key = input.key ? input.key : (previous?.key ?? null)
+  const providedKey = input.key?.trim() || undefined
+  const key = providedKey ?? previous?.key ?? null
   await context.store.commit(
     expectedRevision,
     (): void => {
@@ -43,7 +44,7 @@ export const saveRegistryProvider = async (context: ModelRegistryContext, input:
     },
     (saved) => ({ ...saved, revision: saved.revision + 1, providers: [...saved.providers.filter((row) => row.id !== provider.id), { ...provider, key }] }),
   )
-  if (providerRouteChanged(previous, provider, input.key)) {
+  if (providerRouteChanged(previous, provider, providedKey)) {
     for (const discovery of context.discoveries.values()) if (discovery.id === provider.id) discovery.controller.abort()
     context.caches.get(provider.id)?.invalidate()
   }
@@ -110,7 +111,8 @@ export const selectPreparedRegistryModel = async (
 export const discoverRegistryModels = async (context: ModelRegistryContext, input: ModelInput<'discoverModels'>): Promise<string[]> => {
   if (context.closed) throw new LocalOperationError('模型目录已关闭。')
   const saved = savedProvider(context, input.provider.id)
-  const credential = input.key || (saved?.baseURL === input.provider.baseURL && saved.api === input.provider.api ? await readRegistryKey(context, saved.id) : '')
+  const providedKey = input.key?.trim() ?? ''
+  const credential = providedKey || (saved?.baseURL === input.provider.baseURL && saved.api === input.provider.api ? await readRegistryKey(context, saved.id) : '')
   if (context.closed) throw new LocalOperationError('模型目录已关闭。')
   const controller = new AbortController()
   const task = loadModelListing({ ...input.provider, key: credential, maxAgeMs: 0 }, AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]))

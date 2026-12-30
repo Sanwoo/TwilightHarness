@@ -107,6 +107,58 @@ test('model provider keys persist as plaintext JSON, survive reopen, retain on b
   }
 })
 
+test('model registry trims provider keys and treats blank keys as absent for save and discovery', async (context): Promise<void> => {
+  const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-model-registry-trim-'))
+  context.after(() => rm(directory, { recursive: true, force: true }))
+  const requests: { url: string; authorization: string | null }[] = []
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    requests.push({ url: String(input), authorization: new Headers(init?.headers).get('authorization') })
+    return new Response(JSON.stringify({ data: [{ id: 'model-a' }] }), { status: 200, headers: { 'content-type': 'application/json' } })
+  }
+  context.after(() => {
+    globalThis.fetch = originalFetch
+  })
+  const scope = { scopeId: 'scope', generation: 'generation' }
+  const provider = {
+    id: 'local',
+    name: 'Local',
+    baseURL: 'https://local.invalid/v1',
+    api: 'openai-completions' as const,
+    models: [{ id: 'model-a', name: 'Model A', contextWindow: 4096, maxTokens: 256, input: ['text' as const], reasoning: false }],
+  }
+  const readStoredKey = async (): Promise<unknown> => {
+    const raw = JSON.parse(await readFile(join(directory, 'models.json'), 'utf8')) as { snapshot: { state: { providers: Record<string, unknown>[] } } }
+    return raw.snapshot.state.providers[0]?.key
+  }
+  const models = await openModelRegistry(directory, () => {})
+  try {
+    const savedBlank = await models.save({ ...scope, provider, key: '   ' })
+    assert.equal(savedBlank.providers[0]?.hasKey, false)
+    assert.equal(await readStoredKey(), null)
+
+    const savedTrimmed = await models.save({ ...scope, provider, key: '  sk-trimmed  ' })
+    assert.equal(savedTrimmed.providers[0]?.hasKey, true)
+    assert.equal(await readStoredKey(), 'sk-trimmed')
+    assert.equal(await models.readKey({ provider: 'local', model: 'model-a' }), 'sk-trimmed')
+
+    await models.save({ ...scope, provider, key: '   ' })
+    assert.equal(await models.readKey({ provider: 'local', model: 'model-a' }), 'sk-trimmed')
+
+    await models.discover({ ...scope, provider: { id: 'probe', name: 'Probe', baseURL: 'https://probe.invalid/v1', api: 'openai-completions' }, key: '   ' })
+    assert.deepEqual(requests.at(-1), { url: 'https://probe.invalid/v1/models', authorization: null })
+
+    await models.discover({ ...scope, provider: { id: 'local', name: 'Local', baseURL: provider.baseURL, api: provider.api }, key: '   ' })
+    assert.deepEqual(requests.at(-1), { url: 'https://local.invalid/v1/models', authorization: 'Bearer sk-trimmed' })
+
+    await models.discover({ ...scope, provider: { id: 'probe', name: 'Probe', baseURL: 'https://probe.invalid/v1', api: 'openai-completions' }, key: '  probe-key  ' })
+    assert.equal(requests.at(-1)?.authorization, 'Bearer probe-key')
+  } finally {
+    globalThis.fetch = originalFetch
+    await models.close()
+  }
+})
+
 test('legacy model providers normalize before exact state validation and discard undecryptable encrypted keys on first write', async (context): Promise<void> => {
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-model-registry-legacy-'))
   context.after(() => rm(directory, { recursive: true, force: true }))

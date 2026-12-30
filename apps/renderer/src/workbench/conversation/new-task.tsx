@@ -5,12 +5,13 @@ import { WorktreeSelection } from '../sessions/session-worktree.tsx'
 import { ModelPicker } from '../../settings/model-picker.tsx'
 import { ModelCatalogAlerts } from '../../settings/model-catalog-status.tsx'
 import { ModelOnboardingCard } from '../../settings/model-onboarding.tsx'
-import { hasUsableModel } from '../../settings/model-readiness.ts'
+import { hasAvailableModel, hasUsableModel, unavailableModelReason } from '../../settings/model-readiness.ts'
 import { DraftFeedback } from './draft-feedback.tsx'
 import { attachmentSubmitState, useChatAttachments } from './editor/chat-attachment-state.ts'
 import { desktopClient } from '../../app/clients/sessions.ts'
 
 import { useEffect, useEffectEvent, useRef, useState, type ReactElement } from 'react'
+import { settleAsync } from '../../app/async-result.ts'
 import { ChatAttachmentButton, ChatAttachmentList, ChatFilePreview } from './editor/chat-attachments.tsx'
 import { useStructuredDraft } from './editor/structured-drafts.ts'
 
@@ -78,7 +79,7 @@ const createNewTask = async ({ scope, projectId, sessionId, draft, harnessTask, 
   const navigation = workbenchNavigation()
   const models = useLocalView.getState().snapshot?.models
   if (!harnessTask && !hasUsableModel(models)) {
-    setPanel({ message: '请先配置模型与 Key，再发送此任务。文件和历史仍可使用。' })
+    setPanel({ message: unavailableModelReason(models) })
     return
   }
   const prepared = await draft.prepare()
@@ -156,7 +157,7 @@ export const NewTask = ({ scope, projectId, sessionId, onCreated }: { sessionId:
   const sourceMode = useWorkbench((state) => state.snapshot?.sessions.entries.find((entry) => entry.id === sessionId)?.source?.mode)
   const harnessTask = isTestHarness()
   const models = useLocalView((state) => state.snapshot?.models)
-  const modelReady = harnessTask || hasUsableModel(models)
+  const modelReady = harnessTask || hasAvailableModel(models)
   const [{ busy, message }, setPanel] = useMergeState((): NewTaskState => ({
     busy: false,
     message: '',
@@ -176,14 +177,10 @@ export const NewTask = ({ scope, projectId, sessionId, onCreated }: { sessionId:
     if (lock.current) return
     lock.current = true
     setPanel({ busy: true, message: '' })
-    try {
-      await operation()
-    } catch (error: unknown) {
-      setPanel({ message: ipcErrorMessage(error, '操作未完成，内容已保留。请检查模型配置、授权和本机存储。') })
-    } finally {
-      lock.current = false
-      setPanel({ busy: false })
-    }
+    const outcome = await settleAsync(operation)
+    if (!outcome.ok) setPanel({ message: ipcErrorMessage(outcome.error, '操作未完成，内容已保留。请检查模型配置、授权和本机存储。') })
+    lock.current = false
+    setPanel({ busy: false })
   }
   const createTask = (): Promise<void> =>
     run(async (): Promise<void> => {

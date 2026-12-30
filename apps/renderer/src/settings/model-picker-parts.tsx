@@ -20,7 +20,6 @@ const reasoningEfforts = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'm
 /** Model selection, reasoning override and settings link controls for the picker. */
 export const ModelPickerControls = ({
   pathname,
-  showSettingsLink,
   value,
   available,
   options,
@@ -33,7 +32,6 @@ export const ModelPickerControls = ({
   onChoose,
 }: {
   pathname: string
-  showSettingsLink: boolean
   value: string
   available: ModelPickerOption | undefined
   options: ModelPickerOption[]
@@ -58,14 +56,12 @@ export const ModelPickerControls = ({
       onSelect={onChoose}
     />
     {available?.reasoning && selected ? <ModelPickerReasoningField selected={selected} pending={pending} onSelect={onChoose} /> : null}
-    {showSettingsLink ? (
-      <Button asChild variant="ghost" size="sm" className="model-picker-settings">
-        <Link viewTransition={pathname !== '/settings'} to="/settings?tab=models">
-          <Settings2 aria-hidden="true" />
-          配置模型
-        </Link>
-      </Button>
-    ) : null}
+    <Button asChild variant="ghost" size="sm" className="model-picker-settings">
+      <Link viewTransition={pathname !== '/settings'} to="/settings?tab=models">
+        <Settings2 aria-hidden="true" />
+        配置模型
+      </Link>
+    </Button>
   </div>
 )
 
