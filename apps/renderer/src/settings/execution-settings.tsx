@@ -3,23 +3,19 @@ import { Button } from '@workspace/ui/components/button'
 import type { ReactElement } from 'react'
 import { DraftConflict } from '../app/draft-conflict.tsx'
 import { useExecutionSettingsController } from './execution-settings-state.ts'
-import { ExecutionAdvancedFields, ExecutionPermissionField, ExecutionQuestionFields } from './execution-settings-parts.tsx'
-import { SettingsStatusLine } from './settings-feedback.tsx'
+import { ExecutionApprovalField, ExecutionPermissionField } from './execution-settings-parts.tsx'
 
-const ExecutionSettingsActions = ({ disabled, conflict, valid, message, save }: { disabled: boolean; conflict: boolean; valid: boolean; message: string; save: () => Promise<void> }): ReactElement => (
-  <>
-    <div className="settings-form-actions">
-      <Button type="button" disabled={disabled || conflict || !valid} onClick={(): void => void save()}>
-        保存执行设置
-      </Button>
-    </div>
-    {message ? <SettingsStatusLine>{message}</SettingsStatusLine> : null}
-  </>
+const ExecutionSettingsActions = ({ disabled, conflict, save }: { disabled: boolean; conflict: boolean; save: () => Promise<void> }): ReactElement => (
+  <div className="settings-form-actions is-end">
+    <Button type="button" disabled={disabled || conflict} onClick={(): void => void save()}>
+      保存
+    </Button>
+  </div>
 )
 
 export const ExecutionSettings = ({ snapshot, busy }: { snapshot: LocalSnapshot; busy: boolean }): ReactElement => {
   const controller = useExecutionSettingsController(snapshot)
-  const { draft, conflict, settings, valid, saving, message, save, setValues, setAllowParallelInProgress, setQuestionTimed, setTimeoutValue, setPermissionPreset, setApprovalPolicy } = controller
+  const { draft, conflict, saving, save, setPermissionPreset, setApprovalPolicy } = controller
   const disabled = busy || saving
   return (
     <>
@@ -29,35 +25,14 @@ export const ExecutionSettings = ({ snapshot, busy }: { snapshot: LocalSnapshot;
         </div>
       ) : null}
       <section aria-label="权限" className="settings-section">
-        <h3 className="settings-section-title">权限</h3>
+        <h3 className="settings-section-title">权限与审批</h3>
         <div className="settings-fields">
-          <ExecutionPermissionField permissionPreset={draft.value.permissionPreset} disabled={disabled} onPermissionPresetChange={setPermissionPreset} onApprovalPolicyChange={setApprovalPolicy} />
+          <ExecutionPermissionField permissionPreset={draft.value.permissionPreset} disabled={disabled} onPermissionPresetChange={setPermissionPreset} />
+          <ExecutionApprovalField approvalPolicy={draft.value.approvalPolicy} disabled={disabled} onApprovalPolicyChange={setApprovalPolicy} />
         </div>
+        {draft.value.permissionPreset === 'danger-full-access' || draft.value.approvalPolicy === 'never' ? <p className="settings-status-line">保存时需系统原生确认</p> : null}
       </section>
-      <section aria-label="提问等待" className="settings-section">
-        <h3 className="settings-section-title">提问等待</h3>
-        <div className="settings-fields">
-          <ExecutionQuestionFields
-            questionTimed={draft.value.questionTimed}
-            timeout={draft.value.timeout}
-            disabled={disabled}
-            onQuestionTimedChange={setQuestionTimed}
-            onTimeoutChange={setTimeoutValue}
-          />
-        </div>
-      </section>
-      <ExecutionAdvancedFields
-        values={draft.value.values}
-        settings={settings}
-        allowParallelInProgress={draft.value.allowParallelInProgress}
-        approvalPolicy={draft.value.approvalPolicy}
-        permissionPreset={draft.value.permissionPreset}
-        disabled={disabled}
-        onValuesChange={setValues}
-        onAllowParallelChange={setAllowParallelInProgress}
-        onApprovalPolicyChange={setApprovalPolicy}
-      />
-      <ExecutionSettingsActions disabled={disabled} conflict={conflict} valid={valid} message={message} save={save} />
+      <ExecutionSettingsActions disabled={disabled} conflict={conflict} save={save} />
     </>
   )
 }

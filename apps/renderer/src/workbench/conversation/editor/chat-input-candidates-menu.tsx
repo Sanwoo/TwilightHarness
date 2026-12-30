@@ -6,6 +6,7 @@
 import type { ReactElement } from 'react'
 import { Popover, PopoverAnchor, PopoverContent } from '@workspace/ui/components/popover'
 import { Button } from '@workspace/ui/components/button'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import type { Candidate, Choice, Trigger } from './chat-input-candidates'
 
 interface CandidateOptionsProps {
@@ -49,7 +50,13 @@ const CandidateOptions = ({ anchor, listId, trigger, choices, options, querying,
         <small>{option.choice.detail}</small>
       </Button>
     ))}
-    {!choices.length ? <p className="text-muted-foreground py-2 text-sm">{querying ? '正在查询已授权来源…' : '没有可用候选'}</p> : null}
+    {!choices.length && !querying ? <p className="text-muted-foreground py-2 text-sm">没有可用候选</p> : null}
+    {!choices.length && querying ? (
+      <div role="status" aria-label="正在查询已授权来源…" aria-busy="true" className="flex flex-col gap-1 py-2">
+        <Skeleton className="h-12 w-full rounded-md" aria-hidden="true" />
+        <Skeleton className="h-12 w-full rounded-md" aria-hidden="true" />
+      </div>
+    ) : null}
   </div>
 )
 

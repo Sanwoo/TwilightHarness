@@ -10,7 +10,8 @@ import { JobDirectorySection } from './jobs-panel-entries.tsx'
 const jobsLabel = (count: number, activeCount: number): string => `后台 Jobs${count ? ` · ${count}` : ''}${activeCount ? ` · ${activeCount} 个活动任务` : ''}`
 
 /** A user-only paged read never consumes the model cursor. History has no executable controls. */
-export const JobsPanel = ({ input, readOnly = false }: { input: JobListRequest; readOnly?: boolean }): ReactElement | null => {
+export const JobsPanel = ({ input, readOnly: readOnlyInput }: { input: JobListRequest; readOnly?: boolean }): ReactElement | null => {
+  const readOnly = readOnlyInput === undefined ? false : readOnlyInput
   const visible = useReadingVisible()
   const activity = useBackgroundActivity(input, visible)
   const [directory, setDirectory] = useState<JobDirectory | null>(null)

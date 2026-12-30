@@ -6,6 +6,7 @@ import { unpackedPath } from '../../storage/asar-path.ts'
 const searchProcessLimits = { stdoutBytes: 20_000_000, stderrBytes: 65_536, timeoutMs: 30_000, graceMs: 3_000 } as const
 
 let binary: Promise<string> | undefined
+/** Dynamically required by the packaged search audit; keep exported. */
 export const resolveSearchBinary = (): Promise<string> => (binary ??= import('@vscode/ripgrep').then(({ rgPath }) => unpackedPath(rgPath)))
 
 interface SearchProcessChild {

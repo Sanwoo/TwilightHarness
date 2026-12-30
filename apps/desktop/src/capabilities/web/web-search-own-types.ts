@@ -5,7 +5,7 @@
  */
 import type { WebSearchConfig, WebSearchResult } from '@workspace/shared/capabilities'
 
-export type OwnConfig = Exclude<WebSearchConfig, { kind: 'keyless' }>
+type OwnConfig = Exclude<WebSearchConfig, { kind: 'keyless' }>
 export interface ResolvedOwnSearch {
   config: OwnConfig
   key: string | null

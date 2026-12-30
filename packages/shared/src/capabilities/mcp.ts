@@ -33,6 +33,22 @@ export const McpOAuthConfigSchema = Type.Object(
   { additionalProperties: true },
 )
 export type McpOAuthConfig = Static<typeof McpOAuthConfigSchema>
+/** Manual servers use the same OAuth fields but reject plugin-only extras with an exact object. */
+export const ManualMcpOAuthConfigSchema = Type.Object(
+  {
+    type: Type.Optional(Type.Enum(['oauth', 'mixed'])),
+    authorizationUrl: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
+    tokenUrl: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
+    registrationUrl: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
+    discovery: Type.Optional(Type.Boolean()),
+    client: McpOAuthClientSchema,
+    baseScopes: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { maxItems: 32 })),
+    defaultScopes: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { maxItems: 32 })),
+    resource: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
+  },
+  exact,
+)
+export type ManualMcpOAuthConfig = Static<typeof ManualMcpOAuthConfigSchema>
 const stdioServerSchema = Type.Object(
   {
     ...common,
@@ -50,6 +66,7 @@ const manualHttpServerSchema = Type.Object(
     transport: Type.Literal('streamable-http'),
     url: Type.String({ minLength: 1, maxLength: 2048 }),
     headers: values,
+    oauth: Type.Optional(ManualMcpOAuthConfigSchema),
   },
   exact,
 )
@@ -93,6 +110,8 @@ export const McpSettingsSchema = Type.Object(
   exact,
 )
 export type McpSettings = Static<typeof McpSettingsSchema>
+export const McpOAuthStatusSchema = Type.Object({ authorized: Type.Boolean() }, exact)
+export type McpOAuthStatus = Static<typeof McpOAuthStatusSchema>
 export const McpResourceRequestSchema = Type.Union([
   Type.Object({ method: Type.Literal('resources/list'), serverName }, exact),
   Type.Object({ method: Type.Literal('resources/templates/list'), serverName }, exact),
@@ -119,6 +138,21 @@ export const mcpMethods = {
     output: McpSettingsSchema,
   },
   reconnectMcp: { channel: 'mcp:reconnect', input: Type.Object({ ...ScopeInput.properties, serverName }, exact), output: McpSettingsSchema },
+  getMcpOAuthStatus: {
+    channel: 'mcp:oauth:status',
+    input: Type.Object({ ...ScopeInput.properties, serverName }, exact),
+    output: McpOAuthStatusSchema,
+  },
+  authorizeMcpOAuth: {
+    channel: 'mcp:oauth:authorize',
+    input: Type.Object({ ...ScopeInput.properties, serverName }, exact),
+    output: McpSettingsSchema,
+  },
+  clearMcpOAuth: {
+    channel: 'mcp:oauth:clear',
+    input: Type.Object({ ...ScopeInput.properties, serverName }, exact),
+    output: McpSettingsSchema,
+  },
   requestMcpResource: {
     channel: 'mcp:resources',
     input: Type.Object({ ...ScopeInput.properties, requestId: Type.String({ minLength: 1, maxLength: 80 }), request: McpResourceRequestSchema }, exact),

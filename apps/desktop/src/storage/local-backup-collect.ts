@@ -6,7 +6,7 @@
 import { exact, type BlobRef, BlobRefSchema, matchesSchema, parseDto } from '@workspace/shared/common'
 import { type ImageAttachmentRef, ImageAttachmentRefSchema } from '@workspace/shared/capabilities'
 import { ChatFileSchema, parseChatDocument } from '@workspace/shared/sessions'
-import { ExecutionSettingsStateSchema, TaskStateSchema } from '@workspace/shared/tasks'
+import { TaskStateSchema } from '@workspace/shared/tasks'
 import { ScheduleDiskStateSchema, ScheduleHistoryStateSchema } from '@workspace/shared/schedules'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -21,7 +21,7 @@ import { ForkRecordSchema, ForkSeedSchema } from '../sessions/history-pin.ts'
 import { openSessionJournal } from '../sessions/session-journal.ts'
 import { parseEnvelopeState, parseSnapshotState } from './envelope.ts'
 import { checkedPath, readBlob, readBounded } from './local-files.ts'
-import { normalizePreferencesState, ProjectsStateSchema, type ProjectsState } from './profile-storage-schema.ts'
+import { normalizeExecutionSettingsState, normalizePreferencesState, ProjectsStateSchema, type ProjectsState } from './profile-storage-schema.ts'
 
 type FileDigest = { bytes: number; sha256: string }
 
@@ -214,7 +214,7 @@ const collectProfileStores = (ctx: BackupCollectContext): ProjectsState => {
     if (history.records.some((record) => !projectIds.has(record.projectId))) throw new Error('Backup schedule history ownership mismatch')
     retainBackupFile(ctx, 'schedule-history.json', bytes)
   }
-  if (existsSync(join(ctx.directory, 'execution-settings.json'))) storeBackupFile(ctx, 'execution-settings.json', ExecutionSettingsStateSchema)
+  if (existsSync(join(ctx.directory, 'execution-settings.json'))) storeValidatedBackupFile(ctx, 'execution-settings.json', 1, normalizeExecutionSettingsState)
   if (existsSync(join(ctx.directory, 'ui-preferences.json'))) storeValidatedBackupFile(ctx, 'ui-preferences.json', 1, normalizePreferencesState)
   return projects
 }

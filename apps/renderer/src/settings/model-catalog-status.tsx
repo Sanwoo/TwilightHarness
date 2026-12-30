@@ -6,6 +6,7 @@
 import { useState, type ReactElement } from 'react'
 import type { ModelProviderView } from '@workspace/shared/capabilities'
 import { RefreshCw } from 'lucide-react'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import { useShallow } from 'zustand/react/shallow'
 import { acceptModelCatalogChange, useLocalView } from '../app/local-state.ts'
 import { desktopClient } from '../app/clients/settings.ts'
@@ -15,7 +16,6 @@ import { SettingsTextButton } from './settings-feedback.tsx'
 const catalogLabel = (provider: ModelProviderView, error: string): string => {
   const catalog = provider.catalog
   if (error) return '刷新未完成'
-  if (catalog.status === 'loading') return '正在刷新目录…'
   if (catalog.status === 'error') return '目录刷新失败'
   if (catalog.status === 'idle' || catalog.status === 'disabled') return '尚未读取模型目录'
   if (catalog.updatedAt !== null) return `已同步 ${catalog.models.length} 个模型`
@@ -38,7 +38,11 @@ export const ProviderCatalogStatus = ({ provider }: { provider: ModelProviderVie
   return (
     <div className="provider-catalog-status" aria-label={`${provider.name} 模型目录`}>
       <div className="provider-catalog-summary">
-        <span role="status">{catalogLabel(provider, error)}</span>
+        {catalog.status === 'loading' && !error ? (
+          <Skeleton className="h-4 w-28" role="status" aria-busy="true" aria-label={`${provider.name} 模型目录正在刷新`} />
+        ) : (
+          <span role="status">{catalogLabel(provider, error)}</span>
+        )}
         {catalog.updatedAt !== null ? <span className="model-catalog-time">最后更新 {new Date(catalog.updatedAt).toLocaleTimeString()}</span> : null}
       </div>
       <SettingsTextButton disabled={catalog.status === 'loading'} onClick={refresh} aria-label={`刷新 ${provider.name} 模型目录`}>

@@ -18,7 +18,7 @@ type CreationDraft = { name: string; description: string; prompt: string }
 type TaskDraft = { subject: string; description: string; scopes: string }
 
 /** Spawn form for adding a teammate with a retained draft and revision-checked submission. */
-export const TeamCreationForm = ({ draft, revision, disabled, act }: { draft: Draft<CreationDraft>; revision: number; disabled: boolean; act: TeamAct }): ReactElement => (
+const TeamCreationForm = ({ draft, revision, disabled, act }: { draft: Draft<CreationDraft>; revision: number; disabled: boolean; act: TeamAct }): ReactElement => (
   <Disclosure summary="添加队友" triggerClassName="cursor-pointer text-sm">
     <form
       className="mt-4 flex min-w-0 flex-col gap-4"
@@ -135,7 +135,7 @@ const TeamTaskListItem = ({ task, selected, onSelect }: { task: TeamTaskView; se
 )
 
 /** Task list with selected-state styling and empty-state copy. */
-export const TeamTaskBoardList = ({ tasks, selected, onSelect }: { tasks: TeamTaskView[]; selected: string; onSelect: (id: string) => void }): ReactElement =>
+const TeamTaskBoardList = ({ tasks, selected, onSelect }: { tasks: TeamTaskView[]; selected: string; onSelect: (id: string) => void }): ReactElement =>
   tasks.length ? (
     <ul className="flex flex-col gap-2">
       {tasks.map((task) => (
@@ -151,7 +151,7 @@ export const TeamTaskBoardList = ({ tasks, selected, onSelect }: { tasks: TeamTa
   )
 
 /** Shared task creation form with newline-separated write scope parsing. */
-export const TeamTaskCreateForm = ({ draft, revision, disabled, act }: { draft: Draft<TaskDraft>; revision: number; disabled: boolean; act: TeamAct }): ReactElement => (
+const TeamTaskCreateForm = ({ draft, revision, disabled, act }: { draft: Draft<TaskDraft>; revision: number; disabled: boolean; act: TeamAct }): ReactElement => (
   <Disclosure summary="创建共享任务" triggerClassName="cursor-pointer text-sm">
     <form
       className="mt-4 flex min-w-0 flex-col gap-4"

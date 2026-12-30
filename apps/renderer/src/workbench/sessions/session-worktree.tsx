@@ -1,12 +1,13 @@
 import { useWorkbench } from '../workbench-state.ts'
 import { useResourceAccess } from '../resources/resource-catalog.ts'
-import { useEffect, useMemo, useState, type ReactElement } from 'react'
+import { useEffect, useState, type ReactElement } from 'react'
 import type { CreateWorktree, WorktreeRequest, WorktreeView } from '@workspace/shared/sessions'
 import { Button } from '@workspace/ui/components/button'
 import { Input } from '@workspace/ui/components/input'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
 import { SelectControl } from '@workspace/ui/composites/select-control'
 import { desktopClient } from '../../app/clients/sessions.ts'
+import { settleAsync } from '../../app/async-result.ts'
 
 const workspaceOptions = [
   { value: 'directory', label: '原工作目录' },
@@ -74,11 +75,10 @@ const useSessionWorktreeState = (scope: Omit<WorktreeRequest, 'action'>, visible
   const [error, setError] = useState('')
   const [readError, setReadError] = useState('')
   const { scopeId, generation, projectId, conversationId } = scope
-  const requestScope = useMemo(() => ({ scopeId, generation, projectId, conversationId }), [scopeId, generation, projectId, conversationId])
   useEffect(() => {
     if (!visible) return
     let active = true
-    void desktopClient.sessionWorktree({ ...requestScope, action: 'inspect' }).then(
+    void desktopClient.sessionWorktree({ scopeId, generation, projectId, conversationId, action: 'inspect' }).then(
       (value) => {
         if (active) {
           setView(value)
@@ -92,21 +92,21 @@ const useSessionWorktreeState = (scope: Omit<WorktreeRequest, 'action'>, visible
     return (): void => {
       active = false
     }
-  }, [requestScope, visible, phase, access])
+  }, [scopeId, generation, projectId, conversationId, visible, phase, access])
   const run = async (action: WorktreeRequest['action']): Promise<void> => {
     setBusy(true)
     if (action === 'inspect') setReadError('')
     else setError('')
-    try {
-      setView(await desktopClient.sessionWorktree({ ...scope, action }))
+    const outcome = await settleAsync(() => desktopClient.sessionWorktree({ ...scope, action }))
+    if (outcome.ok) {
+      setView(outcome.value)
       setReadError('')
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : '工作区操作失败。'
+    } else {
+      const message = outcome.error instanceof Error ? outcome.error.message : '工作区操作失败。'
       if (action === 'inspect') setReadError(message)
       else setError(message)
-    } finally {
-      setBusy(false)
     }
+    setBusy(false)
   }
   return { view, busy, error, readError, run }
 }

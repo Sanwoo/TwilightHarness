@@ -7,7 +7,7 @@ import { mcpLimits, type McpServer } from '@workspace/shared/capabilities'
 import type { ProcessHost } from '../../platform/process/process-host.ts'
 import { registryToolPin, ToolExecutionError, type ToolContext, type ToolRegistry } from '../../execution/tools/tool-registry.ts'
 import type { McpCatalogStore } from './mcp-catalog.ts'
-import type { McpSettingsStore } from './mcp-settings.ts'
+import { manualMcpOAuthBinding, type McpSettingsStore } from './mcp-settings.ts'
 import { createMcpTool } from './mcp-tools.ts'
 import { createMcpOAuthProvider } from './mcp-oauth.ts'
 import { createMcpTransport } from './mcp-transport.ts'
@@ -220,7 +220,13 @@ const connectGeneration = async (state: ConnectionState, legacy = false): Promis
     )
     const authProvider =
       state.config.transport === 'streamable-http' && state.config.oauth
-        ? createMcpOAuthProvider(state.settings, state.config.authScope ? `${state.config.authScope}\0${state.config.serverName}` : state.config.serverName, state.config.oauth)
+        ? createMcpOAuthProvider(
+            state.settings,
+            state.config.authScope ? `${state.config.authScope}\0${state.config.serverName}` : state.config.serverName,
+            state.config.oauth,
+            fetch,
+            state.config.authScope ? undefined : (manualMcpOAuthBinding(state.config) ?? undefined),
+          )
         : undefined
     const transport = createMcpTransport(state.config, state.values, state.host, authProvider)
     generation = { client, transport, abort: new AbortController(), ready: false, closed: false }

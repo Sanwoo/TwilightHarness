@@ -28,6 +28,7 @@ App 状态机、窗口引用、ProfileController、主服务（插件宿主、Ru
 - 单实例锁与 host profile 解析发生在 ready 前；测试 userData 必须在临时目录前缀下。
 - `--background`/`--hidden` 在存在托盘或 macOS Dock 恢复入口时以无窗口方式进入 ready；托盘创建失败在非 macOS 回退创建可见窗口，macOS 保留 Dock fallback；托盘/Dock/`second-instance` 经 `restoreWindow` 创建或显示窗口。托盘菜单提供可选“登录时启动（后台）”。有启用日程且无可用窗口时退出确认 fail-closed（取消退出），不为了弹窗新建窗口；详见 [ADR-0037](../adr/0037-schedule-agent-management-background-and-api-management.md)。
 - 诊断只记录固定 token 字段与计数；任何路径/凭据/自由文本被替换为 `redacted`；诊断或日志写入失败绝不阻塞启动、IPC 或退出。
+- 启动首屏不等待内置运行环境自检；`AppLayout` 异步挂载全局运行环境横幅，仅在内置运行环境真正失败时提示修复/取消，不把应用 Runtime 或进程沙箱状态混入同一修复入口（见 [ADR-0044](../adr/0044-runtime-resources-startup-self-check.md)）。
 - IPC 只绑定可信窗口与文档，重复 dispose 幂等；Harness IPC disposer 与普通窗口 IPC 同一生命周期释放。
 - 正式装配拒绝 fake 运行，旧 fake 任务/来源的继续、分支与自动化执行在 main 侧拒绝；Profile 打开/恢复时的中断修复、问题与审批清理以及退出清理跳过旧 fake 任务与会话；Harness 才开启测试替身。详见 [ADR-0014](../adr/0014-formal-model-only-and-test-harness.md)。
 

@@ -28,7 +28,7 @@ export const matchingPresetKey = (provider: Pick<ModelProvider, 'id' | 'name' | 
   return modelProviderPresets.find((preset) => preset.baseURL === provider.baseURL && preset.api === provider.api && (preset.id === provider.id || preset.name === provider.name))?.key
 }
 
-/** Keep preset-created provider ids unique against saved providers; users can still edit the draft id before save. */
+/** Keep preset-created provider ids unique against saved providers; Provider ID is generated automatically without a draft input. */
 export const uniqueProviderId = (base: string, providers: readonly { id: string }[]): string => {
   const ids = new Set(providers.map((provider) => provider.id))
   if (!ids.has(base)) return base

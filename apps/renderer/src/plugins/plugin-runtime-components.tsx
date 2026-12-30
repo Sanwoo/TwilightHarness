@@ -18,7 +18,7 @@ export const PluginCatalogStatus = (): ReactElement => {
   const { loading, catalogError, refresh } = usePluginClientState()
   return (
     <>
-      {loading ? <Skeleton className="h-4 w-40" role="status" aria-busy="true" aria-label="正在读取插件客户端…" /> : null}
+      {loading ? <Skeleton className="h-9 w-full max-w-sm rounded-lg" role="status" aria-busy="true" aria-label="正在读取插件客户端…" /> : null}
       {catalogError ? (
         <div className="flex flex-wrap items-center gap-2">
           <p role="alert" className="text-destructive text-sm">

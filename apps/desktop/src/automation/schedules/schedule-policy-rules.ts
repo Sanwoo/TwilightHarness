@@ -67,7 +67,7 @@ export const normalizeEventPolicyInput = (policy: SchedulePolicy | undefined, no
 export const applyPolicyUpdate = (current: SchedulePolicy | undefined, requestPolicy: SchedulePolicy | undefined, now: number): SchedulePolicy | undefined =>
   requestPolicy === undefined ? current : normalizeSchedulePolicyInput(requestPolicy, now)
 
-export const PROCESS_TIMEOUT_MAX_SECONDS = 300
+const PROCESS_TIMEOUT_MAX_SECONDS = 300
 
 export const assertProcessTargetLimits = (target: ScheduleTarget): void => {
   if (target.kind !== 'command' && target.kind !== 'script') return
@@ -89,7 +89,7 @@ export const withoutRetryState = <T extends { retryState?: ScheduleRetryState }>
 
 const MAX_RETRY_BACKOFF_MS = 7 * 86_400_000
 
-export const retryBackoffMs = (backoffSeconds: number, attempts: number): number => Math.min(backoffSeconds * 1000 * 2 ** Math.max(0, attempts - 1), MAX_RETRY_BACKOFF_MS)
+const retryBackoffMs = (backoffSeconds: number, attempts: number): number => Math.min(backoffSeconds * 1000 * 2 ** Math.max(0, attempts - 1), MAX_RETRY_BACKOFF_MS)
 
 /** Retry attempts counts failed attempts; maxRetries=1 allows one initial attempt plus one retry. */
 export const nextRetryState = (policy: SchedulePolicy | undefined, occurrenceAt: string, now: number, previousAttempts = 0): ScheduleRetryState | undefined => {

@@ -12,9 +12,12 @@ import { MarkdownFileContext } from '../markdown/markdown-file-context.ts'
 import { SafeMarkdown } from '../markdown/safe-markdown.tsx'
 import { PluginResource } from '../../plugins/plugin-runtime.tsx'
 import { HtmlPreview } from './html-preview.tsx'
+import { ResourcePreviewSkeleton } from './resource-preview-parts.tsx'
 import { WorkspaceChangesView, WorkspaceDiffView } from './turn-workspace-changes.tsx'
 
-const SpreadsheetFilePreview = lazyContent(async () => ({ default: (await import('./spreadsheet-preview.tsx')).SpreadsheetFilePreview }), '表格', { fallback: <p role="status">正在渲染文档…</p> })
+const SpreadsheetFilePreview = lazyContent(async () => ({ default: (await import('./spreadsheet-preview.tsx')).SpreadsheetFilePreview }), '表格', {
+  fallback: <ResourcePreviewSkeleton label="正在渲染文档…" />,
+})
 
 interface LoadedResourceProps {
   scope: ResourceScope

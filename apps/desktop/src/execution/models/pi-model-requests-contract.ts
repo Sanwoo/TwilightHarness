@@ -13,7 +13,7 @@ import type { PiLoad, PiOperation, PiReply, PiResponse } from '../runtime/runtim
 import type { RetryTiming } from './pi-request-retry.ts'
 
 /** Minimal Host resource surface needed for request preparation, dispatch and recovery. */
-export type ModelRequestResources = Pick<
+type ModelRequestResources = Pick<
   PiResources,
   | 'readArtifact'
   | 'writeArtifact'

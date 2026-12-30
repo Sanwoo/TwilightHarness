@@ -33,7 +33,7 @@ export interface SubmissionSetup {
   sessionPolicy?: TaskSessionPolicy | undefined
 }
 
-export const ensureSubmissionConversation = async (
+const ensureSubmissionConversation = async (
   resources: TaskControllerResources,
   state: TaskState,
   agent: PiCreate,
@@ -54,7 +54,7 @@ export const ensureSubmissionConversation = async (
   return conversation
 }
 
-export const applySubmissionWorktree = async (
+const applySubmissionWorktree = async (
   resources: TaskControllerResources,
   state: TaskState,
   projectId: string,

@@ -13,7 +13,7 @@ import { PiReplySchema } from '../execution/runtime/runtime-protocol.ts'
 import type { ResourceResources } from './resource-types.ts'
 
 /** Parsed tool fact metadata variants issued by committed tool results. */
-export type ToolFactMetadata =
+type ToolFactMetadata =
   | { kind: 'mutation'; value: Static<typeof WorkspaceMutationResultSchema> }
   | { kind: 'read'; value: Static<typeof WorkspaceReadResultSchema> }
   | { kind: 'image'; value: Static<typeof WorkspaceImageResultSchema> }

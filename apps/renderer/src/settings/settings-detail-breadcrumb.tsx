@@ -3,7 +3,7 @@
  * Responsibility: register detail-page breadcrumb paths for the outer settings toolbar and provide a standalone fallback.
  * Boundary: presentation and registration only; detail navigation callbacks remain owned by each settings module.
  */
-import { createContext, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { SettingsBreadcrumb, type SettingsBreadcrumbItem } from '@workspace/ui/composites/settings-breadcrumb'
 
 interface BreadcrumbRegistration {
@@ -33,27 +33,28 @@ export const SettingsBreadcrumbProvider = ({ children }: { children: ReactNode }
   const [registration, setRegistration] = useState<BreadcrumbRegistration | null>(null)
   const currentRegistration = useRef<BreadcrumbRegistration | null>(null)
   const entries = useRef(new Map<string, readonly SettingsBreadcrumbItem[]>())
-  const register = useCallback((id: string, items: readonly SettingsBreadcrumbItem[]): void => {
-    entries.current.set(id, items)
-    const labels = items.map((item) => item.label)
-    const clickable = items.map((item) => item.onClick !== undefined)
-    const previous = currentRegistration.current
-    if (previous && previous.id === id && sameItems(previous.labels, labels) && sameItems(previous.clickable, clickable)) return
-    const next = { id, labels, clickable }
-    currentRegistration.current = next
-    setRegistration(next)
-  }, [])
-  const unregister = useCallback((id: string): void => {
-    entries.current.delete(id)
-    if (currentRegistration.current?.id !== id) return
-    currentRegistration.current = null
-    setRegistration(null)
-  }, [])
-  const invoke = useCallback((id: string, index: number): void => {
-    entries.current.get(id)?.[index]?.onClick?.()
-  }, [])
-  const actions = useMemo<BreadcrumbActions>(() => ({ register, unregister, invoke }), [invoke, register, unregister])
-  const presentation = useMemo<BreadcrumbPresentation>(() => ({ registration, invoke }), [invoke, registration])
+  const [actions] = useState<BreadcrumbActions>(() => ({
+    register: (id, items) => {
+      entries.current.set(id, items)
+      const labels = items.map((item) => item.label)
+      const clickable = items.map((item) => item.onClick !== undefined)
+      const previous = currentRegistration.current
+      if (previous && previous.id === id && sameItems(previous.labels, labels) && sameItems(previous.clickable, clickable)) return
+      const next = { id, labels, clickable }
+      currentRegistration.current = next
+      setRegistration(next)
+    },
+    unregister: (id) => {
+      entries.current.delete(id)
+      if (currentRegistration.current?.id !== id) return
+      currentRegistration.current = null
+      setRegistration(null)
+    },
+    invoke: (id, index) => {
+      entries.current.get(id)?.[index]?.onClick?.()
+    },
+  }))
+  const presentation: BreadcrumbPresentation = { registration, invoke: actions.invoke }
   return (
     <BreadcrumbActionsContext.Provider value={actions}>
       <BreadcrumbPresentationContext.Provider value={presentation}>{children}</BreadcrumbPresentationContext.Provider>
@@ -64,11 +65,11 @@ export const SettingsBreadcrumbProvider = ({ children }: { children: ReactNode }
 /** Render the stable outer toolbar path, falling back to the category root when no detail is registered. */
 export const SettingsPageBreadcrumb = ({ categoryTitle, fallback }: { categoryTitle: string; fallback?: readonly SettingsBreadcrumbItem[] }): ReactElement => {
   const presentation = useContext(BreadcrumbPresentationContext)
-  const items = useMemo<SettingsBreadcrumbItem[]>(() => {
+  const items: SettingsBreadcrumbItem[] = (() => {
     if (!presentation?.registration) return [...(fallback ?? [{ label: '本机设置' }, { label: categoryTitle }])]
     const { id, labels, clickable } = presentation.registration
     return labels.map((label, index) => ({ label, ...(clickable[index] ? { onClick: (): void => presentation.invoke(id, index) } : {}) }))
-  }, [categoryTitle, fallback, presentation])
+  })()
   return <SettingsBreadcrumb items={items} />
 }
 

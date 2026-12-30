@@ -1,6 +1,6 @@
 /**
  * Module: renderer/settings/model-entry-fields
- * Responsibility: collapsible manual model entries inside the selected provider detail.
+ * Responsibility: collapsible manual model entries inside the provider connection dialog.
  * Boundary: controlled form rows; model list mutations stay in ModelSettings.
  */
 import type { ReactElement } from 'react'

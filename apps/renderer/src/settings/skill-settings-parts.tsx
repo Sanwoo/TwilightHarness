@@ -120,7 +120,7 @@ export const SkillRootForm = ({ settings, busy, conflict, editing, path, scope, 
 )
 
 /** One configured Skills root with enable, edit and remove controls. */
-export const SkillRootItem = ({
+const SkillRootItem = ({
   root,
   local,
   busy,

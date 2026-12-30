@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { defaultOwnWebSearchConfig, defaultWebSearchConfig } from '@workspace/shared/capabilities'
+import { defaultOwnWebSearchConfig, defaultWebSearchConfig, type WebSearchConfig } from '@workspace/shared/capabilities'
+import type { TrustedConfirmationRequest } from '../src/kernel/policy/index.ts'
 import { requiresWebSettingsConfirmation, webSettingsConfirmation } from '../src/kernel/policy/index.ts'
 import { normalizeWebSearchConfig, openWebSettings } from '../src/capabilities/web/web-settings.ts'
+import { saveWebSettingsGuarded } from '../src/app/privileged-actions/capabilities.ts'
+
+const scope = { scopeId: 'scope', generation: 'generation' }
 
 test('web search config normalization is idempotent so confirmed and saved endpoints match', (): void => {
   const base = { kind: 'anthropic-messages' as const, credentialRef: 'SEARCH_KEY', model: 'search-model', maxTokens: 4096, maxUses: 5 }
@@ -35,27 +39,145 @@ test('web settings confirmations show changed limits and distinguish budget-only
   assert.match(budgetPrompt.detail, /单次最多搜索次数：5 → 20/)
   assert.match(budgetPrompt.detail, /按新的额度限制/)
   const endpoint = { ...previous, baseURL: 'https://other.invalid/v1' }
-  const endpointPrompt = webSettingsConfirmation(previous, endpoint, 'clear-on-binding-change')
+  const endpointPrompt = webSettingsConfirmation(previous, endpoint, 'clear-on-binding-change', true)
   assert.equal(endpointPrompt.title, '修改网页搜索服务端点')
   assert.match(endpointPrompt.detail, /https:\/\/api\.anthropic\.com\/v1 → https:\/\/other\.invalid\/v1/)
   assert.match(endpointPrompt.detail, /最大输出 Token：4096 → 4096/)
-  const keylessPrompt = webSettingsConfirmation(previous, defaultWebSearchConfig(), 'clear-on-binding-change')
+  assert.match(endpointPrompt.detail, /已保存的旧 Key 将被清除，需要重新填写 Key/)
+  const keylessPrompt = webSettingsConfirmation(previous, defaultWebSearchConfig(), 'clear-on-binding-change', true)
   assert.equal(keylessPrompt.title, '修改网页搜索服务')
   assert.match(keylessPrompt.detail, /免费搜索/)
+  assert.match(keylessPrompt.detail, /目标无需 Key，将移除已保存的旧 Key/)
+  assert.doesNotMatch(keylessPrompt.detail, /需要重新填写 Key/)
   const custom = { kind: 'custom-http' as const, baseURL: 'https://custom.invalid/search', credentialRef: 'CUSTOM_KEY', auth: 'bearer' as const }
-  const authPrompt = webSettingsConfirmation(custom, { ...custom, auth: 'none' }, 'clear-on-binding-change')
+  const authPrompt = webSettingsConfirmation(custom, { ...custom, auth: 'none' }, 'clear-on-binding-change', true)
   assert.equal(authPrompt.title, '修改网页搜索服务端点')
   assert.match(authPrompt.detail, /认证方式：bearer → none/)
-  const replacementPrompt = webSettingsConfirmation(previous, previous, 'replace')
+  assert.match(authPrompt.detail, /目标无需 Key，将移除已保存的旧 Key/)
+  assert.doesNotMatch(authPrompt.detail, /需要重新填写 Key/)
+  const noKeyPrompt = webSettingsConfirmation(defaultWebSearchConfig(), defaultOwnWebSearchConfig('exa'), 'clear-on-binding-change', false)
+  assert.match(noKeyPrompt.detail, /当前无已保存的 Key 可清除，保存后需重新填写 Key/)
+  assert.doesNotMatch(noKeyPrompt.detail, /旧 Key 将被清除/)
+  const noAuthToKeyPrompt = webSettingsConfirmation(custom, defaultOwnWebSearchConfig('exa'), 'clear-on-binding-change', false)
+  assert.match(noAuthToKeyPrompt.detail, /当前无已保存的 Key 可清除，保存后需重新填写 Key/)
+  const noKeyEitherPrompt = webSettingsConfirmation(defaultWebSearchConfig(), { ...custom, auth: 'none' }, 'clear-on-binding-change', false)
+  assert.match(noKeyEitherPrompt.detail, /当前无已保存的 Key，目标无需 Key/)
+  const firstKeyPrompt = webSettingsConfirmation(previous, previous, 'replace', false)
+  assert.equal(firstKeyPrompt.title, '设置网页搜索 API Key')
+  assert.equal(firstKeyPrompt.message, '允许设置网页搜索 API Key 吗？')
+  assert.match(firstKeyPrompt.detail, /设置新的 Key/)
+  const replacementPrompt = webSettingsConfirmation(previous, previous, 'replace', true)
   assert.equal(replacementPrompt.title, '替换网页搜索 API Key')
+  assert.match(replacementPrompt.detail, /替换为新 Key/)
   assert.match(replacementPrompt.detail, /搜索端点与限额保持不变/)
 })
 
-test('web settings migrate legacy Messages config without losing its encrypted credential and switch defaults correctly', async (context): Promise<void> => {
-  const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-web-settings-'))
+test('web search keys persist as plaintext JSON, survive reopen, retain on blank update, clear on action and binding changes', async (context): Promise<void> => {
+  const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-web-settings-plaintext-'))
   context.after(async (): Promise<void> => {
     await rm(directory, { recursive: true, force: true })
   })
+  const path = join(directory, 'web-search.json')
+  const opened = await openWebSettings(directory, () => {})
+  try {
+    const initial = opened.view()
+    assert.equal(initial.config.kind, 'keyless')
+    assert.equal(initial.hasKey, false)
+    assert.equal('persistence' in initial, false)
+    assert.equal('protectedStorage' in initial, false)
+    await assert.rejects(opened.save({ ...scope, expectedRevision: 0, config: defaultWebSearchConfig(), key: 'unused-key' }), /免费搜索不需要 API Key/)
+
+    const ownConfig: WebSearchConfig = {
+      kind: 'anthropic-messages',
+      baseURL: 'https://search.invalid/v1',
+      credentialRef: 'SEARCH_KEY',
+      model: 'search-model',
+      maxTokens: 4096,
+      maxUses: 5,
+    }
+    const saved = await opened.save({ ...scope, expectedRevision: 0, config: ownConfig, key: 'anthropic-search-key' })
+    assert.equal(saved.hasKey, true)
+    assert.equal(saved.activeMode, 'own')
+    assert.deepEqual(await opened.resolve(), { config: ownConfig, key: 'anthropic-search-key' })
+    const raw = JSON.parse(await readFile(path, 'utf8')) as { snapshot: { state: { key: string | null; config: Record<string, unknown>; encrypted?: unknown } } }
+    assert.equal(raw.snapshot.state.key, 'anthropic-search-key')
+    assert.equal('encrypted' in raw.snapshot.state, false)
+    assert.equal(JSON.stringify(raw).includes('anthropic-search-key'), true)
+    if (process.platform !== 'win32') assert.equal((await stat(path)).mode & 0o777, 0o600)
+
+    const retained = await opened.save({ ...scope, expectedRevision: saved.revision, config: { ...ownConfig, maxTokens: 2048 } })
+    assert.equal(retained.hasKey, true)
+    assert.equal((await opened.resolve()).key, 'anthropic-search-key')
+
+    const replaced = await opened.save({ ...scope, expectedRevision: retained.revision, config: { ...ownConfig, maxTokens: 2048 }, key: 'replacement-key' })
+    assert.equal(replaced.hasKey, true)
+    assert.equal((await opened.resolve()).key, 'replacement-key')
+    assert.equal((JSON.parse(await readFile(path, 'utf8')) as { snapshot: { state: { key: string | null } } }).snapshot.state.key, 'replacement-key')
+
+    const endpointCleared = await opened.save({ ...scope, expectedRevision: replaced.revision, config: { ...ownConfig, maxTokens: 2048, baseURL: 'https://other.invalid/v1' } })
+    assert.equal(endpointCleared.hasKey, false)
+    assert.equal((JSON.parse(await readFile(path, 'utf8')) as { snapshot: { state: { key: string | null } } }).snapshot.state.key, null)
+    await assert.rejects(opened.resolve(), /未配置可用搜索凭据/)
+
+    const rekeyed = await opened.save({ ...scope, expectedRevision: endpointCleared.revision, config: { ...ownConfig, maxTokens: 2048, baseURL: 'https://other.invalid/v1' }, key: 'other-key' })
+    assert.equal(rekeyed.hasKey, true)
+    assert.equal((await opened.resolve()).key, 'other-key')
+    await assert.rejects(opened.save({ ...scope, expectedRevision: rekeyed.revision, config: rekeyed.config, key: 'simultaneous-key', clearKey: true }), /不能同时保存和撤销凭据/)
+    assert.equal(opened.view().revision, rekeyed.revision)
+    const cleared = await opened.save({ ...scope, expectedRevision: rekeyed.revision, config: rekeyed.config, clearKey: true })
+    assert.equal(cleared.hasKey, false)
+    assert.equal((JSON.parse(await readFile(path, 'utf8')) as { snapshot: { state: { key: string | null } } }).snapshot.state.key, null)
+    await assert.rejects(opened.resolve(), /未配置可用搜索凭据/)
+
+    const providerConfigs: WebSearchConfig[] = [
+      defaultOwnWebSearchConfig('exa'),
+      defaultOwnWebSearchConfig('openai-responses'),
+      defaultOwnWebSearchConfig('custom-http'),
+      { kind: 'custom-http', baseURL: 'https://custom.invalid/search', credentialRef: 'CUSTOM_SEARCH_API_KEY', auth: 'x-api-key' },
+    ]
+    for (const config of providerConfigs) {
+      const key = `${config.kind}-plaintext-key`
+      const current = opened.view()
+      const next = await opened.save({ ...scope, expectedRevision: current.revision, config, key })
+      assert.equal(next.hasKey, true)
+      assert.deepEqual(await opened.resolve(), { config, key })
+    }
+
+    const current = opened.view()
+    const noAuthConfig: WebSearchConfig = { kind: 'custom-http', baseURL: 'https://custom.invalid/search', credentialRef: 'CUSTOM_SEARCH_KEY', auth: 'none' }
+    const noAuth = await opened.save({
+      ...scope,
+      expectedRevision: current.revision,
+      config: noAuthConfig,
+    })
+    assert.equal(noAuth.hasKey, false)
+    assert.equal((await opened.resolve()).key, null)
+    await assert.rejects(opened.save({ ...scope, expectedRevision: noAuth.revision, config: noAuthConfig, key: 'unused-key' }), /无认证的自定义搜索服务不需要 API Key/)
+  } finally {
+    await opened.close()
+  }
+
+  const reopened = await openWebSettings(directory, () => {})
+  try {
+    assert.equal(reopened.view().config.kind, 'custom-http')
+    assert.equal(reopened.view().hasKey, false)
+    const saved = await reopened.save({ ...scope, expectedRevision: reopened.view().revision, config: defaultOwnWebSearchConfig('tavily'), key: 'tavily-key' })
+    assert.equal(saved.hasKey, true)
+    assert.equal((await reopened.resolve()).key, 'tavily-key')
+  } finally {
+    await reopened.close()
+  }
+  const persisted = JSON.parse(await readFile(path, 'utf8')) as { snapshot: { state: { key: string | null; config: { kind: string } } } }
+  assert.equal(persisted.snapshot.state.config.kind, 'tavily')
+  assert.equal(persisted.snapshot.state.key, 'tavily-key')
+})
+
+test('web settings migrate legacy Messages config and discard old encrypted credentials without crypto', async (context): Promise<void> => {
+  const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-web-settings-legacy-'))
+  context.after(async (): Promise<void> => {
+    await rm(directory, { recursive: true, force: true })
+  })
+  const path = join(directory, 'web-search.json')
   const legacyConfig = {
     baseURL: 'https://legacy.invalid/v1',
     credentialRef: 'LEGACY_KEY',
@@ -64,58 +186,48 @@ test('web settings migrate legacy Messages config without losing its encrypted c
     maxUses: 5,
   }
   const legacyState = { revision: 3, config: legacyConfig, encrypted: Buffer.from('legacy-key').toString('base64') }
-  await writeFile(join(directory, 'web-search.json'), JSON.stringify({ snapshot: { state: legacyState, version: 1 } }))
-  const crypto = {
-    isAsyncEncryptionAvailable: async (): Promise<boolean> => true,
-    getSelectedStorageBackend: (): string => 'keychain',
-    encryptStringAsync: async (value: string): Promise<Buffer> => Buffer.from(value),
-    decryptStringAsync: async (value: Buffer): Promise<{ result: string; shouldReEncrypt: boolean }> => ({ result: value.toString('utf8'), shouldReEncrypt: false }),
-  }
-  const opened = await openWebSettings(directory, crypto, 'darwin', () => {})
+  await writeFile(path, JSON.stringify({ snapshot: { state: legacyState, version: 1 } }))
+  const opened = await openWebSettings(directory, () => {})
   try {
     const migrated = opened.view()
     assert.equal(migrated.revision, 4)
     assert.equal(migrated.config.kind, 'anthropic-messages')
-    assert.equal(migrated.activeMode, 'own')
-    assert.equal(migrated.hasKey, true)
-    assert.equal(migrated.reason, null)
-    const resolved = await opened.resolve()
-    assert.equal(resolved.key, 'legacy-key')
-    assert.deepEqual(resolved.config, { kind: 'anthropic-messages', ...legacyConfig })
+    if (migrated.config.kind !== 'anthropic-messages') throw new Error('expected anthropic provider')
+    assert.equal(migrated.config.baseURL, legacyConfig.baseURL)
+    assert.equal(migrated.activeMode, 'keyless')
+    assert.equal(migrated.hasKey, false)
+    assert.match(migrated.reason ?? '', /未配置可用搜索凭据/)
+    await assert.rejects(opened.resolve(), /未配置可用搜索凭据/)
+    const migratedRaw = JSON.parse(await readFile(path, 'utf8')) as { snapshot: { state: { key: string | null; encrypted?: unknown; config: { kind?: string } } } }
+    assert.equal(migratedRaw.snapshot.state.config.kind, 'anthropic-messages')
+    assert.equal(migratedRaw.snapshot.state.key, null)
+    assert.equal('encrypted' in migratedRaw.snapshot.state, false)
 
-    const savedKeyless = await opened.save({
-      scopeId: 'scope',
-      generation: 'generation',
-      expectedRevision: migrated.revision,
-      config: defaultWebSearchConfig(),
-      clearKey: true,
-      persistence: 'memory',
-    })
+    const savedLegacy = await opened.save({ ...scope, expectedRevision: migrated.revision, config: migrated.config, key: 'legacy-plaintext-key' })
+    assert.equal(savedLegacy.config.kind, 'anthropic-messages')
+    if (savedLegacy.config.kind !== 'anthropic-messages') throw new Error('expected anthropic provider')
+    assert.equal(savedLegacy.config.baseURL, legacyConfig.baseURL)
+    assert.equal(savedLegacy.activeMode, 'own')
+    assert.equal(savedLegacy.hasKey, true)
+    assert.equal((await opened.resolve()).key, 'legacy-plaintext-key')
+
+    const savedKeyless = await opened.save({ ...scope, expectedRevision: savedLegacy.revision, config: defaultWebSearchConfig(), clearKey: true })
     assert.equal(savedKeyless.config.kind, 'keyless')
     assert.equal(savedKeyless.activeMode, 'keyless')
     assert.equal(savedKeyless.hasKey, false)
     assert.equal((await opened.resolve()).key, null)
 
-    const savedOwn = await opened.save({
-      scopeId: 'scope',
-      generation: 'generation',
-      expectedRevision: savedKeyless.revision,
-      config: defaultOwnWebSearchConfig('tavily'),
-      key: 'tavily-key',
-      persistence: 'memory',
-    })
+    const savedOwn = await opened.save({ ...scope, expectedRevision: savedKeyless.revision, config: defaultOwnWebSearchConfig('tavily'), key: 'tavily-key' })
     assert.equal(savedOwn.config.kind, 'tavily')
     assert.equal(savedOwn.activeMode, 'own')
     assert.equal(savedOwn.hasKey, true)
     assert.equal((await opened.resolve()).key, 'tavily-key')
 
     const savedNoAuth = await opened.save({
-      scopeId: 'scope',
-      generation: 'generation',
+      ...scope,
       expectedRevision: savedOwn.revision,
       config: { kind: 'custom-http', baseURL: 'https://custom.invalid/search', credentialRef: 'CUSTOM_SEARCH_KEY', auth: 'none' },
       clearKey: true,
-      persistence: 'memory',
     })
     assert.equal(savedNoAuth.config.kind, 'custom-http')
     assert.equal(savedNoAuth.hasKey, false)
@@ -126,5 +238,172 @@ test('web settings migrate legacy Messages config without losing its encrypted c
     })
   } finally {
     await opened.close()
+  }
+})
+
+test('web settings normalize non-legacy encrypted state to key null and clean it on first write', async (context): Promise<void> => {
+  const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-web-settings-encrypted-'))
+  context.after(async (): Promise<void> => {
+    await rm(directory, { recursive: true, force: true })
+  })
+  const path = join(directory, 'web-search.json')
+  await writeFile(
+    path,
+    JSON.stringify({
+      snapshot: {
+        state: { revision: 2, config: { kind: 'exa', credentialRef: 'EXA_API_KEY' }, encrypted: 'legacy-os-encrypted-key' },
+        version: 1,
+      },
+    }),
+  )
+  const opened = await openWebSettings(directory, () => {})
+  try {
+    const view = opened.view()
+    assert.equal(view.revision, 2)
+    assert.equal(view.config.kind, 'exa')
+    assert.equal(view.hasKey, false)
+    assert.equal(view.activeMode, 'keyless')
+    assert.match(view.reason ?? '', /未配置可用搜索凭据/)
+    const saved = await opened.save({ ...scope, expectedRevision: 2, config: { kind: 'exa', credentialRef: 'EXA_API_KEY' } })
+    assert.equal(saved.revision, 3)
+    assert.equal(saved.hasKey, false)
+    const raw = JSON.parse(await readFile(path, 'utf8')) as { snapshot: { state: { key: string | null; encrypted?: unknown } } }
+    assert.equal(raw.snapshot.state.key, null)
+    assert.equal('encrypted' in raw.snapshot.state, false)
+  } finally {
+    await opened.close()
+  }
+})
+
+test('web settings ignore and clear residual keys for no-auth custom HTTP', async (context): Promise<void> => {
+  const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-web-settings-noauth-'))
+  context.after(async (): Promise<void> => {
+    await rm(directory, { recursive: true, force: true })
+  })
+  const path = join(directory, 'web-search.json')
+  const noAuthConfig: WebSearchConfig = { kind: 'custom-http', baseURL: 'https://custom.invalid/search', credentialRef: 'CUSTOM_SEARCH_KEY', auth: 'none' }
+  await writeFile(path, JSON.stringify({ snapshot: { state: { revision: 1, config: noAuthConfig, key: 'leftover-key' }, version: 1 } }))
+  const opened = await openWebSettings(directory, () => {})
+  try {
+    const view = opened.view()
+    assert.equal(view.hasKey, false)
+    assert.equal(view.activeMode, 'own')
+    assert.equal(view.reason, null)
+    assert.deepEqual(await opened.resolve(), { config: noAuthConfig, key: null })
+    const saved = await opened.save({ ...scope, expectedRevision: 1, config: noAuthConfig })
+    assert.equal(saved.hasKey, false)
+    const raw = JSON.parse(await readFile(path, 'utf8')) as { snapshot: { state: { key: string | null } } }
+    assert.equal(raw.snapshot.state.key, null)
+  } finally {
+    await opened.close()
+  }
+})
+
+test('guarded web settings reject keyless, no-auth and conflicting key actions before confirmation', async (): Promise<void> => {
+  const currentConfig = defaultOwnWebSearchConfig('exa')
+  let saves = 0
+  const requests: TrustedConfirmationRequest[] = []
+  const resources = {
+    scope,
+    assertScope: (): void => {},
+    webSettings: {
+      view: () => ({ revision: 1, config: currentConfig, hasKey: false, ready: true, activeMode: 'keyless' as const, reason: null }),
+      save: async () => {
+        saves++
+        return { revision: 2, config: currentConfig, hasKey: false, ready: true, activeMode: 'keyless' as const, reason: null }
+      },
+    },
+  }
+  const controller = { use: async <T>(operation: (value: typeof resources) => T | Promise<T>): Promise<T> => operation(resources) } as never
+  const trusted = {
+    confirm: async (request: TrustedConfirmationRequest): Promise<boolean> => {
+      requests.push(request)
+      return true
+    },
+  }
+  const noAuthConfig: WebSearchConfig = { kind: 'custom-http', baseURL: 'https://custom.invalid/search', credentialRef: 'CUSTOM_SEARCH_KEY', auth: 'none' }
+  await assert.rejects(saveWebSettingsGuarded(controller, trusted, { ...scope, expectedRevision: 1, config: defaultWebSearchConfig(), key: 'unused-key' }), /免费搜索不需要 API Key/)
+  await assert.rejects(saveWebSettingsGuarded(controller, trusted, { ...scope, expectedRevision: 1, config: noAuthConfig, key: 'unused-key' }), /无认证的自定义搜索服务不需要 API Key/)
+  await assert.rejects(saveWebSettingsGuarded(controller, trusted, { ...scope, expectedRevision: 1, config: currentConfig, key: 'unused-key', clearKey: true }), /不能同时保存和撤销凭据/)
+  assert.equal(requests.length, 0)
+  assert.equal(saves, 0)
+})
+
+test('guarded web settings confirmations describe saved-key removal, missing-key setup and keyless targets consistently with persisted state', async (context): Promise<void> => {
+  const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-web-settings-guard-'))
+  context.after(async (): Promise<void> => {
+    await rm(directory, { recursive: true, force: true })
+  })
+  const opened = await openWebSettings(directory, () => {})
+  try {
+    const requests: TrustedConfirmationRequest[] = []
+    const resources = {
+      scope,
+      assertScope: (): void => {},
+      webSettings: {
+        view: () => opened.view(),
+        save: (input: Parameters<typeof opened.save>[0]) => opened.save(input),
+      },
+    }
+    const controller = { use: async <T>(operation: (value: typeof resources) => T | Promise<T>): Promise<T> => operation(resources) } as never
+    const trusted = {
+      confirm: async (request: TrustedConfirmationRequest): Promise<boolean> => {
+        requests.push(request)
+        return true
+      },
+    }
+    const exa = defaultOwnWebSearchConfig('exa')
+    const noAuthConfig: WebSearchConfig = { kind: 'custom-http', baseURL: 'https://custom.invalid/search', credentialRef: 'CUSTOM_SEARCH_KEY', auth: 'none' }
+
+    const noKeyExa = await saveWebSettingsGuarded(controller, trusted, { ...scope, expectedRevision: 0, config: exa })
+    assert.equal(noKeyExa.hasKey, false)
+    assert.match(requests.at(-1)?.detail ?? '', /当前无已保存的 Key 可清除，保存后需重新填写 Key/)
+    assert.doesNotMatch(requests.at(-1)?.detail ?? '', /旧 Key 将被清除/)
+    await assert.rejects(opened.resolve(), /未配置可用搜索凭据/)
+
+    const keyedExa = await saveWebSettingsGuarded(controller, trusted, { ...scope, expectedRevision: noKeyExa.revision, config: exa, key: 'exa-key' })
+    assert.equal(keyedExa.hasKey, true)
+    assert.match(requests.at(-1)?.detail ?? '', /设置新的 Key/)
+    assert.equal((await opened.resolve()).key, 'exa-key')
+
+    const noAuth = await saveWebSettingsGuarded(controller, trusted, { ...scope, expectedRevision: keyedExa.revision, config: noAuthConfig })
+    assert.equal(noAuth.hasKey, false)
+    assert.match(requests.at(-1)?.detail ?? '', /目标无需 Key，将移除已保存的旧 Key/)
+    assert.doesNotMatch(requests.at(-1)?.detail ?? '', /需要重新填写 Key/)
+    assert.deepEqual(await opened.resolve(), { config: noAuthConfig, key: null })
+
+    const fromNoAuth = await saveWebSettingsGuarded(controller, trusted, { ...scope, expectedRevision: noAuth.revision, config: exa })
+    assert.equal(fromNoAuth.hasKey, false)
+    assert.match(requests.at(-1)?.detail ?? '', /当前无已保存的 Key 可清除，保存后需重新填写 Key/)
+
+    const keyedAgain = await saveWebSettingsGuarded(controller, trusted, { ...scope, expectedRevision: fromNoAuth.revision, config: exa, key: 'exa-key-2' })
+    assert.equal(keyedAgain.hasKey, true)
+    const keyless = await saveWebSettingsGuarded(controller, trusted, { ...scope, expectedRevision: keyedAgain.revision, config: defaultWebSearchConfig() })
+    assert.equal(keyless.hasKey, false)
+    assert.match(requests.at(-1)?.detail ?? '', /目标无需 Key，将移除已保存的旧 Key/)
+    assert.doesNotMatch(requests.at(-1)?.detail ?? '', /需要重新填写 Key/)
+    assert.deepEqual(await opened.resolve(), { config: defaultWebSearchConfig(), key: null })
+  } finally {
+    await opened.close()
+  }
+})
+
+test('web settings freeze callback stays wired to the durable store', async (context): Promise<void> => {
+  const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-web-settings-freeze-'))
+  context.after(async (): Promise<void> => {
+    await rm(directory, { recursive: true, force: true })
+  })
+  let freezes = 0
+  const opened = await openWebSettings(directory, () => {
+    freezes++
+  })
+  try {
+    await writeFile(join(directory, 'web-search.json'), JSON.stringify({ snapshot: { state: { revision: 0, config: defaultWebSearchConfig(), key: 'external-change' }, version: 1 } }))
+    await assert.rejects(opened.save({ ...scope, expectedRevision: 0, config: defaultWebSearchConfig() }), /本机存储内容已变化/)
+    assert.equal(freezes, 1)
+    await opened.recover()
+    await opened.close()
+  } finally {
+    await opened.close().catch((): void => {})
   }
 })

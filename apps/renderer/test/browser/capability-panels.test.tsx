@@ -80,6 +80,30 @@ test('Forge observations preserve operation failures until the next operation', 
   }
 })
 
+test('Forge keeps an announced busy status while an existing view refreshes', async () => {
+  const view: ForgeView = { repository: null, branch: null, binding: null, candidates: [], snapshot: null, updatedAt: 1, refreshing: false, error: null, action: null, operationError: null }
+  const pending = Promise.withResolvers<ForgeView>()
+  const fixture = mountBrowserTest({
+    watchForge: async () => view,
+    onForgeChanged: () => () => {},
+    refreshForge: () => pending.promise,
+  })
+  try {
+    await settleBrowserTest(() => fixture.root.render(<ForgePanel scope={scope} visible />))
+    await act(async () => {
+      await page.getByRole('button', { name: '刷新 PR', exact: true }).click()
+    })
+    expect(fixture.container.querySelector('section[aria-label="GitHub PR"]')?.getAttribute('aria-busy')).toBe('true')
+    const status = fixture.container.querySelector<HTMLElement>('[role="status"]')
+    expect(status?.textContent).toContain('正在更新 PR 状态…')
+    expect(fixture.container.querySelector('[aria-label="正在读取 PR 状态…"]')).toBeNull()
+    await settleBrowserTest(() => pending.resolve(view))
+    expect(fixture.container.textContent).not.toContain('正在更新 PR 状态…')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 test('Job output retries the failed page and rejects output from retired authority', async () => {
   const job: JobView = {
     id: 'job',

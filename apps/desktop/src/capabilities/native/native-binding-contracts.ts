@@ -7,7 +7,7 @@ import type { NativeApps, NativeSessionView } from '@workspace/shared/capabiliti
 import type { NativeService, Selection, Session } from './native-contracts.ts'
 
 /** Serialized operation queue used by native binding calls. */
-export interface NativeBindingQueue {
+interface NativeBindingQueue {
   run: <T>(action: () => Promise<T>) => Promise<T>
 }
 

@@ -25,10 +25,10 @@ export const delegateBatch = (
   const key = options.requestId ?? delegationKey(state, step, parentId)
   const digest = createHash('sha256').update(canonicalJson(batch)).digest('hex')
   if (committedDelegationExists(state, key, digest)) return state
-  validateDelegationPlan(state, batch, step, key, allowedInputs, options)
+  validateDelegationPlan(state, batch, step, allowedInputs, options)
   const ids = new Map(batch.tasks.map((row) => [row.key, randomUUID()]))
   const { accepted, rejected } = admitDelegatedTasks(batch, depth, settings, options, ids)
-  const children = buildDelegatedChildren(state, batch, accepted, rejected, ids, parentId, depth, options, blob)
+  const children = buildDelegatedChildren(state, accepted, rejected, ids, parentId, depth, options, blob)
   return {
     ...state,
     children: [...state.children, ...children],
@@ -46,7 +46,7 @@ const committedDelegationExists = (state: TaskState, key: string, digest: string
   return true
 }
 
-const validateDelegationPlan = (state: TaskState, batch: DelegateBatch, step: number, key: string, allowedInputs: string[], options: { requestId?: string }): void => {
+const validateDelegationPlan = (state: TaskState, batch: DelegateBatch, step: number, allowedInputs: string[], options: { requestId?: string }): void => {
   if (!state.agent || state.phase !== 'running' || (!options.requestId && step !== (state.delegation?.step ?? 0))) throw new DelegationError('Delegation state or step changed')
   const nodes = new Map(batch.tasks.map((row) => [row.key, row]))
   if (nodes.size !== batch.tasks.length) throw new DelegationError('Duplicate dependency key')
@@ -107,7 +107,6 @@ const admitDelegatedTasks = (
 
 const buildDelegatedChildren = (
   state: TaskState,
-  batch: DelegateBatch,
   accepted: DelegateBatch['tasks'],
   rejected: DelegationRejection[],
   ids: Map<string, string>,

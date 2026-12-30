@@ -16,7 +16,7 @@ export const ScheduleEditor = ({
   groupTasks,
   selected,
   selectedProjectId,
-  allowNewSession = true,
+  allowNewSession: allowNewSessionInput,
   done,
   close,
 }: {
@@ -30,6 +30,7 @@ export const ScheduleEditor = ({
   done: () => void
   close: () => void
 }): ReactElement => {
+  const allowNewSession = allowNewSessionInput === undefined ? true : allowNewSessionInput
   const state = useScheduleEditorState({ scope, sessions, task, groupTasks, selected, selectedProjectId })
   const {
     models,

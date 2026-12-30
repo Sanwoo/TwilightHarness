@@ -10,7 +10,7 @@ const allowedKeys = ['domainCategory', 'operation', 'code', 'status', 'phase', '
 type LogKey = (typeof allowedKeys)[number]
 
 /** Allowed diagnostic log fields; arbitrary payloads, paths and messages are intentionally not accepted. */
-export type DiagnosticLogFields = Partial<Record<LogKey, string | number | boolean>>
+type DiagnosticLogFields = Partial<Record<LogKey, string | number | boolean>>
 
 export interface DifferentialLogOptions {
   directory: string

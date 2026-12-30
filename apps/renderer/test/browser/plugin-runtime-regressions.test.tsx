@@ -1,12 +1,15 @@
 import { act, type ReactElement } from 'react'
 import { expect, test } from 'vitest'
 import { page } from 'vitest/browser'
+import { toast } from 'sonner'
 import type { BuiltinCatalog } from '@workspace/shared/capabilities'
 import type { DesktopBridge } from '@workspace/shared/shell'
+import { Toaster } from '@workspace/ui/components/sonner'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { PluginProvider } from '../../src/plugins/plugin-runtime.tsx'
 import { PluginCatalogStatus } from '../../src/plugins/plugin-runtime-components.tsx'
 import { DeclarativeSetting } from '../../src/plugins/declarative-setting.tsx'
+import { parseDeclarativeSchemaForm } from '../../src/plugins/declarative-schema.ts'
 import { clickButton, mountBrowserTest, settleBrowserTest, localSnapshot } from './fixture.tsx'
 
 const local = localSnapshot({ scopeId: 'runtime-regressions', generation: 'one' })
@@ -64,8 +67,9 @@ test('builtin catalog read failures are retryable and stale scope resolutions ar
   }
 })
 
-test('declarative settings recover first reads, submit typed schema values and fall back to JSON editing', async () => {
+test('declarative settings recover first reads, submit typed schema values, cache schema parsing, show toasts and fall back to JSON editing', async () => {
   let reads = 0
+  let failWrite = false
   const writes: Parameters<DesktopBridge['writeBuiltinSetting']>[0][] = []
   const schema = {
     type: 'object',
@@ -76,6 +80,9 @@ test('declarative settings recover first reads, submit typed schema values and f
     },
     required: ['enabled', 'name', 'limit'],
   }
+  const parsedSchema = parseDeclarativeSchemaForm(schema)
+  expect(parsedSchema).not.toBeNull()
+  expect(parseDeclarativeSchemaForm(schema)).toBe(parsedSchema)
   const fixture = mountBrowserTest({
     readBuiltinSetting: async ({ id }: { id: string }) => {
       if (id === 'browser') {
@@ -86,13 +93,20 @@ test('declarative settings recover first reads, submit typed schema values and f
     },
     writeBuiltinSetting: async (input) => {
       writes.push(input)
+      if (failWrite) throw new Error("Error invoking remote method 'plugins:write-builtin-setting': Error: 设置保存失败")
       return { revision: 2, value: input.value }
     },
   })
   try {
+    toast.dismiss()
     await settleBrowserTest(() => {
       useLocalView.setState({ snapshot: local })
-      fixture.root.render(<DeclarativeSetting pluginId="general" id="browser" scope={{ scopeId: local.scopeId, generation: local.generation }} schema={schema} />)
+      fixture.root.render(
+        <>
+          <DeclarativeSetting pluginId="general" id="browser" scope={{ scopeId: local.scopeId, generation: local.generation }} schema={schema} />
+          <Toaster />
+        </>,
+      )
     })
     await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent).toContain('首次读取失败')
     await clickButton('重新读取 browser')
@@ -105,20 +119,37 @@ test('declarative settings recover first reads, submit typed schema values and f
     })
     await clickButton('保存 browser')
     expect(writes.at(-1)).toMatchObject({ id: 'browser', expectedRevision: 1, value: { enabled: true, name: 'edited', limit: 2 } })
+    await expect.poll(() => fixture.container.textContent).toContain('已保存')
 
     await settleBrowserTest(() => {
       fixture.root.render(
-        <DeclarativeSetting pluginId="general" id="ptc" scope={{ scopeId: local.scopeId, generation: local.generation }} schema={{ type: 'object', properties: { nested: { type: 'object' } } }} />,
+        <>
+          <DeclarativeSetting pluginId="general" id="ptc" scope={{ scopeId: local.scopeId, generation: local.generation }} schema={{ type: 'object', properties: { nested: { type: 'object' } } }} />
+          <Toaster />
+        </>,
       )
     })
-    await expect.poll(() => fixture.container.querySelector('textarea')).not.toBeNull()
+    await expect.poll(() => fixture.container.querySelector('textarea')?.value).toContain('"keep": true')
+    await act(async () => {
+      await page.getByRole('textbox', { name: 'general ptc', exact: true }).fill('{"nested":')
+    })
+    await clickButton('保存 ptc')
+    await expect.poll(() => fixture.container.textContent).toContain('请输入合法的 JSON 设置。')
+    expect(writes).toHaveLength(1)
     await act(async () => {
       await page.getByRole('textbox', { name: 'general ptc', exact: true }).fill('{"nested":{"keep":false}}')
     })
+    failWrite = true
+    await clickButton('保存 ptc')
+    await expect.poll(() => fixture.container.textContent).toContain('设置保存失败')
+    expect(writes).toHaveLength(2)
+    failWrite = false
     await clickButton('保存 ptc')
     await expect.poll(() => writes.at(-1)?.id).toBe('ptc')
     expect(writes.at(-1)).toMatchObject({ id: 'ptc', value: { nested: { keep: false } } })
+    await expect.poll(() => fixture.container.textContent).toContain('已保存')
   } finally {
+    toast.dismiss()
     await fixture.dispose()
   }
 })

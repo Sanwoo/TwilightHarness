@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { useVisiblePolling } from '../hooks/use-visible-polling.ts'
 import { errorText } from './schedule-utils.ts'
 import { desktopClient } from '../app/clients/automation.ts'
+import { settleAsync } from '../app/async-result.ts'
 
 /** Read the scoped schedule directory and surface failures without clearing current rows. */
 export const useSchedulesDirectory = (
@@ -38,14 +39,10 @@ export const useScheduleMutations = () => {
   const mutate = async (operation: () => Promise<unknown>): Promise<void> => {
     setBusy(true)
     setError('')
-    try {
-      await operation()
-      setRevision((saved) => saved + 1)
-    } catch (error: unknown) {
-      setError(errorText(error))
-    } finally {
-      setBusy(false)
-    }
+    const outcome = await settleAsync(operation)
+    if (outcome.ok) setRevision((saved) => saved + 1)
+    else setError(errorText(outcome.error))
+    setBusy(false)
   }
   const refresh = (): void => setRevision((saved) => saved + 1)
   return { revision, busy, error, setError, mutate, refresh }

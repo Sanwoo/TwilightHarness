@@ -73,7 +73,7 @@ const protocolFailure = (state: NativeRuntimeState, frames: FrameReader, error: 
   void state.handle?.cancel('native-protocol-invalid')
 }
 
-const receiveNativeFrame = (state: NativeRuntimeState, frames: FrameReader, line: string): void => {
+const receiveNativeFrame = (state: NativeRuntimeState, line: string): void => {
   const frame = parseDto(frameSchema, JSON.parse(line))
   if ('type' in frame) return
   const pending = state.pending
@@ -205,7 +205,7 @@ export const createNativeRuntime = (processes: ProcessHost, directory: string): 
     maxBytes: 8388608,
     budget: 'frame',
     limitMessage: '原生响应超过 8 MiB。',
-    receive: (line): void => receiveNativeFrame(state, frames, line),
+    receive: (line): void => receiveNativeFrame(state, line),
     fail: (error): void => protocolFailure(state, frames, error),
   })
   return {

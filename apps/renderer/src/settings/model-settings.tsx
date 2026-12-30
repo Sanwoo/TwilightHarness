@@ -1,144 +1,136 @@
 import type { ModelProviderView } from '@workspace/shared/capabilities'
 import type { LocalSnapshot } from '@workspace/shared/shell'
 import { Button } from '@workspace/ui/components/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@workspace/ui/components/dialog'
 import { FieldLegend, FieldSet } from '@workspace/ui/components/field'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import { Plus } from 'lucide-react'
-import { useEffect, useRef, type ReactElement, type RefObject } from 'react'
+import { useState, type FormEvent, type ReactElement } from 'react'
+import { useDialogReturnFocus } from '../hooks/use-dialog-return-focus.ts'
 import { ProviderCatalogStatus } from './model-catalog-status.tsx'
+import { useModelDiscovery } from './model-discovery.ts'
 import { ModelEntryFields } from './model-entry-fields.tsx'
-import { ModelPicker } from './model-picker.tsx'
 import { ModelProviderAdvancedFields, ModelProviderConnectionFields } from './model-provider-fields.tsx'
-import { ModelProviderList, ModelProviderPresets, ModelSettingsActions, ModelSettingsNotices, RemoveProviderDialog } from './model-settings-parts.tsx'
-import { SettingsDetails } from './settings-details.tsx'
+import { ModelProviderList, ModelSettingsActions, RemoveProviderDialog } from './model-settings-parts.tsx'
 import { SettingsTextButton } from './settings-feedback.tsx'
-import { SettingsDetailBreadcrumb } from './settings-detail-breadcrumb.tsx'
+import { SettingsPageHeader } from './settings-page-header.tsx'
 import { useModelProviderActions, useModelSettingsController, useModelSettingsFormHandlers, type ModelProviderActions, type ModelSettingsController } from './model-settings-state.ts'
-import { modelApiLabel, providerCatalogKey, providerStatusSummary } from './model-status.ts'
+import { providerCatalogKey } from './model-status.ts'
 
-const ModelDefaultRow = (): ReactElement => (
-  <section className="model-default-row" aria-label="默认模型">
-    <h2 className="settings-section-title">默认模型</h2>
-    <ModelPicker showSettingsLink={false} />
-  </section>
-)
-
-interface ModelDetailProps {
-  snapshot: LocalSnapshot
+interface ModelProviderDialogProps {
   controller: ModelSettingsController
   actions: ModelProviderActions
   selectedProvider: ModelProviderView | undefined
-  headingRef: RefObject<HTMLHeadingElement | null>
+  busy: boolean
+  onInvalidCapture: (event: FormEvent<HTMLFormElement>) => void
+  onChange: (event: FormEvent<HTMLFormElement>) => void
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void
 }
 
-const ModelProviderModelsSection = ({
-  provider,
-  selectedProvider,
-  discovered,
-  modelKeys,
-  actions,
-  updateModel,
-  removeModel,
-}: Pick<ModelDetailProps, 'selectedProvider' | 'actions'> & {
-  provider: ModelSettingsController['provider']
-  discovered: ModelSettingsController['discovered']
-  modelKeys: ModelSettingsController['modelKeys']
-  updateModel: ModelSettingsController['updateModel']
-  removeModel: ModelSettingsController['removeModel']
-}): ReactElement => (
-  <>
-    <section className="settings-section" aria-label="模型目录">
-      <div className="settings-section-head">
-        <h3 className="settings-section-title">模型目录</h3>
-        {selectedProvider ? null : (
-          <SettingsTextButton disabled={!provider.baseURL || !provider.id} onClick={actions.discoverModels}>
-            获取模型列表
-          </SettingsTextButton>
-        )}
-      </div>
-      {selectedProvider ? <ProviderCatalogStatus key={providerCatalogKey(selectedProvider)} provider={selectedProvider} /> : null}
-      {discovered ? (
-        <p role="status" className="settings-status-line">
-          已发现 {discovered.length} 个模型
-          {discovered.length ? `：${discovered.slice(0, 4).join('、')}${discovered.length > 4 ? '…' : ''}` : ''}
-        </p>
-      ) : null}
-    </section>
-    <section className="settings-section" aria-label="模型参数">
-      <div className="settings-section-head">
-        <h3 className="settings-section-title">模型参数</h3>
-        <SettingsTextButton onClick={actions.addModel}>
-          <Plus aria-hidden="true" />
-          添加模型
-        </SettingsTextButton>
-      </div>
-      {provider.models.length ? (
-        <div className="model-entry-list">
-          {provider.models.map((model, index) => (
-            <ModelEntryFields key={modelKeys[index] ?? index} index={index} model={model} onUpdate={updateModel} onRemove={(): void => removeModel(index)} />
-          ))}
-        </div>
-      ) : null}
-    </section>
-  </>
-)
-
-const ModelProviderDetail = ({ snapshot, controller, actions, selectedProvider, headingRef }: ModelDetailProps): ReactElement => {
-  const { provider, presetKey, key, editing, discovered, message, modelKeys, setProvider, setKey, reset, setView, updateModel, removeModel } = controller
-  const hasSavedProviders = snapshot.models.providers.length > 0
-  const showEndpoint = presetKey === null || presetKey === 'custom'
-  const title = provider.name.trim() || provider.id.trim() || '连接模型服务'
-  const subtitle = `${modelApiLabel(provider.api)} · ${editing && selectedProvider ? providerStatusSummary(selectedProvider).label : '尚未保存'}`
-  const cancel = (): void => {
-    reset()
-    setView(hasSavedProviders ? 'list' : 'choose')
-  }
-
+const ModelProviderDialog = ({ controller, actions, selectedProvider, busy, onInvalidCapture, onChange, onSubmit }: ModelProviderDialogProps): ReactElement => {
+  const { provider, presetKey, key, editing, modelKeys, pending, setProvider, setKey, updateModel, removeModel, scope } = controller
+  const customService = presetKey === null || presetKey === 'custom'
+  const displayName = provider.name.trim() || provider.id.trim() || '模型服务'
+  const title = editing ? `编辑 ${displayName}` : `连接 ${displayName}`
+  const locked = busy || pending
+  const focus = useDialogReturnFocus()
+  const discovery = useModelDiscovery({ scopeId: scope.scopeId, generation: scope.generation, provider, apiKey: key, editing, savedProvider: selectedProvider, enabled: customService })
+  const [manualOpen, setManualOpen] = useState(false)
+  const showManualModels = customService && (provider.models.length > 0 || manualOpen || discovery.status === 'error' || (discovery.status === 'ready' && discovery.models.length === 0))
+  const discoveryButton = discovery.status === 'ready' ? '重新获取' : discovery.status === 'error' ? '重试' : '获取模型列表'
+  const endpointChanged = !!selectedProvider && (selectedProvider.baseURL !== provider.baseURL || selectedProvider.api !== provider.api)
+  const discoveryMessage =
+    discovery.status === 'ready'
+      ? discovery.models.length
+        ? `已获取 ${discovery.models.length} 个模型：${discovery.models.slice(0, 8).join('、')}${discovery.models.length > 8 ? '…' : ''}`
+        : '接口未返回模型，可手动添加模型。'
+      : discovery.needsKey
+        ? editing && !endpointChanged
+          ? '已保存服务缺少 API Key，请输入 API Key 后获取模型列表。'
+          : '已修改 Base URL 或 API 协议，请输入 API Key 后获取模型列表。'
+        : discovery.canFetch
+          ? editing || key.trim()
+            ? '即将自动获取模型列表…'
+            : '填写 API Key 后自动获取模型列表，也可点击“获取模型列表”。'
+          : '填写 Base URL 后将自动获取模型列表。'
   return (
-    <section className="settings-view" aria-label="模型服务详情">
-      <SettingsDetailBreadcrumb
-        items={[
-          { label: '本机设置' },
-          { label: '模型' },
-          { label: hasSavedProviders ? '模型服务' : '选择服务', onClick: (): void => setView(hasSavedProviders ? 'list' : 'choose') },
-          { label: title },
-        ]}
-      />
-      <header className="settings-view-head">
-        <h2 ref={headingRef} tabIndex={-1} className="settings-page-title">
-          {title}
-        </h2>
-        <p className="settings-page-subtitle">{subtitle}</p>
-      </header>
-
-      <section className="settings-section" aria-label="连接配置">
-        <h3 className="settings-section-title">连接</h3>
-        <ModelProviderConnectionFields provider={provider} editing={editing} apiKey={key} showEndpoint={showEndpoint} onProvider={setProvider} onKey={setKey} />
-      </section>
-
-      <ModelProviderModelsSection
-        provider={provider}
-        selectedProvider={selectedProvider}
-        discovered={discovered}
-        modelKeys={modelKeys}
-        actions={actions}
-        updateModel={updateModel}
-        removeModel={removeModel}
-      />
-
-      <SettingsDetails summary="高级选项" className="model-advanced">
-        <ModelProviderAdvancedFields provider={provider} editing={editing} onProvider={setProvider} showEndpoint={showEndpoint} />
-      </SettingsDetails>
-
-      <ModelSettingsNotices message={message} />
-      <ModelSettingsActions editing={editing} onCancel={cancel} />
-      {editing ? (
-        <div className="settings-danger-zone">
-          <Button type="button" variant="ghost" className="settings-danger-link" onClick={(): void => actions.removeProvider({ id: provider.id, name: provider.name })}>
-            移除服务…
-          </Button>
-        </div>
-      ) : null}
-    </section>
+    <Dialog
+      open
+      onOpenChange={(open): void => {
+        if (!open && !locked) actions.cancelDialog()
+      }}
+    >
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl" showCloseButton={!locked} {...focus}>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription className="sr-only">配置模型服务连接</DialogDescription>
+        </DialogHeader>
+        <form aria-label="模型接口配置" onInvalidCapture={onInvalidCapture} onChange={onChange} onSubmit={onSubmit}>
+          <FieldSet disabled={locked} className="model-settings-form">
+            <FieldLegend className="sr-only">模型服务</FieldLegend>
+            <ModelProviderConnectionFields provider={provider} editing={editing} apiKey={key} showEndpoint={customService} onProvider={setProvider} onKey={setKey} />
+            {selectedProvider && !customService ? (
+              <div className="model-provider-catalog">
+                <ProviderCatalogStatus key={providerCatalogKey(selectedProvider)} provider={selectedProvider} />
+              </div>
+            ) : null}
+            {customService ? (
+              <div className="model-provider-extra">
+                <ModelProviderAdvancedFields provider={provider} onProvider={setProvider} />
+                <div className="model-discovery" aria-label="模型列表">
+                  <div className="settings-section-head">
+                    <h4 className="settings-section-title">模型列表</h4>
+                    <span className="settings-row-actions">
+                      {showManualModels ? null : (
+                        <SettingsTextButton disabled={locked} onClick={(): void => setManualOpen(true)}>
+                          手动配置模型
+                        </SettingsTextButton>
+                      )}
+                      <SettingsTextButton disabled={locked || !discovery.canFetch || discovery.status === 'loading'} onClick={discovery.refresh}>
+                        {discoveryButton}
+                      </SettingsTextButton>
+                    </span>
+                  </div>
+                  {discovery.status === 'loading' ? (
+                    <Skeleton className="h-4 w-56 max-w-full" role="status" aria-busy="true" aria-label="正在获取模型列表…" />
+                  ) : (
+                    <p role={discovery.status === 'error' ? 'alert' : 'status'} className={discovery.status === 'error' ? 'settings-status-line is-error' : 'settings-status-line'}>
+                      {discovery.status === 'error' ? `获取模型列表失败：${discovery.error}` : discoveryMessage}
+                    </p>
+                  )}
+                </div>
+                {showManualModels ? (
+                  <div className="model-manual-models">
+                    <div className="settings-section-head">
+                      <h4 className="settings-section-title">手动模型</h4>
+                      <SettingsTextButton onClick={actions.addModel}>
+                        <Plus aria-hidden="true" />
+                        添加模型
+                      </SettingsTextButton>
+                    </div>
+                    {provider.models.length ? (
+                      <div className="model-entry-list">
+                        {provider.models.map((model, index) => (
+                          <ModelEntryFields key={modelKeys[index] ?? index} index={index} model={model} onUpdate={updateModel} onRemove={(): void => removeModel(index)} />
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            <ModelSettingsActions onCancel={actions.cancelDialog} />
+            {editing ? (
+              <div className="settings-danger-zone">
+                <Button type="button" variant="ghost" className="settings-danger-link" onClick={(): void => actions.removeProvider({ id: provider.id, name: provider.name })}>
+                  移除服务…
+                </Button>
+              </div>
+            ) : null}
+          </FieldSet>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -148,32 +140,24 @@ export const ModelSettings = ({ snapshot, busy }: { snapshot: LocalSnapshot; bus
   const handlers = useModelSettingsFormHandlers(controller)
   const actions = useModelProviderActions(controller, snapshot.models.providers)
   const selectedProvider = controller.editing ? snapshot.models.providers.find((saved) => saved.id === controller.provider.id) : undefined
-  const hasSavedProviders = snapshot.models.providers.length > 0
-  const viewHeading = useRef<HTMLHeadingElement>(null)
-  const previousView = useRef(controller.view)
-  useEffect((): void => {
-    if (previousView.current === controller.view) return
-    previousView.current = controller.view
-    const scroller = viewHeading.current?.closest<HTMLElement>('.settings-content')
-    if (scroller) scroller.scrollTop = 0
-    viewHeading.current?.focus({ preventScroll: true })
-  }, [controller.view])
   return (
     <div className="settings-column">
-      {controller.view === 'list' && hasSavedProviders ? <ModelDefaultRow /> : null}
-      <form aria-label="模型接口配置" onInvalidCapture={handlers.onInvalidCapture} onChange={handlers.onChange} onSubmit={handlers.onSubmit}>
-        <RemoveProviderDialog removing={controller.removing} onCancel={(): void => controller.setRemoving(null)} onConfirm={actions.confirmRemove} />
-        <FieldSet disabled={busy || controller.pending} className="model-settings-form">
-          <FieldLegend className="sr-only">模型服务</FieldLegend>
-          {controller.view === 'list' ? (
-            <ModelProviderList providers={snapshot.models.providers} headingRef={viewHeading} onAdd={actions.addProvider} onOpen={actions.editProvider} />
-          ) : controller.view === 'choose' ? (
-            <ModelProviderPresets hasSavedProviders={hasSavedProviders} headingRef={viewHeading} onBack={(): void => controller.setView('list')} onSelect={actions.applyPreset} />
-          ) : (
-            <ModelProviderDetail snapshot={snapshot} controller={controller} actions={actions} selectedProvider={selectedProvider} headingRef={viewHeading} />
-          )}
-        </FieldSet>
-      </form>
+      <section className="settings-view" aria-labelledby="model-services-title">
+        <SettingsPageHeader title="模型" id="model-services-title" />
+        <ModelProviderList providers={snapshot.models.providers} onSelectPreset={actions.openPreset} onEditProvider={actions.editProvider} />
+      </section>
+      {controller.view === 'dialog' ? (
+        <ModelProviderDialog
+          controller={controller}
+          actions={actions}
+          selectedProvider={selectedProvider}
+          busy={busy}
+          onInvalidCapture={handlers.onInvalidCapture}
+          onChange={handlers.onChange}
+          onSubmit={handlers.onSubmit}
+        />
+      ) : null}
+      <RemoveProviderDialog removing={controller.removing} pending={controller.pending} onCancel={(): void => controller.setRemoving(null)} onConfirm={actions.confirmRemove} />
     </div>
   )
 }

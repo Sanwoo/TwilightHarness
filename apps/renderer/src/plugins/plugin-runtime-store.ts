@@ -60,12 +60,7 @@ const createSlotRegistrar = (module: BuiltinCatalog[number], isActive: () => boo
   return { releases, register }
 }
 
-const createPluginBridge = (
-  module: BuiltinCatalog[number],
-  scope: LocalScopeInput,
-  isActive: () => boolean,
-  check: (kind: 'settings' | 'resources', id: string) => void,
-): ClientPluginContext['bridge'] => ({
+const createPluginBridge = (scope: LocalScopeInput, isActive: () => boolean, check: (kind: 'settings' | 'resources', id: string) => void): ClientPluginContext['bridge'] => ({
   readSetting: (id) => {
     if (!isActive()) throw new Error('Client module disposed')
     check('settings', id)
@@ -106,7 +101,7 @@ export const activateClient = (
       registerSettings: (id, render) => register('settings', id, render),
       registerResource: (id, render) => register('resources', id, render),
       registerResult: (id, render) => register('results', id, render),
-      bridge: createPluginBridge(module, scope, () => active, check),
+      bridge: createPluginBridge(scope, () => active, check),
     })
     if (!instance || typeof instance.dispose !== 'function') throw new Error('Client activate must return dispose')
     module.settingSchemas?.forEach(({ id, schema }) => {

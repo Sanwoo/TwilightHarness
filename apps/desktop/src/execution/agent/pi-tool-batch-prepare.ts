@@ -17,7 +17,6 @@ const batchBuiltinContext = (state: ToolBatchState, callId: string, callSignal: 
   const options = state.options
   return {
     resources: options.resources,
-    allowParallelInProgress: options.allowParallelInProgress,
     task: options.task,
     allowedInputs: options.allowedInputs,
     blob: options.blob,
@@ -36,7 +35,6 @@ const batchBuiltinContext = (state: ToolBatchState, callId: string, callSignal: 
     callId,
     signal: callSignal,
     ...(options.childId !== undefined ? { childId: options.childId } : {}),
-    questionConfig: options.questionConfig,
   }
 }
 
@@ -115,7 +113,6 @@ export const prepareToolCall = async (state: ToolBatchState, call: Call, skip = 
     actorAttempt: options.actorAttempt,
     rootState: options.rootState,
     capabilities: options.capabilities,
-    questionConfig: options.questionConfig,
     stopped: () => state.stoppedBatch,
   })
 }

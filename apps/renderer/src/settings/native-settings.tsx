@@ -1,54 +1,13 @@
 import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { useMutation } from '@tanstack/react-query'
-import type { NativeStatus } from '@workspace/shared/capabilities'
 import { Alert, AlertDescription } from '@workspace/ui/components/alert'
-import { useEffect, useState, type ReactElement } from 'react'
+import { useState, type ReactElement } from 'react'
 import { localQueries } from '../app/query-client.ts'
-import { desktopClient, getDesktopBridge } from '../app/clients/settings.ts'
+import { getDesktopBridge } from '../app/clients/settings.ts'
 import { NativePermissionsSection } from './native-settings-parts.tsx'
+import { useNativeStatusState } from './native-status-state.ts'
 import { SettingsTextButton } from './settings-feedback.tsx'
-
-const useNativeStatusState = (): {
-  status: NativeStatus | null
-  setStatus: (status: NativeStatus) => void
-  readError: string
-  refreshStatus: () => void
-} => {
-  const [status, setStatus] = useState<NativeStatus | null>(null)
-  const [readError, setReadError] = useState('')
-  useEffect(() => {
-    let active = true
-    const refresh = (): void => {
-      void getDesktopBridge()
-        ?.getNativeStatus()
-        .then((value): void => {
-          if (active) {
-            setStatus(value)
-            setReadError('')
-          }
-        })
-        .catch((error: unknown): void => {
-          if (active) setReadError(ipcErrorMessage(error, '原生权限读取失败。'))
-        })
-    }
-    const unsubscribe = getDesktopBridge()?.onNativeChanged(refresh)
-    refresh()
-    return (): void => {
-      active = false
-      unsubscribe?.()
-    }
-  }, [])
-  const refreshStatus = (): void => {
-    void desktopClient.getNativeStatus().then(
-      (value): void => {
-        setStatus(value)
-        setReadError('')
-      },
-      (error: unknown): void => setReadError(ipcErrorMessage(error, '原生权限读取失败。')),
-    )
-  }
-  return { status, setStatus, readError, refreshStatus }
-}
+import { SettingsPageHeader } from './settings-page-header.tsx'
 
 const useNativeMutation = () => {
   const [error, setError] = useState('')
@@ -74,21 +33,23 @@ const NativeNotice = ({ message }: { message: string }): ReactElement | null =>
 
 /** Native control depends only on macOS system permissions. */
 export const NativeSettings = (): ReactElement => {
-  const { status, setStatus, readError, refreshStatus } = useNativeStatusState()
+  const { status, setStatus, error: readError, refreshStatus, refreshing } = useNativeStatusState()
   const { error, busy, run } = useNativeMutation()
-  const ready = !!getDesktopBridge() && status?.phase === 'ready'
+  const bridge = getDesktopBridge()
+  const ready = !!bridge && status?.phase === 'ready'
+  const loading = !!bridge && !status && (refreshing || !readError)
   return (
     <div className="settings-column">
       <section aria-label="原生系统权限" className="settings-view">
-        <header className="settings-view-head is-top">
-          <div className="settings-section-head">
-            <h2 className="settings-page-title">系统权限</h2>
-            <SettingsTextButton disabled={busy || !getDesktopBridge()} onClick={refreshStatus}>
+        <SettingsPageHeader
+          title="系统权限"
+          action={
+            <SettingsTextButton disabled={busy || refreshing || !bridge} aria-busy={refreshing} onClick={refreshStatus}>
               刷新
             </SettingsTextButton>
-          </div>
-        </header>
-        <NativePermissionsSection status={status} ready={ready} busy={busy} run={run} setStatus={setStatus} />
+          }
+        />
+        <NativePermissionsSection status={status} loading={loading} refreshing={refreshing} ready={ready} busy={busy} run={run} setStatus={setStatus} />
         <NativeNotice message={error || readError} />
       </section>
     </div>

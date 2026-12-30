@@ -76,7 +76,7 @@ export const readToolResult = async (state: ToolBatchState, callId: string): Pro
 }
 
 /** Run the admitted calls through the ordered rolling tool scheduler. */
-export const runToolBatch = (state: ToolBatchState): Promise<void> => {
+const runToolBatch = (state: ToolBatchState): Promise<void> => {
   if (state.batch) return state.batch
   state.batchActive = true
   const prepared = new Map<string, PreparedTool>()

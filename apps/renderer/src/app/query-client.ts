@@ -57,8 +57,8 @@ export const useLocalQuery = <T>({
   enabled,
   read,
   placeholderData,
-  staleTime = 0,
-  gcTime = 0,
+  staleTime: staleTimeInput,
+  gcTime: gcTimeInput,
 }: {
   queryKey: QueryKey
   enabled: boolean
@@ -67,6 +67,8 @@ export const useLocalQuery = <T>({
   staleTime?: number
   gcTime?: number
 }): UseQueryResult<T> => {
+  const staleTime = staleTimeInput === undefined ? 0 : staleTimeInput
+  const gcTime = gcTimeInput === undefined ? 0 : gcTimeInput
   const result = useQuery<T>(
     {
       queryKey,

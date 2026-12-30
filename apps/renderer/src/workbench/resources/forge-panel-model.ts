@@ -6,7 +6,7 @@
 import { QueryObserver } from '@tanstack/react-query'
 import type { ForgeAction, ForgeMethod, ForgeScope, ForgeView } from '@workspace/shared/capabilities'
 import type { ResourceScope } from '@workspace/shared/resources'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { cancelInactiveLocalQuery, localQueries, localQueryKey, readLocalQuery, refreshLocalQuery } from '../../app/query-client.ts'
 import { ipcErrorMessage } from '../../app/ipc-error.ts'
 import { useMergeState } from '../../hooks/use-merge-state.ts'
@@ -120,16 +120,13 @@ const forgeActionRequest = (
 
 /** Retire retained PR content and pending actions together when their authority changes. */
 export const useForgePanelModel = (scope: ResourceScope, visible: boolean, access: string): ForgePanelModel => {
-  const target = useMemo(
-    (): ForgeScope => ({ scopeId: scope.scopeId, generation: scope.generation, projectId: scope.projectId, conversationId: scope.conversationId }),
-    [scope.scopeId, scope.generation, scope.projectId, scope.conversationId],
-  )
+  const target: ForgeScope = { scopeId: scope.scopeId, generation: scope.generation, projectId: scope.projectId, conversationId: scope.conversationId }
   const [view, setView] = useState<ForgeView | null>(null)
   const [readError, setReadError] = useState('')
   const [reference, setReference] = useState('')
   const [{ error, busy }, update] = useMergeState((): ForgeOperationState => ({ error: '', busy: false }))
   const lastBinding = useRef<string | null>(null)
-  const publishView = useCallback((next: ForgeView): void => publishForgeView({ next, lastBinding, update, setView }), [update])
+  const publishView = (next: ForgeView): void => publishForgeView({ next, lastBinding, update, setView })
   const [confirm, setConfirm] = useState<ForgeAction | null>(null)
   const [method, setMethod] = useState<ForgeMethod>('squash')
   const binding = view?.binding

@@ -28,19 +28,19 @@ export type PluginHookEventName =
   | 'PreModelRequest'
   | 'PostModelRequest'
 
-export interface PluginHookHookInput {
+interface PluginHookHookInput {
   hook_event_name: PluginHookEventName
   session_id: string
   cwd: string
   [key: string]: unknown
 }
 
-export interface PluginHookMcpResult {
+interface PluginHookMcpResult {
   texts: string[]
   isError: boolean
 }
 
-export interface PluginHookTarget {
+interface PluginHookTarget {
   pluginId: string
   root: string
   dataDirectory: string

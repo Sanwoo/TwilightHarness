@@ -2,7 +2,7 @@
 
 - 状态：已接受
 - 日期：2026-12-28
-- 影响范围：`apps/renderer/src/settings/local-resources*.tsx`、`apps/renderer/src/app/{layout,local-state,ipc-error,storage-recovery-state}.ts`、`apps/renderer/src/app/clients/desktop-bridge.ts`、`apps/desktop/src/platform/ipc/ipc-registration.ts`、存储恢复相关错误文案、文档与测试
+- 影响范围：`apps/renderer/src/settings/local-resources*.tsx`、`apps/renderer/src/workbench/project-settings*.{ts,tsx}`、`apps/renderer/src/app/{layout,local-state,ipc-error,storage-recovery-state}.ts`、`apps/renderer/src/app/clients/desktop-bridge.ts`、`apps/desktop/src/platform/ipc/ipc-registration.ts`、存储恢复相关错误文案、文档与测试
 
 ## 背景
 
@@ -12,7 +12,7 @@
 
 ## 决策
 
-- **移除常驻恢复 UI。** 删除“本地资源”页的“本机存储与恢复”折叠区、“读取本地工作区”与“核对磁盘并恢复”按钮，以及 `LocalResourcesHomeProps` 上的 `onRefresh`/`onRecover`。保留 `refreshLocalView` 自动刷新和 `SettingsLoadingNotice` 的普通读取失败重试；正常运行时完全不显示恢复入口。`LocalResourcesSettings` 继续使用 `useLocalView`、项目/语音功能。
+- **移除常驻恢复 UI。** 删除“本地资源”页的“本机存储与恢复”折叠区、“读取本地工作区”与“核对磁盘并恢复”按钮，以及 `LocalResourcesHomeProps` 上的 `onRefresh`/`onRecover`。保留 `refreshLocalView` 自动刷新和 `SettingsLoadingNotice` 的普通读取失败重试；正常运行时完全不显示恢复入口。`LocalResourcesSettings` 继续使用 `useLocalView` 与本地语音功能（本地资源页仅直接展示“本地语音输入”入口），项目设置已迁移至侧边栏项目设置对话框。
 - **正常启动与重开继续自动加载。** 启动、重新打开 Profile、挂起恢复仍由主进程按既有流程从磁盘读取已确认状态并执行启动对账（修复中断任务、补齐历史等），不依赖设置页按钮。存储格式、原子写入、`onWriteFailure` 冻结、`recover()` 核对磁盘、不自动覆盖损坏磁盘等安全不变量全部保持不变。
 - **仅显式 `StorageRecoveryError` 触发恢复 UI。** IPC 公共错误边界在脱敏消息的同时，仅对 `domainErrorCode(error) === 'storage-recovery'` 保留安全错误名称 `StorageRecoveryError`（不暴露 cause、路径、凭据或堆栈）；普通错误仍为固定 fallback 文案。Renderer 的 `ipcErrorCode` 只根据 Electron IPC 传输包装中的安全错误名称映射为 `'storage-recovery'`，不接受 Renderer 内未经 IPC 传输包装的普通/自定义 `error.name`，也不通过匹配中英文消息子串判断；`ipcErrorMessage` 继续去除包装与类名。
 - **全局错误横幅捕获任意 IPC 操作失败。** `getDesktopBridge`/`createDesktopClient` 在桥调用返回的 Promise 拒绝时统一向 `useStorageRecovery` 上报 `storage-recovery` 类别（普通错误不改变该状态）。`AppLayout` 以与 Profile 错误一致的 `role="alert"`/`workspace-alert` 显示精简文案“本机存储写入失败，当前更改未保存。请检查磁盘空间或权限后重试。”和唯一按钮“重新加载本机数据”；非 `StorageRecoveryError` 不显示该横幅或按钮。主进程后台任务未发起 IPC 时不会主动推送该横幅，下一次主进程操作返回 `StorageRecoveryError` 时出现。

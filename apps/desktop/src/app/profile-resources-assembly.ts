@@ -10,7 +10,6 @@ import type { createSerialQueue } from '@workspace/shared/common'
 import type { DurableStore } from '../storage/durable-store.ts'
 import { createUiPreferences } from '../storage/ui-preferences.ts'
 import { createAutomationApi } from '../automation/api/automation-api.ts'
-import { createAutomationApiScheduleManager } from './automation-api-schedules.ts'
 import { createProjectOperations } from '../storage/project-state.ts'
 import { createAttachmentOperations } from '../resources/attachments/attachment-operations.ts'
 import { createBrowserImporter } from '../capabilities/browser/browser-import.ts'
@@ -124,8 +123,8 @@ const createProfileSettingsFacet = (
     return input.execution.read()
   },
   saveExecutionSettings: async (settingsInput) => {
-    if (settingsInput.settings.ptc) validatePtcSettings(resolvePtcSettings(settingsInput.settings.ptc))
     const nextSettings = normalizeExecutionSettings(settingsInput.settings)
+    if (nextSettings.ptc) validatePtcSettings(resolvePtcSettings(nextSettings.ptc))
     const previous = resolvePtcSettings(input.execution.read().settings.ptc)
     const saved = await input.execution.commit(
       settingsInput.expectedRevision,
@@ -206,12 +205,10 @@ export const buildProfileResources = (input: BuildProfileResourcesInput): Profil
   const projectOperations = createProfileProjectOperations(input, owner)
   const attachmentOperations = createProfileAttachmentOperations(input, owner)
   const browserImport = createProfileBrowserImport(input, workspaceBundle.workspace)
-  const automationApiScheduleManager = createAutomationApiScheduleManager(owner)
   const automationApi = createAutomationApi({
     storage: input.capabilities.automationApiStorage,
     guard: (scope) => input.guard(scope),
     schedules: () => owner().schedules,
-    manage: () => automationApiScheduleManager,
   })
   const resources: ProfileResources = {
     ...base,

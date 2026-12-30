@@ -1,9 +1,9 @@
 import type { ForgeAction, ForgeView, McpInput, McpSettings, NativeStatus, PluginAction, PluginInspection, PluginReceipt, PluginRecord, WebInput, WebSettings } from '@workspace/shared/capabilities'
 import { canonicalJson } from '@workspace/shared/common'
 import type { Forge } from '../../capabilities/forge/forge-service.ts'
-import { normalizeMcpServers } from '../../capabilities/mcp/mcp-settings.ts'
+import { isReservedMcpSecretRef, mcpAutoCleanedSecretRefs, normalizeMcpServers, validateManualMcpSecretRefs } from '../../capabilities/mcp/mcp-settings.ts'
 import type { NativeService } from '../../capabilities/native/native-service.ts'
-import { normalizeWebSearchConfig, webSearchCredentialBinding } from '../../capabilities/web/web-settings.ts'
+import { normalizeWebSearchSaveConfig, webSearchCredentialBinding } from '../../capabilities/web/web-settings.ts'
 import type { PluginManager, PluginOperationAuthority } from '../../extensions/plugins/plugin-manager.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
 import {
@@ -65,13 +65,25 @@ export const saveMcpSettingsGuarded = async (controller: Pick<ProfileController,
     const mcp = resources.mcp
     if (!mcp) throw new Error('MCP Profile 已改变，请刷新设置。')
     const view = mcp.view()
-    const refs = new Set(
-      payload.servers
+    const pluginServers = view.pluginServers ?? []
+    const autoCleaned = mcpAutoCleanedSecretRefs({
+      previousServers: view.servers,
+      nextServers: payload.servers,
+      pluginServers,
+      currentSecretRefs: view.secretRefs,
+      secrets: payload.secrets,
+    })
+    const changedSecrets = [...new Set([...Object.keys(payload.secrets), ...autoCleaned])].sort()
+    const refs = new Set([
+      ...payload.servers
         .filter((server): boolean => server.enabled)
         .flatMap((server) => Object.values(server.transport === 'stdio' ? server.env : server.headers))
         .flatMap((binding): string[] => ('secretRef' in binding ? [binding.secretRef] : [])),
-    )
-    const stored = refs.size ? await mcp.previewSecrets([...refs]) : {}
+      ...autoCleaned,
+    ])
+    // Auto-cleaned plugin/OAuth refs are listed in changedSecrets, but manual previews must reject reserved prefixes.
+    const previewableRefs = [...refs].filter((ref) => !isReservedMcpSecretRef(ref))
+    const stored = previewableRefs.length ? await mcp.previewSecrets(previewableRefs) : {}
     const resolved: Record<string, string | null> = {
       ...stored,
       ...Object.fromEntries(
@@ -82,20 +94,34 @@ export const saveMcpSettingsGuarded = async (controller: Pick<ProfileController,
         }),
       ),
     }
-    return { revision: view.revision, servers: view.servers, resolved }
+    return {
+      revision: view.revision,
+      servers: view.servers,
+      pluginServers,
+      secretRefs: [...view.secretRefs].sort(),
+      resolved,
+      changedSecrets,
+    }
   }
   const normalizedInput = { ...input, servers: normalizeMcpServers(input.servers) }
-  const changedSecrets = Object.keys(normalizedInput.secrets)
+  validateManualMcpSecretRefs(normalizedInput.servers, normalizedInput.secrets)
   return guardedProfileOperation({
     controller,
     trusted,
     inspect: async (resources) => {
       const previous = await effective(resources, input, normalizedInput)
       return {
-        ...(requiresMcpSettingsConfirmation(previous.servers, normalizedInput.servers, normalizedInput.secrets)
-          ? { request: mcpSettingsConfirmation(normalizedInput.servers, changedSecrets, previous.resolved) }
+        ...(requiresMcpSettingsConfirmation(previous.servers, normalizedInput.servers, normalizedInput.secrets, previous.changedSecrets)
+          ? { request: mcpSettingsConfirmation(normalizedInput.servers, previous.changedSecrets, previous.resolved) }
           : {}),
-        binding: canonicalJson({ revision: previous.revision, servers: previous.servers, resolved: previous.resolved }),
+        binding: canonicalJson({
+          revision: previous.revision,
+          servers: previous.servers,
+          pluginServers: previous.pluginServers,
+          secretRefs: previous.secretRefs,
+          resolved: previous.resolved,
+          changedSecrets: previous.changedSecrets,
+        }),
       }
     },
     commit: async (resources) => {
@@ -109,22 +135,23 @@ export const saveMcpSettingsGuarded = async (controller: Pick<ProfileController,
   })
 }
 
-const webSettingsBaseline = (view: WebSettings): string => canonicalJson({ revision: view.revision, config: view.config, hasKey: view.hasKey, persistence: view.persistence })
+const webSettingsBaseline = (view: WebSettings): string => canonicalJson({ revision: view.revision, config: view.config, hasKey: view.hasKey })
 
 export const saveWebSettingsGuarded = async (controller: Pick<ProfileController, 'use'>, trusted: TrustedConfirmation, input: WebInput<'saveWebSettings'>): Promise<WebSettings> => {
-  if (input.key && input.clearKey) throw new LocalOperationError('不能同时保存和撤销凭据。')
-  const normalizedInput = { ...input, config: normalizeWebSearchConfig(input.config) }
-  const keyActionFor = (previous: WebSettings['config']): 'replace' | 'clear' | 'clear-on-binding-change' | 'keep' =>
-    input.key ? 'replace' : input.clearKey ? 'clear' : webSearchCredentialBinding(previous) !== webSearchCredentialBinding(normalizedInput.config) ? 'clear-on-binding-change' : 'keep'
+  const normalizedInput = { ...input, config: normalizeWebSearchSaveConfig(input) }
+  const keyActionFor = (view: WebSettings): 'replace' | 'clear' | 'clear-on-binding-change' | 'keep' =>
+    input.key ? 'replace' : input.clearKey ? 'clear' : webSearchCredentialBinding(view.config) !== webSearchCredentialBinding(normalizedInput.config) ? 'clear-on-binding-change' : 'keep'
   return guardedProfileOperation({
     controller,
     trusted,
     inspect: (resources) => {
       resources.assertScope(input)
       const view = resources.webSettings.view()
-      const keyAction = keyActionFor(view.config)
+      const keyAction = keyActionFor(view)
       return {
-        ...(requiresWebSettingsConfirmation(view.config, normalizedInput.config, keyAction !== 'keep') ? { request: webSettingsConfirmation(view.config, normalizedInput.config, keyAction) } : {}),
+        ...(requiresWebSettingsConfirmation(view.config, normalizedInput.config, keyAction !== 'keep')
+          ? { request: webSettingsConfirmation(view.config, normalizedInput.config, keyAction, view.hasKey) }
+          : {}),
         binding: webSettingsBaseline(view),
       }
     },

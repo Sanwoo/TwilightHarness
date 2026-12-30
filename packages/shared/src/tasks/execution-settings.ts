@@ -1,7 +1,6 @@
 import { Type, type Static } from 'typebox'
 import { Value } from 'typebox/value'
 import { PtcSettingsInputSchema } from '../capabilities/ptc-config.js'
-import { exact, PositiveRevision } from '../common/identity.js'
 
 export const ApprovalPolicySchema = Type.Enum(['ask', 'never'])
 export type ApprovalPolicy = Static<typeof ApprovalPolicySchema>
@@ -13,18 +12,17 @@ export const permissionPresets = {
   'workspace-write': { sandbox: 'workspace-write', approval: 'ask' },
   'danger-full-access': { sandbox: 'danger-full-access', approval: 'never' },
 } as const satisfies Record<PermissionPreset, { sandbox: PermissionPreset; approval: ApprovalPolicy }>
-export const QuestionTimeoutSchema = Type.Union([Type.Literal(-1), Type.Integer({ minimum: 1, maximum: 2_147_483 })])
-export const UserQuestionConfigSchema = Type.Object({ mode: Type.Enum(['legacy', 'timed']), timeout: Type.Optional(QuestionTimeoutSchema) }, exact)
-export type UserQuestionConfig = Static<typeof UserQuestionConfigSchema>
-export const defaultUserQuestionTimeoutSeconds = 120
 export const automaticToolBatchLimit = 10
+
+export const executionSettingsLimits = {
+  maxActiveSubagents: { minimum: 1, maximum: 64, defaultValue: 64 },
+  maxDepth: { minimum: 0, maximum: 5, defaultValue: 2 },
+} as const
 
 export const ExecutionSettingsSchema = Type.Object(
   {
-    maxActiveSubagents: PositiveRevision,
-    maxDepth: Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
-    allowParallelInProgress: Type.Optional(Type.Boolean()),
-    userQuestions: Type.Optional(UserQuestionConfigSchema),
+    maxActiveSubagents: Type.Integer({ minimum: executionSettingsLimits.maxActiveSubagents.minimum, maximum: executionSettingsLimits.maxActiveSubagents.maximum }),
+    maxDepth: Type.Integer({ minimum: executionSettingsLimits.maxDepth.minimum, maximum: executionSettingsLimits.maxDepth.maximum }),
     permissionPreset: Type.Optional(PermissionPresetSchema),
     approvalPolicy: Type.Optional(ApprovalPolicySchema),
     ptc: Type.Optional(PtcSettingsInputSchema),
@@ -34,21 +32,28 @@ export const ExecutionSettingsSchema = Type.Object(
 )
 export type ExecutionSettings = Static<typeof ExecutionSettingsSchema>
 export const isValidExecutionSettings = (value: unknown): value is ExecutionSettings => Value.Check(ExecutionSettingsSchema, value)
-/** Validate persisted/IPC settings after dropping removed legacy fields and filling omitted required defaults. */
+/** Legacy subagent limits are no longer user-configurable; normalization always applies the fixed OpenCode-aligned defaults. */
 export const normalizeExecutionSettings = (value: unknown): ExecutionSettings => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid execution settings')
   const rest = { ...(value as Record<string, unknown>) }
   delete rest.maxParallelToolCalls
+  delete rest.allowParallelInProgress
+  delete rest.userQuestions
+  delete rest.maxActiveSubagents
+  delete rest.maxDepth
   const defaults = defaultExecutionSettings()
-  const normalized = {
-    ...('maxActiveSubagents' in rest ? {} : { maxActiveSubagents: defaults.maxActiveSubagents }),
-    ...('maxDepth' in rest ? {} : { maxDepth: defaults.maxDepth }),
+  const normalized: Record<string, unknown> = {
     ...rest,
+    maxActiveSubagents: defaults.maxActiveSubagents,
+    maxDepth: defaults.maxDepth,
   }
   if (!Value.Check(ExecutionSettingsSchema, normalized)) throw new Error('Invalid execution settings')
   return normalized
 }
-export const defaultExecutionSettings = (): ExecutionSettings => ({ maxActiveSubagents: 8, maxDepth: 1, allowParallelInProgress: true })
+export const defaultExecutionSettings = (): ExecutionSettings => ({
+  maxActiveSubagents: executionSettingsLimits.maxActiveSubagents.defaultValue,
+  maxDepth: executionSettingsLimits.maxDepth.defaultValue,
+})
 export const ExecutionSettingsStateSchema = Type.Object(
   { revision: Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }), settings: ExecutionSettingsSchema },
   { additionalProperties: false },

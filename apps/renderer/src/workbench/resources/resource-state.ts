@@ -2,7 +2,6 @@ import { type PreviewFormat, type Resource, type ResourceLayout, type ResourceSc
 import type { ReadingAnchor } from '@workspace/shared/shell'
 import type { TaskInput } from '@workspace/shared/tasks'
 import { createSerialQueue } from '@workspace/shared/common'
-import { useCallback } from 'react'
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import { ipcErrorMessage } from '../../app/ipc-error.ts'
@@ -151,7 +150,7 @@ export const saveResourceView = (key: string, patch: ResourceViewUpdate): void =
 export const useRetainedResource = <T>(scope: ResourceScope, resource: Resource, select: (view: RetainedResourceView) => T): [T, (patch: ResourceViewUpdate) => void] => {
   const key = resourceViewKey(scope, resource)
   const view = useResourceState(useShallow((state) => select(state.views[key] ?? emptyView)))
-  const update = useCallback((patch: ResourceViewUpdate): void => saveResourceView(key, patch), [key])
+  const update = (patch: ResourceViewUpdate): void => saveResourceView(key, patch)
   return [view, update]
 }
 /** Bound mounted bodies independently from the lightweight draft, layout and reading state. */

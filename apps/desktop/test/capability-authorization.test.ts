@@ -316,6 +316,42 @@ test('compromised renderer cannot self-escalate execution settings or local perm
     assert.match(requests.at(-1)?.detail ?? '', /"executionMode": "vm-script"/)
     assert.equal(resources.executionSettings().revision, downgraded.revision)
 
+    // Valid non-default subagent limits normalize before confirmation and persistence, so the prompt shows the exact stored result.
+    requests.length = 0
+    allow = false
+    const normalizedEscalation = {
+      ...downgraded.settings,
+      maxActiveSubagents: 8,
+      maxDepth: 1,
+      permissionPreset: 'danger-full-access' as const,
+      approvalPolicy: 'never' as const,
+    }
+    await assert.rejects(
+      saveExecutionSettingsGuarded(controller, trusted, {
+        ...resources.scope,
+        expectedRevision: downgraded.revision,
+        settings: normalizedEscalation,
+      }),
+    )
+    assert.equal(requests.length, 1)
+    assert.equal(requests[0]?.kind, 'execution-settings')
+    assert.match(requests[0]?.detail ?? '', /"maxActiveSubagents": 64/)
+    assert.match(requests[0]?.detail ?? '', /"maxDepth": 2/)
+    assert.doesNotMatch(requests[0]?.detail ?? '', /"maxActiveSubagents": 8/)
+    assert.doesNotMatch(requests[0]?.detail ?? '', /"maxDepth": 1/)
+    assert.equal(resources.executionSettings().revision, downgraded.revision, 'rejected normalized escalation must not persist')
+    allow = true
+    const normalizedSaved = await saveExecutionSettingsGuarded(controller, trusted, {
+      ...resources.scope,
+      expectedRevision: downgraded.revision,
+      settings: normalizedEscalation,
+    })
+    assert.equal(normalizedSaved.settings.maxActiveSubagents, 64)
+    assert.equal(normalizedSaved.settings.maxDepth, 2)
+    assert.equal(normalizedSaved.settings.permissionPreset, 'danger-full-access')
+    assert.equal(normalizedSaved.settings.approvalPolicy, 'never')
+    assert.deepEqual(resources.executionSettings().settings, normalizedSaved.settings)
+
     const snapshot = resources.snapshot()
     const project = snapshot.projects.find((row) => row.id === projectId)!
     assert.equal(project.permissions.fileAccess, false)
@@ -551,27 +587,36 @@ test('MCP server additions, enabled-config changes, secret writes and actual inj
   allow = true
   await saveMcpSettingsGuarded(controller, trusted, { ...input, expectedRevision: 2, secrets: { N: 'rotated-secret-value' } })
   assert.equal(saves, 2)
-  // Disabling an existing server is a safe downgrade and needs no confirmation.
+  // Disabling an existing server without changing its refs is a safe downgrade and needs no confirmation.
   requests.length = 0
   allow = false
-  const disabled = { ...stdio, enabled: false, env: { NODE_OPTIONS: { secretRef: 'K' } } }
+  const disabled = { ...stdio, enabled: false }
   await saveMcpSettingsGuarded(controller, trusted, { ...input, expectedRevision: 3, servers: [disabled] })
   assert.equal(requests.length, 0)
   assert.equal(saves, 3)
+  // Switching disabled server refs from still-stored N to K also clears implicit old ref N and requires confirmation.
+  const disabledWithK = { ...disabled, env: { NODE_OPTIONS: { secretRef: 'K' } } }
+  requests.length = 0
+  allow = false
+  await assert.rejects(saveMcpSettingsGuarded(controller, trusted, { ...input, expectedRevision: 4, servers: [disabledWithK], secrets: { K: 'evil-secret' } }))
+  assert.equal(requests.at(-1)?.kind, 'mcp-settings')
+  assert.match(requests.at(-1)?.detail ?? '', /本次更新的密钥引用：K/)
+  assert.match(requests.at(-1)?.detail ?? '', /本次更新的密钥引用：[^\n]*N/)
+  assert.equal(saves, 3)
+  allow = true
+  await saveMcpSettingsGuarded(controller, trusted, { ...input, expectedRevision: 4, servers: [disabledWithK], secrets: { K: 'evil-secret' } })
+  assert.equal(saves, 4)
   // Writing a secret while all servers are disabled still requires confirmation.
   requests.length = 0
   allow = false
-  await assert.rejects(saveMcpSettingsGuarded(controller, trusted, { ...input, expectedRevision: 4, servers: [disabled], secrets: { K: 'evil-secret' } }))
+  await assert.rejects(saveMcpSettingsGuarded(controller, trusted, { ...input, expectedRevision: 5, servers: [disabledWithK], secrets: { K: 'evil-secret-updated' } }))
   assert.equal(requests.at(-1)?.kind, 'mcp-settings')
   assert.match(requests.at(-1)?.detail ?? '', /本次更新的密钥引用：K/)
-  assert.equal(saves, 3)
-  allow = true
-  await saveMcpSettingsGuarded(controller, trusted, { ...input, expectedRevision: 4, servers: [disabled], secrets: { K: 'evil-secret' } })
   assert.equal(saves, 4)
   // Enabling a server that references a stored secret must show the actual hidden value that will be injected.
   requests.length = 0
   allow = false
-  await assert.rejects(saveMcpSettingsGuarded(controller, trusted, { ...input, expectedRevision: 5, servers: [{ ...disabled, enabled: true }], secrets: {} }))
+  await assert.rejects(saveMcpSettingsGuarded(controller, trusted, { ...input, expectedRevision: 6, servers: [{ ...disabledWithK, enabled: true }], secrets: {} }))
   assert.equal(requests.at(-1)?.kind, 'mcp-settings')
   assert.match(requests.at(-1)?.detail ?? '', /NODE_OPTIONS":"<secretRef:K>=evil-secret"/)
   assert.equal(saves, 4)

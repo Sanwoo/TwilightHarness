@@ -45,7 +45,7 @@ export const createRequestCompactor = (ctx: ModelRequestContext) =>
   })
 
 /** Compact before a model request when route switches or context pressure crosses policy thresholds. */
-export const prepareRequestCompaction = async (ctx: ModelRequestContext, compactor: ReturnType<typeof createRequestCompactor>, input: RequestLifecycleContext): Promise<AgentMessage[] | void> => {
+const prepareRequestCompaction = async (ctx: ModelRequestContext, compactor: ReturnType<typeof createRequestCompactor>, input: RequestLifecycleContext): Promise<AgentMessage[] | void> => {
   if (input.sessionId !== ctx.sessionId || input.turnId !== ctx.turnId || !input.model) return
   const pending = pendingInboxIds(ctx.resources, ctx.task.taskId)
   const previous = ctx.state().agent.requestModel
@@ -69,7 +69,7 @@ const attemptOverflowCompaction = async (ctx: ModelRequestContext, compactor: Re
 }
 
 /** Bound context-overflow recovery retries and return the lifecycle recovery decision. */
-export const handleOverflowRequestError = async (ctx: ModelRequestContext, compactor: ReturnType<typeof createRequestCompactor>, input: RequestErrorContext): Promise<'retry' | 'fail' | undefined> => {
+const handleOverflowRequestError = async (ctx: ModelRequestContext, compactor: ReturnType<typeof createRequestCompactor>, input: RequestErrorContext): Promise<'retry' | 'fail' | undefined> => {
   if (input.sessionId !== ctx.sessionId || input.turnId !== ctx.turnId || input.failure?.code !== 'CONTEXT_OVERFLOW' || !input.model || !input.stepId) return undefined
   const previous = ctx.state().agent.contextOverflow
   const retries = previous?.stepId === input.stepId ? previous.retries : 0

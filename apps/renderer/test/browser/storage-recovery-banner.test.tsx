@@ -55,7 +55,7 @@ const waitFor = async (predicate: () => boolean, label: string): Promise<void> =
 const findRecoveryButton = (container: HTMLElement): HTMLButtonElement | undefined =>
   [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === '重新加载本机数据')
 
-test('local resources settings no longer renders permanent storage recovery controls', async () => {
+test('local resources settings only renders local speech input without storage recovery controls', async () => {
   const fixture = mountBrowserTest()
   try {
     await settleBrowserTest(() => {
@@ -66,7 +66,9 @@ test('local resources settings no longer renders permanent storage recovery cont
     expect(text).not.toContain('本机存储与恢复')
     expect(text).not.toContain('读取本地工作区')
     expect(text).not.toContain('核对磁盘并恢复')
-    expect(text).toContain('项目')
+    expect(text).not.toContain('项目')
+    expect(text).not.toContain('打开项目文件夹')
+    expect(text).not.toContain('本地功能')
     expect(text).toContain('本地语音输入')
   } finally {
     await fixture.dispose()

@@ -1,12 +1,11 @@
 /**
  * Module: capabilities/web/web-settings
- * Responsibility: validate, migrate and persist generic own-search provider settings and credentials.
+ * Responsibility: validate, migrate and persist generic own-search provider settings and plaintext local API keys.
  * Boundary: main-process profile storage; credentials remain bound to provider endpoint/reference and never cross IPC.
  */
 import { Type } from 'typebox'
 import { type WebInput, type WebSettings, type WebSearchConfig, defaultWebSearchConfig, WebSearchConfigSchema, webSearchConfigCredentialBinding } from '@workspace/shared/capabilities'
 import { exact, parseDto } from '@workspace/shared/common'
-import { createCredentials, type SecretCrypto } from '../../storage/credential-storage.ts'
 import { openDurableStore, type DurableStore } from '../../storage/durable-store.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
@@ -24,12 +23,22 @@ const LegacyWebSearchConfigSchema = Type.Object(
 type LegacyWebSearchConfig = import('typebox').Static<typeof LegacyWebSearchConfigSchema> & { kind?: never }
 type StoredConfig = WebSearchConfig | LegacyWebSearchConfig
 const StoredConfigSchema = Type.Union([WebSearchConfigSchema, LegacyWebSearchConfigSchema])
-const StateSchema = Type.Object({ revision: Type.Integer({ minimum: 0 }), config: StoredConfigSchema, encrypted: Type.Union([Type.String(), Type.Null()]) }, exact)
+const StoredKeySchema = Type.Union([Type.String({ maxLength: 4096 }), Type.Null()])
+const StateSchema = Type.Object({ revision: Type.Integer({ minimum: 0 }), config: StoredConfigSchema, key: StoredKeySchema }, exact)
 
 interface StoredWebSettings {
   revision: number
   config: StoredConfig
-  encrypted: string | null
+  key: string | null
+}
+
+/** Drop retired encrypted keys and fill missing plaintext keys before exact validation; old ciphertext is never read. */
+const normalizeWebSettingsState = (value: unknown): unknown => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+  const state = { ...(value as Record<string, unknown>) }
+  delete state.encrypted
+  if (!Object.hasOwn(state, 'key')) state.key = null
+  return state
 }
 
 const isLegacyConfig = (config: StoredConfig): config is LegacyWebSearchConfig => !('kind' in config)
@@ -59,7 +68,16 @@ export const normalizeWebSearchConfig = (config: WebSearchConfig): WebSearchConf
     ? { ...config, baseURL: normalizeBaseURL(config.baseURL, config.kind === 'custom-http' ? '自定义搜索服务' : '搜索 API Base URL') }
     : config
 
-export interface ResolvedWebSearchConfig {
+/** Validate credential operations before any trusted confirmation so guarded IPC and storage share one contract. */
+export const normalizeWebSearchSaveConfig = (input: Pick<WebInput<'saveWebSettings'>, 'config' | 'key' | 'clearKey'>): WebSearchConfig => {
+  const config = normalizeWebSearchConfig(input.config)
+  if (input.key && config.kind === 'keyless') throw new LocalOperationError('免费搜索不需要 API Key；配置自备搜索服务后再填写。')
+  if (input.key && config.kind === 'custom-http' && config.auth === 'none') throw new LocalOperationError('无认证的自定义搜索服务不需要 API Key；切换认证方式后再填写。')
+  if (input.key && input.clearKey) throw new LocalOperationError('不能同时保存和撤销凭据。')
+  return config
+}
+
+interface ResolvedWebSearchConfig {
   config: WebSearchConfig
   key: string | null
 }
@@ -74,7 +92,6 @@ export interface WebSettingsStore {
 }
 interface WebSettingsState {
   store: DurableStore<StoredWebSettings>
-  credentials: Awaited<ReturnType<typeof createCredentials>>
   closed: boolean
   reason: string | null
   activeMode: 'own' | 'keyless'
@@ -84,17 +101,9 @@ const resolveWebSearchKey = async (state: WebSettingsState): Promise<ResolvedWeb
   if (state.closed) throw new ToolExecutionError('WEB_PROVIDER_ERROR', '网页搜索设置已关闭。')
   const saved = state.store.read()
   const config = currentConfig(saved)
-  if (config.kind === 'keyless') return { config, key: null }
-  let key: string
-  try {
-    key = await state.credentials.read(webSearchCredentialBinding(saved.config), saved.encrypted)
-  } catch {
-    // Credential backend exceptions may contain secrets; never forward their text or cause.
-    throw new ToolExecutionError('WEB_PROVIDER_CREDENTIAL_UNREADABLE', '搜索凭据读取失败，请在本机设置 → 网页检索重新配置。')
-  }
-  if (state.closed || state.store.revision() !== saved.revision) throw new ToolExecutionError('WEB_PROVIDER_ERROR', '搜索配置已更新或关闭，请重试。')
-  if (requiresKey(config) && !key) throw new ToolExecutionError('WEB_PROVIDER_CREDENTIAL_MISSING', '未配置可用搜索凭据，请在本机设置 → 网页检索配置 API Key。')
-  return { config, key: key || null }
+  if (!requiresKey(config)) return { config, key: null }
+  if (!saved.key) throw new ToolExecutionError('WEB_PROVIDER_CREDENTIAL_MISSING', '未配置可用搜索凭据，请在本机设置 → 网页检索配置 API Key。')
+  return { config, key: saved.key }
 }
 
 const refreshWebReadiness = async (state: WebSettingsState): Promise<void> => {
@@ -116,42 +125,32 @@ const refreshWebReadiness = async (state: WebSettingsState): Promise<void> => {
 const webSettingsView = (state: WebSettingsState): WebSettings => {
   const saved = state.store.read()
   const config = currentConfig(saved)
-  const binding = webSearchCredentialBinding(saved.config)
-  const own = config.kind !== 'keyless'
-  const memory = own && state.credentials.hasMemory(binding)
   return {
     revision: saved.revision,
     config,
-    hasKey: own && (memory || !!saved.encrypted),
+    hasKey: requiresKey(config) && !!saved.key,
     ready: true,
     activeMode: state.activeMode,
     reason: state.reason,
-    protectedStorage: state.credentials.protectedStorage,
-    persistence: memory ? 'memory' : state.credentials.protectedStorage ? 'protected' : 'unavailable',
   }
 }
 
 const saveWebSettings = async (state: WebSettingsState, input: WebInput<'saveWebSettings'>): Promise<WebSettings> => {
   if (state.closed) throw new LocalOperationError('网页搜索设置已关闭。')
-  const config = normalizeWebSearchConfig(input.config)
-  if (input.key && config.kind === 'keyless') throw new LocalOperationError('免费搜索不需要 API Key；配置自备搜索服务后再填写。')
-  if (input.key && input.clearKey) throw new LocalOperationError('不能同时保存和撤销凭据。')
-  if (input.key && input.persistence === 'protected' && !state.credentials.protectedStorage) throw new LocalOperationError('系统安全存储不可用，请选择仅本次会话。')
+  const config = normalizeWebSearchSaveConfig(input)
   const previous = state.store.read()
   const previousConfig = currentConfig(previous)
   const previousBinding = webSearchCredentialBinding(previousConfig)
   const nextBinding = webSearchCredentialBinding(config)
   const changed = previousBinding !== nextBinding
-  const encrypted = input.key ? await state.credentials.encode(input.key, input.persistence) : changed || input.clearKey ? null : previous.encrypted
+  const key = requiresKey(config) ? (input.key ? input.key : changed || input.clearKey ? null : previous.key) : null
   await state.store.commit(
     input.expectedRevision,
     () => {
       if (state.closed) throw new Error('Web settings closed')
     },
-    (current) => ({ revision: current.revision + 1, config, encrypted }),
+    (current) => ({ revision: current.revision + 1, config, key }),
   )
-  if (changed || input.clearKey) state.credentials.remove(previousBinding)
-  if (input.key) state.credentials.remember(nextBinding, input.key, input.persistence)
   state.reason = '搜索配置尚未就绪。'
   await refreshWebReadiness(state)
   return webSettingsView(state)
@@ -165,22 +164,21 @@ const migrateLegacyConfig = async (state: WebSettingsState): Promise<void> => {
     () => {
       if (state.closed) throw new Error('Web settings closed')
     },
-    (current) => ({ revision: current.revision + 1, config: migrateConfig(current.config), encrypted: current.encrypted }),
+    (current) => ({ revision: current.revision + 1, config: migrateConfig(current.config), key: current.key }),
   )
 }
 
 /** Search credentials belong to this exact configured endpoint and reference, never to a chat route. */
-export const openWebSettings = async (directory: string, crypto: SecretCrypto, platform: string, freeze: () => void): Promise<WebSettingsStore> => {
-  const credentials = await createCredentials(crypto, platform)
+export const openWebSettings = async (directory: string, freeze: () => void): Promise<WebSettingsStore> => {
   const store = await openDurableStore<StoredWebSettings>({
     directory,
     name: 'web-search',
     limit: 32768,
-    initial: { revision: 0, config: defaultWebSearchConfig(), encrypted: null },
-    validate: (value) => parseDto(StateSchema, value),
+    initial: { revision: 0, config: defaultWebSearchConfig(), key: null },
+    validate: (value) => parseDto(StateSchema, normalizeWebSettingsState(value)),
     onWriteFailure: freeze,
   })
-  const state: WebSettingsState = { store, credentials, closed: false, reason: null, activeMode: 'keyless' }
+  const state: WebSettingsState = { store, closed: false, reason: null, activeMode: 'keyless' }
   await migrateLegacyConfig(state)
   await refreshWebReadiness(state)
   return {
@@ -194,7 +192,6 @@ export const openWebSettings = async (directory: string, crypto: SecretCrypto, p
     },
     close: async () => {
       state.closed = true
-      credentials.close()
       await store.close()
     },
   }

@@ -71,7 +71,8 @@ export const runRuntimeCommand = (executable: string, args: string[], cwd: strin
     child.once('close', (code): void => {
       clearTimeout(timer)
       signal?.removeEventListener('abort', abort)
-      if (failure || code !== 0 || signal?.aborted) reject(failure ?? new RuntimeResourceError('execution', `运行环境检查失败：${(errors || output).slice(-800)}`))
+      if (failure || code !== 0 || signal?.aborted)
+        reject(failure ?? new RuntimeResourceError('execution', errors.includes('"code":"timeout"') ? '运行环境检查超时（"code":"timeout"）。' : '运行环境检查失败。'))
       else resolve(output.trim())
     })
     if (signal?.aborted) abort()
@@ -83,7 +84,7 @@ export const smokeRuntimePayload = async (paths: RuntimePaths, directory: string
   const env = runtimeEnvironment(paths, directory)
   const node = await runRuntimeCommand(paths.node, ['--version'], directory, env, signal)
   const pnpm = await runRuntimeCommand(paths.node, [paths.pnpm, '--version'], directory, env, signal)
-  if (node !== `v${runtimeVersions.node}` || pnpm !== runtimeVersions.pnpm) throw new RuntimeResourceError('execution', `Node 或 pnpm 版本检查失败：${node} / ${pnpm}`)
+  if (node !== `v${runtimeVersions.node}` || pnpm !== runtimeVersions.pnpm) throw new RuntimeResourceError('execution', 'Node 或 pnpm 版本检查失败。')
   await runRuntimeCommand(
     paths.node,
     ['-e', `if (process.platform !== ${JSON.stringify(process.platform)} || process.arch !== ${JSON.stringify(process.arch)}) process.exit(1)`],
@@ -113,7 +114,13 @@ export const smokeRuntimePayload = async (paths: RuntimePaths, directory: string
     signal,
   )
   await runRuntimeCommand(paths.python, ['-I', '-B', '-m', 'pip', 'check'], directory, env, signal)
-  const office = JSON.parse(await runRuntimeCommand(paths.node, [paths.office, 'capabilities', '--json'], directory, env, signal)) as { runtime?: { version?: string; backend?: string } }
+  const officeOutput = await runRuntimeCommand(paths.node, [paths.office, 'capabilities', '--json'], directory, env, signal)
+  let office: { runtime?: { version?: string; backend?: string } }
+  try {
+    office = JSON.parse(officeOutput) as { runtime?: { version?: string; backend?: string } }
+  } catch {
+    throw new RuntimeResourceError('execution', 'Office 引擎检查失败。')
+  }
   if (office.runtime?.version !== runtimeVersions.office || office.runtime.backend !== (process.platform === 'linux' ? 'wasm' : 'native'))
     throw new RuntimeResourceError('execution', 'Office 引擎版本或平台检查失败。')
 }

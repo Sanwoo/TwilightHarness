@@ -168,6 +168,99 @@ test('legacy ui-preferences density is ignored on open, accepted by backup valid
   }
 })
 
+test('legacy execution settings fields are ignored on open, accepted by backup validation and dropped on first confirmed write', async (context): Promise<void> => {
+  const { initializeProfile } = await import('../src/profile/directory.ts')
+  const { openInboxProfile } = await import('./fixtures/inbox.ts')
+  const { collectBackup } = await import('../src/storage/local-backup-collect.ts')
+  const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-legacy-execution-'))
+  context.after(() => rm(directory, { recursive: true, force: true }))
+  const profileDirectory = initializeProfile(directory, { profileId: 'inbox', deviceId: 'device' })
+  await writeFile(
+    join(profileDirectory, 'execution-settings.json'),
+    JSON.stringify({
+      snapshot: {
+        version: 1,
+        state: {
+          revision: 1,
+          settings: {
+            maxActiveSubagents: 100,
+            maxDepth: 9,
+            maxParallelToolCalls: 9,
+            allowParallelInProgress: false,
+            userQuestions: { mode: 'timed', timeout: 60 },
+          },
+        },
+      },
+    }),
+  )
+  assert.equal(collectBackup(profileDirectory).has('execution-settings.json'), true)
+  const opened = await openInboxProfile(directory)
+  try {
+    const loaded = opened.resources.executionSettings()
+    assert.equal(loaded.revision, 1)
+    assert.deepEqual(loaded.settings, { maxActiveSubagents: 64, maxDepth: 2 })
+    const saved = await opened.resources.saveExecutionSettings({ ...opened.resources.scope, expectedRevision: 1, settings: loaded.settings })
+    assert.equal(saved.revision, 2)
+    const persisted = JSON.parse(await readFile(join(profileDirectory, 'execution-settings.json'), 'utf8')) as { snapshot: { state: { settings: Record<string, unknown> } } }
+    assert.deepEqual(persisted.snapshot.state.settings, { maxActiveSubagents: 64, maxDepth: 2 })
+  } finally {
+    await opened.close()
+  }
+})
+
+test('legacy execution-settings backup restores into a fresh profile and normalizes on first confirmed write', async (context): Promise<void> => {
+  const { initializeProfile, localDirectory } = await import('../src/profile/directory.ts')
+  const { openInboxProfile } = await import('./fixtures/inbox.ts')
+  const { restoreBackup, verifyBackup, writeBackup } = await import('../src/storage/local-backup.ts')
+  const { cp } = await import('node:fs/promises')
+  const sourceUserData = await mkdtemp(join(tmpdir(), 'TwilightHarness-legacy-execution-backup-source-'))
+  const backupParent = await mkdtemp(join(tmpdir(), 'TwilightHarness-legacy-execution-backup-parent-'))
+  const restoredUserData = await mkdtemp(join(tmpdir(), 'TwilightHarness-legacy-execution-backup-restored-'))
+  context.after(async () => {
+    await Promise.all([sourceUserData, backupParent, restoredUserData].map((directory) => rm(directory, { recursive: true, force: true })))
+  })
+  const identity = { profileId: 'inbox', deviceId: 'device' }
+  const sourceProfile = initializeProfile(sourceUserData, identity)
+  await writeFile(
+    join(sourceProfile, 'execution-settings.json'),
+    JSON.stringify({
+      snapshot: {
+        version: 1,
+        state: {
+          revision: 1,
+          settings: {
+            maxActiveSubagents: 100,
+            maxDepth: 9,
+            maxParallelToolCalls: 9,
+            allowParallelInProgress: false,
+            userQuestions: { mode: 'timed', timeout: 60 },
+          },
+        },
+      },
+    }),
+  )
+  const backup = writeBackup(sourceProfile, backupParent, identity, 'test')
+  assert.ok(verifyBackup(backup, 'test').files.some((file): boolean => file.path === 'execution-settings.json'))
+  const restored = restoreBackup(backup, backupParent, identity, 'test')
+  assert.equal(await readFile(join(restored, 'RESTORE-REQUIRES-REVIEW.json'), 'utf8').then((text) => JSON.parse(text).executionEnabled), false)
+  initializeProfile(restoredUserData, identity)
+  await cp(restored, localDirectory(restoredUserData, identity), { recursive: true })
+  const opened = await openInboxProfile(restoredUserData)
+  try {
+    const loaded = opened.resources.executionSettings()
+    assert.equal(loaded.revision, 1)
+    assert.deepEqual(loaded.settings, { maxActiveSubagents: 64, maxDepth: 2 })
+    const saved = await opened.resources.saveExecutionSettings({ ...opened.resources.scope, expectedRevision: 1, settings: loaded.settings })
+    assert.equal(saved.revision, 2)
+    const persisted = JSON.parse(await readFile(join(localDirectory(restoredUserData, identity), 'execution-settings.json'), 'utf8')) as {
+      snapshot: { state: { settings: Record<string, unknown> } }
+    }
+    assert.deepEqual(persisted.snapshot.state.settings, { maxActiveSubagents: 64, maxDepth: 2 })
+  } finally {
+    await opened.close()
+  }
+})
+
 test('backup manifests reject legacy formats explicitly and accept the current format', async (context): Promise<void> => {
   const { verifyBackup, writeBackup, UnsupportedBackupError } = await import('../src/storage/local-backup.ts')
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-backup-format-'))

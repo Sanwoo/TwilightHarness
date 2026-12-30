@@ -84,6 +84,7 @@ const ProjectRowActions = ({
   creatingSession,
   onNew,
   onSort,
+  onSettings,
 }: {
   project: SessionProject
   sort: SessionSort
@@ -91,6 +92,7 @@ const ProjectRowActions = ({
   creatingSession: boolean
   onNew: () => void
   onSort: (sort: SessionSort) => void
+  onSettings: () => void
 }): ReactElement => (
   <div className="project-row-actions">
     <ProjectSortMenu project={project} sort={sort} disabled={sortDisabled} onSort={onSort} />
@@ -99,12 +101,34 @@ const ProjectRowActions = ({
         <Plus aria-hidden="true" />
       </button>
     </TooltipHint>
+    <TooltipHint content={`项目设置 ${project.name}`}>
+      <button type="button" className="project-row-action" aria-label={`项目设置 ${project.name}`} aria-haspopup="dialog" onClick={onSettings}>
+        <Settings aria-hidden="true" />
+      </button>
+    </TooltipHint>
   </div>
 )
 
-/** One project group with hover-only new-session and per-project sort actions. */
+/** One project group with hover-only new-session, sort and settings actions. */
 const SessionProjectItem = ({ controller, project }: { controller: SessionSidebarController; project: SessionProject }): ReactElement => {
-  const { scopeId, generation, directory, entriesByProject, view, revealId, raisedWatermarks, expanded, projectId, creatingSession, setExpanded, setManagementError, showWorkspace, act } = controller
+  const {
+    scopeId,
+    generation,
+    directory,
+    entriesByProject,
+    view,
+    revealId,
+    raisedWatermarks,
+    expanded,
+    projectId,
+    creatingSession,
+    setExpanded,
+    setManagementError,
+    setProjectSettingsId,
+    setOpenMobile,
+    showWorkspace,
+    act,
+  } = controller
   const rows = entriesByProject.get(project.id) ?? []
   const listKey = `${scopeId}/${generation}/${project.id}`
   const baseline = sessionWatermark(rows, 5, view.selectedTaskId ?? undefined, revealId)
@@ -138,6 +162,10 @@ const SessionProjectItem = ({ controller, project }: { controller: SessionSideba
         onSort={(value): void => {
           setManagementError('')
           void act({ kind: 'sort', projectId: project.id, value }).catch((error: unknown): void => setManagementError(error instanceof Error ? error.message : '排序未保存'))
+        }}
+        onSettings={(): void => {
+          setProjectSettingsId(project.id)
+          setOpenMobile(false)
         }}
       />
       {open ? <SessionProjectSessions controller={controller} project={project} rows={rows} listKey={listKey} watermark={watermark} baseline={baseline} /> : null}

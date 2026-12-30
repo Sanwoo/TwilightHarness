@@ -4,9 +4,11 @@ import type { SessionEntry } from '@workspace/shared/sessions'
 import { Badge } from '@workspace/ui/components/badge'
 import { Button } from '@workspace/ui/components/button'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import { SelectControl } from '@workspace/ui/composites/select-control'
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { desktopClient } from '../app/clients/automation.ts'
+import { settleAsync } from '../app/async-result.ts'
 import { ScheduleCommandOutput } from './schedule-command-output.tsx'
 import { errorText, runSources, runStatuses, timeText } from './schedule-utils.ts'
 
@@ -20,10 +22,11 @@ interface HistoryState {
   records: ScheduleHistoryRecord[]
   nextCursor?: string | undefined
   unreadCount: number
+  queryKey: string
   loadedKey: string
-  loading: boolean
   loadingMore: boolean
   error: string
+  errorKey: string
 }
 
 /** Paginated schedule run inbox independent of the schedule directory polling loop. */
@@ -51,14 +54,15 @@ export const ScheduleHistoryPanel = ({
   const [history, setHistory] = useState<HistoryState>({
     records: [],
     unreadCount: 0,
+    queryKey: '',
     loadedKey: '',
-    loading: true,
     loadingMore: false,
     error: '',
+    errorKey: '',
   })
   const [busyRunId, setBusyRunId] = useState('')
   const [bulkBusy, setBulkBusy] = useState(false)
-  const [actionError, setActionError] = useState('')
+  const [actionError, setActionError] = useState<{ message: string; queryKey: string } | null>(null)
   const requestGeneration = useRef(0)
   const archived = archivedMode === 'archived'
   const unreadFilter = unreadMode === 'all' ? undefined : unreadMode === 'unread'
@@ -66,6 +70,15 @@ export const ScheduleHistoryPanel = ({
   const scheduleId = scheduleFilter === 'all' ? undefined : scheduleFilter
   const eventTriggerId = eventTriggerFilter === 'all' ? undefined : eventTriggerFilter
   const queryKey = JSON.stringify([scopeId, generation, projectId, archived, unreadFilter, statusFilter, scheduleId, eventTriggerId])
+  const requestKey = JSON.stringify([queryKey, revision])
+  const loading = history.loadedKey !== requestKey
+  // Filter changes hide the previous filter's records immediately; refreshes keep them while updating.
+  const currentQuery = history.queryKey === queryKey
+  const records = currentQuery ? history.records : []
+  const unreadCount = currentQuery ? history.unreadCount : 0
+  const historyError = history.errorKey === requestKey ? history.error : ''
+  const visibleActionError = actionError?.queryKey === queryKey ? actionError.message : ''
+  const refreshing = loading && records.length > 0
 
   useEffect(() => {
     let active = true
@@ -86,7 +99,6 @@ export const ScheduleHistoryPanel = ({
   useEffect(() => {
     const generationId = ++requestGeneration.current
     let active = true
-    setHistory((current) => ({ ...current, loading: true, loadingMore: false, error: '' }))
     void desktopClient
       .listScheduleRuns({
         scopeId,
@@ -105,31 +117,44 @@ export const ScheduleHistoryPanel = ({
           records: page.records,
           nextCursor: page.nextCursor,
           unreadCount: page.unreadCount,
-          loadedKey: queryKey,
-          loading: false,
+          queryKey,
+          loadedKey: requestKey,
           loadingMore: false,
           error: '',
+          errorKey: '',
         })
       })
       .catch((error: unknown): void => {
         if (!active || requestGeneration.current !== generationId) return
-        setHistory((current) => ({ ...current, loading: false, loadingMore: false, error: errorText(error) }))
+        setHistory((current) => ({ ...current, loadedKey: requestKey, loadingMore: false, error: errorText(error), errorKey: requestKey }))
       })
     return () => {
       active = false
       requestGeneration.current += 1
     }
-  }, [scopeId, generation, projectId, archived, unreadFilter, statusFilter, scheduleId, eventTriggerId, revision, queryKey])
+  }, [scopeId, generation, projectId, archived, unreadFilter, statusFilter, scheduleId, eventTriggerId, revision, queryKey, requestKey])
 
-  const refresh = (): void => setRevision((saved) => saved + 1)
+  const clearHistoryFeedback = (): void => {
+    setHistory((current) => (current.error || current.errorKey || current.loadingMore ? { ...current, loadingMore: false, error: '', errorKey: '' } : current))
+  }
+  const changeFilter = (apply: () => void): void => {
+    clearHistoryFeedback()
+    setActionError(null)
+    apply()
+  }
+  const refresh = (): void => {
+    clearHistoryFeedback()
+    setRevision((saved) => saved + 1)
+  }
   const matchesCurrentFilters = (record: ScheduleHistoryRecord): boolean => {
     const archivedMatches = archived ? record.archivedAt !== undefined : record.archivedAt === undefined
     const unreadMatches = unreadFilter === undefined ? true : unreadFilter ? record.readAt === undefined : record.readAt !== undefined
     const statusMatches = statusFilter === undefined || record.status === statusFilter
     return archivedMatches && unreadMatches && statusMatches
   }
-  const replaceRecord = (updated: ScheduleHistoryRecord): void => {
+  const replaceRecord = (updated: ScheduleHistoryRecord, sourceQueryKey: string): void => {
     setHistory((current) => {
+      if (current.queryKey !== sourceQueryKey) return current
       const previous = current.records.find((record) => record.runId === updated.runId)
       const archivedBefore = previous ? (archived ? previous.archivedAt !== undefined : previous.archivedAt === undefined) : false
       const archivedAfter = archived ? updated.archivedAt !== undefined : updated.archivedAt === undefined
@@ -148,41 +173,38 @@ export const ScheduleHistoryPanel = ({
   }
   const updateRecord = async (record: ScheduleHistoryRecord, action: ScheduleHistoryUpdateRequest['action']): Promise<void> => {
     setBusyRunId(record.runId)
-    setActionError('')
-    try {
-      replaceRecord(await desktopClient.updateScheduleRun({ scopeId, generation, projectId, runId: record.runId, action }))
-    } catch (error: unknown) {
-      setActionError(errorText(error))
-    } finally {
-      setBusyRunId('')
-    }
+    setActionError(null)
+    const sourceQueryKey = queryKey
+    const outcome = await settleAsync(() => desktopClient.updateScheduleRun({ scopeId, generation, projectId, runId: record.runId, action }))
+    if (outcome.ok) replaceRecord(outcome.value, sourceQueryKey)
+    else setActionError({ message: errorText(outcome.error), queryKey: sourceQueryKey })
+    setBusyRunId('')
   }
   const markAllRead = async (): Promise<void> => {
     setBulkBusy(true)
-    setActionError('')
-    try {
-      await desktopClient.markAllScheduleRunsRead({
+    setActionError(null)
+    const sourceQueryKey = queryKey
+    const outcome = await settleAsync(() =>
+      desktopClient.markAllScheduleRunsRead({
         scopeId,
         generation,
         projectId,
         ...(scheduleId ? { scheduleId } : {}),
         ...(eventTriggerId ? { eventTriggerId } : {}),
-      })
-      refresh()
-    } catch (error: unknown) {
-      setActionError(errorText(error))
-    } finally {
-      setBulkBusy(false)
-    }
+      }),
+    )
+    if (outcome.ok) refresh()
+    else setActionError({ message: errorText(outcome.error), queryKey: sourceQueryKey })
+    setBulkBusy(false)
   }
   const loadMore = async (): Promise<void> => {
     const cursor = history.nextCursor
-    if (!cursor || history.loadingMore || history.loading) return
+    if (!cursor || history.loadingMore || loading) return
     const generationId = requestGeneration.current
-    const capturedKey = queryKey
-    setHistory((current) => ({ ...current, loadingMore: true, error: '' }))
-    try {
-      const page = await desktopClient.listScheduleRuns({
+    const capturedKey = requestKey
+    setHistory((current) => ({ ...current, loadingMore: true, error: '', errorKey: '' }))
+    const outcome = await settleAsync(() =>
+      desktopClient.listScheduleRuns({
         scopeId,
         generation,
         projectId,
@@ -193,8 +215,11 @@ export const ScheduleHistoryPanel = ({
         ...(eventTriggerId ? { eventTriggerId } : {}),
         cursor,
         limit: historyPageSize,
-      })
-      if (requestGeneration.current !== generationId) return
+      }),
+    )
+    if (requestGeneration.current !== generationId) return
+    if (outcome.ok) {
+      const page = outcome.value
       setHistory((current) => {
         if (requestGeneration.current !== generationId || current.loadedKey !== capturedKey) return current
         const seen = new Set(current.records.map((record) => record.runId))
@@ -206,36 +231,34 @@ export const ScheduleHistoryPanel = ({
           loadingMore: false,
         }
       })
-    } catch (error: unknown) {
-      if (requestGeneration.current !== generationId) return
-      setHistory((current) => (current.loadedKey !== capturedKey ? current : { ...current, loadingMore: false, error: errorText(error) }))
+    } else {
+      setHistory((current) => (current.loadedKey !== capturedKey ? current : { ...current, loadingMore: false, error: errorText(outcome.error), errorKey: capturedKey }))
     }
   }
   const cleanupWorktree = async (record: ScheduleHistoryRecord): Promise<void> => {
     setBusyRunId(record.runId)
-    setActionError('')
-    try {
-      const removed = await desktopClient.cleanupScheduleWorktree({
+    setActionError(null)
+    const sourceQueryKey = queryKey
+    const outcome = await settleAsync(() =>
+      desktopClient.cleanupScheduleWorktree({
         scopeId,
         generation,
         projectId: record.projectId,
         runId: record.runId,
         ...(record.taskId ? { taskId: record.taskId } : {}),
-      })
-      if (!removed) setActionError('工作区清理未完成，请查看受阻原因。')
-    } catch (error: unknown) {
-      setActionError(errorText(error))
-    } finally {
-      refresh()
-      setBusyRunId('')
-    }
+      }),
+    )
+    if (!outcome.ok) setActionError({ message: errorText(outcome.error), queryKey: sourceQueryKey })
+    else if (!outcome.value) setActionError({ message: '工作区清理未完成，请查看受阻原因。', queryKey: sourceQueryKey })
+    refresh()
+    setBusyRunId('')
   }
   return (
-    <div className="grid min-w-0 gap-3">
+    <div className="grid min-w-0 gap-3" aria-busy={loading}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-sm font-medium">收件箱 / 运行历史</h3>
-          <Badge variant="secondary">未读 {history.unreadCount}</Badge>
+          {currentQuery ? <Badge variant="secondary">未读 {unreadCount}</Badge> : loading ? <Skeleton className="h-5 w-16 rounded-full" aria-hidden="true" /> : null}
         </div>
         <div className="flex flex-wrap items-end gap-2">
           <Field className="gap-1">
@@ -244,7 +267,7 @@ export const ScheduleHistoryPanel = ({
               id="schedule-history-archived"
               triggerClassName="w-28"
               value={archivedMode}
-              onValueChange={(value): void => setArchivedMode(value === 'archived' ? 'archived' : 'active')}
+              onValueChange={(value): void => changeFilter(() => setArchivedMode(value === 'archived' ? 'archived' : 'active'))}
               options={[
                 { value: 'active', label: '未归档' },
                 { value: 'archived', label: '已归档' },
@@ -257,7 +280,7 @@ export const ScheduleHistoryPanel = ({
               id="schedule-history-unread"
               triggerClassName="w-28"
               value={unreadMode}
-              onValueChange={(value): void => setUnreadMode(value === 'unread' ? 'unread' : value === 'read' ? 'read' : 'all')}
+              onValueChange={(value): void => changeFilter(() => setUnreadMode(value === 'unread' ? 'unread' : value === 'read' ? 'read' : 'all'))}
               options={[
                 { value: 'all', label: '全部' },
                 { value: 'unread', label: '仅未读' },
@@ -271,7 +294,7 @@ export const ScheduleHistoryPanel = ({
               id="schedule-history-status"
               triggerClassName="w-28"
               value={statusMode}
-              onValueChange={(value): void => setStatusMode(value === 'launched' ? 'launched' : value === 'failed' ? 'failed' : value === 'skipped' ? 'skipped' : 'all')}
+              onValueChange={(value): void => changeFilter(() => setStatusMode(value === 'launched' ? 'launched' : value === 'failed' ? 'failed' : value === 'skipped' ? 'skipped' : 'all'))}
               options={[
                 { value: 'all', label: '全部' },
                 { value: 'launched', label: '已启动' },
@@ -286,7 +309,7 @@ export const ScheduleHistoryPanel = ({
               id="schedule-history-schedule"
               triggerClassName="w-40"
               value={scheduleFilter}
-              onValueChange={setScheduleFilter}
+              onValueChange={(value): void => changeFilter(() => setScheduleFilter(value))}
               options={[{ value: 'all', label: '全部日程' }, ...schedules.map((task) => ({ value: task.record.id, label: task.record.title }))]}
             />
           </Field>
@@ -296,14 +319,14 @@ export const ScheduleHistoryPanel = ({
               id="schedule-history-trigger"
               triggerClassName="w-40"
               value={eventTriggerFilter}
-              onValueChange={setEventTriggerFilter}
+              onValueChange={(value): void => changeFilter(() => setEventTriggerFilter(value))}
               options={[{ value: 'all', label: '全部触发器' }, ...eventTriggers.map((trigger) => ({ value: trigger.id, label: trigger.title }))]}
             />
           </Field>
           <Button
             size="sm"
             variant="outline"
-            disabled={bulkBusy || history.loading || history.unreadCount === 0 || archived || unreadMode === 'read' || statusFilter !== undefined}
+            disabled={bulkBusy || loading || unreadCount === 0 || archived || unreadMode === 'read' || statusFilter !== undefined}
             title="标记当前项目及所选日程/触发器范围内的全部未读记录（包含已归档记录）"
             onClick={() => void markAllRead()}
           >
@@ -315,22 +338,43 @@ export const ScheduleHistoryPanel = ({
         </div>
       </div>
       <p className="text-muted-foreground text-xs">“全部已读”作用于当前项目及所选日程/触发器范围内的全部未读记录（包含已归档记录）；已归档视图、仅已读或状态筛选下已禁用，避免误清隐藏未读。</p>
-      {actionError ? (
+      {visibleActionError ? (
         <p role="alert" className="text-destructive text-sm">
-          {actionError}
+          {visibleActionError}
         </p>
       ) : null}
-      {history.error ? (
+      {historyError ? (
         <div role="alert" className="text-destructive flex flex-wrap items-center gap-2 text-sm">
-          <span>{history.error}</span>
+          <span>{historyError}</span>
           <Button size="sm" variant="outline" onClick={refresh}>
             重试
           </Button>
         </div>
       ) : null}
-      {history.loading ? <p role="status">{history.records.length ? '正在刷新运行历史…' : '正在读取运行历史…'}</p> : null}
-      {!history.loading && !history.error && !history.records.length ? <p className="text-muted-foreground text-sm">暂无运行历史</p> : null}
-      {history.records.map((record) => {
+      {refreshing ? (
+        <p role="status" aria-busy="true" className="text-muted-foreground text-xs">
+          正在刷新运行历史…
+        </p>
+      ) : null}
+      {loading && !records.length ? (
+        <div role="status" aria-label="正在读取运行历史…" aria-busy="true" className="flex flex-col gap-3">
+          {[0, 1].map((index) => (
+            <div key={index} className="grid min-w-0 gap-2 rounded-xl border p-3" aria-hidden="true">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Skeleton className="h-4 w-48" />
+                <Skeleton className="h-5 w-12 rounded-full" />
+              </div>
+              <Skeleton className="h-4 w-2/3" />
+              <div className="flex gap-2">
+                <Skeleton className="h-8 w-20 rounded-md" />
+                <Skeleton className="h-8 w-16 rounded-md" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {!loading && !historyError && !records.length ? <p className="text-muted-foreground text-sm">暂无运行历史</p> : null}
+      {records.map((record) => {
         const sessionRef = record.sessionId ?? record.taskId
         const session = sessionRef ? sessionsById.get(sessionRef) : undefined
         const busy = busyRunId === record.runId || bulkBusy
@@ -410,7 +454,7 @@ export const ScheduleHistoryPanel = ({
           </article>
         )
       })}
-      {history.nextCursor && !history.loading && !history.error && history.loadedKey === queryKey ? (
+      {history.nextCursor && !loading && !historyError && history.loadedKey === requestKey ? (
         <Button size="sm" variant="outline" className="w-fit" disabled={history.loadingMore} onClick={() => void loadMore()}>
           {history.loadingMore ? '加载中…' : '加载更多'}
         </Button>

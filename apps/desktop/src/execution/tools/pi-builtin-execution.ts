@@ -1,6 +1,6 @@
 import { type BlobRef, type JsonValue, parseDto } from '@workspace/shared/common'
 import type { CapabilityState } from '@workspace/shared/capabilities'
-import { type TaskState, type UserQuestionConfig, defaultExecutionSettings, piToolSchemas, subagentToolSchemas, teamToolSchemas } from '@workspace/shared/tasks'
+import { AskUserQuestionSchema, type TaskState, defaultExecutionSettings, piToolSchemas, subagentToolSchemas, teamToolSchemas } from '@workspace/shared/tasks'
 import { scheduleToolSchemas } from '@workspace/shared/schedules'
 import type { PiActorChange, PiActorState } from '../agent/pi-actor.ts'
 import { executeCapabilityTool } from '../agent/pi-capabilities.ts'
@@ -33,7 +33,6 @@ export interface BuiltinEffects {
 }
 export interface BuiltinContext {
   resources: PiResources
-  allowParallelInProgress: boolean
   task: TaskState
   allowedInputs: string[]
   blob: (text: string) => BlobRef
@@ -52,7 +51,6 @@ export interface BuiltinContext {
   callId: string
   childId?: string
   signal: AbortSignal
-  questionConfig: UserQuestionConfig
 }
 
 type SubagentHost = ReturnType<typeof subagentHost>
@@ -123,12 +121,11 @@ const dispatchSubagentTool = async (context: BuiltinContext, host: SubagentHost,
 const runQuestionTool = async (context: BuiltinContext, name: string, args: unknown): Promise<JsonValue> => {
   const request = { task: context.rootState(), callId: context.callId, childId: context.childId, signal: context.signal }
   if (name === 'review') return { ...(await userQuestions(context.resources).review(request, parseDto(piToolSchemas.review, args))) }
-  const input = parseDto(piToolSchemas.ask_user_question, args)
+  const input = parseDto(AskUserQuestionSchema, args)
   return {
     ...(await userQuestions(context.resources).ask({
       ...request,
-      config: context.questionConfig,
-      timeout: input.timeout,
+      config: { mode: 'legacy' },
       questions: input.questions.map(({ multi_select, ...question }) => ({ ...question, ...(multi_select !== undefined ? { multiSelect: multi_select } : {}) })),
     })),
   }
@@ -162,7 +159,6 @@ const executeCapabilityBuiltin = async (context: BuiltinContext, name: string, a
     access.file,
     access.browser,
     context.resources.registry,
-    context.allowParallelInProgress,
     (toolName) => webToolAvailable(toolName, context.resources.web) && (!(toolName in teamToolSchemas) || !!teamIdentity(context.resources, context.rootState(), context.childId)),
     context.signal,
   )

@@ -27,12 +27,15 @@ export const SettingsListRow = ({ onSelect, content, trailing, className, ...pro
 )
 
 /** Two-column service row (name, description, chevron) built on the official Item primitive. */
-export const SettingsServiceRow = ({ name, description, onSelect, disabled = false }: { name: ReactNode; description: ReactNode; onSelect: () => void; disabled?: boolean }): ReactElement => (
-  <Item asChild variant="default" size="sm" className="settings-service-row">
-    <button type="button" disabled={disabled} onClick={onSelect}>
-      <span className="settings-service-name">{name}</span>
-      <span className="settings-row-meta">{description}</span>
-      <ChevronRight aria-hidden="true" className="settings-row-chevron" />
-    </button>
-  </Item>
-)
+export const SettingsServiceRow = ({ name, description, onSelect, disabled: disabledInput }: { name: ReactNode; description: ReactNode; onSelect: () => void; disabled?: boolean }): ReactElement => {
+  const disabled = disabledInput === undefined ? false : disabledInput
+  return (
+    <Item asChild variant="default" size="sm" className="settings-service-row">
+      <button type="button" disabled={disabled} onClick={onSelect}>
+        <span className="settings-service-name">{name}</span>
+        <span className="settings-row-meta">{description}</span>
+        <ChevronRight aria-hidden="true" className="settings-row-chevron" />
+      </button>
+    </Item>
+  )
+}

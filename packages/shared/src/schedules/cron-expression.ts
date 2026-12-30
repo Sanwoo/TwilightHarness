@@ -30,7 +30,7 @@ const invalidCronField = (spec: CronFieldSpec, element: string): ScheduleInputEr
 
 const allowedElement = /^(?:\*(?:\/\d+)?|\d+(?:-\d+(?:\/\d+)?)?)$/
 
-const clampStep = (raw: string, max: number): string => raw.replace(/\/(\d+)/g, (match, digits: string) => `/${Math.min(Number(digits), max)}`)
+const clampStep = (raw: string, max: number): string => raw.replace(/\/(\d+)/g, (_match, digits: string) => `/${Math.min(Number(digits), max)}`)
 
 const fieldPattern = (raw: string, index: number): string => {
   const fields = CRON_FIELDS.map((spec, current) => (current === index ? raw : spec.placeholder))

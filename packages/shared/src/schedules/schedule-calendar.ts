@@ -55,7 +55,7 @@ const validCalendarDate = (year: number, month: number, day: number): boolean =>
 }
 
 /** Rejection reason for an explicit-offset or UTC instant input. */
-export type InstantRejection = 'not_rfc3339' | 'out_of_range' | 'not_a_calendar_date' | 'invalid_numeric_offset'
+type InstantRejection = 'not_rfc3339' | 'out_of_range' | 'not_a_calendar_date' | 'invalid_numeric_offset'
 
 /** Rejection reason for a local calendar date-time input. */
 export type LocalCalendarRejection = 'malformed' | 'out_of_range' | 'not_a_calendar_date'
@@ -73,7 +73,7 @@ export type LocalCalendarResult = { readonly kind: 'accepted'; readonly time: Lo
 export type TimeZoneResult = { readonly kind: 'accepted'; readonly timeZone: string } | { readonly kind: 'rejected'; readonly reason: TimeZoneRejection; readonly cause?: unknown }
 
 /** Construct a frozen rejection result with its exact reason code. */
-export const rejected = <Reason extends string>(reason: Reason): { kind: 'rejected'; reason: Reason } => Object.freeze({ kind: 'rejected', reason } as const)
+const rejected = <Reason extends string>(reason: Reason): { kind: 'rejected'; reason: Reason } => Object.freeze({ kind: 'rejected', reason } as const)
 
 const fractionalMilliseconds = (value: string | undefined): number => (value === undefined ? 0 : Number(value.padEnd(3, '0')))
 

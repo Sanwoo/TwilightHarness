@@ -59,7 +59,7 @@ const guardBrowserOwner = async (resources: BrowserDesktopResources, owner: Brow
   if (ownerBindingChanged(resources, owner, current, child) || ownerPermissionsChanged(resources, project, authorization)) throw new BrowserError('Browser owner or local permission changed')
 }
 
-const attachBrowserAuthorityWatch = (runtime: BrowserDesktopRuntime, owner: BrowserOwnerBinding, guard: () => Promise<void>, session: BrowserSession): void => {
+const attachBrowserAuthorityWatch = (runtime: BrowserDesktopRuntime, guard: () => Promise<void>, session: BrowserSession): void => {
   const stop = watchBrowserAuthority(async (): Promise<void> => {
     if (session.diagnostics().closed) {
       stop()
@@ -110,7 +110,7 @@ const openOwnerSession = async (runtime: BrowserDesktopRuntime, owner: BrowserOw
     },
     handoff: (detail) => saveBrowserHandoff(owner.resources, owner.task, owner.childId, detail),
   })
-  attachBrowserAuthorityWatch(runtime, owner, guard, session)
+  attachBrowserAuthorityWatch(runtime, guard, session)
   const resume = (): Promise<void> => resumeOwnerBrowser(runtime, owner, session, guard)
   runtime.owners.set(key, Object.assign(owner, { session, resume }))
   if (owner.childId) actorActivations(owner.resources.scope).retainCleanup(owner.task, owner.childId, session.close)

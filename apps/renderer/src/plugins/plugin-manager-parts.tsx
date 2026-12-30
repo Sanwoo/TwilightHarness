@@ -18,7 +18,8 @@ export interface PluginNoticeProps {
 }
 
 /** Neutral settings notice with restrained semantic icon accents instead of tinted alert cards. */
-export const PluginNotice = ({ tone = 'neutral', icon, role, children }: PluginNoticeProps): ReactElement => {
+export const PluginNotice = ({ tone: toneInput, icon, role, children }: PluginNoticeProps): ReactElement => {
+  const tone = toneInput === undefined ? 'neutral' : toneInput
   const Icon = icon === 'warn' ? TriangleAlert : icon === 'danger' ? CircleAlert : Shield
   return (
     <div className={tone === 'neutral' ? 'plugin-notice' : `plugin-notice is-${tone}`} role={role}>
@@ -79,7 +80,7 @@ export const PluginDirectoryRow = ({
   meta,
   tone,
   dot,
-  highlight = false,
+  highlight: highlightInput,
   onSelect,
 }: {
   icon: ReactElement
@@ -90,19 +91,22 @@ export const PluginDirectoryRow = ({
   dot?: PluginStatusTone | undefined
   highlight?: boolean | undefined
   onSelect: () => void
-}): ReactElement => (
-  <button type="button" className={cn('plugin-row', highlight && 'is-highlight')} onClick={onSelect}>
-    <span className={cn('plugin-row-icon', tone === 'danger' && 'is-danger')}>{icon}</span>
-    <span className="plugin-row-copy">
-      <span className="plugin-row-title">{title}</span>
-      <span className="plugin-row-desc">{description}</span>
-      <span className="plugin-row-meta">
-        {dot ? <i className={`plugin-dot is-${dot}`} aria-hidden="true" /> : null}
-        <span>{meta}</span>
+}): ReactElement => {
+  const highlight = highlightInput === undefined ? false : highlightInput
+  return (
+    <button type="button" className={cn('plugin-row', highlight && 'is-highlight')} onClick={onSelect}>
+      <span className={cn('plugin-row-icon', tone === 'danger' && 'is-danger')}>{icon}</span>
+      <span className="plugin-row-copy">
+        <span className="plugin-row-title">{title}</span>
+        <span className="plugin-row-desc">{description}</span>
+        <span className="plugin-row-meta">
+          {dot ? <i className={`plugin-dot is-${dot}`} aria-hidden="true" /> : null}
+          <span>{meta}</span>
+        </span>
       </span>
-    </span>
-    <span className="plugin-row-action" aria-hidden="true">
-      <ChevronRight className="plugin-row-chevron" />
-    </span>
-  </button>
-)
+      <span className="plugin-row-action" aria-hidden="true">
+        <ChevronRight className="plugin-row-chevron" />
+      </span>
+    </button>
+  )
+}

@@ -66,8 +66,6 @@ export const createBrokerToolBatch = (ctx: PiBrokerContext): PiToolBatch =>
     actorAttempt: ctx.actorAttempt,
     activations: ctx.activations,
     ...(ctx.childId !== undefined ? { childId: ctx.childId } : {}),
-    questionConfig: ctx.questionConfig,
-    allowParallelInProgress: ctx.allowParallelInProgress,
     runId: ctx.runId,
     capabilities: () => brokerCapabilities(ctx),
     browserFactory: ctx.browserFactory,

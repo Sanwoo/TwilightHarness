@@ -4,6 +4,7 @@
  * Boundary: reads chunks through desktopClient after authorization; partial text is never labelled complete.
  */
 import { useContext, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { settleAsync } from '../../app/async-result.ts'
 import { useReadingVisible } from '../../hooks/reading-visibility.ts'
 import type { ConversationHistoryRequest } from '@workspace/shared/resources'
 import type { ConversationEntry } from '../execution/task-presentation.ts'
@@ -87,13 +88,9 @@ export const useMessageExpansion = (entry: ConversationEntry, pending: boolean):
     running.current = true
     const state = { text: expanded.text, bytes: expanded.bytes, cursor: expanded.cursor ?? entry.contentCursor }
     setExpanded((previous) => ({ ...previous, busy: true, error: false }))
-    try {
-      await expandChunks({ input, entry, identity, active, readingVisible, state, setExpanded })
-    } catch {
-      if (active.current === identity) setExpanded({ identity, ...state, done: false, busy: false, error: true })
-    } finally {
-      running.current = false
-    }
+    const outcome = await settleAsync(() => expandChunks({ input, entry, identity, active, readingVisible, state, setExpanded }))
+    if (!outcome.ok && active.current === identity) setExpanded({ identity, ...state, done: false, busy: false, error: true })
+    running.current = false
   }
   const startExpansion = useEffectEvent((): void => {
     void expand()

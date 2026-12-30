@@ -3,8 +3,8 @@ import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
 import { page } from 'vitest/browser'
 import { chatDocument, type ChatDocument, type SessionEntry } from '@workspace/shared/sessions'
-import type { SpeechStatus } from '@workspace/shared/capabilities'
-import { type DesktopBridge } from '@workspace/shared/shell'
+import type { ModelSelection, SpeechStatus } from '@workspace/shared/capabilities'
+import { defaultPreferences, type DesktopBridge, type LocalSnapshot } from '@workspace/shared/shell'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { NewTask } from '../../src/workbench/conversation/new-task.tsx'
 import { currentStructuredDraft } from '../../src/workbench/conversation/editor/structured-drafts.ts'
@@ -146,6 +146,40 @@ test('missing usable model guides configuration and blocks creation while legacy
     expect(fixture.container.textContent).toContain('Local 缺少 API Key。')
     await expect.element(page.getByRole('link', { name: '检查模型配置', exact: true })).toBeVisible()
     await settleBrowserTest(() => {
+      useLocalView.setState({
+        snapshot: {
+          ...readyModelSnapshot,
+          models: {
+            selection: null,
+            providers: readyModelSnapshot.models.providers.map((provider) => ({
+              ...provider,
+              catalog: { ...provider.catalog, status: 'error' as const, error: '目录失败' },
+            })),
+          },
+        },
+      })
+    })
+    await expect.element(page.getByRole('heading', { name: '模型尚不可用', exact: true })).toBeVisible()
+    expect(fixture.container.textContent).toContain('模型目录同步失败，请刷新后重试。')
+    expect(fixture.container.querySelector('[aria-label="任务要求"]')).toBeNull()
+    await settleBrowserTest(() => {
+      useLocalView.setState({
+        snapshot: {
+          ...readyModelSnapshot,
+          models: {
+            selection: null,
+            providers: readyModelSnapshot.models.providers.map((provider) => ({
+              ...provider,
+              catalog: { ...provider.catalog, status: 'loading' as const, error: null },
+            })),
+          },
+        },
+      })
+    })
+    await expect.element(page.getByRole('heading', { name: '模型尚不可用', exact: true })).toBeVisible()
+    expect(fixture.container.textContent).toContain('模型目录尚未就绪，请刷新后重试。')
+    expect(fixture.container.querySelector('[aria-label="任务要求"]')).toBeNull()
+    await settleBrowserTest(() => {
       useLocalView.setState({ snapshot: readyModelSnapshot })
     })
     await expect.element(page.getByRole('button', { name: '创建本机任务', exact: true })).toBeEnabled()
@@ -157,6 +191,67 @@ test('missing usable model guides configuration and blocks creation while legacy
     expect(created[0]!.agent).toEqual({ prompt: '保留的输入', chatInputId: expect.any(String) as string })
     expect('mode' in created[0]!.agent).toBe(false)
     expect(saved.every((document) => document.mode === undefined)).toBe(true)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('configured provider without a default selection keeps the composer visible until a model is chosen', async () => {
+  let current: LocalSnapshot = { ...readyModelSnapshot, models: { selection: null, providers: readyModelSnapshot.models.providers } }
+  const selections: ModelSelection[] = []
+  const created: Parameters<DesktopBridge['createLocalTask']>[0][] = []
+  const fixture = mountBrowserTest({
+    getModelCatalog: async (): Promise<never> => {
+      throw new Error('not used')
+    },
+    setDefaultModel: async ({ selection }) => {
+      selections.push(selection)
+      current = { ...current, sequence: current.sequence + 1, models: { ...current.models, selection } }
+      return current.models
+    },
+    getLocalSnapshot: async () => current,
+    checkLocalSequence: async () => ({ scopeId: current.scopeId, generation: current.generation, version: 1, sequence: current.sequence, resyncRequired: false }),
+    loadUiPreferences: async () => ({ ...current, preferences: defaultPreferences() }),
+    loadChatDraft: async () => ({ revision: 1, document: chatDocument('准备发送'), issues: [] }),
+    saveChatDraft: async ({ document, expectedRevision }) => ({ revision: expectedRevision + 1, document, issues: [] }),
+    prepareChatInput: async ({ id, document }) => ({ id, text: document.parts.map((part) => (part.kind === 'text' ? part.text : `@${part.label}`)).join('') }),
+    createLocalTask: async (input) => {
+      created.push(input)
+      return { taskId: 'task-created', projectId: input.projectId }
+    },
+    getSpeechStatus: speechStatus,
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: current })
+      useWorkspaceShell.setState({ sessionId: scope.conversationId })
+      fixture.root.render(<NewTaskView />)
+    })
+    expect(fixture.container.querySelector('[aria-label="任务要求"]')).not.toBeNull()
+    expect(fixture.container.textContent).not.toContain('配置模型后开始任务')
+    await expect.element(page.getByRole('button', { name: '选择模型', exact: true })).toBeVisible()
+    await act(async () => {
+      await page.getByRole('button', { name: '创建本机任务', exact: true }).click()
+    })
+    await settleBrowserTest()
+    expect(created).toHaveLength(0)
+    expect(fixture.container.querySelector('[role="alert"]')?.textContent).toContain('尚未选择模型，请在输入框选择可用模型。')
+
+    await act(async () => {
+      await page.getByRole('button', { name: '选择模型', exact: true }).click()
+    })
+    await act(async () => {
+      await page.getByRole('option', { name: /M1/u }).click()
+    })
+    await settleBrowserTest()
+    expect(selections).toEqual([{ provider: 'local', model: 'm1' }])
+    await expect.element(page.getByRole('button', { name: '模型：Local M1', exact: true })).toBeVisible()
+    await act(async () => {
+      await page.getByRole('button', { name: '创建本机任务', exact: true }).click()
+    })
+    await settleBrowserTest()
+    expect(created).toHaveLength(1)
+    expect(created[0]!.agent).toEqual({ prompt: '准备发送', chatInputId: expect.any(String) as string })
   } finally {
     await fixture.dispose()
   }

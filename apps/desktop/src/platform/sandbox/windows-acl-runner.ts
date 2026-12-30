@@ -142,7 +142,7 @@ const createRunnerSandbox = async (parsed: ParsedArgs, seamManaged: boolean, pri
   return sandbox
 }
 
-const cleanupRunner = (parsed: ParsedArgs, seamManaged: boolean, privateTemp: string | null, resources: RunnerResources, control?: { close: () => void }): void => {
+const cleanupRunner = (seamManaged: boolean, privateTemp: string | null, resources: RunnerResources, control?: { close: () => void }): void => {
   const report = (error: unknown): void => {
     process.stderr.write(`${RUNNER_SIGNATURE}: cleanup: ${error instanceof Error ? error.message : String(error)}\n`)
   }
@@ -179,7 +179,7 @@ const run = async (): Promise<number> => {
     const child = resources.sandbox.spawn({ command: parsed.command, args: parsed.args, stdio: 'inherit' })
     return (await child.wait()).exitCode
   } finally {
-    cleanupRunner(parsed, seamManaged, privateTemp, resources, control)
+    cleanupRunner(seamManaged, privateTemp, resources, control)
   }
 }
 

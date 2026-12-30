@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import type { Catalog } from './skill-settings-types.ts'
-import { SettingsLoadingSkeleton, SettingsTextButton } from './settings-feedback.tsx'
+import { SettingsTextButton } from './settings-feedback.tsx'
 
 /** Authoritative skill catalog with diagnostics; loading bodies stays in the settings container. */
 export const SkillCatalogSection = ({ catalog, busy, onRead }: { catalog: Catalog | null; busy: boolean; onRead: (name: string) => void }): ReactElement =>
@@ -38,5 +39,16 @@ export const SkillCatalogSection = ({ catalog, busy, onRead }: { catalog: Catalo
       ))}
     </div>
   ) : (
-    <SettingsLoadingSkeleton label="正在发现 Skills…" rows={2} />
+    <div role="status" aria-label="正在发现 Skills…" aria-busy="true" className="settings-fields">
+      <Skeleton className="h-4 w-48" aria-hidden="true" />
+      {[0, 1].map((index) => (
+        <div key={index} className="settings-item-row settings-row-skeleton" aria-hidden="true">
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <Skeleton className="h-4 w-36" />
+            <Skeleton className="h-3 w-2/3" />
+          </div>
+          <Skeleton className="settings-skeleton-action" />
+        </div>
+      ))}
+    </div>
   )

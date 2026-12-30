@@ -36,6 +36,7 @@
     "remark-gfm": "catalog:",
     "remark-math": "catalog:",
     "sonner": "catalog:",
+    "zod": "catalog:",
     "zustand": "catalog:"
   },
   "devDependencies": {

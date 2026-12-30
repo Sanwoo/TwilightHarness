@@ -4,20 +4,19 @@
  * Boundary: owns model provider IPC operations; provider field rendering stays in model settings parts.
  */
 import { useState, type FormEvent } from 'react'
+import { toast } from 'sonner'
 import type { ModelProvider } from '@workspace/shared/capabilities'
 import type { LocalSnapshot } from '@workspace/shared/shell'
 import type { Draft } from '../app/session-draft.ts'
-import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { desktopClient } from '../app/clients/settings.ts'
-import { uniqueProviderId, type ModelProviderPreset } from './model-presets.ts'
-import { newModelEntryKey, useModelSettingsDraft, type ModelDraftState, type ModelEntryPatch, type ModelSettingsView } from './model-settings-draft.ts'
+import { matchingPresetKey, uniqueProviderId, type ModelProviderPreset } from './model-presets.ts'
+import { newModelEntryKey, useModelSettingsDraft, type ModelEditorState, type ModelEntryPatch, type ModelSettingsView } from './model-settings-draft.ts'
 import { useModelSettingsMutation } from './model-settings-mutation.ts'
 
 /** Draft, mutation and transient feedback state for the model settings form. */
 export interface ModelSettingsController {
   view: ModelSettingsView
-  selection: Draft<{ id: string | null }>
-  draft: Draft<ModelDraftState>
+  draft: Draft<ModelEditorState>
   scope: { scopeId: string; generation: string }
   provider: ModelProvider
   presetKey: string | null
@@ -25,18 +24,11 @@ export interface ModelSettingsController {
   modelKeys: string[]
   editing: boolean
   removing: { id: string; name: string } | null
-  discovered: string[] | null
-  validationError: string
   pending: boolean
-  message: string
   setView: (view: ModelSettingsView) => void
   setProvider: (provider: ModelProvider) => void
-  setPresetKey: (presetKey: string | null) => void
   setKey: (key: string) => void
   setRemoving: (value: { id: string; name: string } | null) => void
-  setDiscovered: (value: string[] | null) => void
-  setValidationError: (value: string) => void
-  clearError: () => void
   run: (action: () => Promise<unknown>) => void
   reset: () => void
   updateModel: (index: number, patch: ModelEntryPatch) => void
@@ -50,36 +42,29 @@ export interface ModelSettingsFormHandlers {
   onSubmit: (event: FormEvent<HTMLFormElement>) => void
 }
 
-/** Provider list selection, removal and discovery actions for the model settings panel. */
+/** Provider list editing, removal and manual model actions for the model settings panel. */
 export interface ModelProviderActions {
-  addProvider: () => void
-  applyPreset: (preset: ModelProviderPreset) => void
-  addModel: () => void
-  discoverModels: () => void
+  openPreset: (preset: ModelProviderPreset) => void
   editProvider: (id: string) => void
+  cancelDialog: () => void
+  addModel: () => void
   removeProvider: (provider: { id: string; name: string }) => void
   confirmRemove: (id: string) => void
 }
 
 /** Draft, mutation and transient feedback state for the model settings form. */
 export const useModelSettingsController = (snapshot: LocalSnapshot): ModelSettingsController => {
-  const { view, selection, draft, provider, presetKey, key, modelKeys, editing, setView, setProvider, setPresetKey, setKey, updateModel, removeModel } = useModelSettingsDraft(snapshot)
+  const { view, draft, provider, presetKey, key, modelKeys, editing, setView, reset: resetDraft, setProvider, setKey, updateModel, removeModel } = useModelSettingsDraft(snapshot)
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null)
-  const [discovered, setDiscovered] = useState<string[] | null>(null)
-  const [validationError, setValidationError] = useState('')
   const scope = { scopeId: snapshot.scopeId, generation: snapshot.generation }
-  const { pending, isError, error, run, clearError } = useModelSettingsMutation()
-  const message = validationError || (isError ? ipcErrorMessage(error, '操作未完成，请检查模型配置后重试。') : '')
+  const { pending, run } = useModelSettingsMutation()
   const reset = (): void => {
-    draft.reset()
-    selection.reset()
-    setDiscovered(null)
-    setValidationError('')
-    clearError()
+    resetDraft()
+    toast.dismiss('model-settings-validation')
+    toast.dismiss('model-settings-operation')
   }
   return {
     view,
-    selection,
     draft,
     scope,
     provider,
@@ -88,18 +73,11 @@ export const useModelSettingsController = (snapshot: LocalSnapshot): ModelSettin
     modelKeys,
     editing,
     removing,
-    discovered,
-    validationError,
     pending,
-    message,
     setView,
     setProvider,
-    setPresetKey,
     setKey,
     setRemoving,
-    setDiscovered,
-    setValidationError,
-    clearError,
     run,
     reset,
     updateModel,
@@ -109,7 +87,7 @@ export const useModelSettingsController = (snapshot: LocalSnapshot): ModelSettin
 
 /** Validate native form fields and save the provider draft with normalized model names. */
 export const useModelSettingsFormHandlers = (controller: ModelSettingsController): ModelSettingsFormHandlers => {
-  const { draft, selection, scope, provider, key, editing, setView, run, setDiscovered, setValidationError } = controller
+  const { draft, scope, provider, key, editing, setView, run } = controller
   const onInvalidCapture = (event: FormEvent<HTMLFormElement>): void => {
     if (!(event.target instanceof HTMLInputElement)) return
     const target = event.target
@@ -120,73 +98,93 @@ export const useModelSettingsFormHandlers = (controller: ModelSettingsController
       if (trigger?.getAttribute('data-state') === 'closed') trigger.click()
     }
     queueMicrotask((): void => target.focus())
-    setValidationError(`${target.labels?.[0]?.textContent ?? '配置字段'}：${target.validationMessage}`)
+    toast.error(`${target.labels?.[0]?.textContent ?? '配置字段'}：${target.validationMessage}`, { id: 'model-settings-validation' })
   }
   const onChange = (event: FormEvent<HTMLFormElement>): void => {
     if (!(event.target instanceof HTMLInputElement)) return
     event.target.removeAttribute('aria-invalid')
     event.target.closest('[data-slot="field"]')?.removeAttribute('data-invalid')
-    setValidationError('')
   }
   const onSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault()
     const submitted = draft.value
+    const trimmedKey = key.trim()
     run(async () => {
-      await desktopClient.saveModelProvider({
+      const saved = await desktopClient.saveModelProvider({
         ...scope,
         provider: { ...provider, models: provider.models.map((model) => ({ ...model, name: model.name || model.id })) },
-        ...(key ? { key } : {}),
+        ...(trimmedKey ? { key: trimmedKey } : {}),
       })
+      const savedProvider = saved.providers.find((candidate) => candidate.id === provider.id)
+      const message = savedProvider?.hasKey ? (editing ? '模型服务已保存。' : '模型服务已连接。') : '模型服务已保存，仍需填写 API Key。'
       draft.reset(submitted)
-      selection.change({ id: provider.id })
-      setDiscovered(null)
-      if (!editing) setView('list')
+      setView('list')
+      toast.success(message, { id: 'model-provider-save' })
     })
   }
   return { onInvalidCapture, onChange, onSubmit }
 }
 
-const clearTransientFeedback = (controller: ModelSettingsController): void => {
-  controller.setDiscovered(null)
-  controller.setValidationError('')
-  controller.clearError()
+const clearTransientFeedback = (): void => {
+  toast.dismiss('model-settings-validation')
+  toast.dismiss('model-settings-operation')
 }
 
-/** Provider list editing, preset creation, removal and discovery actions for the model settings panel. */
+/** Provider dialog opening, removal and manual model actions for the model settings panel. */
 export const useModelProviderActions = (controller: ModelSettingsController, savedProviders: readonly ModelProvider[]): ModelProviderActions => {
-  const { selection, draft, setView, setDiscovered, setRemoving, setProvider, setPresetKey, provider, key, scope, run, reset } = controller
-  const addProvider = (): void => {
-    selection.change({ id: null })
-    setView('choose')
-    clearTransientFeedback(controller)
-  }
-  const applyPreset = (preset: ModelProviderPreset): void => {
-    draft.reset()
-    setProvider({
-      id: uniqueProviderId(preset.id, savedProviders),
-      name: preset.name,
-      baseURL: preset.baseURL,
-      api: preset.api,
-      models: [],
+  const { draft, setView, setRemoving, removing, scope, run, reset } = controller
+  const openPreset = (preset: ModelProviderPreset): void => {
+    draft.change({
+      selectedId: null,
+      provider: {
+        id: uniqueProviderId(preset.id, savedProviders),
+        name: preset.name,
+        baseURL: preset.baseURL,
+        api: preset.api,
+        models: [],
+      },
+      presetKey: preset.key,
+      key: '',
+      modelKeys: [],
     })
-    setPresetKey(preset.key)
-    setView('detail')
-    clearTransientFeedback(controller)
+    setView('dialog')
+    clearTransientFeedback()
   }
   const editProvider = (id: string): void => {
-    selection.change({ id })
-    setView('detail')
-    clearTransientFeedback(controller)
+    const saved = savedProviders.find((provider) => provider.id === id)
+    if (!saved) return
+    const provider: ModelProvider = {
+      id: saved.id,
+      name: saved.name,
+      baseURL: saved.baseURL,
+      api: saved.api,
+      models: saved.models,
+    }
+    draft.change({
+      selectedId: id,
+      provider,
+      presetKey: matchingPresetKey(provider) ?? null,
+      key: '',
+      modelKeys: provider.models.map(() => newModelEntryKey()),
+    })
+    setView('dialog')
+    clearTransientFeedback()
+  }
+  const cancelDialog = (): void => {
+    reset()
+    setView('list')
   }
   const removeProvider = (saved: { id: string; name: string }): void => setRemoving({ id: saved.id, name: saved.name })
   const confirmRemove = (target: string): void => {
-    setRemoving(null)
+    const name = removing?.name
     run(async () => {
       await desktopClient.removeModelProvider({ ...scope, providerId: target })
-      if (selection.value.id === target) {
+      if (draft.value.selectedId === target) {
         reset()
-        setView(savedProviders.length > 1 ? 'list' : 'choose')
+        setView('list')
       }
+      setRemoving(null)
+      toast.success(name ? `已删除模型服务“${name}”。` : '模型服务已删除。', { id: 'model-provider-remove' })
     })
   }
   const addModel = (): void => {
@@ -198,15 +196,5 @@ export const useModelProviderActions = (controller: ModelSettingsController, sav
       modelKeys: [...current.modelKeys, newModelEntryKey()],
     }))
   }
-  const discoverModels = (): void => {
-    void run(async () => {
-      const ids = await desktopClient.discoverModels({
-        ...scope,
-        provider: { id: provider.id, name: provider.name, api: provider.api, baseURL: provider.baseURL },
-        ...(key ? { key } : {}),
-      })
-      setDiscovered(ids)
-    })
-  }
-  return { addProvider, applyPreset, addModel, discoverModels, editProvider, removeProvider, confirmRemove }
+  return { openPreset, editProvider, cancelDialog, addModel, removeProvider, confirmRemove }
 }

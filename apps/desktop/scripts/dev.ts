@@ -66,7 +66,7 @@ const watcher = watch(
   { ignoreInitial: true, ignored: (path) => /(?:^|[/\\])(?:node_modules|\.build|dist)(?:[/\\]|$)/u.test(path) },
 )
 watcher.on('all', (_event, path) => {
-  builder.invalidate(developmentChanges(root, directory, path))
+  builder.invalidate(developmentChanges(root, path))
 })
 
 /** Stop admission before draining the build and the isolated development profile. */

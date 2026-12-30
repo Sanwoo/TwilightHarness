@@ -61,7 +61,8 @@ const MessageExpansionNotice = ({ entry, expanded, request }: { entry: Conversat
 )
 
 /** Expand a visibly truncated message through ordered, retryable chunks; partial text is never labelled complete. */
-export const ConversationMessage = ({ entry, pending = false, taskVersion }: { entry: ConversationEntry; pending?: boolean | undefined; taskVersion?: number | undefined }): ReactElement => {
+export const ConversationMessage = ({ entry, pending: pendingInput, taskVersion }: { entry: ConversationEntry; pending?: boolean | undefined; taskVersion?: number | undefined }): ReactElement => {
+  const pending = pendingInput === undefined ? false : pendingInput
   const input = useContext(HistoryRequestContext)
   const { expanded, incomplete, request } = useMessageExpansion(entry, pending)
   const text = expanded.text || entry.text

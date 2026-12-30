@@ -2,11 +2,28 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { $generateJSONFromSelectedNodes } from '@lexical/clipboard'
 import { $getSelection, $isRangeSelection, COMMAND_PRIORITY_CRITICAL, COPY_COMMAND, CUT_COMMAND, PASTE_COMMAND } from 'lexical'
-import { parseChatDocument } from '@workspace/shared/sessions'
+import { parseChatDocument, type ChatDocument } from '@workspace/shared/sessions'
 import { $partNodes, clipboardParts } from './chat-editor-nodes.ts'
 import type { ChatInputProps } from './chat-input.tsx'
 
 const mime = 'application/x-twilight-chat-v1'
+const parseClipboardDocument = (data: string): ChatDocument | null => {
+  try {
+    return parseChatDocument(JSON.parse(data) as unknown)
+  } catch {
+    return null
+  }
+}
+const $insertClipboardParts = (parts: ChatDocument['parts']): boolean => {
+  try {
+    const selection = $getSelection()
+    if (!$isRangeSelection(selection)) return true
+    selection.insertNodes($partNodes(parts))
+    return true
+  } catch {
+    return false
+  }
+}
 /** Preserve structured selections on copy/paste and send file intake through the scoped attachment boundary. */
 export const ClipboardPlugin = (props: Pick<ChatInputProps, 'scope' | 'onFiles'> & { onNotice: (message: string) => void }): null => {
   const [editor] = useLexicalComposerContext()
@@ -43,12 +60,8 @@ export const ClipboardPlugin = (props: Pick<ChatInputProps, 'scope' | 'onFiles'>
         const data = event.clipboardData.getData(mime)
         if (!data) return false
         event.preventDefault()
-        try {
-          const document = parseChatDocument(JSON.parse(data) as unknown)
-          if (!current.current.scope && document.parts.some((part): boolean => part.kind !== 'text')) throw new Error('Local references unavailable')
-          const selection = $getSelection()
-          if ($isRangeSelection(selection)) selection.insertNodes($partNodes(document.parts))
-        } catch {
+        const document = parseClipboardDocument(data)
+        if (!document || (!current.current.scope && document.parts.some((part): boolean => part.kind !== 'text')) || !$insertClipboardParts(document.parts)) {
           current.current.onNotice('粘贴引用格式无效，请使用纯文本或重新选择引用。')
         }
         return true

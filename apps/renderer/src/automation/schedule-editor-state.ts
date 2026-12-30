@@ -13,11 +13,13 @@ import {
   type ScheduleTimingIntent,
 } from '@workspace/shared/schedules'
 import type { SessionEntry } from '@workspace/shared/sessions'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
 import { createSessionDraft, type Draft } from '../app/session-draft.ts'
 import { useLocalView } from '../app/local-state.ts'
 import { useReadingVisible } from '../hooks/reading-visibility.ts'
 import {
+  availableModelSelection,
   buildExecutionPolicy,
   errorText,
   oneShotKind,
@@ -29,6 +31,7 @@ import {
   type ScheduleDraft,
 } from './schedule-utils.ts'
 import { desktopClient } from '../app/clients/automation.ts'
+import { settleAsync } from '../app/async-result.ts'
 
 const scheduleDrafts = createSessionDraft<ScheduleDraft>()
 
@@ -130,7 +133,7 @@ export const useScheduleEditorState = ({
 }) => {
   const local = useLocalView((state) => state.snapshot)
   const models = local?.models
-  const projects = useMemo(() => local?.projects ?? [], [local?.projects])
+  const projects = local?.projects ?? []
   const record = task?.record
   const [previewNow, setPreviewNow] = useState(Date.now)
   const visible = useReadingVisible()
@@ -143,7 +146,7 @@ export const useScheduleEditorState = ({
     const session = sessions.find((entry) => entry.id === sessionId)
     const initialProjectId = task?.projectId ?? (targetKind === 'session' ? session?.projectId : defaultProjectId) ?? session?.projectId ?? projects[0]?.id ?? ''
     const groupProjectIds = [...new Set((groupTasks ?? []).flatMap((groupTask) => [groupTask.projectId]))]
-    const model = target?.kind === 'new-session' ? target.model : (models?.selection ?? undefined)
+    const model = target?.kind === 'new-session' ? availableModelSelection(models, target.model) : availableModelSelection(models, models?.selection)
     const zone = record && 'timeZone' in record ? record.timeZone : localZone
     return {
       targetKind,
@@ -178,7 +181,7 @@ export const useScheduleEditorState = ({
       rruleExpression: record?.kind === 'rrule' ? record.expression : 'FREQ=DAILY;BYHOUR=9;BYMINUTE=0',
     }
   })
-  const initialTimingKey = useMemo(() => JSON.stringify(scheduleTiming(initial)), [initial])
+  const initialTimingKey = JSON.stringify(scheduleTiming(initial))
   const draft = scheduleDrafts.useDraft(
     scope,
     JSON.stringify([task ? (task.target.kind === 'session' ? task.target.sessionId : task.projectId) : `${selectedProjectId ?? ''}:${selected ?? 'new'}`, task?.record.id ?? null]),
@@ -189,7 +192,7 @@ export const useScheduleEditorState = ({
     targetKind,
     projectIds,
     sessionId,
-    model,
+    model: draftModel,
     worktreeEnabled,
     worktreeRepository,
     worktreeFrom,
@@ -217,6 +220,7 @@ export const useScheduleEditorState = ({
     policyRetryMaxRetries,
     policyRetryBackoffSeconds,
   } = value
+  const model = availableModelSelection(models, draftModel)
   const policyResult = parsePolicyDraft(value, localZone, task?.policy?.overlap)
   const policy = policyResult.policy
   const policyChanged = canonicalJson(policy ?? {}) !== canonicalJson(task?.policy ?? {})
@@ -346,7 +350,7 @@ export const useScheduleSubmission = ({
     setError('')
     const input = { ...scope }
     const projectId = task?.projectId ?? (targetKind === 'session' ? session!.projectId : (projectIds[0] ?? ''))
-    try {
+    const outcome = await settleAsync(async () => {
       if (policyError) throw new Error(policyError)
       if (policy?.expiresAt !== undefined && Date.parse(policy.expiresAt) <= Date.now() && (task === undefined || policyChanged)) throw new Error('过期时间必须晚于当前时间。')
       let target: ScheduleTargetWish
@@ -385,11 +389,10 @@ export const useScheduleSubmission = ({
       await saveSchedule({ scope: input, projectId, projectIds, target, task, intent, title, prompt: savedPrompt, policy, policyChanged })
       draft.reset(draft.value)
       done()
-    } catch (error: unknown) {
-      setError(errorText(error))
-    } finally {
-      setBusy(false)
-    }
+      toast.success(task ? '日程已保存。' : '日程已创建。', { id: 'schedule-save' })
+    })
+    setBusy(false)
+    if (!outcome.ok) setError(errorText(outcome.error))
   }
   return { busy, error, submit }
 }

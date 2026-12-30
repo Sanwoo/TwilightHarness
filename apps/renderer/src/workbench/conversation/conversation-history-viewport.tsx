@@ -1,5 +1,6 @@
 import type { ReactElement, ReactNode } from 'react'
 import { Button } from '@workspace/ui/components/button'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import type { ConversationDisplayTurn } from '../execution/task-presentation.ts'
 import { FileBatchesContext, presentedFileBatches } from './conversation-history-context.ts'
 import type { Reader } from './use-conversation-history.ts'
@@ -8,9 +9,18 @@ import type { Reader } from './use-conversation-history.ts'
 const HistoryStatus = ({ reading }: { reading: Omit<Reader, 'viewport'> }): ReactElement => (
   <>
     {reading.busy ? (
-      <p role="status" className="conversation-note">
-        正在读取历史记录…
-      </p>
+      <div role="status" aria-label="正在读取历史记录…" aria-busy="true" className="conversation-turn">
+        <div className="flex justify-end" aria-hidden="true">
+          <Skeleton className="h-10 w-1/2 max-w-md rounded-xl" />
+        </div>
+        <div className="flex gap-3" aria-hidden="true">
+          <Skeleton className="size-6 shrink-0 rounded-md" />
+          <div className="flex flex-1 flex-col gap-2">
+            <Skeleton className="h-4 w-4/5" />
+            <Skeleton className="h-4 w-1/2" />
+          </div>
+        </div>
+      </div>
     ) : null}
     {reading.error ? (
       <div role="alert" className="conversation-note">

@@ -119,7 +119,7 @@ export const createProfileStorage = (input: ProfileStorageInput): OpenedProfile[
 }
 
 /** Cancel matching session questions without touching legacy fake sessions in product composition. */
-export const cancelProfileQuestions = async (resources: ProfileResources, allowFakeModel: boolean, outcome: 'cancelled' | 'unavailable' = 'unavailable'): Promise<void> => {
+const cancelProfileQuestions = async (resources: ProfileResources, allowFakeModel: boolean, outcome: 'cancelled' | 'unavailable' = 'unavailable'): Promise<void> => {
   const questions = userQuestions(resources)
   const identities = resources.conversations.identities()
   if (allowFakeModel || !identities.some((identity) => isReadOnlyFakeSession(resources, identity, allowFakeModel))) {

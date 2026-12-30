@@ -20,7 +20,6 @@ import { ConversationComposer } from '../../src/workbench/conversation/conversat
 import { useTaskSubmission } from '../../src/workbench/execution/use-task-submission.ts'
 import type { TaskViewRow } from '@workspace/shared/tasks'
 import { hydratePreferences } from '../../src/settings/preferences.ts'
-import { LocalResourcesSettings } from '../../src/settings/local-resources.tsx'
 import { WorkspaceSidebar } from '../../src/workbench/workspace-sidebar.tsx'
 import { ConversationReadMarker } from '../../src/workbench/conversation/conversation-read-marker.tsx'
 import { ReadingVisibility } from '../../src/hooks/reading-visibility.ts'
@@ -418,7 +417,7 @@ test.each(['success', 'failure'])('MCP switching retires old %s without resettin
       await page.getByText('共享资源', { exact: true }).click()
     })
     await click('发现资源')
-    await click('MCP 服务')
+    await click('取消')
     await openServer('Second')
     expect(cancelled).toContain(reads[0]!.id)
     await act(async () => {
@@ -432,7 +431,7 @@ test.each(['success', 'failure'])('MCP switching retires old %s without resettin
     expect(fixture.container.textContent).not.toContain('old server')
     await expect.element(page.getByRole('button', { name: '发现资源' })).toBeDisabled()
     await settleBrowserTest(() => reads[1]!.response.resolve({ result: 'new server' }))
-    expect(fixture.container.querySelector('[aria-label="MCP 资源结果"]')?.textContent).toContain('new server')
+    expect(document.querySelector('[aria-label="MCP 资源结果"]')?.textContent).toContain('new server')
     await expect.element(page.getByRole('button', { name: '发现资源' })).toBeEnabled()
   } finally {
     await fixture.dispose()
@@ -766,13 +765,13 @@ test('welcome shows a folder action instead of a project-name form', async () =>
   }
 })
 
-test('sidebar and settings project actions use the same folder picker', async () => {
+test('sidebar folder picker actions use the same folder picker', async () => {
   let requests = 0
   let creates = 0
   const result = {
     outcome: 'existing' as const,
     projectId: scope.projectId,
-    notice: '该文件夹已关联现有项目，但该项目的文件访问已关闭；请在本机设置中重新启用。',
+    notice: '该文件夹已关联现有项目，但该项目的文件访问已关闭；请在侧边栏该项目的项目设置中重新启用。',
     snapshot: local,
   }
   const fixture = mountBrowserTest({
@@ -811,16 +810,19 @@ test('sidebar and settings project actions use the same folder picker', async ()
     expect(creates).toBe(0)
     await expect.element(page.getByText(result.notice, { exact: true })).toBeVisible()
     await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: { ...local, projects: [] } })
+      useWorkbench.setState({ snapshot: { ...snapshot(), projects: [] } })
       fixture.root.render(
         <MemoryRouter>
           <SidebarProvider>
-            <LocalResourcesSettings />
+            <WorkspaceSidebar />
           </SidebarProvider>
         </MemoryRouter>,
       )
     })
     await click('打开项目文件夹')
     expect(requests).toBe(2)
+    expect(creates).toBe(0)
     await expect.element(page.getByText(result.notice, { exact: true })).toBeVisible()
   } finally {
     await fixture.dispose()

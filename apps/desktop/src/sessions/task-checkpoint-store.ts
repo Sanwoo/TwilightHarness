@@ -33,7 +33,7 @@ const TaskHeadSchema = Type.Object(
 )
 
 /** Persisted task summary metadata stored on journal entries. */
-export interface TaskMetadata {
+interface TaskMetadata {
   taskId: string
   projectId: string
   version: number

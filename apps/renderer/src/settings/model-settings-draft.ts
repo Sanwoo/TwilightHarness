@@ -1,18 +1,17 @@
 /**
  * Module: renderer/settings/model-settings-draft
- * Responsibility: retained provider, form and page drafts for the model settings tab.
+ * Responsibility: retained provider editor and page drafts for the model settings tab.
  * Boundary: owns only local draft state; IPC mutations and feedback live in model-settings-state.
  */
-import { useMemo } from 'react'
 import type { ModelProvider } from '@workspace/shared/capabilities'
 import type { LocalSnapshot } from '@workspace/shared/shell'
 import { createSessionDraft, type Draft } from '../app/session-draft.ts'
-import { matchingPresetKey } from './model-presets.ts'
 
-/** Top-level pages inside the models settings tab; the provider form is reached from the list or service chooser. */
-export type ModelSettingsView = 'list' | 'choose' | 'detail'
+/** Top-level model settings surface; the provider editor is a dialog over the list. */
+export type ModelSettingsView = 'list' | 'dialog'
 
-export interface ModelDraftState {
+export interface ModelEditorState {
+  selectedId: string | null
   provider: ModelProvider
   presetKey: string | null
   key: string
@@ -22,70 +21,44 @@ export interface ModelDraftState {
 /** Model fields may explicitly clear the optional compaction override. */
 export type ModelEntryPatch = Omit<Partial<ModelProvider['models'][number]>, 'compaction'> & { compaction?: NonNullable<ModelProvider['models'][number]['compaction']> | undefined }
 
-const modelSelection = createSessionDraft<{ id: string | null }>()
 const modelViews = createSessionDraft<{ view: ModelSettingsView }>()
-const modelDrafts = createSessionDraft<ModelDraftState>()
+const modelEditors = createSessionDraft<ModelEditorState>()
 let modelKeySequence = 0
 /** Unique stable key for a manual model entry across draft updates. */
 export const newModelEntryKey = (): string => `model-entry-${++modelKeySequence}`
-const modelKeysFor = (provider: ModelProvider): string[] => provider.models.map(() => newModelEntryKey())
 
-const blankProvider = (): ModelProvider => ({
-  id: '',
-  name: '',
-  baseURL: '',
-  api: 'openai-completions',
-  models: [],
-})
-
-const initialProviderFor = (savedProvider: ModelProvider | undefined): ModelProvider =>
-  savedProvider
-    ? {
-        id: savedProvider.id,
-        name: savedProvider.name,
-        api: savedProvider.api,
-        baseURL: savedProvider.baseURL,
-        models: savedProvider.models,
-      }
-    : blankProvider()
+const initialEditorState: ModelEditorState = {
+  selectedId: null,
+  provider: { id: '', name: '', baseURL: '', api: 'openai-completions', models: [] },
+  presetKey: null,
+  key: '',
+  modelKeys: [],
+}
 
 export interface ModelSettingsDraft {
   view: ModelSettingsView
-  selection: Draft<{ id: string | null }>
-  draft: Draft<ModelDraftState>
+  draft: Draft<ModelEditorState>
   provider: ModelProvider
   presetKey: string | null
   key: string
   modelKeys: string[]
   editing: boolean
   setView: (view: ModelSettingsView) => void
+  reset: () => void
   setProvider: (provider: ModelProvider) => void
-  setPresetKey: (presetKey: string | null) => void
   setKey: (key: string) => void
   updateModel: (index: number, patch: ModelEntryPatch) => void
   removeModel: (index: number) => void
 }
 
 export const useModelSettingsDraft = (snapshot: LocalSnapshot): ModelSettingsDraft => {
-  const selection = modelSelection.useDraft(snapshot, 'provider', { id: snapshot.models.providers[0]?.id ?? null })
-  const viewDraft = modelViews.useDraft(snapshot, 'page', { view: snapshot.models.providers.length ? 'list' : 'choose' })
-  const selectedId = selection.value.id !== null && snapshot.models.providers.some((provider) => provider.id === selection.value.id) ? selection.value.id : null
-  const savedProvider = selectedId === null ? undefined : snapshot.models.providers.find((provider) => provider.id === selectedId)
-  const initialDraft = useMemo(() => {
-    const provider = initialProviderFor(savedProvider)
-    return {
-      provider,
-      presetKey: matchingPresetKey(provider) ?? null,
-      key: '',
-      modelKeys: modelKeysFor(provider),
-    }
-  }, [savedProvider])
-  const draft = modelDrafts.useDraft(snapshot, JSON.stringify(selectedId), initialDraft)
-  const { provider, presetKey, key, modelKeys } = draft.value
-  const editing = savedProvider !== undefined
+  const viewDraft = modelViews.useDraft(snapshot, 'page', { view: 'list' })
+  const draft = modelEditors.useDraft(snapshot, 'editor', initialEditorState)
+  const { selectedId, provider, presetKey, key, modelKeys } = draft.value
+  const editing = selectedId !== null && snapshot.models.providers.some((saved) => saved.id === selectedId)
   const setView = (value: ModelSettingsView): void => viewDraft.change({ view: value })
+  const reset = (): void => draft.reset()
   const setProvider = (value: ModelProvider): void => draft.change({ provider: value })
-  const setPresetKey = (value: string | null): void => draft.change({ presetKey: value })
   const setKey = (value: string): void => draft.change({ key: value })
   const updateModel = (index: number, patch: ModelEntryPatch): void => {
     draft.change((current) => ({
@@ -109,5 +82,5 @@ export const useModelSettingsDraft = (snapshot: LocalSnapshot): ModelSettingsDra
       modelKeys: current.modelKeys.filter((_key, position) => position !== index),
     }))
   }
-  return { view: viewDraft.value.view, selection, draft, provider, presetKey, key, modelKeys, editing, setView, setProvider, setPresetKey, setKey, updateModel, removeModel }
+  return { view: viewDraft.value.view, draft, provider, presetKey, key, modelKeys, editing, setView, reset, setProvider, setKey, updateModel, removeModel }
 }

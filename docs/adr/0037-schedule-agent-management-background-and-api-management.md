@@ -1,6 +1,6 @@
 # ADR-0037: 日程 Agent 管理、管理台、后台启动与本地 API 日程管理
 
-- 状态：已接受
+- 状态：已接受；P3 `manageSchedules` 与本地 API 日程管理端点已由 [ADR-0046](0046-local-trigger-interface-untrusted-input.md) 取代移除，P0–P2 继续有效
 - 日期：2026-12-28
 - 影响范围：`packages/shared/src/schedules/schedule.ts`、`packages/shared/src/shell/automation-api.ts`、`apps/desktop/src/automation/schedules/schedule-tools.ts`、`schedule-service.ts`、`schedule-ipc.ts`、`apps/desktop/src/automation/api/*`、`apps/desktop/src/app/automation-api-schedules.ts`、`apps/desktop/src/kernel/policy/*`、`apps/desktop/src/app/{bootstrap,recovery,quit-flow,profile-resources-assembly}.ts`、`apps/renderer/src/automation/*`、`apps/renderer/src/settings/automation-api-settings.tsx`、测试与文档
 

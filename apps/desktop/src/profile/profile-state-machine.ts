@@ -1,8 +1,8 @@
 /** Explicit profile lifecycle state; replaces scattered phase and connection booleans. */
-export type ProfilePhase = 'closed' | 'opening' | 'ready' | 'suspended' | 'recovering' | 'closing' | 'releasing'
+type ProfilePhase = 'closed' | 'opening' | 'ready' | 'suspended' | 'recovering' | 'closing' | 'releasing'
 
 /** Runtime connection can change while a phase transition is queued. */
-export type ProfileConnection = 'online' | 'sleeping' | 'lost'
+type ProfileConnection = 'online' | 'sleeping' | 'lost'
 
 /** Profile lifecycle phase plus orthogonal connection, quit and cleanup flags. */
 export interface ProfileLifecycleState {

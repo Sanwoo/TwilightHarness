@@ -5,6 +5,7 @@ import type { PreviewFormat } from '@workspace/shared/resources'
 import { Alert, AlertDescription } from '@workspace/ui/components/alert'
 import { Button } from '@workspace/ui/components/button'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import { SelectControl } from '@workspace/ui/composites/select-control'
 import type { ResourcePreviewController } from './resource-preview-state.ts'
 
@@ -40,12 +41,24 @@ export const ResourcePreviewToolbar = ({ controller }: { controller: ResourcePre
   )
 }
 
-/** Error alert or loading placeholder shown above valid content. */
+/** Skeleton for a document preview while its content is being read or rendered. */
+export const ResourcePreviewSkeleton = ({ label: labelInput }: { label?: string }): ReactElement => {
+  const label = labelInput === undefined ? '正在渲染文档…' : labelInput
+  return (
+    <div role="status" aria-label={label} aria-busy="true" className="flex flex-col gap-3">
+      <Skeleton className="h-4 w-36" />
+      <Skeleton className="h-4 w-2/3" />
+      <Skeleton className="h-40 w-full" />
+    </div>
+  )
+}
+
+/** Error alert or loading skeleton shown above valid content. */
 export const ResourcePreviewStatus = ({ error, valid }: { error: string; valid: boolean }): ReactElement | null =>
   error ? (
     <Alert variant="destructive">
       <AlertDescription>{error}</AlertDescription>
     </Alert>
   ) : !valid ? (
-    <p role="status">正在渲染文档…</p>
+    <ResourcePreviewSkeleton />
   ) : null

@@ -27,7 +27,7 @@ const maxManifestBytes = 4 * 1024 * 1024
 const maxSkillBytes = 65536
 const maxInterfaceAssetBytes = 24 * 1024
 
-export interface ParsedPluginSkill {
+interface ParsedPluginSkill {
   name: string
   description: string
   version: string

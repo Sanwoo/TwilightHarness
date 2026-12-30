@@ -10,7 +10,7 @@ import { type Resources, scanBytes } from './conversation-history-index.ts'
 import { readHistoryPin } from './history-pin.ts'
 
 /** Memoized success or failure for one history pin lookup. */
-export type ReadResult<T> = { value: T } | { error: unknown }
+type ReadResult<T> = { value: T } | { error: unknown }
 /** One resolved task head with optional conversation identity and fork metadata. */
 export interface HistoryHead {
   task: TaskState

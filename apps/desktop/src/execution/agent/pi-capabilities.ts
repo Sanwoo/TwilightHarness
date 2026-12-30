@@ -104,7 +104,6 @@ export const executeCapabilityTool = async (
   fileAccess: boolean,
   browserAccess: boolean,
   registry: ToolRegistry,
-  allowParallelInProgress = true,
   available: (name: string) => boolean = (): boolean => true,
   signal?: AbortSignal,
 ): Promise<{ state: CapabilityState; value: JsonValue; isError: boolean }> => {
@@ -128,7 +127,7 @@ export const executeCapabilityTool = async (
       current.discoveryCalls++
       if (name === 'discover_tools') {
         const { query } = parseDto(piToolSchemas.discover_tools, args)
-        value = todoCapabilities(current, allowParallelInProgress).tools.filter(
+        value = todoCapabilities(current).tools.filter(
           (tool): boolean =>
             allowedTools(role, fileAccess, browserAccess, registry).includes(tool.name) && available(tool.name) && `${tool.name} ${tool.description}`.toLowerCase().includes(query.toLowerCase()),
         )

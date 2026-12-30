@@ -4,7 +4,7 @@
  * Boundary: controlled model metadata and selection callback; catalog loading stays in model-picker-state.
  */
 import type { ReactElement } from 'react'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import type { CatalogModel, ModelSelection } from '@workspace/shared/capabilities'
 import { Badge } from '@workspace/ui/components/badge'
 import { Button } from '@workspace/ui/components/button'
@@ -134,7 +134,7 @@ const ModelPickerMenuPanel = ({
 export const ModelPickerMenu = ({ value, available, options, disabled, onOpenChange, onSelect }: ModelPickerMenuProps): ReactElement => {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const groups = useMemo(() => groupModelOptions(options), [options])
+  const groups = groupModelOptions(options)
   const handleOpenChange = (next: boolean): void => {
     setOpen(next)
     setQuery('')

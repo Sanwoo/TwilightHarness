@@ -4,7 +4,7 @@
  * Boundary: pure coordinate model plus TanStack virtualizers; never evaluates formulas or follows links.
  */
 import { Virtualizer, elementScroll, observeElementOffset, observeElementRect } from '@tanstack/react-virtual'
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { axis, axisBoundary, columnName, type Axis, type Sheet } from './spreadsheet-geometry'
 import { buildDisplayedCells, buildMergeIndex, groupRenderedRows, handleGridKeyDown, type MergeAnchor, type MergeIndex } from './spreadsheet-sheet-model.ts'
 
@@ -121,11 +121,11 @@ export const useSpreadsheetSheet = (sheet: Sheet): { model: SpreadsheetSheetMode
     scrollRef.current = node
     setScrollElement(node)
   }
-  const rows = useMemo(() => axis(sheet.rows, 28), [sheet.rows])
-  const columns = useMemo(() => axis(sheet.columns, 48), [sheet.columns])
+  const rows = axis(sheet.rows, 28)
+  const columns = axis(sheet.columns, 48)
   const [requested, setSelected] = useState({ row: rows[0]?.index ?? 0, column: columns[0]?.index ?? 0 })
-  const cells = useMemo(() => new Map(sheet.cells.map((cell) => [`${cell.row}:${cell.column}`, cell])), [sheet.cells])
-  const merged = useMemo(() => buildMergeIndex({ merges: sheet.merges, rows: sheet.rows, columns: sheet.columns }, rows, columns), [sheet.merges, sheet.rows, sheet.columns, rows, columns])
+  const cells = new Map(sheet.cells.map((cell) => [`${cell.row}:${cell.column}`, cell]))
+  const merged = buildMergeIndex({ merges: sheet.merges, rows: sheet.rows, columns: sheet.columns }, rows, columns)
   const rowVirtualizer = useCellVirtualizer(rows, scrollElement, 28, false, 6)
   const columnVirtualizer = useCellVirtualizer(columns, scrollElement, 48, true, 4)
   const viewport: SheetViewport = {

@@ -25,7 +25,7 @@ export const wireRuntimeEvents = (state: RuntimeHostState): void => {
 }
 
 /** Validate one private Runtime event before applying any host state transition. */
-export const handleRuntimeMessage = (state: RuntimeHostState, message: unknown): void => {
+const handleRuntimeMessage = (state: RuntimeHostState, message: unknown): void => {
   if (!isRuntimeEvent(message)) {
     updateRuntimeStatus(state, { ...state.status, phase: 'failed', error: 'Runtime 返回了无效消息。' })
     state.rejectStop?.(new Error('Invalid Runtime message'))

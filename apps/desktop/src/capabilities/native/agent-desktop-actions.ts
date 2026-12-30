@@ -5,7 +5,7 @@
  */
 import type { JsonValue } from '@workspace/shared/common'
 
-export interface SnapshotNode {
+interface SnapshotNode {
   role?: string
   name?: string
   value?: unknown

@@ -2,10 +2,21 @@ import type { LocalScopeInput } from '@workspace/shared/shell'
 import { Button } from '@workspace/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@workspace/ui/components/dialog'
 import { CalendarClock } from 'lucide-react'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import { useRef, useState, type ReactElement } from 'react'
 import { lazyContent } from '../app/lazy-content.tsx'
 
-const SchedulesContent = lazyContent(async () => ({ default: (await import('./schedules-dialog.tsx')).SchedulesContent }), '日程')
+const SchedulesContent = lazyContent(async () => ({ default: (await import('./schedules-dialog.tsx')).SchedulesContent }), '日程', {
+  fallback: (
+    <div role="status" aria-label="正在载入日程…" aria-busy="true" className="flex flex-col gap-4">
+      <div className="flex gap-2">
+        <Skeleton className="h-8 w-24" />
+        <Skeleton className="h-8 w-24" />
+      </div>
+      <Skeleton className="h-28 w-full" />
+    </div>
+  ),
+})
 
 export const SchedulesButton = ({ scope, projectId, sessionId }: { scope: LocalScopeInput; projectId?: string | undefined; sessionId?: string | undefined }): ReactElement => {
   const [open, setOpen] = useState(false)

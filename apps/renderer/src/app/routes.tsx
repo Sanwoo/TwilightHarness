@@ -9,6 +9,7 @@ import { Skeleton } from '@workspace/ui/components/skeleton'
 import { lazyContent } from './lazy-content.tsx'
 import { AppLayout } from './layout.tsx'
 import { NotFoundPage } from './not-found.tsx'
+import { HomePageSkeleton } from '@/workbench/workbench-skeletons'
 
 const loadWorkbench = async () => ({ default: (await import('@/workbench/workbench-page')).HomePage })
 const RetryWorkbench = lazyContent(loadWorkbench, '工作台')
@@ -34,10 +35,20 @@ const ScheduledPage = lazyContent(async () => ({ default: (await import('@/autom
         <SidebarTrigger />
         <h1 className="text-sm font-medium">定时任务</h1>
       </header>
-      <div className="scheduled-content" role="status">
-        <p className="text-muted-foreground text-sm">正在加载定时任务…</p>
-        <Skeleton className="h-8 w-40" />
-        <Skeleton className="h-40 w-full" />
+      <div className="scheduled-content" role="status" aria-label="正在加载定时任务…" aria-busy="true">
+        <div className="flex flex-wrap items-end justify-between gap-4" aria-hidden="true">
+          <div className="flex min-w-0 flex-col gap-2">
+            <Skeleton className="h-7 w-36" />
+            <Skeleton className="h-4 w-80 max-w-full" />
+          </div>
+          <Skeleton className="h-9 w-64 max-w-full" />
+        </div>
+        <div className="flex flex-wrap gap-2" aria-hidden="true">
+          <Skeleton className="h-8 w-20 rounded-md" />
+          <Skeleton className="h-8 w-24 rounded-md" />
+          <Skeleton className="h-8 w-20 rounded-md" />
+        </div>
+        <Skeleton className="h-44 w-full rounded-xl" aria-hidden="true" />
       </div>
     </div>
   ),
@@ -50,10 +61,19 @@ const PluginsPage = lazyContent(async () => ({ default: (await import('@/plugins
         <SidebarTrigger />
         <h1 className="text-sm font-medium">插件</h1>
       </header>
-      <div className="settings-content" role="status">
-        <p className="text-muted-foreground text-sm">正在加载插件…</p>
-        <Skeleton className="h-8 w-40" />
-        <Skeleton className="h-40 w-full" />
+      <div className="settings-content" role="status" aria-label="正在加载插件…" aria-busy="true">
+        <div className="flex flex-wrap items-center gap-2" aria-hidden="true">
+          <Skeleton className="h-9 min-w-40 flex-1 rounded-md" />
+          <Skeleton className="h-9 w-48 rounded-md" />
+          <Skeleton className="size-9 rounded-md" />
+        </div>
+        <Skeleton className="mt-2 h-5 w-32" aria-hidden="true" />
+        <div className="grid gap-2 sm:grid-cols-2" aria-hidden="true">
+          <Skeleton className="h-20 w-full rounded-xl" />
+          <Skeleton className="h-20 w-full rounded-xl" />
+          <Skeleton className="h-20 w-full rounded-xl" />
+          <Skeleton className="h-20 w-full rounded-xl" />
+        </div>
       </div>
     </div>
   ),
@@ -68,11 +88,7 @@ export const appRoutes: RouteObject[] = [
       {
         index: true,
         lazy: { Component: async () => (await loadWorkbench()).default },
-        hydrateFallbackElement: (
-          <p role="status" className="p-4 text-sm">
-            正在载入工作台…
-          </p>
-        ),
+        hydrateFallbackElement: <HomePageSkeleton />,
         errorElement: <RetryWorkbench />,
       },
       {

@@ -7,7 +7,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@workspace/
 const statuses = { pending: '待办', in_progress: '进行中', completed: '已完成' }
 const icons = { pending: Circle, in_progress: CircleDot, completed: Check }
 
-export const TodoList = ({ todos, label = '执行清单' }: { todos: TodoItem[]; label?: string }): ReactElement => {
+export const TodoList = ({ todos, label: labelInput }: { todos: TodoItem[]; label?: string }): ReactElement => {
+  const label = labelInput === undefined ? '执行清单' : labelInput
   const { counts } = todoResult(todos)
   return (
     <Collapsible defaultOpen className="my-2 flex flex-col gap-2" aria-label={label}>

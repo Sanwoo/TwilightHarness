@@ -1,6 +1,6 @@
 # ADR-0038: 模型 API Key 明文保存在 Profile 的 models.json
 
-- 状态：已接受
+- 状态：已接受（Web 搜索 API Key 随后按同一本机明文模型改存 `web-search.json`，由 [ADR-0045](0045-web-search-plaintext-key-and-settings-simplification.md) 修订）
 - 日期：2026-12-28
 - 影响范围：`apps/desktop/src/execution/models/model-*`、`apps/desktop/src/app/privileged-actions/models.ts`、`packages/shared/src/capabilities/models.ts`、`apps/renderer/src/settings/model-*`、存储/恢复与模块文档、相关测试
 
@@ -11,9 +11,9 @@
 ## 决策
 
 - **API Key 明文写入 `models.json`。** 模型 Provider 元数据与 API Key 均由模型服务保存在 Profile 目录的 `models.json`（DurableStore v1），Provider 记录使用显式 `key: string | null` 字段。保存时新 Key 直接落盘，编辑时留空保留已有 Key，删除 Provider 同时移除记录与其 Key。文件以 `0600` 权限原子写入，Profile 目录保持 `0700`；`models.json` 不进入 Profile 备份。
-- **移除模型专用 `persistence` 契约与内存回退。** `saveModelProvider` IPC 输入、`ModelProviderViewSchema`、`providerFingerprint` 移除 `persistence`；Renderer 模型设置不再读取 `LocalSnapshot.protectedStorage`。`hasKey` 仍表示是否存在已保存 Key，Provider 视图不返回明文 Key；API Key 字段说明如实提示明文保存在本机配置文件中，仍不提供“仅本次会话使用”开关。
+- **移除模型专用 `persistence` 契约与内存回退。** `saveModelProvider` IPC 输入、`ModelProviderViewSchema`、`providerFingerprint` 移除 `persistence`；Renderer 模型设置不再读取 `LocalSnapshot.protectedStorage`。`hasKey` 仍表示是否存在已保存 Key，Provider 视图不返回明文 Key；API Key 字段不再显示明文保存在本机配置文件中的说明（由 [ADR-0043](0043-model-service-dialog-connection.md) 调整），仍不提供“仅本次会话使用”开关。
 - **丢弃旧加密密文，不自动迁移。** 归一化旧 Provider（同时清理既有 `listing`/`retryPolicy`/`modelsMaxAgeMs`）时删除遗留 `encrypted` 字段；缺失 `key` 的记录统一补 `null`。不尝试解密旧密文，旧 Provider 升级后显示缺少 API Key，用户重新输入并确认保存后写入明文 Key。
-- **不改动其他能力的凭据语义。** `credential-storage.ts` 与 Web 搜索、MCP、自动化 HTTP API、插件等仍共用受保护存储/内存凭据路径保持不变；`LocalSnapshot.protectedStorage` 继续保留给这些能力使用。不引入 SQLite。
+- **不改动其他能力的凭据语义。** `credential-storage.ts` 与 MCP、自动化 HTTP API、插件等仍共用受保护存储/内存凭据路径保持不变；`LocalSnapshot.protectedStorage` 继续保留给这些能力使用。Web 搜索随后由 [ADR-0045](0045-web-search-plaintext-key-and-settings-simplification.md) 采用与模型 Key 一致的本机明文存储（`web-search.json`）与设置页精简，不再依赖受保护存储或 `persistence`。不引入 SQLite。
 
 ## 替代方案
 

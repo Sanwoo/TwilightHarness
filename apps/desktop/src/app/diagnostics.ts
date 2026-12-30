@@ -15,7 +15,7 @@ export interface ExporterStatistics {
   dropped: number
 }
 
-export interface DiagnosticState {
+interface DiagnosticState {
   appPhase: string
   runtimePhase: string
   profileReady: boolean
@@ -35,7 +35,7 @@ export interface DiagnosticsOptions {
   state?: () => DiagnosticState
 }
 
-export interface DiagnosticErrorRow {
+interface DiagnosticErrorRow {
   at: string
   domainCategory: string
   code: string

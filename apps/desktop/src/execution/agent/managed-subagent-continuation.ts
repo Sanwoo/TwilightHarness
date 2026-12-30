@@ -78,7 +78,7 @@ export const sendSubagentContinuation = async (resources: Resources, request: Ho
     if (cold && !reserve(child.id, work.parentId, work.subagent && subagentAttemptFinished(child.phase) ? child.attempt + 1 : child.attempt, resources.executionSettings().settings.maxActiveSubagents))
       fail('ACTIVATION_LIMIT_REACHED', 'Cold resume capacity reached; no message was queued')
     const message = resources.writeArtifact({ ...resources.scope, projectId: task.projectId }, Buffer.from(input.text))
-    const state = await resources.updateTask(task.taskId, (saved): TaskState => updateHostContinuation(resources, saved, request, child, work, message))
+    const state = await resources.updateTask(task.taskId, (saved): TaskState => updateHostContinuation(resources, saved, request, child, message))
     return { state, accepted: [child.id] }
   })
   resources.taskControl?.wake()
@@ -86,7 +86,7 @@ export const sendSubagentContinuation = async (resources: Resources, request: Ho
   return { childId: continued.id, attempt: continued.attempt, activationId: continued.work!.activation!.id }
 }
 
-const updateHostContinuation = (resources: Resources, saved: TaskState, request: HostContinuation, child: ChildState, work: NonNullable<ChildState['work']>, message: BlobRef): TaskState => {
+const updateHostContinuation = (resources: Resources, saved: TaskState, request: HostContinuation, child: ChildState, message: BlobRef): TaskState => {
   request.signal?.throwIfAborted()
   request.readParent(request.target.parent)
   const current = directSubagent(saved, request.target.parent, child.id)

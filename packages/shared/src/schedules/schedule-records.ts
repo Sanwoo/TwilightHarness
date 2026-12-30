@@ -93,7 +93,7 @@ export const sameScheduleTiming = (record: ScheduleRecord, change: ScheduleTimin
   }
 }
 
-export const normalizeSchedulePrompt = (prompt: string): string => {
+const normalizeSchedulePrompt = (prompt: string): string => {
   const normalizedPrompt = prompt.trim()
   if (normalizedPrompt.length === 0) {
     throw new ScheduleInputError('invalid_prompt', 'prompt must be non-empty after trimming.')

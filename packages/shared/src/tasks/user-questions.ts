@@ -1,6 +1,11 @@
 import { Type, type Static } from 'typebox'
 import { exact, LocalId, Revision } from '../common/identity.js'
-import { QuestionTimeoutSchema, type UserQuestionConfig } from './execution-settings.js'
+
+export const QuestionTimeoutSchema = Type.Union([Type.Literal(-1), Type.Integer({ minimum: 1, maximum: 2_147_483 })])
+/** Explicit per-call question timing remains available to the user-question service; global execution settings stay legacy. */
+export const UserQuestionConfigSchema = Type.Object({ mode: Type.Enum(['legacy', 'timed']), timeout: Type.Optional(QuestionTimeoutSchema) }, exact)
+export type UserQuestionConfig = Static<typeof UserQuestionConfigSchema>
+export const defaultUserQuestionTimeoutSeconds = 120
 
 const option = Type.Object({ label: Type.String({ minLength: 1, maxLength: 200 }), description: Type.Optional(Type.String({ maxLength: 2000 })) }, exact)
 const question = {

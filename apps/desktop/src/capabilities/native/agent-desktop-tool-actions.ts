@@ -37,7 +37,7 @@ const holdDuration = (params: Record<string, unknown>): number | undefined => {
 
 const pointerModifiers = (params: Record<string, unknown>): string[] => (Array.isArray(params['modifiers']) ? (params['modifiers'] as string[]) : [])
 
-const clickElement = async (state: HelperState, target: Target, params: Record<string, unknown>, observation: Observation): Promise<JsonValue> => {
+const clickElement = async (state: HelperState, params: Record<string, unknown>, observation: Observation): Promise<JsonValue> => {
   const index = Number(params['elementIndex'])
   const ref = observation.refs[index]
   if (!ref) throw new AgentDesktopError('INVALID_ARGUMENT', 'elementIndex is absent from the selected snapshot')
@@ -68,7 +68,7 @@ const clickElement = async (state: HelperState, target: Target, params: Record<s
 const click = async (state: HelperState, target: Target, params: Record<string, unknown>): Promise<JsonValue> => {
   if ('elementIndex' in params) {
     const observation = requireObservation(state, String(params['appHandle'] ?? ''), params['snapshotId'])
-    return clickElement(state, target, params, observation)
+    return clickElement(state, params, observation)
   }
   const windowId = numberParam(params, 'windowId')
   const x = numberParam(params, 'x')
@@ -95,7 +95,7 @@ const setValue = async (state: HelperState, params: Record<string, unknown>): Pr
   return actionResult()
 }
 
-const typeText = async (state: HelperState, target: Target, params: Record<string, unknown>): Promise<JsonValue> => {
+const typeText = async (state: HelperState, params: Record<string, unknown>): Promise<JsonValue> => {
   const appHandle = String(params['appHandle'] ?? '')
   const observation = typeof params['snapshotId'] === 'string' ? requireObservation(state, appHandle, params['snapshotId']) : state.lastObservation.get(appHandle)
   if (!observation) throw new AgentDesktopError('STALE_SNAPSHOT', 'Observation is missing; read fresh getState')
@@ -196,7 +196,7 @@ export const handleNativeActionMethod = async (state: HelperState, method: strin
     case 'performSecondaryAction':
       return performSecondaryAction(state, target, params)
     case 'typeText':
-      return typeText(state, target, params)
+      return typeText(state, params)
     case 'pressKey':
       return pressKey(state, target, params)
     case 'scroll':

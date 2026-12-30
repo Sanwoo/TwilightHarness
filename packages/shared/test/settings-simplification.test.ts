@@ -35,15 +35,34 @@ test('preferences drop retired layout density and reject it on current DTO', ():
   assert.throws(() => normalizePreferences(null), /Invalid preferences/)
 })
 
-test('execution settings normalization drops removed legacy concurrency and fills required defaults', (): void => {
-  const normalized = normalizeExecutionSettings({ maxParallelToolCalls: 99 })
-  assert.deepEqual(normalized, { maxActiveSubagents: defaultExecutionSettings().maxActiveSubagents, maxDepth: defaultExecutionSettings().maxDepth })
+test('execution settings normalization drops retired fields and applies fixed OpenCode-aligned subagent defaults', (): void => {
+  const defaults = defaultExecutionSettings()
+  const normalized = normalizeExecutionSettings({
+    maxActiveSubagents: 8,
+    maxDepth: 1,
+    maxParallelToolCalls: 99,
+    allowParallelInProgress: false,
+    userQuestions: { mode: 'timed', timeout: 60 },
+  })
+  assert.deepEqual(normalized, { maxActiveSubagents: defaults.maxActiveSubagents, maxDepth: defaults.maxDepth })
+  assert.equal(normalized.maxActiveSubagents, 64)
+  assert.equal(normalized.maxDepth, 2)
   assert.equal('maxParallelToolCalls' in normalized, false)
+  assert.equal('allowParallelInProgress' in normalized, false)
+  assert.equal('userQuestions' in normalized, false)
   assert.equal(isValidExecutionSettings(normalized), true)
-  assert.equal(isValidExecutionSettings({ maxActiveSubagents: 8, maxDepth: 1, maxParallelToolCalls: 2 }), false)
+  assert.equal(isValidExecutionSettings({ maxActiveSubagents: 64, maxDepth: 2, maxParallelToolCalls: 2 }), false)
+  assert.equal(isValidExecutionSettings({ maxActiveSubagents: 64, maxDepth: 2, allowParallelInProgress: true }), false)
+  assert.equal(isValidExecutionSettings({ maxActiveSubagents: 64, maxDepth: 2, userQuestions: { mode: 'legacy' } }), false)
+  assert.equal(isValidExecutionSettings({ maxActiveSubagents: 64, maxDepth: 5 }), true)
+  assert.equal(isValidExecutionSettings({ maxActiveSubagents: 65, maxDepth: 1 }), false)
+  assert.equal(isValidExecutionSettings({ maxActiveSubagents: 8, maxDepth: 6 }), false)
   assert.throws(() => normalizeExecutionSettings(null), /Invalid execution settings/)
-  assert.throws(() => normalizeExecutionSettings({ maxActiveSubagents: 0, maxDepth: 1 }), /Invalid execution settings/)
+  assert.deepEqual(normalizeExecutionSettings({ maxActiveSubagents: 0, maxDepth: -1 }), { maxActiveSubagents: 64, maxDepth: 2 })
+  assert.deepEqual(normalizeExecutionSettings({ maxActiveSubagents: 100, maxDepth: 9 }), { maxActiveSubagents: 64, maxDepth: 2 })
   const legacyPtc = normalizeExecutionSettings({ maxActiveSubagents: 2, maxDepth: 0, ptc: defaultPtcSettings() })
+  assert.equal(legacyPtc.maxActiveSubagents, 64)
+  assert.equal(legacyPtc.maxDepth, 2)
   assert.equal(legacyPtc.ptc?.executionMode, 'per-call')
   assert.equal(automaticToolBatchLimit, 10)
 })

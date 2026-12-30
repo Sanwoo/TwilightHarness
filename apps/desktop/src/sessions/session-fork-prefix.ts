@@ -81,7 +81,6 @@ const seedOrHistorySource = (
 
 /** Resolve the frozen task source at the selected boundary from actor, seed or task log. */
 const resolveForkSource = (
-  resources: ForkPrefixResources,
   input: ForkSessionRequest,
   addressed: AddressedTask,
   values: Map<string, unknown>,
@@ -123,7 +122,7 @@ export const readForkPrefix = (
   const prefix = events.slice(0, boundary + 1)
   const values = replayForkValues(prefix)
   const history = buildForkHistory(values)
-  const { source, actor } = resolveForkSource(resources, input, addressed, values, history, prefix, child)
+  const { source, actor } = resolveForkSource(input, addressed, values, history, prefix, child)
   return { source, events: prefix, boundary, history, workspace: resolveForkWorkspace(resources, input, addressed, actor) }
 }
 

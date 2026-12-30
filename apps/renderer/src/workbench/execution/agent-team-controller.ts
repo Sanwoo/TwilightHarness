@@ -5,6 +5,7 @@ import { localQueries, refreshLocalQuery, useLocalQuery } from '../../app/query-
 import { usePageVisible } from '../../hooks/use-page-visible.ts'
 import { createSessionDraft } from '../../app/session-draft.ts'
 import { desktopClient } from '../../app/clients/sessions.ts'
+import { settleAsync } from '../../app/async-result.ts'
 
 const creationDrafts = createSessionDraft<{ name: string; description: string; prompt: string }>()
 const newTaskDrafts = createSessionDraft<{ subject: string; description: string; scopes: string }>()
@@ -61,20 +62,20 @@ const useTeamMutation = ({ scopeId, generation, projectId, conversationId }: Tea
     setPending(true)
     setError('')
     setReceipt(null)
-    try {
-      const result = await desktopClient.actOnTeam({ scopeId, generation, projectId, conversationId, action })
-      if (!guard.mounted.current || guard.currentIdentity.current !== guard.identity || result.teamId !== conversationId) return null
-      setReceipt(result)
-      return result
-    } catch (error: unknown) {
-      if (guard.mounted.current && guard.currentIdentity.current === guard.identity) setError(error instanceof Error ? error.message : '操作未确认，请刷新核对。')
-      return null
-    } finally {
-      if (guard.mounted.current && guard.currentIdentity.current === guard.identity) {
-        await reading.reading.refetch()
-        if (guard.mounted.current && guard.currentIdentity.current === guard.identity) setPending(false)
+    const outcome = await settleAsync(() => desktopClient.actOnTeam({ scopeId, generation, projectId, conversationId, action }))
+    const active = (): boolean => guard.mounted.current && guard.currentIdentity.current === guard.identity
+    let result: TeamReceipt | null = null
+    if (active()) {
+      if (outcome.ok && outcome.value.teamId === conversationId) {
+        setReceipt(outcome.value)
+        result = outcome.value
+      } else if (!outcome.ok) {
+        setError(outcome.error instanceof Error ? outcome.error.message : '操作未确认，请刷新核对。')
       }
+      await reading.reading.refetch()
+      if (active()) setPending(false)
     }
+    return result
   }
   return { error, setError, receipt, pending, act }
 }

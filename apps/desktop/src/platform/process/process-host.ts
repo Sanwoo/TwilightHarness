@@ -82,7 +82,7 @@ export const createProcessHost = (runtime: Pick<RuntimeResolver, 'resolve'>): Pr
   const start = createProcessStarter(context)
   return {
     start,
-    startNode: createNodeStarter(context, start),
+    startNode: createNodeStarter(start),
     support: sandbox.support,
     close: createHostCloser(context),
   }
@@ -149,7 +149,7 @@ const attachSpawnStart = (session: ProcessSession): void => {
   })
 }
 
-const createNodeStarter = (context: ProcessHostContext, start: ProcessStarter): ProcessHost['startNode'] => {
+const createNodeStarter = (start: ProcessStarter): ProcessHost['startNode'] => {
   return async (program, options, signal, rpc, guard, output) => {
     if (Buffer.byteLength(program) > 65536) throw new ToolExecutionError('PROCESS_PROGRAM_LIMIT', 'Node program exceeds 64 KiB')
     const { heapMb, ...launch } = options

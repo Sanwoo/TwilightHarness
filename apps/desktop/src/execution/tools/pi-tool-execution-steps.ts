@@ -160,7 +160,7 @@ export const runToolBeforeExecute = async (prepared: PreparedTool, options: Tool
 }
 
 /** Convert pre-execute hook or authority failures into a bounded tool failure result. */
-export const preExecuteFailure = (prepared: PreparedTool, error: unknown, signal: AbortSignal): ToolResult =>
+export const preExecuteFailure = (error: unknown, signal: AbortSignal): ToolResult =>
   toolFailure(
     signal.aborted ? 'ABORTED_BEFORE_DISPATCH' : error instanceof ToolExecutionError ? error.code : 'TOOL_PRE_EXECUTE_FAILED',
     error instanceof Error ? error.message : 'Tool preparation failed',

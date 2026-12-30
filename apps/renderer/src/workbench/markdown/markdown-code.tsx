@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useMemo, useState, useRef, type ReactElement, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, useRef, type ReactElement, type ReactNode } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime'
 import { WrapText } from 'lucide-react'
@@ -46,7 +46,8 @@ const highlight = (source: string, language: string, engine: HighlightEngine | n
 }
 
 /** Preserve source, scroll position, wrap and clipboard feedback while later Markdown blocks stream. */
-export const MarkdownCode = memo(({ source, language, pending = false }: { source: string; language: string; pending?: boolean }): ReactElement => {
+export const MarkdownCode = ({ source, language, pending: pendingInput }: { source: string; language: string; pending?: boolean }): ReactElement => {
+  const pending = pendingInput === undefined ? false : pendingInput
   const root = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(false)
   const [wrap, setWrap] = useState(false)
@@ -93,7 +94,7 @@ export const MarkdownCode = memo(({ source, language, pending = false }: { sourc
   useEffect(() => {
     if (needsEngine && failedLength.current !== null && failedLength.current !== source.length) retry.current?.()
   }, [needsEngine, source.length])
-  const body = useMemo((): ReactNode => (pending ? source : highlight(source, language.toLowerCase(), engine)), [source, language, engine, pending])
+  const body: ReactNode = pending ? source : highlight(source, language.toLowerCase(), engine)
   return (
     <div ref={root} className="markdown-code" data-code-wrap={wrap}>
       <div className="markdown-code-toolbar">
@@ -111,4 +112,4 @@ export const MarkdownCode = memo(({ source, language, pending = false }: { sourc
       </pre>
     </div>
   )
-})
+}

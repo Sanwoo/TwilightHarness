@@ -9,43 +9,38 @@ import { Alert, AlertDescription } from '@workspace/ui/components/alert'
 import { Button } from '@workspace/ui/components/button'
 import { DraftConflict } from '../app/draft-conflict.tsx'
 import type { WebSettingsController } from './web-settings-state.ts'
-import { SettingsStatusLine } from './settings-feedback.tsx'
-export { WebAdvancedFields, WebSearchServiceList } from './web-settings-provider-fields.tsx'
+export { WebServiceField } from './web-settings-provider-fields.tsx'
 export { WebConnectionFields } from './web-settings-connection-fields.tsx'
 
-/** Save action and collapsed credential revocation with confirmation. */
+/** Save/revoke action cluster; credential revocation sits beside save. */
 export const WebSettingsActions = ({
   busy,
   saved,
   conflict,
+  dirty,
   onClearKey,
-  showDanger = true,
 }: {
   busy: boolean
   saved: WebSettings | null
   conflict: boolean
+  dirty: boolean
   onClearKey: () => void
-  showDanger?: boolean
 }): ReactElement => (
-  <>
-    <div className="settings-form-actions">
-      <Button type="submit" disabled={busy || !saved || conflict}>
-        {busy ? '正在保存…' : '保存搜索配置'}
+  <div className="settings-form-actions is-end">
+    {saved?.hasKey ? (
+      <Button type="button" variant="ghost" className="settings-danger-link" disabled={busy || conflict} onClick={onClearKey}>
+        撤销搜索凭据…
       </Button>
-    </div>
-    {showDanger ? (
-      <div className="settings-danger-zone">
-        <Button type="button" variant="ghost" className="settings-danger-link" disabled={busy || !saved?.hasKey} onClick={onClearKey}>
-          撤销搜索凭据…
-        </Button>
-      </div>
     ) : null}
-  </>
+    <Button type="submit" disabled={busy || !saved || conflict || !dirty}>
+      {busy ? '正在保存…' : '保存'}
+    </Button>
+  </div>
 )
 
 /** Draft conflict and read failures placed above the form they block. */
 export const WebSettingsProblems = ({ controller }: { controller: WebSettingsController }): ReactElement => {
-  const { draft, saved, conflict, busy, error, reading } = controller
+  const { draft, saved, conflict, busy, reading } = controller
   const savedRevision = saved?.revision
   return (
     <>
@@ -60,10 +55,10 @@ export const WebSettingsProblems = ({ controller }: { controller: WebSettingsCon
           />
         </div>
       ) : null}
-      {error || reading.isError ? (
+      {reading.isError ? (
         <Alert variant="destructive" className="settings-notice">
           <AlertDescription>
-            {error || '网页检索配置读取失败。'}
+            网页检索配置读取失败。
             <Button
               type="button"
               variant="outline"
@@ -80,10 +75,4 @@ export const WebSettingsProblems = ({ controller }: { controller: WebSettingsCon
       ) : null}
     </>
   )
-}
-
-/** Save confirmation placed near the form actions. */
-export const WebSettingsFeedback = ({ controller }: { controller: WebSettingsController }): ReactElement => {
-  const { message } = controller
-  return <>{message ? <SettingsStatusLine>{message}</SettingsStatusLine> : null}</>
 }

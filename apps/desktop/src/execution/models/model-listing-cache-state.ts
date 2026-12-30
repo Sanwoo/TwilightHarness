@@ -63,7 +63,7 @@ export const invalidateListingCache = (cache: ListingCacheState): void => {
 }
 
 /** Schedule the next background refresh once the cached listing expires. */
-export const scheduleListingCache = (cache: ListingCacheState): void => {
+const scheduleListingCache = (cache: ListingCacheState): void => {
   clearTimeout(cache.timer)
   if (cache.closed || !cache.used || cache.maxAgeMs === 0) return
   cache.timer = setTimeout(
@@ -142,7 +142,7 @@ const startListingLoad = async (cache: ListingCacheState, settings: ListingSetti
 }
 
 /** Load or reuse one provider listing, honoring cache age and shared in-flight tasks. */
-export const loadListingCache = async (cache: ListingCacheState, refresh: boolean): Promise<void> => {
+const loadListingCache = async (cache: ListingCacheState, refresh: boolean): Promise<void> => {
   if (cache.closed) return
   cache.used = true
   if (!refresh && listingFresh(cache, cache.maxAgeMs)) {

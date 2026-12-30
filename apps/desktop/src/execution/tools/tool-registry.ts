@@ -53,7 +53,6 @@ export interface ToolContext {
   readonly native?: NativeBinding | undefined
   readonly browser?: BrowserToolExecution | undefined
   readonly web?: WebProviders | undefined
-  readonly todo?: { allowParallelInProgress: boolean } | undefined
   readonly exitPlanMode?: ((plan: string) => Promise<{ approved: boolean }>) | undefined
   readonly present?: ((files: PresentedFile[]) => PresentResult) | undefined
   readonly worktree?: WorktreeExecution | undefined

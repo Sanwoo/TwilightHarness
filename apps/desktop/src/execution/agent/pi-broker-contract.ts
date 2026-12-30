@@ -1,5 +1,5 @@
 /** Shared contracts and runtime context for the Pi broker execution boundary. */
-import type { ExecutionSettings, LifecycleEvent, TaskState } from '@workspace/shared/tasks'
+import type { LifecycleEvent, TaskState } from '@workspace/shared/tasks'
 import type { CapabilityRole, TrustedSkills } from '../../extensions/skills/trusted-skills.ts'
 import type { SkillProvider } from '../../extensions/skills/skill-provider.ts'
 import type { BrowserSession } from '../../capabilities/browser/browser-session.ts'
@@ -48,7 +48,7 @@ export interface PiBrokerOptions {
 }
 
 /** Mutable execution latches shared across broker requests. */
-export interface BrokerFlags {
+interface BrokerFlags {
   fatal: boolean
   concluded: boolean
   prepared: boolean
@@ -68,8 +68,6 @@ export interface PiBrokerContext {
   closing: AbortController
   signal: AbortSignal
   runId: string
-  questionConfig: NonNullable<ExecutionSettings['userQuestions']>
-  allowParallelInProgress: boolean
   activations: ReturnType<typeof actorActivations>
   role: CapabilityRole
   sessionId: string

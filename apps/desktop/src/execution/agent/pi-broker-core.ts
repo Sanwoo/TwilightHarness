@@ -56,8 +56,6 @@ export const createBrokerContext = (options: PiBrokerOptions): PiBrokerContext =
   const closing = new AbortController()
   const signal = AbortSignal.any([ownerSignal, closing.signal])
   const runId = evaluation.runId ?? randomUUID()
-  const questionConfig = resources.executionSettings().settings.userQuestions ?? { mode: 'legacy' as const }
-  const allowParallelInProgress = resources.executionSettings().settings.allowParallelInProgress ?? true
   const activations = actorActivations(resources.scope)
   const turn = resolveBrokerTurn(resources, task, childId)
   const scope = resolveBrokerScope(task, childId, turn.initialChild)
@@ -72,8 +70,6 @@ export const createBrokerContext = (options: PiBrokerOptions): PiBrokerContext =
     closing,
     signal,
     runId,
-    questionConfig,
-    allowParallelInProgress,
     activations,
     role: turn.role,
     sessionId: turn.sessionId,

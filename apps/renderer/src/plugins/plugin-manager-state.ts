@@ -59,7 +59,7 @@ const performPluginAction = async (
 }
 
 /** Read the plugin catalog view and subscribe to catalog change notifications. */
-export const usePluginManagerCatalog = (scopeId: string | undefined, generation: string | undefined) => {
+const usePluginManagerCatalog = (scopeId: string | undefined, generation: string | undefined) => {
   const clients = usePluginClientState()
   const [view, setView] = useState<PluginManagerView | null>(null)
   const [readError, setReadError] = useState<string | null>(null)
@@ -97,7 +97,7 @@ export const usePluginManagerCatalog = (scopeId: string | undefined, generation:
 }
 
 /** Own plugin inspection, operation busy state, error reporting and source draft. */
-export const usePluginManagerActions = (snapshot: LocalSnapshot | null, scopeId: string | undefined, generation: string | undefined, catalog: CatalogController) => {
+const usePluginManagerActions = (snapshot: LocalSnapshot | null, scopeId: string | undefined, generation: string | undefined, catalog: CatalogController) => {
   const draft = sourceDrafts.useDraft(snapshot, 'source', { source: '' })
   const { source } = draft.value
   const setSource = (source: string): void => draft.change({ source })

@@ -11,7 +11,7 @@ import type { TrustedConfirmation, TrustedConfirmationRequest } from '../kernel/
 import { isTrustedDocument } from '../platform/electron/window-policy.ts'
 
 /** Window-owned confirmation surface attached to one Profile. */
-export interface ProfileConfirmationBinding {
+interface ProfileConfirmationBinding {
   trusted: TrustedConfirmation
   available: () => boolean
 }

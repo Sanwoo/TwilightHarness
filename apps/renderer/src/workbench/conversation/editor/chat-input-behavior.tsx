@@ -5,7 +5,7 @@
  */
 import { desktopClient } from '../../../app/clients/sessions.ts'
 import { LexicalTypeaheadMenuPlugin, type TriggerFn } from '@lexical/react/LexicalTypeaheadMenuPlugin'
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { $writeDocument, $referenceNode } from './chat-editor-nodes'
 import { COMMAND_PRIORITY_CRITICAL, INSERT_LINE_BREAK_COMMAND, KEY_DOWN_COMMAND, KEY_ESCAPE_COMMAND, type TextNode } from 'lexical'
@@ -184,9 +184,9 @@ export const EditorBehavior = (props: ChatInputProps): ReactElement => {
     menu.current = { trigger, choices }
   })
   useReferenceLookup(props, trigger, queryKey, setResult, setNotice)
-  const options = useMemo(() => choices.map((choice) => new Candidate(choice)), [choices])
-  const match = useCallback<TriggerFn>(() => triggerMatch(editor), [editor])
-  const query = useCallback((): void => applyTriggerQuery(setTrigger), [])
+  const options = choices.map((choice) => new Candidate(choice))
+  const match: TriggerFn = () => triggerMatch(editor)
+  const query = (): void => applyTriggerQuery(setTrigger)
   useEditorKeyboard(editor, menu, composingUntil)
   const dismissMenu = (): void => dismissSearch(editor)
   return (

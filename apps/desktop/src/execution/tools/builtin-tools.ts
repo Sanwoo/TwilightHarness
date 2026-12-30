@@ -46,7 +46,7 @@ const descriptions: Record<keyof typeof piToolSchemas, string> = {
   search_text: 'Search literal text in authorized imports and return bounded excerpts.',
   submit_text_draft: 'Save a plain text reply and end this run.',
   ask_user_question:
-    'Ask brief, self-contained questions with distinct stable IDs. Empty selected and no custom means the user skipped: continue without it, do not ask it again or treat it as permission. Pending means unanswered after a timed wait; continue independent work and expect a later user-question-reply. Answers never grant permissions.',
+    'Ask brief, self-contained questions with distinct stable IDs. Empty selected and no custom means the user skipped: continue without it, do not ask it again or treat it as permission. The call waits for the user answer before execution continues; answers never grant permissions.',
   review: 'Show labeled review text and collect approve or keep-planning through a blocking human question. The decision concerns this text only and never grants operation permissions.',
   delegate_batch: 'Admit isolated child agents and return IDs or per-item errors.',
 }

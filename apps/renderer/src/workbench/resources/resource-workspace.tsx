@@ -1,4 +1,5 @@
 import { useLayoutEffect, type ReactElement } from 'react'
+import { Skeleton } from '@workspace/ui/components/skeleton'
 import { SessionWorktree } from '../sessions/session-worktree.tsx'
 import { retainResourceViews, useResourceState, type ResourceSession } from './resource-state.ts'
 import { ResourceWorkspaceContent, ResourceWorkspaceError, ResourceWorkspaceHeader } from './resource-workspace-parts.tsx'
@@ -46,9 +47,12 @@ const ResourceWorkspace = ({ session, visible }: { session: ResourceSession; vis
       {model.ready ? (
         <ResourceWorkspaceContent model={model} groupRef={groupRef} />
       ) : (
-        <p role="status" className="resource-note">
-          正在恢复会话资源布局…
-        </p>
+        <div role="status" aria-label="正在恢复会话资源布局…" aria-busy="true" className="resource-tabs flex min-h-0 flex-1 flex-col">
+          <div className="resource-tab-list flex items-center gap-2" aria-hidden="true">
+            <Skeleton className="h-8 w-32 rounded-md" />
+          </div>
+          <Skeleton className="m-6 h-48 flex-1 rounded-lg" aria-hidden="true" />
+        </div>
       )}
     </section>
   )

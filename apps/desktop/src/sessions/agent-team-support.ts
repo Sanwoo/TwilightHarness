@@ -12,11 +12,10 @@ export const failTeam: (code: string, message: string) => never = (code, message
 }
 
 /** Resolve the durable Session that owns a Team task journal. */
-export const sessionFor = (conversations: TeamResources['conversations'], task: TaskState): ConversationState =>
-  conversations.find(task.taskId) ?? failTeam('TEAM_UNAVAILABLE', '团队需要持久 Session。')
+const sessionFor = (conversations: TeamResources['conversations'], task: TaskState): ConversationState => conversations.find(task.taskId) ?? failTeam('TEAM_UNAVAILABLE', '团队需要持久 Session。')
 
 /** Read Team facts or return the empty projection for a Session without Team state. */
-export const teamFacts = (saved: ConversationState): TeamState => saved.team ?? emptyTeam(saved.id)
+const teamFacts = (saved: ConversationState): TeamState => saved.team ?? emptyTeam(saved.id)
 
 const callerMatches = (
   resources: TeamResources,

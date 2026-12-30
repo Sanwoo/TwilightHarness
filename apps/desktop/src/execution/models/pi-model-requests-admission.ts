@@ -110,14 +110,7 @@ const projectRequestContext = async (ctx: ModelRequestContext, operation: Reques
   }
 }
 
-const createAdmissionState = (
-  ctx: ModelRequestContext,
-  value: PiActorState,
-  operation: RequestOperation,
-  requestCapabilities: CapabilityState,
-  requestContext: string,
-  context: BlobRef[],
-): PiActorState => {
+const createAdmissionState = (ctx: ModelRequestContext, value: PiActorState, operation: RequestOperation, requestCapabilities: CapabilityState, context: BlobRef[]): PiActorState => {
   const { requestModel: _requestModel, ...retainedAgent } = value.agent!
   return {
     ...value,
@@ -172,7 +165,7 @@ const buildAdmissionUpdate = (
     return { next: value, admitted: existing.status === 'reserved' }
   }
   if (ctx.evaluation.requestLimit !== undefined && value.usage.requests >= ctx.evaluation.requestLimit) return { next: value, admitted: false }
-  return { next: createAdmissionState(ctx, value, operation, requestCapabilities, requestContext, context), admitted: true }
+  return { next: createAdmissionState(ctx, value, operation, requestCapabilities, context), admitted: true }
 }
 
 /** Admit one outbound model request after gate, context, consent, projection and identity checks. */

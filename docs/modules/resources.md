@@ -9,7 +9,7 @@
 - `attachments/`：图片规范化、来源记录、请求缓存与执行路径。
 - `preview/`：预览文档、HTML/CSP 安全包装、Office/表格预览 worker。
 - `present-tool.ts`、`presented-files.ts`、`resource-service.ts`：present 登记与资源读取/打开授权。
-- `resource-ipc.ts` / `runtime-resources-preload.ts`：适配器。
+- `resource-ipc.ts` / `runtime-resources-preload.ts`：适配器；内置运行环境状态仅经该桥供全局启动自检/按需修复横幅使用，不放进常驻设置页（见 [ADR-0044](../adr/0044-runtime-resources-startup-self-check.md)）。
 
 ## 端口
 

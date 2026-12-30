@@ -9,7 +9,7 @@ import { promisify } from 'node:util'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { readPackageEntry } from './plugin-package-tree.ts'
 
-export const marketplaceCatalogFiles = ['.agents/plugins/marketplace.json', '.claude-plugin/marketplace.json'] as const
+const marketplaceCatalogFiles = ['.agents/plugins/marketplace.json', '.claude-plugin/marketplace.json'] as const
 const marketplaceNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
 export interface ResolvedMarketplacePlugin {

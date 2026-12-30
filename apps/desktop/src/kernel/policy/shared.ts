@@ -3,7 +3,7 @@
  * Responsibility: trusted confirmation contract, untrusted text escaping and shared policy display helpers.
  * Boundary: pure functions and types only.
  */
-export type TrustedConfirmationKind =
+type TrustedConfirmationKind =
   | 'operation-approval'
   | 'execution-settings'
   | 'local-permissions'
@@ -15,6 +15,7 @@ export type TrustedConfirmationKind =
   | 'plugin-management'
   | 'plugin-settings'
   | 'mcp-settings'
+  | 'mcp-oauth'
   | 'real-model-task'
   | 'real-model-turn'
   | 'real-model-child'

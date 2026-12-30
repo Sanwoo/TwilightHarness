@@ -10,8 +10,8 @@ import { parseDto } from '@workspace/shared/common'
 import { readWebBody } from '../web-http.ts'
 import { McpToolStatusSchema } from './responses.ts'
 
-export const MAX_RESPONSE_BYTES = 256 * 1024
-export const MCP_TIMEOUT_MS = 25_000
+const MAX_RESPONSE_BYTES = 256 * 1024
+const MCP_TIMEOUT_MS = 25_000
 
 export interface OpenCodeHttp {
   fetch: (input: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal; redirect?: 'error' | 'follow' | 'manual' }) => Promise<Response>

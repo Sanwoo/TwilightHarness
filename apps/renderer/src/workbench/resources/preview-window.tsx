@@ -8,8 +8,11 @@ export const PreviewWindowButton = ({ busy, onOpen }: { busy: boolean; onOpen: (
   </Button>
 )
 
-export const PreviewWindowStatus = ({ children, className = 'text-xs' }: { children: ReactNode; className?: string }): ReactElement => (
-  <p role="status" className={`text-muted-foreground ${className}`}>
-    {children}
-  </p>
-)
+export const PreviewWindowStatus = ({ children, className: classNameInput }: { children: ReactNode; className?: string }): ReactElement => {
+  const className = classNameInput === undefined ? 'text-xs' : classNameInput
+  return (
+    <p role="status" className={`text-muted-foreground ${className}`}>
+      {children}
+    </p>
+  )
+}

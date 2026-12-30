@@ -1,4 +1,4 @@
-import { Fragment, memo, useContext, type ReactElement, type ReactNode } from 'react'
+import { Fragment, useContext, type ReactElement, type ReactNode } from 'react'
 import { PresentedFiles } from '../resources/presented-files.tsx'
 import { HistoryRequestContext } from './conversation-history-context.ts'
 
@@ -13,7 +13,7 @@ import { ForkMessageButton } from '../sessions/session-fork.tsx'
 import { ConversationMessage } from './conversation-message.tsx'
 
 /** Keep a saved or transient response at the same keyed seat throughout durable handoff. */
-const Reply = memo(({ entry, pending, turn, forkable }: { entry: ConversationEntry; pending?: boolean; turn: ConversationTurnDisplay; forkable: boolean }): ReactElement => (
+const Reply = ({ entry, pending, turn, forkable }: { entry: ConversationEntry; pending?: boolean; turn: ConversationTurnDisplay; forkable: boolean }): ReactElement => (
   <section aria-label={pending ? '正在生成的助手文本' : '已保存的助手文本'} aria-busy={pending} data-message-id={entry.id} tabIndex={-1}>
     <ConversationMessage entry={entry} pending={pending} />
     {forkable && !pending ? <ForkMessageButton entry={entry} turn={turn} /> : null}
@@ -25,7 +25,7 @@ const Reply = memo(({ entry, pending, turn, forkable }: { entry: ConversationEnt
       </p>
     ) : null}
   </section>
-))
+)
 
 type TaskStreamState = ReturnType<typeof useTaskStream>['stream']
 
@@ -98,32 +98,34 @@ const TurnReplies = ({
 }
 
 /** Render one persisted round's input, process, reply with stable disclosure ownership. */
-export const ConversationTurn = memo(
-  ({
-    group,
-    scope,
-    projectId,
-    access,
-    active,
-    streaming,
+export const ConversationTurn = ({
+  group,
+  scope,
+  projectId,
+  access,
+  active,
+  streaming,
 
-    process,
-    children,
-    sequential = false,
-    forkable = false,
-  }: {
-    group: ConversationDisplayTurn
-    scope: LocalScopeInput
-    projectId: string
-    access: string
-    active: boolean
-    streaming: boolean
+  process,
+  children,
+  sequential: sequentialInput,
+  forkable: forkableInput,
+}: {
+  group: ConversationDisplayTurn
+  scope: LocalScopeInput
+  projectId: string
+  access: string
+  active: boolean
+  streaming: boolean
 
-    process?: ReactNode
-    children?: ReactNode
-    sequential?: boolean
-    forkable?: boolean
-  }): ReactElement => (
+  process?: ReactNode
+  children?: ReactNode
+  sequential?: boolean
+  forkable?: boolean
+}): ReactElement => {
+  const sequential = sequentialInput === undefined ? false : sequentialInput
+  const forkable = forkableInput === undefined ? false : forkableInput
+  return (
     <section className="conversation-turn" data-turn-id={group.turn.id} data-turn-task={group.turn.taskId} aria-label={`第 ${group.turn.order + 1} 轮`}>
       <p className="conversation-note turn-heading">{`第 ${group.turn.order + 1} 轮`}</p>
       {(sequential ? conversationExchanges(group.messages) : [group.messages]).map((messages, index, exchanges): ReactElement => {
@@ -167,5 +169,5 @@ export const ConversationTurn = memo(
         )
       })}
     </section>
-  ),
-)
+  )
+}

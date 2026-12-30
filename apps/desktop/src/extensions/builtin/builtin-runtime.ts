@@ -13,17 +13,17 @@ import type { PluginSkill, TrustedSkills } from '../skills/trusted-skills.ts'
 import { activate } from './general.ts'
 
 /** Resource view visible to builtin setting slots. */
-export type BuiltinHostResources = Pick<ProfileScopeResources, 'scope' | 'projectSnapshot' | 'revision'> &
+type BuiltinHostResources = Pick<ProfileScopeResources, 'scope' | 'projectSnapshot' | 'revision'> &
   Pick<CapabilityResources, 'skills'> &
   Pick<ExecutionResources, 'executionSettings' | 'saveExecutionSettings'>
 
-export interface BuiltinSettingSlot {
+interface BuiltinSettingSlot {
   read: (resources: BuiltinHostResources) => unknown
   schema: TSchema
   write: (resources: BuiltinHostResources, revision: number, value: unknown) => Promise<unknown>
 }
 
-export interface BuiltinResourceSlot {
+interface BuiltinResourceSlot {
   read: () => unknown
 }
 
@@ -45,7 +45,7 @@ export interface BuiltinRuntime {
   dispose: () => Promise<void>
 }
 
-export const builtinPluginId = 'general'
+const builtinPluginId = 'general'
 
 /** Create the internal general module over the shared tool registry and trusted skills. */
 export const createBuiltinRuntime = (registry: ToolRegistry, trustedSkills: TrustedSkills): BuiltinRuntime => {

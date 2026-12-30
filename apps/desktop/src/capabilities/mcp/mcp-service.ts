@@ -17,8 +17,15 @@ import { buildMcpResourceDefinitions } from './mcp-resource-tools.ts'
 export interface McpService {
   view: () => McpSettings
   pluginServers: () => McpServer[]
-  readOAuth: (serverName: string) => Promise<import('./mcp-settings.ts').McpOAuthState | null>
-  writeOAuth: (serverName: string, state: import('./mcp-settings.ts').McpOAuthState | null, persistence?: 'protected' | 'memory') => Promise<void>
+  readOAuth: (serverName: string, binding?: string) => Promise<import('./mcp-settings.ts').McpOAuthState | null>
+  writeOAuth: (
+    serverName: string,
+    state: import('./mcp-settings.ts').McpOAuthState | null,
+    persistence?: 'protected' | 'memory',
+    options?: import('./mcp-settings.ts').McpOAuthWriteOptions,
+  ) => Promise<void>
+  oauthEpoch?: (serverName: string) => number
+  clearOAuth?: (serverName: string, options?: import('./mcp-settings.ts').McpOAuthWriteOptions) => Promise<void>
   pluginToolPins: (serverNames: readonly string[]) => ToolCapabilityPin[]
   setWithdrawnTools: (pins: readonly ToolCapabilityPin[]) => void
   setPluginServers: (servers: McpServer[], secrets?: Record<string, string | null>, persistence?: 'protected' | 'memory', retainedSecrets?: readonly string[]) => Promise<void>
@@ -157,8 +164,10 @@ const createMcpServiceView = (deps: McpServiceDeps, starting: Promise<void>): Mc
   return {
     view: () => buildMcpView(deps),
     pluginServers: () => settings.pluginServers(),
-    readOAuth: (serverName) => settings.readOAuth(serverName),
-    writeOAuth: (serverName, state, persistence) => settings.writeOAuth(serverName, state, persistence),
+    readOAuth: (serverName, binding) => settings.readOAuth(serverName, binding),
+    writeOAuth: (serverName, state, persistence, options) => settings.writeOAuth(serverName, state, persistence, options),
+    oauthEpoch: (serverName) => settings.oauthEpoch?.(serverName) ?? 0,
+    clearOAuth: (serverName, options) => settings.writeOAuth(serverName, null, 'protected', options),
     onNotification: (listener) => state.notifications.subscribe(listener),
     pluginToolPins: (serverNames) => {
       const names = new Set(serverNames)

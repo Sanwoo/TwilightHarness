@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { AutomationApiSaveResult, AutomationApiSettings, LocalInput, LocalOutput, LocalProject, LocalSnapshot } from '@workspace/shared/shell'
 import { AutomationApiSettingsSchema } from '@workspace/shared/shell'
 import { canonicalJson, parseDto } from '@workspace/shared/common'
-import type { ApprovalPolicyFact, ExecutionSettingsState, SetApprovalPolicy } from '@workspace/shared/tasks'
+import { normalizeExecutionSettings, type ApprovalPolicyFact, type ExecutionSettingsState, type SetApprovalPolicy } from '@workspace/shared/tasks'
 import { operationApprovals } from '../../execution/approvals/operation-approvals.ts'
 import { isReadOnlyFakeSession } from '../../execution/control/legacy-fake.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
@@ -33,28 +33,29 @@ export const saveExecutionSettingsGuarded = async (
   controller: Pick<ProfileController, 'use'>,
   trusted: TrustedConfirmation,
   input: LocalInput<'saveExecutionSettings'>,
-): Promise<ExecutionSettingsState> =>
-  guardedProfileOperation({
+): Promise<ExecutionSettingsState> => {
+  const settings = normalizeExecutionSettings(input.settings)
+  return guardedProfileOperation({
     controller,
     trusted,
     inspect: (resources) => {
       resources.assertScope(input)
       const state = resources.executionSettings()
       return {
-        ...(requiresExecutionSettingsConfirmation(state.settings, input.settings) ? { request: executionSettingsConfirmation(state.settings, input.settings) } : {}),
+        ...(requiresExecutionSettingsConfirmation(state.settings, settings) ? { request: executionSettingsConfirmation(state.settings, settings) } : {}),
         binding: canonicalJson({ revision: state.revision, settings: state.settings }),
       }
     },
-    commit: (resources) => resources.saveExecutionSettings(input),
+    commit: (resources) => resources.saveExecutionSettings({ ...input, settings }),
     driftMessage: '执行设置已变化，请刷新后重新确认。',
   })
+}
 
 const parseAutomationApiSettings = (value: unknown): AutomationApiSettings => {
   try {
-    const normalized = value && typeof value === 'object' && !Array.isArray(value) && !('manageSchedules' in value) ? { ...(value as Record<string, unknown>), manageSchedules: false } : value
-    return parseDto(AutomationApiSettingsSchema, normalized)
+    return parseDto(AutomationApiSettingsSchema, value)
   } catch {
-    throw new LocalOperationError('自动化 API 端口必须为 1024-65535 的整数。')
+    throw new LocalOperationError('本机触发接口端口必须为 1024-65535 的整数。')
   }
 }
 
@@ -66,7 +67,7 @@ export const saveAutomationApiGuarded = async (controller: Pick<ProfileControlle
       resources.assertScope(input)
       const next = parseAutomationApiSettings(input.settings)
       const current = resources.automationApi.view(input)
-      if (current.revision !== input.expectedRevision) throw new LocalOperationError('自动化 API 设置已变化，请刷新后重新确认。')
+      if (current.revision !== input.expectedRevision) throw new LocalOperationError('本机触发接口设置已变化，请刷新后重新确认。')
       const rotateToken = input.rotateToken === true
       return {
         ...(requiresAutomationApiConfirmation(current, next, rotateToken)
@@ -83,7 +84,7 @@ export const saveAutomationApiGuarded = async (controller: Pick<ProfileControlle
       }
     },
     commit: (resources) => resources.automationApi.save(input),
-    driftMessage: '自动化 API 设置、令牌或服务状态已变化，请刷新后重新确认。',
+    driftMessage: '本机触发接口设置、令牌或服务状态已变化，请刷新后重新确认。',
   })
 
 const projectPermissionBaseline = (resources: Pick<ProfileScopeResources, 'projectSnapshot' | 'revision'>, projectId: string): string | null => {

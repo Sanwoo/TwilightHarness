@@ -9,6 +9,7 @@ import { useRef, useState } from 'react'
 import { useVisiblePolling } from '../../hooks/use-visible-polling.ts'
 import { resourceFailureMessage } from './resource-state.ts'
 import { desktopClient } from '../../app/clients/resources.ts'
+import { settleAsync } from '../../app/async-result.ts'
 
 interface BrowserOperationContext {
   scope: ResourceScope
@@ -87,17 +88,13 @@ const useBrowserViewPolling = ({
     1500,
     async () => {
       const started = version.current
-      try {
-        const next = await desktopClient.getBrowserView({ scopeId, generation, projectId, conversationId, taskId, ...(owner ? { owner } : {}) })
-        return { started, next }
-      } catch (error) {
-        return { started, error: resourceFailureMessage(error) }
-      }
+      const outcome = await settleAsync(() => desktopClient.getBrowserView({ scopeId, generation, projectId, conversationId, taskId, ...(owner ? { owner } : {}) }))
+      return { started, next: outcome.ok ? outcome.value : undefined, error: outcome.ok ? undefined : resourceFailureMessage(outcome.error) }
     },
     (result) => {
       if (result.started !== version.current) return
       if (result.next) setView(result.next)
-      else setError(result.error)
+      else setError(result.error ?? '')
     },
     (failure) => setError(resourceFailureMessage(failure)),
     visible,

@@ -45,7 +45,7 @@ export const getDesktopBridge = (): DesktopBridge | undefined => {
 }
 
 /** Require a mounted desktop bridge for command paths; throw a domain-facing message in browser previews. */
-export const requireDesktopBridge = (): DesktopBridge => {
+const requireDesktopBridge = (): DesktopBridge => {
   const bridge = getDesktopBridge()
   if (!bridge) throw new Error('桌面桥不可用，请在本机应用中重试。')
   return bridge

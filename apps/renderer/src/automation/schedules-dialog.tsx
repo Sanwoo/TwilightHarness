@@ -1,9 +1,10 @@
-import type { LocalScopeInput } from '@workspace/shared/shell'
+import type { AutomationApiView, LocalScopeInput } from '@workspace/shared/shell'
 import type { ScheduleTask } from '@workspace/shared/schedules'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@workspace/ui/components/tabs'
-import { useEffect, useMemo, useState, type ReactElement } from 'react'
+import { useEffect, useState, type ReactElement } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { desktopClient } from '../app/clients/automation.ts'
+import { settleAsync } from '../app/async-result.ts'
 import { useLocalView } from '../app/local-state.ts'
 import { useDialogReturnFocus } from '../hooks/use-dialog-return-focus.ts'
 import { openWorkspaceSession } from '../workbench/workspace-shell.ts'
@@ -14,14 +15,26 @@ import { ScheduleEditorDialog, ScheduleRemoveConfirm, SchedulesDirectoryList, Sc
 import { useScheduleMutations, useSchedulesDirectory } from './schedules-dialog-state.ts'
 import { errorText } from './schedule-utils.ts'
 
+const scheduleGroupKey = (directoryTasks: ScheduleTask[] | undefined): string => {
+  const seen = new Set<string>()
+  return (directoryTasks ?? [])
+    .flatMap((task) => {
+      if (!task.groupId || seen.has(task.groupId)) return []
+      seen.add(task.groupId)
+      return [task.groupId]
+    })
+    .sort()
+    .join('\u001f')
+}
+
 const useScheduleDialogLookups = (sessionId: string | undefined, projectId: string | undefined) => {
   const snapshot = useWorkbench((state) => state.snapshot)
   const local = useLocalView((state) => state.snapshot)
-  const activeSessions = useMemo(() => (snapshot?.sessions.entries ?? []).filter((entry) => !entry.archived), [snapshot?.sessions.entries])
-  const sessions = useMemo(() => activeSessions.filter((entry) => (!projectId || entry.projectId === projectId) && (!sessionId || entry.id === sessionId)), [activeSessions, projectId, sessionId])
-  const sessionsById = useMemo(() => new Map(activeSessions.map((entry) => [entry.id, entry])), [activeSessions])
-  const projectsById = useMemo(() => new Map((local?.projects ?? []).map((project) => [project.id, { name: project.name }])), [local?.projects])
-  const turnsById = useMemo(() => new Map(snapshot?.control?.tasks.flatMap((row) => row.task.conversation?.turns.map((turn) => [turn.id, turn] as const) ?? [])), [snapshot?.control?.tasks])
+  const activeSessions = (snapshot?.sessions.entries ?? []).filter((entry) => !entry.archived)
+  const sessions = activeSessions.filter((entry) => (!projectId || entry.projectId === projectId) && (!sessionId || entry.id === sessionId))
+  const sessionsById = new Map(activeSessions.map((entry) => [entry.id, entry]))
+  const projectsById = new Map((local?.projects ?? []).map((project) => [project.id, { name: project.name }]))
+  const turnsById = new Map(snapshot?.control?.tasks.flatMap((row) => row.task.conversation?.turns.map((turn) => [turn.id, turn] as const) ?? []))
   return { sessions, sessionsById, projectsById, turnsById, projectsCount: local?.projects.length ?? 0, firstProjectId: local?.projects[0]?.id }
 }
 
@@ -33,17 +46,7 @@ const useScheduleGroupDirectories = (
   revision: number,
 ): ReadonlyMap<string, ScheduleGroupView> => {
   const { scopeId, generation } = scope
-  const groupKey = useMemo(() => {
-    const seen = new Set<string>()
-    return (directoryTasks ?? [])
-      .flatMap((task) => {
-        if (!task.groupId || seen.has(task.groupId)) return []
-        seen.add(task.groupId)
-        return [task.groupId]
-      })
-      .sort()
-      .join('\u001f')
-  }, [directoryTasks])
+  const groupKey = scheduleGroupKey(directoryTasks)
   const [groups, setGroups] = useState<Record<string, ScheduleGroupView>>({})
   useEffect(() => {
     if (!projectId) return
@@ -54,27 +57,27 @@ const useScheduleGroupDirectories = (
       if (!active) return
       setGroups((current) => {
         if (!ids.length) return Object.keys(current).length ? {} : current
-        const next: Record<string, ScheduleGroupView> = {}
-        ids.forEach((id) => {
-          const previous = current[id]
-          next[id] = previous ? { ...previous, loading: true, error: '' } : { tasks: [], loading: true, error: '' }
-        })
-        return next
+        return Object.fromEntries(
+          ids.map((id) => {
+            const previous = current[id]
+            return [id, previous ? { ...previous, loading: true, error: '' } : { tasks: [], loading: true, error: '' }]
+          }),
+        )
       })
       await Promise.all(
         ids.map(async (id) => {
-          try {
-            const groupDirectory = await desktopClient.getScheduleGroup({ scopeId, generation, projectId, groupId: id })
-            if (!active) return
+          const outcome = await settleAsync(() => desktopClient.getScheduleGroup({ scopeId, generation, projectId, groupId: id }))
+          if (!active) return
+          if (outcome.ok) {
+            const groupDirectory = outcome.value
             setGroups((current) => ({
               ...current,
               [id]: { tasks: groupDirectory.tasks.filter((task) => task.groupId === id), loading: false, error: '' },
             }))
-          } catch (failure: unknown) {
-            if (!active) return
+          } else {
             setGroups((current) => ({
               ...current,
-              [id]: { ...(current[id] ?? { tasks: [], loading: false, error: '' }), loading: false, error: errorText(failure) },
+              [id]: { ...(current[id] ?? { tasks: [], loading: false, error: '' }), loading: false, error: errorText(outcome.error) },
             }))
           }
         }),
@@ -85,7 +88,7 @@ const useScheduleGroupDirectories = (
       active = false
     }
   }, [scopeId, generation, projectId, groupKey, directoryRevision, revision])
-  return useMemo(() => new Map(Object.entries(groups)), [groups])
+  return new Map(Object.entries(groups))
 }
 
 /** Receipt history and execution are independent facts, read through production main/preload. */
@@ -94,7 +97,7 @@ export const SchedulesContent = ({
   projectId: scopedProjectId,
   sessionId,
   close,
-  pageMode = false,
+  pageMode: pageModeInput,
 }: {
   scope: LocalScopeInput
   projectId?: string | undefined
@@ -102,12 +105,36 @@ export const SchedulesContent = ({
   close: () => void
   pageMode?: boolean | undefined
 }): ReactElement => {
+  const pageMode = pageModeInput === undefined ? false : pageModeInput
   const focus = useDialogReturnFocus()
   const [tab, setTab] = useState(pageMode ? 'active' : 'schedules')
   const [removing, setRemoving] = useState<ScheduleTask | null>(null)
   const [editor, setEditor] = useState<ScheduleEditorTarget | null>(null)
+  const automationApiKey = `${scope.scopeId}:${scope.generation}`
+  const [automationApiState, setAutomationApiState] = useState<{ key: string; view: AutomationApiView | null; loaded: boolean; error: boolean }>({
+    key: automationApiKey,
+    view: null,
+    loaded: false,
+    error: false,
+  })
   const { revision, busy, error, setError, mutate, refresh } = useScheduleMutations()
   const { directory, readError } = useSchedulesDirectory(scope, sessionId, scopedProjectId, revision)
+  useEffect(() => {
+    let active = true
+    const load = async (): Promise<void> => {
+      try {
+        const loaded = await desktopClient.getAutomationApi({ scopeId: scope.scopeId, generation: scope.generation })
+        if (active) setAutomationApiState({ key: automationApiKey, view: loaded, loaded: true, error: false })
+      } catch {
+        if (active) setAutomationApiState({ key: automationApiKey, view: null, loaded: true, error: true })
+      }
+    }
+    void load()
+    return (): void => {
+      active = false
+    }
+  }, [automationApiKey, scope.scopeId, scope.generation])
+  const automationApi = automationApiState.key === automationApiKey ? automationApiState : { view: null, loaded: false, error: false }
   const { sessions, sessionsById, projectsById, turnsById, projectsCount, firstProjectId } = useScheduleDialogLookups(sessionId, scopedProjectId)
   const pageProjectId = scopedProjectId ?? firstProjectId ?? ''
   const groups = useScheduleGroupDirectories(scope, pageProjectId, directory?.revision, directory?.tasks, revision)
@@ -129,35 +156,39 @@ export const SchedulesContent = ({
     if (session) void mutate(() => desktopClient.stopSessionSchedules({ ...scope, projectId: session.projectId, sessionId: session.id }))
   }
   const directoryWithTasks = (status: 'active' | 'inactive'): typeof directory => (directory ? { ...directory, tasks: directory.tasks.filter((task) => task.status === status) } : null)
-  const directoryList = (source: typeof directory, emptyText: string, status?: 'active' | 'inactive'): ReactElement => (
-    <SchedulesDirectoryList
-      directory={source}
-      groups={groups}
-      sessionsById={sessionsById}
-      projectsById={projectsById}
-      turnsById={turnsById}
-      busy={busy}
-      emptyText={emptyText}
-      status={status}
-      onOpen={openTask}
-      onOpenSession={openSession}
-      onRun={(task) => void mutate(() => desktopClient.runSchedule({ ...scope, projectId: task.projectId, id: task.record.id }))}
-      onPause={(task) => void mutate(() => desktopClient.pauseSchedule({ ...scope, projectId: task.projectId, id: task.record.id }))}
-      onReconfirm={(task) =>
-        void mutate(() =>
-          desktopClient.reconfirmSchedule({
-            ...scope,
-            projectId: task.projectId,
-            request: { id: task.record.id, expected: { record: task.record, target: task.target } },
-          }),
-        )
-      }
-      onEdit={(task) => setEditor({ task })}
-      onRemove={setRemoving}
-      onGroupEdit={(source, groupTasks) => setEditor({ task: source, groupTasks })}
-      onGroupRemove={(source, groupId) => void mutate(() => desktopClient.deleteScheduleGroup({ ...scope, projectId: source.projectId, groupId }))}
-    />
-  )
+  const directoryList = (source: typeof directory, emptyText: string, status?: 'active' | 'inactive'): ReactElement | null =>
+    !source && (error || readError) ? null : (
+      <SchedulesDirectoryList
+        directory={source}
+        groups={groups}
+        sessionsById={sessionsById}
+        projectsById={projectsById}
+        turnsById={turnsById}
+        busy={busy}
+        emptyText={emptyText}
+        status={status}
+        automationApiView={automationApi.view}
+        automationApiLoaded={automationApi.loaded}
+        automationApiError={automationApi.error}
+        onOpen={openTask}
+        onOpenSession={openSession}
+        onRun={(task) => void mutate(() => desktopClient.runSchedule({ ...scope, projectId: task.projectId, id: task.record.id }))}
+        onPause={(task) => void mutate(() => desktopClient.pauseSchedule({ ...scope, projectId: task.projectId, id: task.record.id }))}
+        onReconfirm={(task) =>
+          void mutate(() =>
+            desktopClient.reconfirmSchedule({
+              ...scope,
+              projectId: task.projectId,
+              request: { id: task.record.id, expected: { record: task.record, target: task.target } },
+            }),
+          )
+        }
+        onEdit={(task) => setEditor({ task })}
+        onRemove={setRemoving}
+        onGroupEdit={(source, groupTasks) => setEditor({ task: source, groupTasks })}
+        onGroupRemove={(source, groupId) => void mutate(() => desktopClient.deleteScheduleGroup({ ...scope, projectId: source.projectId, groupId }))}
+      />
+    )
   const alerts =
     error || readError ? (
       <p role="alert" className="text-destructive text-sm">

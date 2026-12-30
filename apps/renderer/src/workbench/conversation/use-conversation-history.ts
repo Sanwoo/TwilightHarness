@@ -35,7 +35,9 @@ interface UseConversationHistoryParams {
 
 /** Own one authorized reading window, compensating stable message geometry across prepend, resize and live appends. */
 export const useConversationHistory = (params: UseConversationHistoryParams): Reader => {
-  const { input, access, details, enabled = true, revision, retention, visible: selected = true } = params
+  const { input, access, details, enabled: enabledInput, revision, retention, visible: selectedInput } = params
+  const enabled = enabledInput === undefined ? true : enabledInput
+  const selected = selectedInput === undefined ? true : selectedInput
   const panelVisible = useReadingVisible()
   const visible = selected && panelVisible
   const key = historyReaderKey(input, access)

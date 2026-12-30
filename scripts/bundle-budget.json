@@ -1,6 +1,6 @@
 {
   "limits": {
-    "totalGzipKb": 980,
+    "totalGzipKb": 1010,
     "largestChunkGzipKb": 140,
     "markdownVendorGzipKb": 50
   }

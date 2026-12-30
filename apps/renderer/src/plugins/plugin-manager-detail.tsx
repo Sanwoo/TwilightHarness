@@ -6,6 +6,7 @@
 import { Plug, Trash2 } from 'lucide-react'
 import type { McpConnection, McpSettings, PluginAction, PluginManagerView, PluginReceipt, PluginRecord } from '@workspace/shared/capabilities'
 import { ipcErrorMessage } from '../app/ipc-error.ts'
+import { settleAsync } from '../app/async-result.ts'
 import { useEffect, useState, type ReactElement } from 'react'
 import { useLocalView } from '../app/local-state.ts'
 import { desktopClient as settingsClient, getDesktopBridge } from '../app/clients/settings.ts'
@@ -255,8 +256,8 @@ const PluginMcpStatus = ({ record, disabled }: Pick<PluginDetailProps, 'record' 
     const draftKey = `${scopeId}:${pluginId}:${serverName}.${key}`
     setSecretBusy(draftKey)
     setSecretError(null)
-    try {
-      const next = await pluginClient.setPluginMcpSecret({
+    const outcome = await settleAsync(() =>
+      pluginClient.setPluginMcpSecret({
         operationId: crypto.randomUUID(),
         scopeId,
         generation,
@@ -266,49 +267,48 @@ const PluginMcpStatus = ({ record, disabled }: Pick<PluginDetailProps, 'record' 
         key,
         value,
         persistence: 'protected',
-      })
-      setMcpState({ scopeId, pluginId, view: next })
+      }),
+    )
+    if (outcome.ok) {
+      setMcpState({ scopeId, pluginId, view: outcome.value })
       setSecretDrafts((current) => ({ ...current, [draftKey]: '' }))
-    } catch (error: unknown) {
-      setSecretError(ipcErrorMessage(error, '插件 MCP 秘密保存失败。'))
-    } finally {
-      setSecretBusy(null)
+    } else {
+      setSecretError(ipcErrorMessage(outcome.error, '插件 MCP 秘密保存失败。'))
     }
+    setSecretBusy(null)
   }
   const authorizeServer = async (server: NonNullable<PluginRecord['manifest']['mcpServers']>[number]): Promise<void> => {
     if (!scopeId || !generation) return
     setOauthBusy(server.serverName)
     setOauthError(null)
-    try {
-      const clientSecret = oauthSecretDrafts[`${scopeId}:${pluginId}:${server.serverName}`] ?? ''
-      const next = await pluginClient.authorizePluginMcp({
+    const draftKey = `${scopeId}:${pluginId}:${server.serverName}`
+    const clientSecret = oauthSecretDrafts[draftKey] ?? ''
+    const outcome = await settleAsync(() =>
+      pluginClient.authorizePluginMcp({
         operationId: crypto.randomUUID(),
         scopeId,
         generation,
         pluginId,
         serverName: server.serverName,
         ...(clientSecret ? { clientSecret } : {}),
-      })
-      setMcpState({ scopeId, pluginId, view: next })
-      setOauthSecretDrafts((current) => ({ ...current, [`${scopeId}:${pluginId}:${server.serverName}`]: '' }))
-    } catch (error: unknown) {
-      setOauthError(ipcErrorMessage(error, '插件 MCP OAuth 授权失败。'))
-    } finally {
-      setOauthBusy(null)
+      }),
+    )
+    if (outcome.ok) {
+      setMcpState({ scopeId, pluginId, view: outcome.value })
+      setOauthSecretDrafts((current) => ({ ...current, [draftKey]: '' }))
+    } else {
+      setOauthError(ipcErrorMessage(outcome.error, '插件 MCP OAuth 授权失败。'))
     }
+    setOauthBusy(null)
   }
   const clearOAuth = async (serverName: string): Promise<void> => {
     if (!scopeId || !generation) return
     setOauthBusy(serverName)
     setOauthError(null)
-    try {
-      const next = await pluginClient.clearPluginMcpAuth({ scopeId, generation, pluginId, serverName })
-      setMcpState({ scopeId, pluginId, view: next })
-    } catch (error: unknown) {
-      setOauthError(ipcErrorMessage(error, '插件 MCP OAuth 清除失败。'))
-    } finally {
-      setOauthBusy(null)
-    }
+    const outcome = await settleAsync(() => pluginClient.clearPluginMcpAuth({ scopeId, generation, pluginId, serverName }))
+    if (outcome.ok) setMcpState({ scopeId, pluginId, view: outcome.value })
+    else setOauthError(ipcErrorMessage(outcome.error, '插件 MCP OAuth 清除失败。'))
+    setOauthBusy(null)
   }
   return (
     <section className="plugin-detail-section" aria-label="MCP 连接状态">
@@ -339,7 +339,10 @@ const PluginMcpStatus = ({ record, disabled }: Pick<PluginDetailProps, 'record' 
                       placeholder="客户端密钥（若服务商要求）"
                       value={oauthSecretDrafts[`${scopeId ?? ''}:${pluginId}:${server.serverName}`] ?? ''}
                       disabled={disabled || oauthBusy === server.serverName}
-                      onChange={(event) => setOauthSecretDrafts((current) => ({ ...current, [`${scopeId ?? ''}:${pluginId}:${server.serverName}`]: event.target.value }))}
+                      onChange={(event) => {
+                        const draftKey = `${scopeId ?? ''}:${pluginId}:${server.serverName}`
+                        setOauthSecretDrafts((current) => ({ ...current, [draftKey]: event.target.value }))
+                      }}
                     />
                     <Button type="button" size="sm" className="plugin-btn plugin-btn-sm" disabled={disabled || oauthBusy === server.serverName} onClick={() => void authorizeServer(server)}>
                       授权连接
