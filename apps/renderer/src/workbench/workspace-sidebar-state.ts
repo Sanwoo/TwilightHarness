@@ -1,6 +1,6 @@
 /** Session sidebar selection, search, watermark and navigation state. */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { useShallow } from 'zustand/react/shallow'
 import { useSidebar } from '@workspace/ui/components/sidebar'
@@ -11,6 +11,7 @@ import { openWorkspaceSession, openProjectFolder, useWorkspaceShell } from './wo
 import { sessionWatermark } from './sessions/session-watermark.ts'
 import { createSessionSearchController, type SearchView } from './sessions/session-search.ts'
 import { desktopClient } from '../app/clients/sessions.ts'
+import { settleAsync } from '../app/async-result.ts'
 import { scheduleSessionDelete, usePendingSessionDeletes } from './sessions/pending-session-deletes.ts'
 
 const useSessionSidebarSelection = () => {
@@ -53,6 +54,7 @@ const useSessionSidebarUiState = () => {
   const [watermarks, setWatermarks] = useState<Record<string, number>>({})
   const [revealId, setRevealId] = useState<string>()
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [projectSettingsId, setProjectSettingsId] = useState<string | null>(null)
   return {
     query,
     setQuery,
@@ -71,6 +73,8 @@ const useSessionSidebarUiState = () => {
     setRevealId,
     expanded,
     setExpanded,
+    projectSettingsId,
+    setProjectSettingsId,
   }
 }
 
@@ -87,7 +91,7 @@ interface SessionSearchOptions {
 
 const useSessionSearch = ({ scopeId, generation, needle, range, access, directory, search, setSearch }: SessionSearchOptions) => {
   // Body results are invalidated by access and membership changes, not harmless polling revisions.
-  const membership = useMemo(() => JSON.stringify(directory?.entries.map((row) => [row.id, row.taskId, row.taskVersion])), [directory?.entries])
+  const membership = JSON.stringify(directory?.entries.map((row) => [row.id, row.taskId, row.taskVersion]))
   const searchKey = JSON.stringify([scopeId, generation, needle, range, access, membership])
   useEffect((): (() => void) => {
     const searcher = createSessionSearchController(
@@ -116,18 +120,24 @@ interface SessionListingOptions {
   setWatermarks: (value: Record<string, number> | ((current: Record<string, number>) => Record<string, number>)) => void
 }
 
+const groupSessionEntries = (
+  directory: ReturnType<typeof useSessionSidebarSelection>['directory'],
+  pendingDeletes: ReturnType<typeof useSessionSidebarSelection>['pendingDeletes'],
+  range: 'active' | 'archived' | 'all',
+): Map<string, SessionEntry[]> => {
+  const hidden = new Set(pendingDeletes.map((entry) => entry.id))
+  return (directory?.entries ?? [])
+    .filter((entry) => !hidden.has(entry.id) && (range === 'all' || entry.archived === (range === 'archived')))
+    .reduce((groups, entry) => {
+      const rows = groups.get(entry.projectId)
+      if (rows) rows.push(entry)
+      else groups.set(entry.projectId, [entry])
+      return groups
+    }, new Map<string, SessionEntry[]>())
+}
+
 const useSessionSidebarListing = ({ local, view, directory, pendingDeletes, range, projectId, scopeId, generation, revealId, watermarks, setWatermarks }: SessionListingOptions) => {
-  const entriesByProject = useMemo(() => {
-    const hidden = new Set(pendingDeletes.map((entry) => entry.id))
-    return (directory?.entries ?? [])
-      .filter((entry) => !hidden.has(entry.id) && (range === 'all' || entry.archived === (range === 'archived')))
-      .reduce((groups, entry) => {
-        const rows = groups.get(entry.projectId)
-        if (rows) rows.push(entry)
-        else groups.set(entry.projectId, [entry])
-        return groups
-      }, new Map<string, SessionEntry[]>())
-  }, [directory?.entries, pendingDeletes, range])
+  const entriesByProject = groupSessionEntries(directory, pendingDeletes, range)
   const projects = local?.projects ?? []
   const raisedWatermarks = projects.reduce((marks, project) => {
     if (project.id !== projectId) return marks
@@ -144,16 +154,17 @@ const useSessionManagement = ({ scopeId, generation, directory }: Pick<SessionLi
   /** Commit against the displayed directory revision and ignore old-profile responses. */
   const act = async (action: SessionAction): Promise<void> => {
     if (!scopeId || !generation || !directory) throw new Error('会话列表尚未就绪。')
-    try {
-      const sessions = await desktopClient.manageSession({ scopeId, generation, revision: directory.revision, action })
-      if (useLocalView.getState().snapshot?.scopeId !== scopeId || useLocalView.getState().snapshot?.generation !== generation) return
+    const outcome = await settleAsync(() => desktopClient.manageSession({ scopeId, generation, revision: directory.revision, action }))
+    const inScope = (): boolean => useLocalView.getState().snapshot?.scopeId === scopeId && useLocalView.getState().snapshot?.generation === generation
+    if (outcome.ok && inScope()) {
+      const sessions = outcome.value
       useWorkbench.setState((saved) => ({
         snapshot: saved.snapshot ? { ...saved.snapshot, sessions } : null,
         titles: Object.fromEntries(sessions.entries.map((entry) => [entry.taskId, entry.title])),
       }))
-    } finally {
-      if (useLocalView.getState().snapshot?.scopeId === scopeId && useLocalView.getState().snapshot?.generation === generation) void refreshWorkbench({ scopeId, generation })
     }
+    if (inScope()) void refreshWorkbench({ scopeId, generation })
+    if (!outcome.ok) throw outcome.error
   }
   return { act }
 }
@@ -179,7 +190,8 @@ const useSessionSidebarNavigation = ({
     if (!result) return
     if (result.notice) setManagementError(result.notice)
     if (result.outcome === 'cancelled' || !result.projectId) return
-    setExpanded((saved) => ({ ...saved, [result.projectId!]: true }))
+    const projectId = result.projectId
+    setExpanded((saved) => ({ ...saved, [projectId]: true }))
     showWorkspace()
   }
   const openEntry = (entry: SessionEntry, project: string): void => {
@@ -228,7 +240,7 @@ export const useSessionSidebarController = () => {
     setSearchOpen: ui.setSearchOpen,
     setManagementError: ui.setManagementError,
   })
-  const resultsById = useMemo(() => new Map(search.results.map((result) => [result.id, result])), [search.results])
+  const resultsById = new Map(search.results.map((result) => [result.id, result]))
   const deleteEntry = (entry: SessionEntry): void => {
     const hidden = new Set(usePendingSessionDeletes.getState().pending.map((row) => row.id))
     if (hidden.has(entry.id)) return

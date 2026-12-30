@@ -57,7 +57,7 @@ export const existingProjectFolderResult = (snapshot: LocalSnapshot, root: strin
     outcome: 'existing',
     snapshot,
     projectId: project.id,
-    ...(project.permissions.fileAccess ? {} : { notice: '该文件夹已关联现有项目，但该项目的文件访问已关闭；请在本机设置中重新启用。' }),
+    ...(project.permissions.fileAccess ? {} : { notice: '该文件夹已关联现有项目，但该项目的文件访问已关闭；请在侧边栏该项目的项目设置中重新启用。' }),
   }
 }
 

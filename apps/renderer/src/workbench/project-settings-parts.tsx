@@ -1,5 +1,5 @@
 /**
- * Module: renderer/settings/local-resources-project-parts
+ * Module: renderer/workbench/project-settings-parts
  * Responsibility: permission grants, directory snapshots, file inventory and draft controls for a local project.
  * Boundary: presentational project sections; draft state and save action come from the project controller.
  */
@@ -14,9 +14,9 @@ import { Textarea } from '@workspace/ui/components/textarea'
 import { Disclosure } from '@workspace/ui/composites/disclosure'
 import { runLocal } from '../app/local-state.ts'
 import { desktopClient } from '../app/clients/settings.ts'
-import type { ProjectCommitContext } from './local-resources-project-state.ts'
-import { SettingsDetails } from './settings-details.tsx'
-import { SettingsQuietButton, SettingsStatusLine, SettingsSwitchRow, SettingsTextButton } from './settings-feedback.tsx'
+import type { ProjectCommitContext } from './project-settings-state.ts'
+import { SettingsDetails } from '../settings/settings-details.tsx'
+import { SettingsQuietButton, SettingsStatusLine, SettingsSwitchRow, SettingsTextButton } from '../settings/settings-feedback.tsx'
 
 const permissionFields = [
   ['fileAccess', '文件访问', '允许读取授权目录中的项目文件'],
@@ -160,7 +160,7 @@ export const ProjectDraftField = ({
       onChange={(event): void => draft.change({ text: event.target.value })}
     />
     <FieldDescription>{project.draftId ? '已有已保存版本。保存会更新当前项目草稿。' : '尚未保存。保存后会创建项目草稿版本。'}</FieldDescription>
-    {reading.isError ? <p role="alert">草稿读取失败，输入已保留。</p> : !reading.data ? <Skeleton className="h-3 w-24" role="status" aria-busy="true" aria-label="正在读取草稿" /> : null}
+    {reading.isError ? <p role="alert">草稿读取失败，输入已保留。</p> : !reading.data ? <Skeleton className="h-4 w-40" role="status" aria-busy="true" aria-label="正在读取草稿" /> : null}
   </Field>
 )
 

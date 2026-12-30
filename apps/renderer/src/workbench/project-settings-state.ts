@@ -1,14 +1,17 @@
 /**
- * Module: renderer/settings/local-resources-project-state
- * Responsibility: project draft loading, conflict detection and save controller for local projects.
- * Boundary: owns project draft storage and IPC queries; project UI lives in local-resources-project.
+ * Module: renderer/workbench/project-settings-state
+ * Responsibility: project draft loading, conflict detection, save and deletion controllers for local projects.
+ * Boundary: owns project draft storage and local project IPC mutations; project UI lives in project-settings.
  */
 import type { UseQueryResult } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import type { LocalOutput, LocalProject, LocalSnapshot } from '@workspace/shared/shell'
-import { runLocal } from '../app/local-state.ts'
+import { refreshLocalView, runLocal, useLocalView } from '../app/local-state.ts'
 import { createSessionDraft, type Draft } from '../app/session-draft.ts'
 import { localQueries, localQueryKey, useLocalQuery } from '../app/query-client.ts'
 import { desktopClient, getDesktopBridge } from '../app/clients/settings.ts'
+import { refreshWorkbench, resolveWorkbenchSelection, selectWorkbench, useWorkbench } from './workbench-state.ts'
+import { useWorkspaceShell } from './workspace-shell.ts'
 
 /** Shared commit identifiers for project-scoped local mutations. */
 export interface ProjectCommitContext {
@@ -49,8 +52,47 @@ export const useProjectDraftController = (project: LocalProject, snapshot: Local
       localQueries.setQueryData(localQueryKey('project-draft', scope, project.id, draftId), { revision: next.revision, draftId, text: submitted.text })
       return next
     }).then((saved): void => {
-      if (saved) draft.reset(submitted)
+      if (saved) {
+        draft.reset(submitted)
+        toast.success('草稿已保存。', { id: 'project-draft-save' })
+      }
     })
   }
   return { scope, reading, draft, conflict, context, saveDraft }
+}
+
+/** Delete one local project through main's native confirmation, then close its dialog and refresh workspace state. */
+export const removeLocalProject = (target: LocalProject, onRemoved: () => void): void => {
+  const { snapshot, busy } = useLocalView.getState()
+  if (!snapshot || busy) return
+  let next: LocalSnapshot | undefined
+  void runLocal(async (): Promise<LocalSnapshot> => {
+    next = await desktopClient.removeProject({
+      scopeId: snapshot.scopeId,
+      generation: snapshot.generation,
+      expectedRevision: snapshot.revision,
+      projectId: target.id,
+    })
+    return next
+  }).then((removed): void => {
+    if (!removed || !next) return
+    if (next.projects.some((row) => row.id === target.id)) {
+      useLocalView.setState({ error: '项目未删除，请重试。' })
+      return
+    }
+    const workspaceScope = { scopeId: next.scopeId, generation: next.generation }
+    const workspace = useWorkbench.getState()
+    const selection = resolveWorkbenchSelection(workspace.snapshot, workspace)
+    const currentProjectId = workspace.projectId || selection?.projectId
+    if (currentProjectId === target.id) {
+      useWorkspaceShell.setState({ creating: true, draft: '', sessionId: undefined, creatingSession: false, sessionError: '' })
+      selectWorkbench(next.projects[0]?.id ?? '', '')
+      if (!workspace.snapshot) void refreshWorkbench(workspaceScope)
+    } else if (workspace.scope === `${workspaceScope.scopeId}:${workspaceScope.generation}` || workspace.snapshot || workspace.projectId) {
+      void refreshWorkbench(workspaceScope)
+    }
+    onRemoved()
+    toast.success('项目已删除', { id: 'project-deleted' })
+    void refreshLocalView()
+  })
 }

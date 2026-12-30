@@ -4,7 +4,7 @@ import { expect, test } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import type { DesktopBridge } from '@workspace/shared/shell'
 import type { SessionEntry } from '@workspace/shared/sessions'
-import { SidebarProvider } from '@workspace/ui/components/sidebar'
+import { SidebarProvider, SidebarTrigger } from '@workspace/ui/components/sidebar'
 import { WorkspaceSidebar } from '../../src/workbench/workspace-sidebar.tsx'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { useWorkbench } from '../../src/workbench/workbench-state.ts'
@@ -206,7 +206,7 @@ test('project rows expose hover actions and sort only the selected project', asy
     })
     await settleBrowserTest()
     expect(getComputedStyle(actions()).opacity).toBe('1')
-    expect([...actions().querySelectorAll('button')].map((button) => button.getAttribute('aria-label'))).toEqual(['排序 项目一 的会话', '在 项目一 中新建会话'])
+    expect([...actions().querySelectorAll('button')].map((button) => button.getAttribute('aria-label'))).toEqual(['排序 项目一 的会话', '在 项目一 中新建会话', '项目设置 项目一'])
     await act(async () => {
       plus.blur()
       await firstProject.hover()
@@ -237,6 +237,140 @@ test('project rows expose hover actions and sort only the selected project', asy
       await page.getByRole('button', { name: '排序 项目二 的会话', exact: true }).click()
     })
     await expect.element(page.getByRole('menuitemradio', { name: '最近更新', exact: true })).toBeChecked()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('project settings button opens an accessible dialog and returns focus when closed', async (): Promise<void> => {
+  const fixture = mountBrowserTest({
+    loadDraft: async () => ({ revision: 1, draftId: null, text: '' }),
+  })
+  try {
+    await page.viewport(1280, 900)
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      useWorkbench.setState({
+        snapshot: {
+          ...workbenchSnapshot(scope, 1),
+          projects: [
+            { id: 'project-a', name: '项目一' },
+            { id: 'project-b', name: '项目二' },
+          ],
+          sessions: { revision: 1, sort: 'recent', projectSorts: { 'project-a': 'recent' }, entries: [] },
+        },
+      })
+      useWorkspaceShell.setState({ creating: false, sessionId: undefined })
+      fixture.root.render(<View />)
+    })
+    const settingsButton = page.getByRole('button', { name: '项目设置 项目一', exact: true })
+    const project = page.getByRole('button', { name: '项目一', exact: true })
+    expect(settingsButton.element().querySelector('svg')?.classList.contains('lucide-settings')).toBe(true)
+    const settingsControl = fixture.container.querySelector<HTMLButtonElement>('button[aria-label="项目设置 项目一"]')!
+    await act(async () => {
+      await project.hover()
+      settingsControl.focus()
+      settingsControl.click()
+    })
+    expect(fixture.container.querySelector('[role="dialog"]')).toBeNull()
+    expect(fixture.container.querySelector('[data-slot="sidebar-wrapper"]')!.children).toHaveLength(1)
+    expect(document.querySelector('[data-slot="dialog-overlay"]')).not.toBeNull()
+    await expect.element(page.getByRole('button', { name: '删除项目', exact: true })).toBeVisible()
+    const dialog = page.getByRole('dialog', { name: '项目设置 · 项目一', exact: true })
+    await expect.element(dialog).toBeVisible()
+    expect(dialog.element().getAttribute('data-slot')).toBe('dialog-content')
+    expect(dialog.element().textContent).toContain('/workspace/项目一 · 已授权')
+    expect(dialog.element().querySelector('[data-slot="breadcrumb"]')).toBeNull()
+    expect(dialog.element().textContent).toContain('删除项目')
+    await act(async () => {
+      await userEvent.keyboard('{Escape}')
+    })
+    await settleBrowserTest()
+    await expect.poll(() => document.querySelector('[role="dialog"]')).toBeNull()
+    await expect.poll(() => document.activeElement === settingsButton.element()).toBe(true)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('project settings closes and clears its selection when the project leaves the snapshot', async (): Promise<void> => {
+  const fixture = mountBrowserTest({
+    loadDraft: async () => ({ revision: 1, draftId: null, text: '' }),
+  })
+  try {
+    await page.viewport(1280, 900)
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      useWorkbench.setState({
+        snapshot: {
+          ...workbenchSnapshot(scope, 1),
+          projects: [{ id: 'project-a', name: '项目一' }],
+          sessions: { revision: 1, sort: 'recent', projectSorts: { 'project-a': 'recent' }, entries: [] },
+        },
+      })
+      useWorkspaceShell.setState({ creating: false, sessionId: undefined })
+      fixture.root.render(<View />)
+    })
+    await act(async () => {
+      await page.getByRole('button', { name: '项目一', exact: true }).hover()
+      await page.getByRole('button', { name: '项目设置 项目一', exact: true }).click()
+    })
+    await expect.element(page.getByRole('dialog', { name: '项目设置 · 项目一', exact: true })).toBeVisible()
+    await settleBrowserTest(() => useLocalView.setState({ snapshot: { ...local, projects: [] } }))
+    await expect.poll(() => document.querySelector('[role="dialog"]')).toBeNull()
+    await settleBrowserTest(() => useLocalView.setState({ snapshot: local }))
+    await settleBrowserTest()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('mobile drawer closes when opening project settings while the dialog stays mounted and escapes to workspace main', async (): Promise<void> => {
+  const fixture = mountBrowserTest({
+    loadDraft: async () => ({ revision: 1, draftId: null, text: '' }),
+  })
+  try {
+    await page.viewport(390, 844)
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      useWorkbench.setState({
+        snapshot: {
+          ...workbenchSnapshot(scope, 1),
+          projects: [{ id: 'project-a', name: '项目一' }],
+          sessions: { revision: 1, sort: 'recent', projectSorts: { 'project-a': 'recent' }, entries: [] },
+        },
+      })
+      useWorkspaceShell.setState({ creating: false, sessionId: undefined })
+      fixture.root.render(
+        <MemoryRouter>
+          <SidebarProvider>
+            <SidebarTrigger />
+            <WorkspaceSidebar />
+          </SidebarProvider>
+          <div id="workspace-main" tabIndex={-1} />
+        </MemoryRouter>,
+      )
+    })
+    await act(async () => {
+      await page.getByRole('button', { name: 'Toggle Sidebar', exact: true }).click()
+    })
+    await settleBrowserTest()
+    const project = page.getByRole('button', { name: '项目一', exact: true })
+    const settingsButton = page.getByRole('button', { name: '项目设置 项目一', exact: true })
+    await act(async () => {
+      await project.hover()
+      await settingsButton.click()
+    })
+    await settleBrowserTest()
+    await expect.element(page.getByRole('dialog', { name: '项目设置 · 项目一', exact: true })).toBeVisible()
+    await expect.poll(() => document.querySelector('[data-slot="sidebar"][data-mobile="true"]')?.getAttribute('data-state') ?? 'closed').toBe('closed')
+    await act(async () => {
+      await userEvent.keyboard('{Escape}')
+    })
+    await settleBrowserTest()
+    await expect.poll(() => document.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.activeElement).toBe(document.getElementById('workspace-main'))
   } finally {
     await fixture.dispose()
   }
