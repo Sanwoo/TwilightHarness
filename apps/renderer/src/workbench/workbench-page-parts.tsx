@@ -1,12 +1,13 @@
 /** Presentational toolbar, alerts, welcome/task panes and status footer for the workbench home page. */
 
-import { type ReactElement, useState } from 'react'
+import type { ReactElement } from 'react'
 import { FileText, FolderOpen, Monitor, RefreshCw, SlidersHorizontal } from 'lucide-react'
 import { Button } from '@workspace/ui/components/button'
 import { SidebarTrigger } from '@workspace/ui/components/sidebar'
 import { TooltipHint } from '@workspace/ui/composites/tooltip-hint'
-import { Alert, AlertDescription } from '@workspace/ui/components/alert'
 import { lazyContent } from '../app/lazy-content.tsx'
+import { useAppToasts } from '../app/use-app-toasts.tsx'
+import type { AppToastSpec } from '../app/app-toast.tsx'
 import { refreshLocalView, useLocalView } from '../app/local-state.ts'
 import { getDesktopBridge } from '../app/clients/sessions.ts'
 import { refreshWorkbench, useWorkbench } from './workbench-state.ts'
@@ -23,7 +24,6 @@ const TaskConversation = lazyContent(async () => ({ default: (await import('./co
 const ProjectStart = (): ReactElement => {
   const busy = useLocalView((state) => state.busy)
   const error = useLocalView((state) => state.error)
-  const [notice, setNotice] = useState('')
   return (
     <div className="welcome-start">
       <div className="project-folder-card">
@@ -38,19 +38,16 @@ const ProjectStart = (): ReactElement => {
           disabled={busy}
           aria-busy={busy}
           onClick={(): void => {
-            setNotice('')
-            void openProjectFolder().then((result): void => {
-              if (result?.notice) setNotice(result.notice)
-            })
+            void openProjectFolder()
           }}
         >
           <FolderOpen data-icon="inline-start" />
           打开文件夹
         </Button>
       </div>
-      {notice || error ? (
+      {error ? (
         <p role="alert" className="project-folder-notice">
-          {notice || error}
+          {error}
         </p>
       ) : null}
     </div>
@@ -121,34 +118,33 @@ export const HomePageToolbar = ({ controller }: { controller: HomePageController
 }
 
 /** Workspace-level errors and retryable resource layout failures. */
-export const HomePageAlerts = ({ controller }: { controller: HomePageController }): ReactElement => {
+export const HomePageAlerts = ({ controller }: { controller: HomePageController }): null => {
   const { error, view, sessionError, resourceError, resourceScope, resourcesReady, sessionKey, loadResourceSession, changeResourceLayout } = controller
-  return (
-    <>
-      {error || view.error || sessionError ? (
-        <Alert variant="destructive" className="workspace-alert">
-          <AlertDescription>{sessionError || error || view.error}</AlertDescription>
-        </Alert>
-      ) : null}
-      {resourceError ? (
-        <Alert variant="destructive" className="workspace-alert">
-          <AlertDescription>
-            {resourceError}
-            <Button
-              variant="outline"
-              onClick={(): void => {
-                if (!resourceScope) return
-                if (resourcesReady) changeResourceLayout(sessionKey, { mode: 'normal' })
-                else void loadResourceSession(resourceScope, true)
-              }}
-            >
-              {resourcesReady ? '管理标签' : '重试读取资源布局'}
-            </Button>
-          </AlertDescription>
-        </Alert>
-      ) : null}
-    </>
-  )
+  const pageError = sessionError || error || view.error
+  const toasts: AppToastSpec[] = [
+    ...(pageError ? [{ id: 'home-page-error', role: 'alert' as const, message: pageError }] : []),
+    ...(resourceError
+      ? [
+          {
+            id: 'home-resource-error',
+            role: 'alert' as const,
+            message: resourceError,
+            actions: [
+              {
+                label: resourcesReady ? '管理标签' : '重试读取资源布局',
+                onClick: (): void => {
+                  if (!resourceScope) return
+                  if (resourcesReady) changeResourceLayout(sessionKey, { mode: 'normal' })
+                  else void loadResourceSession(resourceScope, true)
+                },
+              },
+            ],
+          },
+        ]
+      : []),
+  ]
+  useAppToasts(toasts)
+  return null
 }
 
 const WelcomeHeading = ({ session }: { session: HomePageController['session'] }): ReactElement => (

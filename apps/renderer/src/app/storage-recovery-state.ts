@@ -9,7 +9,7 @@ interface StorageRecoveryView {
 
 const initial = (): StorageRecoveryView => ({ required: false, recovering: false, notice: null })
 
-/** Global banner state; only an explicit storage-recovery IPC category enables the recovery action. */
+/** Global error toast state; only an explicit storage-recovery IPC category enables the recovery action. */
 export const useStorageRecovery = create<StorageRecoveryView>()(initial)
 
 export const reportStorageRecoveryError = (error: unknown): void => {

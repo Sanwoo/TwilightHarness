@@ -378,10 +378,6 @@
   font-size: 14px;
   font-weight: 500;
 }
-.workspace-alert {
-  width: auto;
-  margin: 12px 24px 0;
-}
 .workspace-toolbar #results-trigger[aria-expanded='true'] {
   background: var(--selection);
   color: var(--foreground);
@@ -536,19 +532,74 @@
   width: 15px;
   height: 15px;
 }
-.session-delete-toast {
+.app-toast {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
+  gap: 10px;
+  box-sizing: border-box;
+  width: min(var(--width, 380px), calc(100vw - 32px));
+  padding: 10px 10px 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--background);
+  border-radius: var(--radius);
+  background: var(--card);
   box-shadow: var(--popover-shadow);
-  color: var(--foreground);
+  color: var(--card-foreground);
   font-size: 13px;
   line-height: 20px;
+}
+.app-toast-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted-foreground);
+}
+.app-toast-icon > svg {
+  width: 16px;
+  height: 16px;
+}
+.app-toast[data-tone='error'] .app-toast-icon {
+  color: var(--destructive);
+}
+.app-toast-message {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.app-toast-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 1 auto;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.app-toast-actions [data-slot='button'] {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+.app-toast-actions [data-slot='button'][aria-busy='true'] {
+  opacity: 0.72;
+}
+.app-toast-action-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-sonner-toast][data-styled='false']:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+[data-sonner-toast][data-dismissible='false'] {
+  pointer-events: none;
+}
+[data-sonner-toast][data-dismissible='false'] .app-toast [data-slot='button'] {
+  pointer-events: auto;
 }
 
 @media (max-width: 600px) {

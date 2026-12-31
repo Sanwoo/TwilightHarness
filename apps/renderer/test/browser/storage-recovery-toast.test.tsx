@@ -1,4 +1,5 @@
-import { expect, test } from 'vitest'
+import { beforeEach, expect, test } from 'vitest'
+import { toast } from 'sonner'
 import { act, type ReactElement } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { defaultPreferences, type DesktopBridge, type LocalSnapshot } from '@workspace/shared/shell'
@@ -42,15 +43,18 @@ const renderLayout = (fixture: ReturnType<typeof mountBrowserTest>, content = <d
   )
 
 const waitFor = async (predicate: () => boolean, label: string): Promise<void> => {
-  await act(async () => {
-    const deadline = Date.now() + 5000
-    while (!predicate()) {
-      if (Date.now() > deadline) throw new Error(`等待超时：${label}`)
+  const deadline = Date.now() + 5000
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error(`等待超时：${label}`)
+    await act(async () => {
       await new Promise<void>((resolve) => setTimeout(resolve, 10))
-    }
-    await new Promise<void>((resolve) => setTimeout(resolve, 0))
-  })
+    })
+  }
 }
+
+beforeEach(() => {
+  toast.dismiss()
+})
 
 const findRecoveryButton = (container: HTMLElement): HTMLButtonElement | undefined =>
   [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === '重新加载本机数据')
@@ -75,7 +79,7 @@ test('local resources settings only renders local speech input without storage r
   }
 })
 
-test('storage recovery banner recovers once with the current scope, disables while pending and clears after scope transition', async () => {
+test('storage recovery toast recovers once with the current scope, disables while pending and clears after scope transition', async () => {
   const current = initial
   let failRead = false
   const recoverCalls: Parameters<DesktopBridge['recoverLocalStorage']>[0][] = []
@@ -121,7 +125,7 @@ test('storage recovery banner recovers once with the current scope, disables whi
         </MemoryRouter>,
       )
     })
-    expect(fixture.container.querySelector('.workspace-alert')).toBeNull()
+    expect(fixture.container.querySelector('.app-toast')).toBeNull()
     await clickButton('无草稿')
     expect(fixture.container.textContent).toContain('草稿:旧草稿')
 
@@ -130,12 +134,12 @@ test('storage recovery banner recovers once with the current scope, disables whi
       await refreshLocalView()
     })
     await settleBrowserTest()
-    const banner = fixture.container.querySelector<HTMLElement>('[role="alert"].workspace-alert')
-    expect(banner).not.toBeNull()
-    expect(banner?.textContent).toContain('本机存储写入失败，当前更改未保存。请检查磁盘空间或权限后重试。')
-    expect(banner?.textContent ?? '').not.toContain('DurableStore')
-    expect(banner?.textContent ?? '').not.toContain('generation')
-    expect(banner?.textContent ?? '').not.toContain('核对磁盘')
+    const toastElement = fixture.container.querySelector<HTMLElement>('[role="alert"].app-toast')
+    expect(toastElement).not.toBeNull()
+    expect(toastElement?.textContent).toContain('本机存储写入失败，当前更改未保存。请检查磁盘空间或权限后重试。')
+    expect(toastElement?.textContent ?? '').not.toContain('DurableStore')
+    expect(toastElement?.textContent ?? '').not.toContain('generation')
+    expect(toastElement?.textContent ?? '').not.toContain('核对磁盘')
     const button = findRecoveryButton(fixture.container)
     expect(button).toBeDefined()
     expect(button?.disabled).toBe(false)
@@ -144,7 +148,13 @@ test('storage recovery banner recovers once with the current scope, disables whi
     expect(recoverCalls).toEqual([{ scopeId: initialScope.scopeId, generation: initialScope.generation }])
     expect(recoverCalls).toHaveLength(1)
     expect(findRecoveryButton(fixture.container)?.disabled).toBe(true)
-    expect(fixture.container.querySelector('[role="alert"].workspace-alert')?.textContent).toContain('正在重新加载…')
+    const recoveringAlert = fixture.container.querySelector<HTMLElement>('[role="alert"].app-toast')
+    expect(recoveringAlert?.textContent).toContain('正在重新加载…')
+    expect(recoveringAlert?.querySelectorAll('[role="status"]')).toHaveLength(0)
+    const recoveringMessage = recoveringAlert?.querySelector<HTMLElement>('.app-toast-message')
+    expect(recoveringMessage?.title).toContain('正在重新加载…')
+    expect(getComputedStyle(recoveringMessage!).whiteSpace).toBe('pre-line')
+    expect(recoveringMessage!.scrollHeight).toBeLessThanOrEqual(recoveringMessage!.clientHeight + 1)
     await act(async () => {
       await reloadLocalData()
     })
@@ -152,7 +162,7 @@ test('storage recovery banner recovers once with the current scope, disables whi
 
     await settleBrowserTest(() => recovery.resolve(recovered))
     await waitFor(() => useLocalView.getState().snapshot?.generation === recoveredScope.generation && !useLocalView.getState().busy, '恢复成功更新快照')
-    expect(fixture.container.querySelector('[role="alert"].workspace-alert')).toBeNull()
+    await waitFor(() => fixture.container.querySelector('[role="alert"].app-toast') === null, '恢复成功后 toast 消失')
     expect(findRecoveryButton(fixture.container)).toBeUndefined()
     expect(useLocalView.getState().snapshot).toMatchObject({ scopeId: recoveredScope.scopeId, generation: recoveredScope.generation, revision: 2 })
     expect(useLocalView.getState().error).toBeNull()
@@ -165,7 +175,7 @@ test('storage recovery banner recovers once with the current scope, disables whi
   }
 })
 
-test('failed storage recovery keeps the banner and snapshot, then a retry succeeds', async () => {
+test('failed storage recovery keeps the toast and snapshot, then a retry succeeds', async () => {
   let current = initial
   let failRead = false
   let failRecover = true
@@ -204,12 +214,12 @@ test('failed storage recovery keeps the banner and snapshot, then a retry succee
       await refreshLocalView()
     })
     await settleBrowserTest()
-    expect(fixture.container.querySelector('[role="alert"].workspace-alert')).not.toBeNull()
+    expect(fixture.container.querySelector('[role="alert"].app-toast')).not.toBeNull()
 
     await clickButton('重新加载本机数据')
     await settleBrowserTest()
     expect(recoverCalls).toEqual([{ scopeId: initialScope.scopeId, generation: initialScope.generation }])
-    expect(fixture.container.querySelector('[role="alert"].workspace-alert')).not.toBeNull()
+    expect(fixture.container.querySelector('[role="alert"].app-toast')).not.toBeNull()
     expect(findRecoveryButton(fixture.container)?.disabled).toBe(false)
     expect(useLocalView.getState().snapshot?.generation).toBe(initialScope.generation)
     expect(useLocalView.getState().error).not.toBeNull()
@@ -220,14 +230,14 @@ test('failed storage recovery keeps the banner and snapshot, then a retry succee
     await waitFor(() => useLocalView.getState().snapshot?.generation === recoveredScope.generation && !useLocalView.getState().busy, '重试恢复成功')
     expect(recoverCalls).toHaveLength(2)
     expect(recoverCalls[1]).toEqual({ scopeId: initialScope.scopeId, generation: initialScope.generation })
-    expect(fixture.container.querySelector('[role="alert"].workspace-alert')).toBeNull()
+    await waitFor(() => fixture.container.querySelector('[role="alert"].app-toast') === null, '重试恢复成功后 toast 消失')
     expect(useStorageRecovery.getState().required).toBe(false)
   } finally {
     await fixture.dispose()
   }
 })
 
-test('non-storage errors keep ordinary error handling without a recovery button, while arbitrary IPC storage errors show the global banner', async () => {
+test('non-storage errors keep ordinary error handling without a recovery button, while arbitrary IPC storage errors show the global toast', async () => {
   const fixture = mountBrowserTest(
     baseBridge({
       getLocalSnapshot: async () => {
@@ -258,15 +268,15 @@ test('non-storage errors keep ordinary error handling without a recovery button,
     })
     await settleBrowserTest()
     expect(useLocalView.getState().error).not.toBeNull()
-    expect(fixture.container.querySelector('[role="alert"].workspace-alert')).toBeNull()
+    expect(fixture.container.querySelector('[role="alert"].app-toast')).toBeNull()
     expect(findRecoveryButton(fixture.container)).toBeUndefined()
 
     await act(async () => {
       await desktopClient.saveDraft({ ...initialScope, expectedRevision: 1, projectId: 'project', text: '未保存' }).catch((): void => {})
     })
     await settleBrowserTest()
-    const banner = fixture.container.querySelector<HTMLElement>('[role="alert"].workspace-alert')
-    expect(banner).not.toBeNull()
+    const toastElement = fixture.container.querySelector<HTMLElement>('[role="alert"].app-toast')
+    expect(toastElement).not.toBeNull()
     expect(findRecoveryButton(fixture.container)).toBeDefined()
   } finally {
     await fixture.dispose()
@@ -295,8 +305,8 @@ test('recovery without a snapshot never calls an invalid scope and asks for a re
     })
     await settleBrowserTest()
     expect(useLocalView.getState().snapshot).toBeNull()
-    const banner = fixture.container.querySelector<HTMLElement>('[role="alert"].workspace-alert')
-    expect(banner).not.toBeNull()
+    const toastElement = fixture.container.querySelector<HTMLElement>('[role="alert"].app-toast')
+    expect(toastElement).not.toBeNull()
     const button = findRecoveryButton(fixture.container)
     expect(button).toBeDefined()
     await act(async () => {
@@ -304,8 +314,37 @@ test('recovery without a snapshot never calls an invalid scope and asks for a re
     })
     await settleBrowserTest()
     expect(recoverCalls).toBe(0)
-    expect(fixture.container.querySelector('[role="alert"].workspace-alert')?.textContent).toContain('当前没有可用的本机数据，请重启应用后重试。')
+    const noticeAlert = fixture.container.querySelector<HTMLElement>('[role="alert"].app-toast')
+    expect(noticeAlert?.textContent).toContain('当前没有可用的本机数据，请重启应用后重试。')
+    expect(noticeAlert?.querySelectorAll('[role="status"]')).toHaveLength(0)
+    const noticeMessage = noticeAlert?.querySelector<HTMLElement>('.app-toast-message')
+    expect(noticeMessage?.title).toContain('当前没有可用的本机数据，请重启应用后重试。')
+    expect(noticeMessage!.scrollHeight).toBeLessThanOrEqual(noticeMessage!.clientHeight + 1)
     expect(useStorageRecovery.getState()).toMatchObject({ required: true, recovering: false })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('storage recovery toast stays persistent until the user reloads local data', async () => {
+  const fixture = mountBrowserTest(
+    baseBridge({
+      getProfile: async () => ({ id: 'default', hasApiKey: true }),
+      getLocalSnapshot: async () => {
+        throw storageError()
+      },
+      checkLocalSequence: async () => ({ scopeId: initialScope.scopeId, generation: initialScope.generation, version: 1, sequence: 0, resyncRequired: false }),
+      loadUiPreferences: async (input) => ({ scopeId: input.scopeId, generation: input.generation, version: 1, revision: 1, preferences: defaultPreferences() }),
+    }),
+  )
+  try {
+    await renderLayout(fixture)
+    await act(async () => {
+      await refreshLocalView()
+    })
+    await settleBrowserTest()
+    expect(fixture.container.querySelector('[role="alert"].app-toast')?.textContent).toContain('本机存储写入失败')
+    expect(toast.getToasts().find((row) => row.id === 'storage-recovery')).toMatchObject({ duration: Infinity, dismissible: false })
   } finally {
     await fixture.dispose()
   }

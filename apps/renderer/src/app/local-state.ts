@@ -150,7 +150,7 @@ export const runLocal = (operation: () => Promise<LocalSnapshot>): Promise<boole
   })
 }
 
-/** Explicit one-shot recovery from the global error banner; never runs without a usable snapshot. */
+/** Explicit one-shot recovery from the global error toast; never runs without a usable snapshot. */
 export const reloadLocalData = async (): Promise<void> => {
   const snapshot = useLocalView.getState().snapshot
   if (!snapshot) {
