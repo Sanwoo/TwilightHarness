@@ -13,6 +13,7 @@ import { LocalResourcesSettings } from './local-resources.tsx'
 import { McpSettingsPanel } from './mcp-settings.tsx'
 import { ModelSettings } from './model-settings.tsx'
 import { NativeSettings } from './native-settings.tsx'
+import type { PreferencesUpdater } from './preferences.ts'
 import { GeneralSettingsSections } from './settings-page-general.tsx'
 import { SettingsLoadingSkeleton } from './settings-feedback.tsx'
 import { useSettingsNavigationScroll } from './settings-page-state.ts'
@@ -28,7 +29,7 @@ interface SettingsTabProps {
   hydrated: boolean
   saving: boolean
   preferences: Preferences
-  updatePreferences: (next: Preferences) => Promise<void>
+  updatePreferences: (update: PreferencesUpdater) => Promise<void>
 }
 
 /** Workspace read fallback shared by scoped settings panels. */

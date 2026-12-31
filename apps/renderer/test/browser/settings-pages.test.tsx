@@ -1,9 +1,9 @@
-import { act } from 'react'
+import { act, type ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import type { SpeechStatus } from '@workspace/shared/capabilities'
-import { defaultPreferences, type DesktopBridge, type LocalSnapshot, type RuntimeStatus } from '@workspace/shared/shell'
+import { defaultPreferences, type DesktopBridge, type LocalSnapshot, type Preferences, type RuntimeStatus } from '@workspace/shared/shell'
 import { SidebarProvider } from '@workspace/ui/components/sidebar'
 import { Toaster } from '@workspace/ui/components/sonner'
 import { useLocalView } from '../../src/app/local-state.ts'
@@ -13,8 +13,10 @@ import { ExecutionSettings } from '../../src/settings/execution-settings.tsx'
 import { LocalResourcesSettings } from '../../src/settings/local-resources.tsx'
 import { PluginProvider } from '../../src/plugins/plugin-runtime.tsx'
 import { SpeechSettings } from '../../src/settings/speech-settings.tsx'
+import { clearPreferences, hydratePreferences, savePreferences, usePreferences, usePreferencesReady } from '../../src/settings/preferences.ts'
 import { SettingsPage } from '../../src/settings/settings-page.tsx'
 import { GeneralSettingsSections } from '../../src/settings/settings-page-general.tsx'
+import { useSettingsPageState } from '../../src/settings/settings-page-state.ts'
 import { WorkspaceSidebar } from '../../src/workbench/workspace-sidebar.tsx'
 import { clickButton, mountBrowserTest, settleBrowserTest, localSnapshot } from './fixture.tsx'
 import '../../src/styles/globals.css'
@@ -94,18 +96,19 @@ test('local resources settings only exposes local speech input without project m
       await page.getByRole('button', { name: /^本地语音输入/u }).click()
     })
     await settleBrowserTest()
-    expect(fixture.container.textContent).toContain('识别配置')
+    expect(fixture.container.textContent).toContain('语音识别设置')
     expect(fixture.container.textContent).toContain('模型文件')
     const speechCrumb = fixture.container.querySelector('[data-slot="breadcrumb"]')
     expect(speechCrumb?.textContent).toMatch(/本机设置.*本地资源.*本地语音输入/u)
     expect(speechCrumb?.querySelector('[data-slot="breadcrumb-link"]')?.textContent).toBe('本地资源')
     expect([...fixture.container.querySelectorAll('button')].some((button) => button.textContent === '保存语音设置')).toBe(false)
+    expect(fixture.container.querySelector('[data-slot="speech-settings"] .settings-form-actions.is-end')).not.toBeNull()
     await clickButton('下载并准备模型')
     expect(configured).toBe(1)
     expect(prepared).toBe(1)
     await clickButton('刷新资源状态')
     expect(inspected).toBe(1)
-    expect(fixture.container.textContent).not.toContain('SenseVoice')
+    expect(fixture.container.textContent).toContain('SenseVoice Small int8（中/英/日/韩/粤）+ Silero VAD')
     expect(fixture.container.textContent).not.toContain('高级选项')
   } finally {
     await fixture.dispose()
@@ -161,7 +164,7 @@ test('speech settings detail shows an accessible skeleton while speech status is
     expect(fixture.container.querySelector('[role="status"][aria-label="正在读取本地资源"]')).toBeNull()
     await settleBrowserTest(() => pending.resolve(speechStatus))
     expect(fixture.container.querySelector('[aria-label="正在读取语音设置"]')).toBeNull()
-    expect(fixture.container.textContent).toContain('识别配置')
+    expect(fixture.container.textContent).toContain('语音识别设置')
     expect(fixture.container.textContent).toContain('尚未准备 · 首次下载约 230 MiB')
   } finally {
     await fixture.dispose()
@@ -567,6 +570,49 @@ test('missing approval policy falls back to preset default and switching sandbox
   }
 })
 
+test('speech offline directory uses a folder button and settings omit explanatory copy', async () => {
+  const previous = useSpeechView.getState()
+  const fixture = mountBrowserTest({
+    getSpeechStatus: async () => speechStatus,
+    onSpeechChanged: () => () => {},
+    chooseSpeechDirectory: async () => '/models/speech',
+  })
+  try {
+    await settleBrowserTest(() => {
+      useSpeechView.setState({ status: speechStatus, error: '' })
+      useLocalView.setState({ snapshot: base })
+      fixture.root.render(<SpeechSettings />)
+    })
+    const text = fixture.container.textContent ?? ''
+    expect(text).not.toContain('每次最多 60 秒')
+    expect(text).not.toContain('识别结果只写入当前草稿')
+    expect(text).not.toContain('不访问网络，从该目录读取模型资源')
+    expect(text).not.toContain('自动识别或指定转写语言')
+    await act(async () => {
+      await page.getByRole('combobox', { name: '语音资源来源', exact: true }).click()
+    })
+    await act(async () => {
+      await page.getByRole('option', { name: '本地文件夹 · 不联网', exact: true }).click()
+    })
+    await expect.poll(() => document.querySelector('[data-slot="select-content"]')).toBeNull()
+    await settleBrowserTest()
+    expect(fixture.container.querySelector('#speech-offline-directory')).toBeNull()
+    const help = page.getByRole('button', { name: '离线资源目录所需文件', exact: true })
+    await expect.element(help).toBeVisible()
+    await act(async () => {
+      await help.hover()
+    })
+    await expect.element(page.getByText('model.int8.onnx', { exact: true })).toBeVisible()
+    await expect.element(page.getByText('tokens.txt', { exact: true })).toBeVisible()
+    await expect.element(page.getByText('silero_vad.onnx', { exact: true })).toBeVisible()
+    await clickButton('选择文件夹')
+    expect(fixture.container.textContent).toContain('/models/speech')
+  } finally {
+    await fixture.dispose()
+    useSpeechView.setState({ status: previous.status, error: previous.error })
+  }
+})
+
 test('speech settings dialog view omits hierarchical breadcrumb without back navigation', async () => {
   const fixture = mountBrowserTest({
     getSpeechStatus: async () => speechStatus,
@@ -663,6 +709,107 @@ test('general preferences expose appearance and runtime details without a compac
     expect(fixture.container.querySelector('#compact-preference')).toBeNull()
     expect(fixture.container.querySelectorAll('[data-slot="switch"]')).toHaveLength(1)
   } finally {
+    await fixture.dispose()
+  }
+})
+
+test('general preferences keep controls enabled while a save is in flight', async () => {
+  const fixture = mountBrowserTest({})
+  try {
+    await settleBrowserTest(() => fixture.root.render(<GeneralSettingsSections preferences={defaultPreferences()} hydrated saving updatePreferences={async (): Promise<void> => {}} />))
+    await expect.element(page.getByRole('combobox', { name: '主题', exact: true })).toBeEnabled()
+    await expect.element(page.getByRole('switch', { name: '显示运行环境', exact: true })).toBeEnabled()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('general preferences keep optimistic control values while saves are pending', async () => {
+  const scope = { scopeId: 'preferences-optimistic-controls', generation: 'one' }
+  const firstSave = Promise.withResolvers<void>()
+  let revision = 1
+  let confirmed = defaultPreferences()
+  const saved: Preferences[] = []
+  const fixture = mountBrowserTest({
+    loadUiPreferences: async () => ({ ...localSnapshot(scope), revision, preferences: confirmed }),
+    saveUiPreferences: async (input) => {
+      saved.push(input.preferences)
+      if (saved.length === 1) await firstSave.promise
+      revision = input.expectedRevision + 1
+      confirmed = input.preferences
+      return { ...localSnapshot(scope), revision, preferences: confirmed }
+    },
+  })
+  const PreferencesHarness = (): ReactElement => {
+    const preferences = usePreferences()
+    const hydrated = usePreferencesReady()
+    const { saving, updatePreferences } = useSettingsPageState()
+    return <GeneralSettingsSections preferences={preferences} hydrated={hydrated} saving={saving} updatePreferences={updatePreferences} />
+  }
+  try {
+    await hydratePreferences(scope)
+    await settleBrowserTest(() => fixture.root.render(<PreferencesHarness />))
+    const runtimeToggle = page.getByRole('switch', { name: '显示运行环境', exact: true })
+    await act(async () => {
+      await runtimeToggle.click()
+    })
+    await expect.element(runtimeToggle).toBeChecked()
+    await act(async () => {
+      await runtimeToggle.click()
+    })
+    await expect.element(runtimeToggle).not.toBeChecked()
+    await act(async () => {
+      await page.getByRole('combobox', { name: '主题', exact: true }).click()
+    })
+    await act(async () => {
+      await page.getByRole('option', { name: '夜间', exact: true }).click()
+    })
+    await expect.poll(() => document.querySelectorAll('[data-slot="select-content"]').length).toBe(0)
+    await expect.element(page.getByRole('combobox', { name: '主题', exact: true })).toHaveTextContent('夜间')
+    expect(saved).toHaveLength(1)
+    firstSave.resolve()
+    await expect.poll(() => saved.length).toBe(3)
+    expect(saved).toEqual([
+      { ...defaultPreferences(), showRuntimeDetails: true },
+      { ...defaultPreferences(), showRuntimeDetails: false },
+      { ...defaultPreferences(), showRuntimeDetails: false, theme: 'dark' },
+    ])
+    await expect.element(runtimeToggle).not.toBeChecked()
+    await expect.element(page.getByRole('combobox', { name: '主题', exact: true })).toHaveTextContent('夜间')
+  } finally {
+    clearPreferences()
+    await fixture.dispose()
+  }
+})
+
+test('queued preference updates merge against the latest confirmed preferences', async () => {
+  const scope = { scopeId: 'preferences-queue', generation: 'one' }
+  const firstSave = Promise.withResolvers<void>()
+  let revision = 1
+  let confirmed = defaultPreferences()
+  const saved: Preferences[] = []
+  const fixture = mountBrowserTest({
+    loadUiPreferences: async () => ({ ...localSnapshot(scope), revision, preferences: confirmed }),
+    saveUiPreferences: async (input) => {
+      saved.push(input.preferences)
+      if (saved.length === 1) await firstSave.promise
+      revision = input.expectedRevision + 1
+      confirmed = input.preferences
+      return { ...localSnapshot(scope), revision, preferences: confirmed }
+    },
+  })
+  try {
+    await hydratePreferences(scope)
+    const pending = Promise.all([savePreferences((current) => ({ ...current, showRuntimeDetails: true })), savePreferences((current) => ({ ...current, theme: 'dark' }))])
+    await expect.poll(() => saved.length).toBe(1)
+    firstSave.resolve()
+    await pending
+    expect(saved).toEqual([
+      { ...defaultPreferences(), showRuntimeDetails: true },
+      { ...defaultPreferences(), showRuntimeDetails: true, theme: 'dark' },
+    ])
+  } finally {
+    clearPreferences()
     await fixture.dispose()
   }
 })

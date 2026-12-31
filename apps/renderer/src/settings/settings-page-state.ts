@@ -1,10 +1,9 @@
 /** Settings-page state coordination and tab scroll anchoring. */
 
-import type { Preferences } from '@workspace/shared/shell'
 import { useLayoutEffect, useState, type RefObject } from 'react'
 import { toast } from 'sonner'
 import { settleAsync } from '../app/async-result.ts'
-import { savePreferences } from './preferences.ts'
+import { savePreferences, type PreferencesUpdater } from './preferences.ts'
 
 /** Keep the active settings category visible in the navigation rail. */
 export const useSettingsNavigationScroll = (navigation: RefObject<HTMLDivElement | null>, tab: string, vertical: boolean): void => {
@@ -21,12 +20,12 @@ export const useSettingsNavigationScroll = (navigation: RefObject<HTMLDivElement
 
 /** Own preference persistence state. */
 export const useSettingsPageState = () => {
-  const [saving, setSaving] = useState(false)
-  const updatePreferences = async (next: Preferences): Promise<void> => {
-    setSaving(true)
-    const outcome = await settleAsync(() => savePreferences(next))
+  const [pending, setPending] = useState(0)
+  const updatePreferences = async (update: PreferencesUpdater): Promise<void> => {
+    setPending((count) => count + 1)
+    const outcome = await settleAsync(() => savePreferences(update))
     if (!outcome.ok) toast.error('偏好保存未确认。请检查磁盘空间或权限后重试。', { id: 'preferences-save' })
-    setSaving(false)
+    setPending((count) => count - 1)
   }
-  return { saving, updatePreferences }
+  return { saving: pending > 0, updatePreferences }
 }

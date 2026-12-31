@@ -5,9 +5,10 @@
  */
 import type { ReactNode } from 'react'
 import type { ReactElement } from 'react'
-import { ArrowLeft, ChevronRight, CircleAlert, LoaderCircle, Shield, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, ChevronRight, CircleAlert, Shield, TriangleAlert } from 'lucide-react'
 import { Button } from '@workspace/ui/components/button'
 import { cn } from '@workspace/ui/lib/utils'
+import { useAppToasts } from '../app/use-app-toasts.tsx'
 import type { PluginStatusTone } from './plugin-manager-model.ts'
 
 export interface PluginNoticeProps {
@@ -29,16 +30,19 @@ export const PluginNotice = ({ tone: toneInput, icon, role, children }: PluginNo
   )
 }
 
-/** Active plugin operation banner with cancellation; visible across workspace views while an operation runs. */
-export const PluginOperationStatus = ({ operationId, onCancel }: { operationId: string; onCancel: (operationId: string) => void }): ReactElement => (
-  <div className="plugin-operation-status" role="status">
-    <LoaderCircle className="plugin-spin" aria-hidden="true" />
-    <span>正在处理插件操作…</span>
-    <Button type="button" variant="ghost" size="sm" className="plugin-btn plugin-btn-sm" onClick={() => onCancel(operationId)}>
-      取消操作
-    </Button>
-  </div>
-)
+/** Active plugin operation toast with cancellation; visible across workspace views while an operation runs. */
+export const PluginOperationStatus = ({ operationId, onCancel }: { operationId: string; onCancel: (operationId: string) => void }): null => {
+  useAppToasts([
+    {
+      id: 'plugin-operation',
+      role: 'status',
+      tone: 'loading',
+      message: '正在处理插件操作…',
+      actions: [{ label: '取消操作', variant: 'ghost', onClick: () => onCancel(operationId) }],
+    },
+  ])
+  return null
+}
 
 /** Section heading with count chip and right-aligned actions, matching the directory layout. */
 export const PluginSectionHeading = ({ title, count, children }: { title: string; count: number; children?: ReactNode }): ReactElement => (

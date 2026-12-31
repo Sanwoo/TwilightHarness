@@ -4,7 +4,16 @@ import { DraftConflict } from '../app/draft-conflict.tsx'
 import { speechStatusSummary, useSpeechSettingsController } from './speech-settings-state.ts'
 import { SettingsDetailBreadcrumb } from './settings-detail-breadcrumb.tsx'
 import { SettingsRowSkeleton } from './settings-feedback.tsx'
-import { SpeechActions, SpeechDownloadProgress, SpeechErrorNotice, SpeechLanguageField, SpeechOfflineDirectoryField, SpeechRefreshAction, SpeechSourceField } from './speech-settings-parts.tsx'
+import {
+  SpeechActions,
+  SpeechDownloadProgress,
+  SpeechErrorNotice,
+  SpeechLanguageField,
+  SpeechOfflineDirectoryField,
+  SpeechRefreshAction,
+  SpeechSourceField,
+  speechModelName,
+} from './speech-settings-parts.tsx'
 
 const rebaseDraft =
   (draft: ReturnType<typeof useSpeechSettingsController>['draft'], revision: number | undefined): (() => void) =>
@@ -24,7 +33,7 @@ export const SpeechSettings = ({ onBack }: { onBack?: () => void }): ReactElemen
       {onBack ? <SettingsDetailBreadcrumb items={[{ label: '本机设置' }, { label: '本地资源', onClick: onBack }, { label: '本地语音输入' }]} /> : null}
       <header className={onBack ? 'settings-view-head' : 'settings-view-head is-top'}>
         <h2 className="settings-page-title">本地语音输入</h2>
-        {status ? <p className="settings-page-subtitle">{speechStatusSummary(status)} · 每次最多 60 秒，仅在本机处理</p> : null}
+        {status ? <p className="settings-page-subtitle">{speechStatusSummary(status)}</p> : null}
       </header>
       {loading ? (
         <section aria-label="语音设置加载中" className="settings-section">
@@ -33,8 +42,8 @@ export const SpeechSettings = ({ onBack }: { onBack?: () => void }): ReactElemen
       ) : (
         <>
           {conflict ? <DraftConflict disabled={preparing} reload={() => draft.reset()} rebase={rebase} /> : null}
-          <section aria-label="识别配置" className="settings-section">
-            <h3 className="settings-section-title">识别配置</h3>
+          <section aria-label="语音识别设置" className="settings-section">
+            <h3 className="settings-section-title">语音识别设置</h3>
             <div className="settings-fields">
               <SpeechSourceField config={config} disabled={disabled} setConfig={setConfig} />
               {config.source === 'offline' ? <SpeechOfflineDirectoryField config={config} preparing={preparing} setConfig={setConfig} run={run} /> : null}
@@ -48,8 +57,14 @@ export const SpeechSettings = ({ onBack }: { onBack?: () => void }): ReactElemen
             </div>
             <div className="settings-kv-list">
               <div className="settings-kv-row">
+                <span className="settings-kv-key">语音模型</span>
+                <span className="settings-kv-value">{speechModelName}</span>
+              </div>
+              <div className="settings-kv-row">
                 <span className="settings-kv-key">目标位置</span>
-                <span className="settings-kv-value is-muted break-all">{config.source === 'offline' ? config.offlineDirectory || '请选择目录' : status?.cacheDirectory || '默认使用应用缓存目录'}</span>
+                <span className="settings-kv-value is-muted break-all">
+                  {config.source === 'offline' ? config.offlineDirectory || '请选择文件夹' : status?.cacheDirectory || '默认使用应用缓存目录'}
+                </span>
               </div>
             </div>
             <SpeechDownloadProgress status={status} />
