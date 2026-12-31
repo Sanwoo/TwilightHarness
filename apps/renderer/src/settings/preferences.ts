@@ -5,14 +5,20 @@ import { getDesktopBridge } from '../app/clients/settings.ts'
 
 interface PreferenceView {
   preferences: Preferences
+  candidate: Preferences
   ready: boolean
 }
-export const usePreferenceView = create<PreferenceView>()((): PreferenceView => ({ preferences: { ...defaultPreferences(), theme: getDesktopBridge()?.initialTheme ?? 'system' }, ready: false }))
+const initialPreferences = (theme?: Preferences['theme']): Preferences => ({ ...defaultPreferences(), ...(theme !== undefined ? { theme } : {}) })
+export const usePreferenceView = create<PreferenceView>()((): PreferenceView => {
+  const preferences = initialPreferences(getDesktopBridge()?.initialTheme ?? 'system')
+  return { preferences, candidate: preferences, ready: false }
+})
+export type PreferencesUpdater = (current: Preferences) => Preferences
 let epoch = 0
-let current: { save: (value: Preferences) => Promise<void>; scopeId: string; generation: string } | undefined
+let current: { save: (update: PreferencesUpdater) => Promise<void>; scopeId: string; generation: string } | undefined
 
-/** Subscribe only to confirmed preferences, excluding tasks, credentials and optimistic candidates. */
-export const usePreferences = (): Preferences => usePreferenceView((state: PreferenceView): Preferences => state.preferences)
+/** Subscribe to the optimistic candidate view that keeps controls responsive while saves are queued. */
+export const usePreferences = (): Preferences => usePreferenceView((state: PreferenceView): Preferences => state.candidate)
 /** Expose edit readiness after the active scope completes explicit hydration. */
 export const usePreferencesReady = (): boolean => usePreferenceView((state: PreferenceView): boolean => state.ready)
 
@@ -20,7 +26,10 @@ export const usePreferencesReady = (): boolean => usePreferenceView((state: Pref
 export const clearPreferences = (): void => {
   epoch++
   current = undefined
-  usePreferenceView.setState((state) => ({ preferences: { ...defaultPreferences(), ...(state.preferences.theme !== undefined ? { theme: state.preferences.theme } : {}) }, ready: false }))
+  usePreferenceView.setState((state) => {
+    const preferences = initialPreferences(state.preferences.theme)
+    return { preferences, candidate: preferences, ready: false }
+  })
 }
 
 /** Hydrate confirmed preferences for one main-issued scope. */
@@ -31,6 +40,7 @@ export const hydratePreferences = async (scope: LocalScopeInput): Promise<void> 
   const bridge = getDesktopBridge()
   if (!bridge) throw new Error('Desktop bridge unavailable')
   let revision = 0
+  let latestOptimistic = 0
   const queue = createSerialQueue()
   const guard = (): void => {
     if (ownedEpoch !== epoch) throw new Error('Preference scope expired')
@@ -47,22 +57,28 @@ export const hydratePreferences = async (scope: LocalScopeInput): Promise<void> 
     scopeId: scope.scopeId,
     generation: scope.generation,
     /** Serialize candidate changes, acknowledgement and recovery as one operation. */
-    save: (value: Preferences): Promise<void> => {
-      const candidate = parsePreferences(value)
+    save: (update: PreferencesUpdater): Promise<void> => {
+      const optimisticId = ++latestOptimistic
+      const optimistic = parsePreferences(update(usePreferenceView.getState().candidate))
+      usePreferenceView.setState({ candidate: optimistic })
       const task = queue.run(async (): Promise<void> => {
         guard()
         if (!usePreferenceView.getState().ready) throw new Error('Preference recovery required')
+        const candidate = parsePreferences(update(usePreferenceView.getState().preferences))
         try {
           const result = await bridge.saveUiPreferences({ ...scope, expectedRevision: revision, preferences: candidate })
           guard()
           revision = result.revision
-          usePreferenceView.setState({ preferences: result.preferences })
+          usePreferenceView.setState((state) => ({
+            preferences: result.preferences,
+            ...(optimisticId === latestOptimistic ? { candidate: result.preferences } : { candidate: state.candidate }),
+          }))
         } catch (error: unknown) {
           guard()
           usePreferenceView.setState({ ready: false })
           try {
             const restored = await load()
-            usePreferenceView.setState({ preferences: restored, ready: true })
+            usePreferenceView.setState({ preferences: restored, candidate: restored, ready: true })
           } catch {
             guard()
           }
@@ -72,11 +88,11 @@ export const hydratePreferences = async (scope: LocalScopeInput): Promise<void> 
       return task
     },
   }
-  usePreferenceView.setState({ preferences, ready: true })
+  usePreferenceView.setState({ preferences, candidate: preferences, ready: true })
 }
 
-/** Save only in the hydrated current scope; anonymous probe preferences are never imported. */
-export const savePreferences = async (preferences: Preferences): Promise<void> => {
+/** Save an update against the latest confirmed preferences in the hydrated current scope. */
+export const savePreferences = async (update: PreferencesUpdater): Promise<void> => {
   if (!current || !usePreferenceView.getState().ready) throw new Error('Preferences not hydrated')
-  await current.save(preferences)
+  await current.save(update)
 }

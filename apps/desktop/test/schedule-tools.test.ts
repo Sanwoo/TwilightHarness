@@ -472,7 +472,7 @@ test('agent schedule_pause/resume/run require confirmation, keep target bindings
     { title: 'New session pause', prompt: 'Prompt', every_seconds: 3600 },
   )
   await executeScheduleTool('schedule_pause', { id: newSession.id }, f.toolContext)
-  assert.match(f.requests.at(-1)?.detail ?? '', /新建会话|独立新会话/)
+  assert.match(f.requests.at(-1)?.detail ?? '', /新建会话|新建独立会话/)
   await executeScheduleTool('schedule_resume', { id: newSession.id }, f.toolContext)
   assert.equal(f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === newSession.id)!.status, 'active')
 })

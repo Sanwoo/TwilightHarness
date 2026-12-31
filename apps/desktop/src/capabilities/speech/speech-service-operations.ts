@@ -19,7 +19,10 @@ export interface SpeechSettingsState {
 
 /** Options injected into the speech service. */
 export interface SpeechServiceOptions {
+  /** Profile-local directory for persisted speech settings. */
   directory: string
+  /** Machine-wide root for the shared speech model cache. */
+  userData: string
   processes: ProcessHost
   publish: (status: SpeechStatus) => void
 }
@@ -226,8 +229,8 @@ export const initialSpeechStatus = (store: DurableStore<SpeechSettingsState>, ca
   assets: speechAssets.map(({ name, bytes, sha256 }) => ({ name, bytes, sha256 })),
 })
 
-/** Open the cache path used for speech model assets. */
-export const speechCacheDirectory = (directory: string): string => join(directory, 'speech-models', 'sensevoice-int8')
+/** Open the machine-wide cache path shared by all profiles for speech model assets. */
+export const speechCacheDirectory = (userData: string): string => join(userData, 'speech-models', 'sensevoice-int8')
 
 /** Validate persisted speech settings at the store boundary. */
 export const validateSpeechSettings = (value: unknown): SpeechSettingsState => parseDto(SpeechSettingsSchema, value)

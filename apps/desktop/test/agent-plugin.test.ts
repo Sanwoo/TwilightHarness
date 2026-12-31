@@ -807,9 +807,16 @@ test('trusted confirmation shows the execution surface and unsupported component
 
   assert.equal(requiresPluginActionConfirmation('remove'), true, 'removal requires main-owned confirmation')
   const remove = pluginActionConfirmation({ action: 'remove', pluginId: savedRecord.id, removeData: true }, savedRecord)
-  assert.match(remove.detail, /将删除插件的缓存与 PLUGIN_DATA 数据目录/)
+  assert.match(remove.detail, /动作：remove/)
+  assert.match(remove.detail, /将删除插件缓存与 PLUGIN_DATA 数据目录/)
+  assert.match(remove.detail, /确认后从插件列表移除该插件；缓存、PLUGIN_DATA 与凭据按上述范围处理/)
+  assert.match(remove.detail, /可访问本机文件与网络/)
+  assert.equal(remove.detail.includes('将移除该插件及其缓存/数据'), false)
   const keep = pluginActionConfirmation({ action: 'remove', pluginId: savedRecord.id }, savedRecord)
   assert.match(keep.detail, /PLUGIN_DATA 数据目录默认保留/)
+  assert.match(keep.detail, /将清除已保存的 MCP 秘密引用与 OAuth 授权/)
+  const keepCredentials = pluginActionConfirmation({ action: 'remove', pluginId: savedRecord.id, retainCredentials: true, removeData: true }, savedRecord)
+  assert.match(keepCredentials.detail, /将保留已保存的 MCP 秘密引用与 OAuth 授权/)
 })
 
 test('plugin skills expose bounded reference files and persist withdrawal pins after disable', async (context): Promise<void> => {
@@ -1972,6 +1979,7 @@ test('retained credentials summary is exposed and cleared only for uninstalled p
 
   const confirmation = pluginActionConfirmation({ action: 'clear-retained-credentials', pluginId: 'review-tools@local' }, undefined, undefined, { secretRefCount: 2, oauthKeyCount: 1 })
   assert.equal(requiresPluginActionConfirmation('clear-retained-credentials'), true)
+  assert.match(confirmation.detail, /动作：clear-retained-credentials/)
   assert.match(confirmation.detail, /review-tools@local/)
   assert.match(confirmation.detail, /保留的 MCP 秘密引用数量：2/)
   assert.match(confirmation.detail, /保留的 OAuth 授权数量：1/)

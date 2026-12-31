@@ -296,9 +296,44 @@ export const openProjectFolderGuarded = async (
   const existing = await controller.use((resources) => {
     resources.assertScope(input)
     if (resources.revision() !== input.expectedRevision) throw new LocalOperationError('项目列表已变化，请重新选择文件夹。')
-    return existingProjectFolderResult(resources.snapshot(), target.root)
+    const result = existingProjectFolderResult(resources.snapshot(), target.root)
+    if (!result?.projectId) return undefined
+    const project = resources.projectSnapshot(result.projectId)
+    if (!project) throw new LocalOperationError('项目不存在或已删除。')
+    return {
+      result,
+      project: { id: project.id, name: project.name },
+      permissions: project.permissions,
+      reenable: fileAccessReenableContext(project),
+      baseline: projectPermissionBaseline(resources, project.id)!,
+    }
   })
-  if (existing) return existing
+  if (existing) {
+    if (existing.permissions.fileAccess) return existing.result
+    const confirmed = await trusted.confirm(directoryGrantConfirmation(existing.project, existing.permissions, target.root, existing.reenable, 'reenable'))
+    if (!confirmed)
+      return controller.use((resources) => {
+        resources.assertScope(input)
+        return { outcome: 'cancelled', snapshot: resources.snapshot() }
+      })
+    return controller.use(async (resources) => {
+      resources.assertScope(input)
+      if (projectPermissionBaseline(resources, existing.project.id) !== existing.baseline) throw new LocalOperationError('项目授权已变化，请刷新后重新确认。')
+      let current: ReturnType<typeof resolveDirectoryGrant>
+      try {
+        current = resolveDirectoryGrant(target.root)
+      } catch (error: unknown) {
+        throw new LocalOperationError('所选文件夹已变化，请重新选择文件夹。', { cause: error })
+      }
+      if (current.root !== target.root || current.device !== target.device || current.inode !== target.inode) throw new LocalOperationError('所选文件夹已变化，请重新选择文件夹。')
+      const snapshot = await resources.permissions({
+        ...input,
+        projectId: existing.project.id,
+        permissions: { ...existing.permissions, fileAccess: true },
+      })
+      return { outcome: 'existing', snapshot, projectId: existing.project.id }
+    })
+  }
   const name = projectFolderName(target.root)
   const confirmed = await trusted.confirm(projectFolderGrantConfirmation(name, target.root))
   if (!confirmed)

@@ -143,6 +143,7 @@ const startDesktop = async (input: {
   const { devUrl, rendererPath, documentUrl, preloadPath, runtimePath, runtimeSource } = resolveStartupPaths(options, here)
   const services = await startMainServices({
     profileDirectory: launch.directory!,
+    userData: app.getPath('userData'),
     packaged: app.isPackaged,
     resourcesPath: process.resourcesPath,
     primaryRuntimeSource: runtimeSource,

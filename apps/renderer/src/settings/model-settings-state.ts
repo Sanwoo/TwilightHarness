@@ -9,7 +9,8 @@ import type { ModelProvider } from '@workspace/shared/capabilities'
 import type { LocalSnapshot } from '@workspace/shared/shell'
 import type { Draft } from '../app/session-draft.ts'
 import { desktopClient } from '../app/clients/settings.ts'
-import { matchingPresetKey, uniqueProviderId, type ModelProviderPreset } from './model-presets.ts'
+import { acceptModelCatalogChange } from '../app/local-state.ts'
+import { fallbackCustomProviderName, matchingPresetKey, providerNameFromBaseURL, uniqueProviderId, type ModelProviderPreset } from './model-presets.ts'
 import { newModelEntryKey, useModelSettingsDraft, type ModelEditorState, type ModelEntryPatch, type ModelSettingsView } from './model-settings-draft.ts'
 import { useModelSettingsMutation } from './model-settings-mutation.ts'
 
@@ -47,7 +48,7 @@ export interface ModelProviderActions {
   openPreset: (preset: ModelProviderPreset) => void
   editProvider: (id: string) => void
   cancelDialog: () => void
-  addModel: () => void
+  addModel: (model: ModelProvider['models'][number]) => void
   removeProvider: (provider: { id: string; name: string }) => void
   confirmRemove: (id: string) => void
 }
@@ -93,10 +94,6 @@ export const useModelSettingsFormHandlers = (controller: ModelSettingsController
     const target = event.target
     target.setAttribute('aria-invalid', 'true')
     target.closest('[data-slot="field"]')?.setAttribute('data-invalid', 'true')
-    for (let ancestor = target.parentElement; ancestor; ancestor = ancestor.parentElement) {
-      const trigger = ancestor.querySelector<HTMLElement>(':scope > [data-slot="collapsible-trigger"]')
-      if (trigger?.getAttribute('data-state') === 'closed') trigger.click()
-    }
     queueMicrotask((): void => target.focus())
     toast.error(`${target.labels?.[0]?.textContent ?? '配置字段'}：${target.validationMessage}`, { id: 'model-settings-validation' })
   }
@@ -109,16 +106,23 @@ export const useModelSettingsFormHandlers = (controller: ModelSettingsController
     event.preventDefault()
     const submitted = draft.value
     const trimmedKey = key.trim()
+    const name = provider.name.trim().slice(0, 100) || providerNameFromBaseURL(provider.baseURL) || fallbackCustomProviderName
     run(async () => {
       const saved = await desktopClient.saveModelProvider({
         ...scope,
-        provider: { ...provider, models: provider.models.map((model) => ({ ...model, name: model.name || model.id })) },
+        provider: { ...provider, name, models: provider.models.map((model) => ({ ...model, name: model.name || model.id })) },
         ...(trimmedKey ? { key: trimmedKey } : {}),
       })
       const savedProvider = saved.providers.find((candidate) => candidate.id === provider.id)
       const message = savedProvider?.hasKey ? (editing ? '模型服务已保存。' : '模型服务已连接。') : '模型服务已保存，仍需填写 API Key。'
       draft.reset(submitted)
       setView('list')
+      if (savedProvider?.hasKey) {
+        void desktopClient
+          .getModelCatalog({ ...scope, providerId: provider.id, refresh: true })
+          .then(acceptModelCatalogChange)
+          .catch((): void => {})
+      }
       toast.success(message, { id: 'model-provider-save' })
     })
   }
@@ -146,6 +150,7 @@ export const useModelProviderActions = (controller: ModelSettingsController, sav
       presetKey: preset.key,
       key: '',
       modelKeys: [],
+      nameEdited: false,
     })
     setView('dialog')
     clearTransientFeedback()
@@ -166,6 +171,7 @@ export const useModelProviderActions = (controller: ModelSettingsController, sav
       presetKey: matchingPresetKey(provider) ?? null,
       key: '',
       modelKeys: provider.models.map(() => newModelEntryKey()),
+      nameEdited: true,
     })
     setView('dialog')
     clearTransientFeedback()
@@ -187,11 +193,13 @@ export const useModelProviderActions = (controller: ModelSettingsController, sav
       toast.success(name ? `已删除模型服务“${name}”。` : '模型服务已删除。', { id: 'model-provider-remove' })
     })
   }
-  const addModel = (): void => {
+  const addModel = (model: ModelProvider['models'][number]): void => {
+    const { compaction, ...rest } = model
+    const nextModel = compaction === undefined ? rest : { ...rest, compaction }
     draft.change((current) => ({
       provider: {
         ...current.provider,
-        models: [...current.provider.models, { id: '', name: '', contextWindow: 128000, maxTokens: 8192, input: ['text'], reasoning: false }],
+        models: [...current.provider.models, nextModel],
       },
       modelKeys: [...current.modelKeys, newModelEntryKey()],
     }))

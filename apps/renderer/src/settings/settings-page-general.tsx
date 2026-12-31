@@ -5,13 +5,14 @@ import type { ReactElement } from 'react'
 import { Switch } from '@workspace/ui/components/switch'
 import { SelectControl } from '@workspace/ui/composites/select-control'
 import { getDesktopBridge } from '../app/clients/settings.ts'
+import type { PreferencesUpdater } from './preferences.ts'
 import { SettingsPageHeader } from './settings-page-header.tsx'
 
 interface PreferencesProps {
   preferences: Preferences
   hydrated: boolean
   saving: boolean
-  updatePreferences: (next: Preferences) => Promise<void>
+  updatePreferences: (update: PreferencesUpdater) => Promise<void>
 }
 
 const themeOptions = [
@@ -44,7 +45,7 @@ const ThemePreferenceRow = ({ preferences, disabled, updatePreferences }: Pick<P
         disabled={disabled}
         options={themeOptions}
         onValueChange={(theme): void => {
-          if (theme === 'light' || theme === 'dark' || theme === 'system') void updatePreferences({ ...preferences, theme })
+          if (theme === 'light' || theme === 'dark' || theme === 'system') void updatePreferences((current) => ({ ...current, theme }))
         }}
       />
     }
@@ -69,7 +70,7 @@ const TogglePreferenceRow = ({
 
 /** Interface preference controls with automatic persistence. */
 export const GeneralSettingsSections = ({ preferences, hydrated, saving, updatePreferences }: PreferencesProps): ReactElement => {
-  const disabled = !getDesktopBridge() || !hydrated || saving
+  const disabled = !getDesktopBridge() || !hydrated
   return (
     <section aria-label="通用偏好" aria-busy={saving} data-hydrated={hydrated} data-saving={saving} className="settings-view">
       <SettingsPageHeader title="通用偏好" />
@@ -81,7 +82,7 @@ export const GeneralSettingsSections = ({ preferences, hydrated, saving, updateP
           description="在状态里显示 Runtime 版本信息"
           checked={preferences.showRuntimeDetails}
           disabled={disabled}
-          onCheckedChange={(checked): void => void updatePreferences({ ...preferences, showRuntimeDetails: checked })}
+          onCheckedChange={(checked): void => void updatePreferences((current) => ({ ...current, showRuntimeDetails: checked }))}
         />
       </div>
     </section>

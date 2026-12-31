@@ -322,34 +322,38 @@ test('provider form identifies required and integer fields and keeps a failed ke
     })
     expect(document.querySelector('#provider-id')).toBeNull()
     expect(dialog().querySelector('.model-provider-extra > .settings-details')).toBeNull()
+    expect(dialog().textContent).not.toContain('高级选项')
     await act(async () => {
       await page.getByLabelText('接口名称', { exact: true }).fill('示例接口')
     })
     await act(async () => {
-      await page.getByRole('button', { name: '手动配置模型', exact: true }).click()
+      await page.getByRole('button', { name: '手动添加模型', exact: true }).click()
     })
-    await act(async () => {
-      await page.getByRole('button', { name: '添加模型', exact: true }).click()
-    })
+    await expect.element(page.getByRole('dialog', { name: '添加手动模型', exact: true })).toBeVisible()
+    const childDialog = (): HTMLElement => {
+      const node = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)
+      if (!node) throw new Error('模型编辑对话框尚未打开')
+      return node
+    }
     await act(async () => {
       await page.getByRole('textbox', { name: '模型 ID', exact: true }).fill('model')
     })
+    const context = childDialog().querySelector<HTMLInputElement>('#model-entry-context')!
     await act(async () => {
-      dialog().querySelector<HTMLElement>('.model-entry-details .model-advanced [data-slot="collapsible-trigger"]')!.click()
+      await page.getByRole('spinbutton', { name: '上下文窗口', exact: true }).fill('1.5')
     })
-    const context = dialog().querySelector<HTMLInputElement>('#model-context-0')!
-    await act(async () => {
-      await page.getByRole('spinbutton', { name: '上下文容量', exact: true }).fill('1.5')
-    })
-    await settleBrowserTest(() => dialog().querySelector('form')!.requestSubmit())
+    await settleBrowserTest(() => childDialog().querySelector('form')!.requestSubmit())
     expect(context.validity.stepMismatch).toBe(true)
     expect(context.getAttribute('aria-invalid')).toBe('true')
     expect(saves).toBe(0)
     await act(async () => {
-      await page.getByRole('spinbutton', { name: '上下文容量', exact: true }).fill('4096')
+      await page.getByRole('spinbutton', { name: '上下文窗口', exact: true }).fill('4096')
     })
+    expect([...childDialog().querySelectorAll('input')].filter((input) => !input.validity.valid).map((input) => [input.id, input.validationMessage])).toEqual([])
+    await settleBrowserTest(() => childDialog().querySelector('form')!.requestSubmit())
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    await expect.element(page.getByRole('button', { name: /^model /u })).toBeVisible()
     await settleBrowserTest(() => dialog().querySelector('form')!.requestSubmit())
-    expect([...dialog().querySelectorAll('input')].filter((input) => !input.validity.valid).map((input) => [input.id, input.validationMessage])).toEqual([])
     expect(saves).toBe(1)
     expect(dialog().querySelector<HTMLInputElement>('#provider-key')!.value).toBe('session-only-key')
     accepted = true

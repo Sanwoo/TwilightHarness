@@ -6,6 +6,7 @@
 import type { ModelProvider } from '@workspace/shared/capabilities'
 import type { LocalSnapshot } from '@workspace/shared/shell'
 import { createSessionDraft, type Draft } from '../app/session-draft.ts'
+import { providerNameFromBaseURL } from './model-presets.ts'
 
 /** Top-level model settings surface; the provider editor is a dialog over the list. */
 export type ModelSettingsView = 'list' | 'dialog'
@@ -16,6 +17,7 @@ export interface ModelEditorState {
   presetKey: string | null
   key: string
   modelKeys: string[]
+  nameEdited: boolean
 }
 
 /** Model fields may explicitly clear the optional compaction override. */
@@ -33,6 +35,7 @@ const initialEditorState: ModelEditorState = {
   presetKey: null,
   key: '',
   modelKeys: [],
+  nameEdited: false,
 }
 
 export interface ModelSettingsDraft {
@@ -58,7 +61,13 @@ export const useModelSettingsDraft = (snapshot: LocalSnapshot): ModelSettingsDra
   const editing = selectedId !== null && snapshot.models.providers.some((saved) => saved.id === selectedId)
   const setView = (value: ModelSettingsView): void => viewDraft.change({ view: value })
   const reset = (): void => draft.reset()
-  const setProvider = (value: ModelProvider): void => draft.change({ provider: value })
+  const setProvider = (value: ModelProvider): void =>
+    draft.change((current) => {
+      const nameEdited = current.nameEdited || value.name !== current.provider.name
+      const customService = current.presetKey === null || current.presetKey === 'custom'
+      const derivedName = !nameEdited && customService && value.baseURL !== current.provider.baseURL ? providerNameFromBaseURL(value.baseURL) : value.name
+      return { provider: { ...value, name: derivedName }, nameEdited }
+    })
   const setKey = (value: string): void => draft.change({ key: value })
   const updateModel = (index: number, patch: ModelEntryPatch): void => {
     draft.change((current) => ({

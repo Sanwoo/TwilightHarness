@@ -4,21 +4,24 @@
  * Boundary: presentational controls driven by the speech settings controller.
  */
 import type { ReactElement } from 'react'
+import { CircleHelpIcon } from 'lucide-react'
 import type { SpeechConfig, SpeechStatus } from '@workspace/shared/capabilities'
 import { Button } from '@workspace/ui/components/button'
-import { Input } from '@workspace/ui/components/input'
 import { Progress } from '@workspace/ui/components/progress'
 import { SelectControl } from '@workspace/ui/composites/select-control'
+import { TooltipHint } from '@workspace/ui/composites/tooltip-hint'
 import { desktopClient } from '../app/clients/settings.ts'
 import { useSpeechView } from '../workbench/conversation/speech/speech-state.ts'
 import type { SpeechSettingsController } from './speech-settings-state.ts'
 import { SettingsQuietButton, SettingsTextButton } from './settings-feedback.tsx'
 
+/** Model identity shown in settings for the fixed local speech assets. */
+export const speechModelName = 'SenseVoice Small int8（中/英/日/韩/粤）+ Silero VAD'
 const labels = { auto: '自动', zh: '普通话', en: '英语', ja: '日语', ko: '韩语', yue: '粤语' } as const
 const sourceOptions = [
-  { value: 'huggingface', label: 'Hugging Face · huggingface.co' },
-  { value: 'mirror', label: '镜像 · hf-mirror.com' },
-  { value: 'offline', label: '离线目录 · 不访问网络' },
+  { value: 'huggingface', label: '在线下载 · Hugging Face' },
+  { value: 'mirror', label: '在线下载 · 镜像' },
+  { value: 'offline', label: '本地文件夹 · 不联网' },
 ]
 const languageOptions = Object.entries(labels).map(([value, label]) => ({ value, label }))
 
@@ -27,9 +30,8 @@ export const SpeechSourceField = ({ config, disabled, setConfig }: { config: Spe
   <div className="settings-item-row">
     <span className="settings-item-copy">
       <span className="settings-row-name" id="speech-source-label">
-        识别来源
+        模型下载方式
       </span>
-      <span className="settings-item-desc">识别结果只写入当前草稿，由你确认后发送。</span>
     </span>
     <SelectControl
       id="speech-source"
@@ -40,6 +42,24 @@ export const SpeechSourceField = ({ config, disabled, setConfig }: { config: Spe
       options={sourceOptions}
       onValueChange={(source): void => setConfig({ ...config, source: source as SpeechConfig['source'] })}
     />
+  </div>
+)
+
+const offlineDirectoryHelp = (
+  <div className="flex max-w-64 flex-col gap-1.5">
+    <span>离线目录需直接包含以下 3 个文件：</span>
+    <ul className="flex list-disc flex-col gap-0.5 pl-4">
+      <li>
+        <code className="font-mono">model.int8.onnx</code>：SenseVoice int8 模型
+      </li>
+      <li>
+        <code className="font-mono">tokens.txt</code>：模型词表
+      </li>
+      <li>
+        <code className="font-mono">silero_vad.onnx</code>：Silero VAD 模型
+      </li>
+    </ul>
+    <span>需与内置模型版本一致，且均为普通文件（非符号链接）。</span>
   </div>
 )
 
@@ -57,27 +77,28 @@ export const SpeechOfflineDirectoryField = ({
 }): ReactElement => (
   <div className="settings-item-row">
     <span className="settings-item-copy">
-      <label className="settings-row-name" htmlFor="speech-offline-directory">
-        离线资源目录
-      </label>
-      <span className="settings-item-desc">不访问网络，从该目录读取模型资源。</span>
+      <span className="flex items-center gap-1">
+        <span className="settings-row-name">离线资源目录</span>
+        <TooltipHint content={offlineDirectoryHelp}>
+          <Button type="button" variant="ghost" size="icon-xs" className="settings-help-button" aria-label="离线资源目录所需文件">
+            <CircleHelpIcon aria-hidden="true" />
+          </Button>
+        </TooltipHint>
+      </span>
     </span>
-    <span className="settings-path-control">
-      <Input id="speech-offline-directory" value={config.offlineDirectory} disabled={preparing} onChange={(event): void => setConfig({ ...config, offlineDirectory: event.target.value })} />
-      <Button
-        type="button"
-        variant="outline"
-        disabled={preparing}
-        onClick={(): void => {
-          void run(async (): Promise<void> => {
-            const selected = await desktopClient.chooseSpeechDirectory()
-            if (selected) setConfig({ ...config, offlineDirectory: selected })
-          })
-        }}
-      >
-        选择目录
-      </Button>
-    </span>
+    <Button
+      type="button"
+      variant="outline"
+      disabled={preparing}
+      onClick={(): void => {
+        void run(async (): Promise<void> => {
+          const selected = await desktopClient.chooseSpeechDirectory()
+          if (selected) setConfig({ ...config, offlineDirectory: selected })
+        })
+      }}
+    >
+      选择文件夹
+    </Button>
   </div>
 )
 
@@ -85,10 +106,7 @@ export const SpeechOfflineDirectoryField = ({
 export const SpeechLanguageField = ({ config, disabled, setConfig }: { config: SpeechConfig; disabled: boolean; setConfig: (config: SpeechConfig) => void }): ReactElement => (
   <div className="settings-item-row">
     <span className="settings-item-copy">
-      <label className="settings-row-name" htmlFor="speech-language">
-        识别语言
-      </label>
-      <span className="settings-item-desc">自动识别或指定转写语言。</span>
+      <span className="settings-row-name">识别语言</span>
     </span>
     <SelectControl
       id="speech-language"
@@ -139,7 +157,7 @@ export const SpeechActions = ({ controller }: { controller: SpeechSettingsContro
   const unavailable = conflict || preparing || !status || status.phase === 'unsupported'
   const prepareLabel = config.source === 'offline' ? '校验离线资源' : status?.phase === 'standby' ? '重新校验模型' : '下载并准备模型'
   return (
-    <div className="settings-form-actions">
+    <div className="settings-form-actions is-end">
       <Button
         type="button"
         disabled={unavailable}
@@ -172,7 +190,7 @@ export const SpeechErrorNotice = ({ error, message, statusError }: { error: stri
   const notice = error || message || statusError
   return notice ? (
     <p role="alert" className="settings-status-line is-error">
-      {notice} 可切换来源、修复离线资源或重试准备。
+      {notice}
     </p>
   ) : null
 }

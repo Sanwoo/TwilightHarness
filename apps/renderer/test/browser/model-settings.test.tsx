@@ -142,10 +142,22 @@ const dialog = (): HTMLElement => {
 const toastText = (fixture: ReturnType<typeof mountBrowserTest>): string =>
   [...fixture.container.ownerDocument.querySelectorAll<HTMLElement>('[data-sonner-toast]')].map((node) => node.textContent ?? '').join('\n')
 
-const confirmDialog = (): HTMLElement => {
+const topDialog = (): HTMLElement => {
   const node = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)
-  if (!node) throw new Error('删除确认对话框尚未打开')
+  if (!node) throw new Error('对话框尚未打开')
   return node
+}
+const confirmDialog = (): HTMLElement => topDialog()
+
+const chooseOption = async (name: string, option: RegExp | string): Promise<void> => {
+  await act(async () => {
+    await page.getByRole('combobox', { name, exact: true }).click()
+  })
+  await act(async () => {
+    await page.getByRole('option', { name: option }).click()
+  })
+  await expect.poll(() => document.querySelectorAll('[data-slot="select-content"]').length, { timeout: 2000 }).toBe(0)
+  await settleBrowserTest()
 }
 
 const clickIn = async (root: ParentNode, name: string): Promise<void> => {
@@ -172,6 +184,12 @@ test('model settings lists common services without a default model row and keeps
   try {
     await renderView(fixture, local, settingsView)
     await expect.element(page.getByRole('heading', { name: '模型', exact: true })).toBeVisible()
+    const headingLeft = fixture.container.querySelector('.settings-page-title')!.getBoundingClientRect().left
+    const serviceNameLefts = [...fixture.container.querySelectorAll('.settings-service-row .settings-service-name, .model-provider-row .settings-row-name')].map(
+      (node) => node.getBoundingClientRect().left,
+    )
+    expect(serviceNameLefts.length).toBeGreaterThan(0)
+    for (const left of serviceNameLefts) expect(Math.abs(left - headingLeft)).toBeLessThan(1)
     expect(fixture.container.textContent).not.toContain('默认模型')
     expect(fixture.container.querySelector('.model-default-row')).toBeNull()
     expect(fixture.container.querySelector('.model-picker')).toBeNull()
@@ -197,11 +215,13 @@ test('model settings lists common services without a default model row and keeps
     expect(current.querySelector('#provider-api')).toBeNull()
     expect(current.querySelector('.model-provider-extra')).toBeNull()
     expect(current.querySelector('.model-entry-details')).toBeNull()
+    expect(current.querySelector('.settings-danger-zone')).toBeNull()
+    expect(current.textContent).not.toContain('移除服务')
     expect(current.textContent).not.toContain('高级选项')
     expect(current.querySelector('h3')).toBeNull()
     const actions = current.querySelector('.settings-form-actions')!
     expect(actions.classList.contains('is-end')).toBe(true)
-    expect([...actions.querySelectorAll('button')].map((button) => button.textContent?.trim())).toEqual(['取消', '连接'])
+    expect([...actions.querySelectorAll('button')].map((button) => button.textContent?.trim())).toEqual(['取消', '保存'])
     expect([...current.querySelectorAll('button')].some((button) => button.textContent?.trim() === '添加模型')).toBe(false)
     await expect.element(page.getByRole('button', { name: '刷新 Anthropic 模型目录', exact: true })).toBeVisible()
     expect(current.querySelector('#provider-memory')).toBeNull()
@@ -256,7 +276,7 @@ test('editing a saved provider leaves the stored key untouched when the key fiel
     await renderView(fixture, current, settingsView)
     await openRow(/^Anthropic/u)
     await expect.element(page.getByRole('dialog', { name: '编辑 Anthropic', exact: true })).toBeVisible()
-    await clickIn(dialog(), '连接')
+    await clickIn(dialog(), '保存')
     expect(writes).toHaveLength(1)
     expect(writes[0]?.provider.id).toBe('anthropic')
     expect(writes[0]?.provider.models).toEqual(local.models.providers[0]!.models)
@@ -303,10 +323,13 @@ test('custom compatible dialog auto-fetches the model listing and hides manual m
     expect(current.querySelector('.model-advanced')).toBeNull()
     expect(current.textContent).not.toContain('高级选项')
     await expect.element(page.getByRole('combobox', { name: 'API 协议', exact: true })).toHaveTextContent('OpenAI 兼容')
-    expect(extra.querySelector('#provider-id')).toBeNull()
+    expect(current.querySelector('#provider-id')).toBeNull()
+    expect(current.querySelectorAll('#provider-url')).toHaveLength(1)
+    expect(current.querySelector<HTMLInputElement>('#provider-name')!.value).toBe('自定义兼容接口')
+    const labels = [...current.querySelectorAll('[data-slot="field-label"]')].map((label) => label.textContent)
+    expect(labels).toEqual(expect.arrayContaining(['接口名称', 'Base URL', 'API Key', 'API 协议']))
     expect(extra.querySelector('#provider-url')).toBeNull()
-    expect([...extra.querySelectorAll('[data-slot="field-label"]')].map((label) => label.textContent)).toEqual(['API 协议', '接口名称'])
-    expect(extra.querySelector<HTMLInputElement>('#provider-name')!.value).toBe('自定义兼容接口')
+    expect(extra.querySelector('#provider-name')).toBeNull()
     expect(extra.querySelector('.model-manual-models')).toBeNull()
     expect(discovered).toHaveLength(0)
 
@@ -314,22 +337,33 @@ test('custom compatible dialog auto-fetches the model listing and hides manual m
       await page.getByLabelText('Base URL', { exact: true }).fill('https://draft.example.test/v1')
       await page.getByLabelText('API Key', { exact: true }).fill('draft-key')
     })
-    await expect.element(page.getByText('已获取 2 个模型：model-a、model-b', { exact: true })).toBeVisible()
+    await expect.element(page.getByText('已发现 2 个模型，保存后可直接使用，无需手动配置。', { exact: true })).toBeVisible()
     expect(discovered).toHaveLength(1)
     expect(discovered[0]).toMatchObject({
-      provider: { id: 'custom', name: '自定义兼容接口', api: 'openai-completions', baseURL: 'https://draft.example.test/v1' },
+      provider: { id: 'custom', name: 'draft.example.test', api: 'openai-completions', baseURL: 'https://draft.example.test/v1' },
       key: 'draft-key',
     })
+    const discoveredList = page.getByRole('list', { name: '已发现模型', exact: true }).element()
+    expect(discoveredList.textContent).toContain('model-a')
+    expect(discoveredList.textContent).toContain('model-b')
     expect(extra.querySelector('.model-manual-models')).toBeNull()
     await act(async () => {
-      await page.getByRole('button', { name: '手动配置模型', exact: true }).click()
+      await page.getByRole('button', { name: '手动添加模型', exact: true }).click()
     })
-    expect(extra.querySelector('.model-manual-models')).not.toBeNull()
+    await expect.element(page.getByRole('dialog', { name: '添加手动模型', exact: true })).toBeVisible()
     await act(async () => {
-      await page.getByLabelText('接口名称', { exact: true }).fill('草稿接口')
+      await page.getByRole('textbox', { name: '模型 ID', exact: true }).fill('draft-model')
       await userEvent.keyboard('{Escape}')
     })
     await settleBrowserTest()
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    expect(dialog().querySelector('.model-manual-models')).toBeNull()
+    await act(async () => {
+      await page.getByLabelText('接口名称', { exact: true }).fill('草稿接口')
+      await page.getByLabelText('Base URL', { exact: true }).fill('https://renamed.example.test/v1')
+    })
+    expect(dialog().querySelector<HTMLInputElement>('#provider-name')!.value).toBe('草稿接口')
+    await clickIn(dialog(), '取消')
     expect(document.querySelector('[role="dialog"]')).toBeNull()
 
     await openRow(/^自定义兼容接口/u)
@@ -337,7 +371,84 @@ test('custom compatible dialog auto-fetches the model listing and hides manual m
     const reopened = dialog()
     expect(reopened.querySelector<HTMLInputElement>('#provider-url')!.value).toBe('')
     expect(reopened.querySelector<HTMLInputElement>('#provider-key')!.value).toBe('')
+    expect(reopened.querySelector<HTMLInputElement>('#provider-name')!.value).toBe('自定义兼容接口')
     await clickIn(reopened, '取消')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('custom interface names follow the endpoint hostname until edited and blank names normalize on save', async (): Promise<void> => {
+  const emptyLocal: LocalSnapshot = {
+    ...local,
+    scopeId: 'model-settings-name-derivation',
+    models: { providers: [], selection: null },
+  }
+  const writes: Parameters<DesktopBridge['saveModelProvider']>[0][] = []
+  const fixture = mountBrowserTest({
+    getModelCatalog: async (): Promise<never> => {
+      throw new Error('not used')
+    },
+    discoverModels: async () => ['model-a'],
+    saveModelProvider: async (input) => {
+      writes.push(input)
+      return emptyLocal.models
+    },
+  })
+  try {
+    await renderView(fixture, emptyLocal, settingsView)
+    await openRow(/^自定义兼容接口/u)
+    const nameInput = (): HTMLInputElement => dialog().querySelector<HTMLInputElement>('#provider-name')!
+    await act(async () => {
+      await page.getByLabelText('Base URL', { exact: true }).fill('https://first.example.test/v1')
+    })
+    expect(nameInput().value).toBe('first.example.test')
+    await act(async () => {
+      await page.getByLabelText('Base URL', { exact: true }).fill('https://second.example.test/v1')
+    })
+    expect(nameInput().value).toBe('second.example.test')
+    await act(async () => {
+      await page.getByLabelText('接口名称', { exact: true }).fill('手动网关')
+      await page.getByLabelText('Base URL', { exact: true }).fill('https://third.example.test/v1')
+      await page.getByLabelText('API Key', { exact: true }).fill('name-key')
+    })
+    expect(nameInput().value).toBe('手动网关')
+    await expect.element(page.getByText('已发现 1 个模型，保存后可直接使用，无需手动配置。', { exact: true })).toBeVisible()
+    await act(async () => {
+      await page.getByLabelText('接口名称', { exact: true }).fill('')
+    })
+    await clickIn(dialog(), '连接')
+    expect(writes).toHaveLength(1)
+    expect(writes[0]?.provider.name).toBe('third.example.test')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('discovered model list shows every model id without truncation', async (): Promise<void> => {
+  const emptyLocal: LocalSnapshot = {
+    ...local,
+    scopeId: 'model-settings-discovery-list',
+    models: { providers: [], selection: null },
+  }
+  const models = Array.from({ length: 12 }, (_value, index) => `model-${String(index + 1).padStart(2, '0')}`)
+  const fixture = mountBrowserTest({
+    getModelCatalog: async (): Promise<never> => {
+      throw new Error('not used')
+    },
+    discoverModels: async () => models,
+  })
+  try {
+    await renderView(fixture, emptyLocal, settingsView)
+    await openRow(/^自定义兼容接口/u)
+    await act(async () => {
+      await page.getByLabelText('Base URL', { exact: true }).fill('https://catalog.example.test/v1')
+      await page.getByLabelText('API Key', { exact: true }).fill('catalog-key')
+    })
+    await expect.element(page.getByText('已发现 12 个模型，保存后可直接使用，无需手动配置。', { exact: true })).toBeVisible()
+    expect([...dialog().querySelectorAll('.model-discovery-chip')].map((node) => node.textContent)).toEqual(models)
+    expect(dialog().querySelector('input[type="search"]')).toBeNull()
+    expect([...dialog().querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === '连接')!.disabled).toBe(false)
   } finally {
     await fixture.dispose()
   }
@@ -370,6 +481,18 @@ test('custom discovery requires a new key after endpoint changes, ignores blank 
     await waitDiscoveryWindow()
     expect(discovered).toHaveLength(0)
     expect(dialog().textContent).toContain('已修改 Base URL 或 API 协议，请输入 API Key 后获取模型列表。')
+    await act(async () => {
+      await page.getByLabelText('Base URL', { exact: true }).fill('https://fresh.example.test/v1?token=1')
+    })
+    await waitDiscoveryWindow()
+    expect(discovered).toHaveLength(0)
+    expect(dialog().querySelector<HTMLInputElement>('#provider-url')!.getAttribute('aria-invalid')).toBe('true')
+    expect(dialog().textContent).toContain('请输入 http 或 https 的 Base URL，且不能包含账号、查询参数或锚点。')
+    expect([...dialog().querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === '保存')!.disabled).toBe(true)
+    await act(async () => {
+      await page.getByLabelText('Base URL', { exact: true }).fill('https://changed.example.test/v1')
+    })
+    await waitDiscoveryWindow()
 
     await act(async () => {
       await page.getByLabelText('API Key', { exact: true }).fill('   ')
@@ -385,7 +508,7 @@ test('custom discovery requires a new key after endpoint changes, ignores blank 
       provider: { id: 'local-compatible', api: 'openai-completions', baseURL: 'https://changed.example.test/v1' },
       key: 'fresh-key',
     })
-    await expect.element(page.getByText('已获取 1 个模型：fresh-model', { exact: true })).toBeVisible()
+    await expect.element(page.getByText('已发现 1 个模型，保存后可直接使用，无需手动配置。', { exact: true })).toBeVisible()
     await clickIn(dialog(), '取消')
 
     await openRow(/^本地兼容/u)
@@ -408,7 +531,7 @@ test('custom discovery requires a new key after endpoint changes, ignores blank 
   }
 })
 
-test('manual custom discovery without a key is not canceled by renaming and whitespace keys stay empty', async (): Promise<void> => {
+test('custom discovery waits for both Base URL and API Key and trims keys', async (): Promise<void> => {
   const emptyLocal: LocalSnapshot = {
     ...local,
     scopeId: 'model-settings-manual-discovery',
@@ -424,42 +547,85 @@ test('manual custom discovery without a key is not canceled by renaming and whit
       return ['manual-model', 'second-model']
     },
   })
+  const fetchButton = (): HTMLButtonElement | undefined => [...dialog().querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === '获取模型列表')
+  const waitDiscoveryWindow = async (): Promise<void> => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 550))
+    })
+    await settleBrowserTest()
+  }
   try {
     await renderView(fixture, emptyLocal, settingsView)
     await openRow(/^自定义兼容接口/u)
     await act(async () => {
       await page.getByLabelText('Base URL', { exact: true }).fill('https://manual.example.test/v1')
     })
-    await clickIn(dialog(), '获取模型列表')
-    await act(async () => {
-      await page.getByLabelText('接口名称', { exact: true }).fill('手动重命名')
-    })
-    await expect.poll(() => discovered.length, { timeout: 1500 }).toBe(1)
-    expect('key' in discovered[0]!).toBe(false)
-    await expect.element(page.getByText('已获取 2 个模型：manual-model、second-model', { exact: true })).toBeVisible()
-    await clickIn(dialog(), '取消')
+    await waitDiscoveryWindow()
+    expect(discovered).toHaveLength(0)
+    expect(fetchButton()?.disabled).toBe(true)
+    expect(dialog().textContent).not.toContain('也可点击“获取模型列表”')
+    expect(dialog().textContent).not.toContain('暂无可用模型')
+    expect(dialog().textContent).not.toContain('将自动获取模型列表')
 
-    await openRow(/^自定义兼容接口/u)
     await act(async () => {
-      await page.getByLabelText('Base URL', { exact: true }).fill('https://blank-key.example.test/v1')
       await page.getByLabelText('API Key', { exact: true }).fill('   ')
     })
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 550))
-    })
-    await settleBrowserTest()
-    expect(discovered).toHaveLength(1)
-    expect(dialog().textContent).toContain('填写 API Key 后自动获取模型列表，也可点击“获取模型列表”。')
-    await clickIn(dialog(), '获取模型列表')
-    await expect.poll(() => discovered.length, { timeout: 1500 }).toBe(2)
-    expect('key' in discovered[1]!).toBe(false)
+    await waitDiscoveryWindow()
+    expect(discovered).toHaveLength(0)
+    expect(fetchButton()?.disabled).toBe(true)
 
     await act(async () => {
       await page.getByLabelText('API Key', { exact: true }).fill('  trimmed-key  ')
+      await page.getByLabelText('接口名称', { exact: true }).fill('手动重命名')
     })
-    await expect.poll(() => discovered.length, { timeout: 1500 }).toBe(3)
-    expect(discovered[2]).toMatchObject({ provider: { baseURL: 'https://blank-key.example.test/v1' }, key: 'trimmed-key' })
+    expect(dialog().querySelector('.model-discovery-skeleton')).not.toBeNull()
+    expect(dialog().textContent).not.toContain('即将自动获取模型列表')
+    expect(dialog().textContent).not.toContain('正在获取模型列表')
+    await expect.poll(() => discovered.length, { timeout: 1500 }).toBe(1)
+    expect(discovered[0]).toMatchObject({ provider: { baseURL: 'https://manual.example.test/v1', name: '手动重命名' }, key: 'trimmed-key' })
+    await expect.element(page.getByText('已发现 2 个模型，保存后可直接使用，无需手动配置。', { exact: true })).toBeVisible()
     await clickIn(dialog(), '取消')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('custom discovery refresh during the debounce window cancels the stale timer and settles ready', async (): Promise<void> => {
+  const emptyLocal: LocalSnapshot = {
+    ...local,
+    scopeId: 'model-settings-discovery-refresh-debounce',
+    models: { providers: [], selection: null },
+  }
+  const discovered: Parameters<DesktopBridge['discoverModels']>[0][] = []
+  const fixture = mountBrowserTest({
+    getModelCatalog: async (): Promise<never> => {
+      throw new Error('not used')
+    },
+    discoverModels: async (input) => {
+      discovered.push(input)
+      return ['refresh-model']
+    },
+  })
+  try {
+    await renderView(fixture, emptyLocal, settingsView)
+    await openRow(/^自定义兼容接口/u)
+    await act(async () => {
+      await page.getByLabelText('Base URL', { exact: true }).fill('https://refresh.example.test/v1')
+      await page.getByLabelText('API Key', { exact: true }).fill('refresh-key')
+    })
+    expect(dialog().querySelector('.model-discovery-skeleton')).not.toBeNull()
+    const refresh = page.getByRole('button', { name: '获取模型列表', exact: true })
+    await expect.element(refresh).toBeEnabled()
+    await act(async () => {
+      await refresh.click()
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 600))
+    })
+    await settleBrowserTest()
+    expect(discovered).toHaveLength(1)
+    expect(dialog().querySelector('.model-discovery-skeleton')).toBeNull()
+    await expect.element(page.getByText('已发现 1 个模型，保存后可直接使用，无需手动配置。', { exact: true })).toBeVisible()
   } finally {
     await fixture.dispose()
   }
@@ -489,13 +655,16 @@ test('custom model discovery failure shows an alert, exposes manual fallback and
       await page.getByLabelText('Base URL', { exact: true }).fill('https://broken.example.test/v1')
       await page.getByLabelText('API Key', { exact: true }).fill('broken-key')
     })
-    await expect.element(page.getByText(/获取模型列表失败：/)).toBeVisible()
+    await expect.element(page.getByText('接口不可用', { exact: true })).toBeVisible()
+    expect(dialog().textContent).not.toContain('可点击“手动添加模型”继续配置')
+    expect(dialog().textContent).not.toContain('暂无可用模型')
     expect(calls).toBe(1)
-    expect(dialog().querySelector('.model-manual-models')).not.toBeNull()
-    await expect.element(page.getByRole('button', { name: '添加模型', exact: true })).toBeVisible()
+    expect(dialog().querySelector('.model-manual-models')).toBeNull()
+    await expect.element(page.getByRole('button', { name: '手动添加模型', exact: true })).toBeVisible()
+    expect([...dialog().querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === '连接')!.disabled).toBe(true)
     await clickIn(dialog(), '重试')
     await expect.poll(() => calls, { timeout: 2000 }).toBeGreaterThan(1)
-    await expect.element(page.getByRole('button', { name: '添加模型', exact: true })).toBeVisible()
+    await expect.element(page.getByRole('button', { name: '手动添加模型', exact: true })).toBeVisible()
   } finally {
     await fixture.dispose()
   }
@@ -541,6 +710,7 @@ test('saved custom services stay distinct from the add-custom entry and still al
     getModelCatalog: async (): Promise<never> => {
       throw new Error('not used')
     },
+    discoverModels: async () => ['second-model'],
     getLocalSnapshot: async () => current,
     checkLocalSequence: async () => ({ scopeId: current.scopeId, generation: current.generation, version: 1, sequence: current.sequence, resyncRequired: false }),
     loadUiPreferences: async () => ({ ...current, preferences: defaultPreferences() }),
@@ -574,6 +744,7 @@ test('saved custom services stay distinct from the add-custom entry and still al
       await page.getByLabelText('API Key', { exact: true }).fill('second-key')
       await page.getByLabelText('接口名称', { exact: true }).fill('第二个自定义')
     })
+    await expect.element(page.getByText('已发现 1 个模型，保存后可直接使用，无需手动配置。', { exact: true })).toBeVisible()
     await clickIn(currentDialog, '连接')
     expect(writes).toHaveLength(1)
     expect(writes[0]?.provider.id).toBe('custom-2')
@@ -618,15 +789,20 @@ test('canceling one service dialog discards its draft before opening another ser
     await act(async () => {
       await page.getByLabelText('API Key', { exact: true }).fill('custom-a-key')
     })
-    await clickIn(dialog(), '手动配置模型')
-    await clickIn(dialog(), '添加模型')
-    expect(dialog().querySelector('.model-entry-details')).not.toBeNull()
+    await clickIn(dialog(), '手动添加模型')
+    await expect.element(page.getByRole('dialog', { name: '添加手动模型', exact: true })).toBeVisible()
+    await act(async () => {
+      await page.getByRole('textbox', { name: '模型 ID', exact: true }).fill('temporary-model')
+    })
+    await clickIn(confirmDialog(), '取消')
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    expect(dialog().querySelector('.model-entry-row')).toBeNull()
     await clickIn(dialog(), '取消')
 
     await openRow(/^自定义兼容接口/u)
     await expect.element(page.getByRole('dialog', { name: '连接 自定义兼容接口', exact: true })).toBeVisible()
     expect(dialog().querySelector<HTMLInputElement>('#provider-key')!.value).toBe('')
-    expect(dialog().querySelector('.model-entry-details')).toBeNull()
+    expect(dialog().querySelector('.model-entry-row')).toBeNull()
     await clickIn(dialog(), '取消')
   } finally {
     await fixture.dispose()
@@ -664,96 +840,671 @@ test('settings page omits the default model row with no providers, no selection 
   }
 })
 
-test('custom model entries are visible in the custom dialog and expand to edit parameters', async (): Promise<void> => {
+test('manual model rows switch the main dialog to an in-dialog edit view and back/cancel discard local edits', async (): Promise<void> => {
   const fixture = mountBrowserTest(notUsedBridge)
   try {
     await renderView(fixture, customModels, settingsView)
     await openRow(/^本地兼容/u)
     expect(dialog().querySelector('.model-provider-extra')).not.toBeNull()
-    expect(dialog().querySelector('.model-provider-extra > .settings-details')).toBeNull()
-    const entry = dialog().querySelector<HTMLElement>('.model-entry-details')!
-    expect(entry).toBeVisible()
-    expect(entry.getAttribute('data-state')).toBe('closed')
-    expect(dialog().textContent).toContain('图片')
-    expect(dialog().textContent).toContain('推理')
+    const row = page.getByRole('button', { name: /^Claude/u })
+    expect(row.element().textContent).toContain('图片 · 推理')
+    expect(dialog().querySelector('.model-entry-details')).toBeNull()
+    expect([...dialog().querySelectorAll('button')].some((button) => button.textContent?.includes('移除模型'))).toBe(false)
     await act(async () => {
-      await page.getByText('Claude', { exact: true }).click()
+      await row.click()
     })
     await settleBrowserTest()
-    expect(entry.getAttribute('data-state')).toBe('open')
-    expect(entry.querySelector('[data-slot="collapsible-trigger"]')?.getAttribute('aria-expanded')).toBe('true')
-    await expect.element(page.getByRole('textbox', { name: '模型 ID', exact: true })).toBeVisible()
-    expect(dialog().querySelector<HTMLInputElement>('#model-id-0')!.value).toBe('claude')
+    await expect.element(page.getByRole('dialog', { name: '编辑模型 Claude', exact: true })).toBeVisible()
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    expect(document.querySelectorAll('[data-slot="dialog-content"]')).toHaveLength(1)
+    const current = dialog()
+    expect(current.querySelector('#provider-name')).toBeNull()
+    expect(current.querySelector('.model-entry-row')).toBeNull()
+    expect(document.activeElement).toBe(current.querySelector('#model-entry-id'))
+    expect(current.querySelector<HTMLInputElement>('#model-entry-id')!.value).toBe('claude')
+    expect(current.querySelector<HTMLInputElement>('#model-entry-name')!.value).toBe('Claude')
+    expect(current.querySelector<HTMLInputElement>('#model-entry-context')!.value).toBe('200000')
+    expect(current.querySelector<HTMLInputElement>('#model-entry-output')!.value).toBe('8192')
+    expect(current.querySelector<HTMLInputElement>('#model-entry-image')!.getAttribute('aria-checked')).toBe('true')
+    expect(current.querySelector<HTMLInputElement>('#model-entry-reasoning')!.getAttribute('aria-checked')).toBe('true')
+    expect(current.querySelector<HTMLElement>('[role="combobox"]')?.textContent).toContain('使用默认策略（推荐）')
+    expect(current.querySelector('#model-entry-compaction-thresholdRatio')).toBeNull()
+    expect(current.querySelector('#model-entry-compaction-retainRatio')).toBeNull()
+    await act(async () => {
+      await page.getByRole('textbox', { name: '模型 ID', exact: true }).fill('claude-temp')
+    })
+    await act(async () => {
+      await page.getByRole('button', { name: '返回手动模型', exact: true }).click()
+    })
+    await settleBrowserTest()
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    await expect.element(page.getByRole('dialog', { name: '编辑 本地兼容', exact: true })).toBeVisible()
+    expect(dialog().textContent).toContain('Claude')
+    expect(dialog().textContent).not.toContain('claude-temp')
+    expect(dialog().querySelector('.model-entry-row')).not.toBeNull()
+    expect(document.activeElement).toBe(page.getByRole('button', { name: /^Claude/u }).element())
+
+    await act(async () => {
+      await page.getByRole('button', { name: /^Claude/u }).click()
+    })
+    await settleBrowserTest()
+    await act(async () => {
+      await page.getByRole('textbox', { name: '模型 ID', exact: true }).fill('claude-temp')
+    })
+    await clickIn(dialog(), '取消')
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    await expect.element(page.getByRole('dialog', { name: '编辑 本地兼容', exact: true })).toBeVisible()
+    expect(dialog().textContent).not.toContain('claude-temp')
+    expect(document.activeElement).toBe(page.getByRole('button', { name: /^Claude/u }).element())
+
+    await act(async () => {
+      await page.getByRole('button', { name: /^Claude/u }).click()
+    })
+    await settleBrowserTest()
+    await act(async () => {
+      await page.getByRole('textbox', { name: '模型 ID', exact: true }).fill('claude-temp')
+      await page.getByRole('textbox', { name: '显示名称', exact: true }).fill('Claude Temp')
+    })
+    await clickIn(dialog(), '保存')
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    await expect.element(page.getByRole('dialog', { name: '编辑 本地兼容', exact: true })).toBeVisible()
+    await expect.element(page.getByRole('button', { name: /^Claude Temp/u })).toBeVisible()
+    expect(document.activeElement).toBe(page.getByRole('button', { name: /^Claude Temp/u }).element())
+    await clickIn(dialog(), '取消')
+    await openRow(/^本地兼容/u)
+    await expect.element(page.getByRole('button', { name: /^Claude/u })).toBeVisible()
   } finally {
     await fixture.dispose()
   }
 })
 
-test('collapsed model entries reopen on invalid submit', async (): Promise<void> => {
+test('manual model view returns to the provider form on Escape, close and overlay and blocks while locked', async (): Promise<void> => {
   const fixture = mountBrowserTest(notUsedBridge)
   try {
     await renderView(fixture, customModels, settingsView)
     await openRow(/^本地兼容/u)
-    const entry = dialog().querySelector<HTMLElement>('.model-entry-details')!
-    const trigger = entry.querySelector<HTMLElement>(':scope > [data-slot="collapsible-trigger"]')!
+    const addButton = (): Element => page.getByRole('button', { name: '手动添加模型', exact: true }).element()
+    await clickIn(dialog(), '手动添加模型')
+    await expect.element(page.getByRole('dialog', { name: '添加手动模型', exact: true })).toBeVisible()
     await act(async () => {
-      trigger.click()
+      await page.getByRole('textbox', { name: '模型 ID', exact: true }).fill('escape-model')
+      await userEvent.keyboard('{Escape}')
     })
-    const modelId = dialog().querySelector<HTMLInputElement>('#model-id-0')!
+    await settleBrowserTest()
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    await expect.element(page.getByRole('dialog', { name: '编辑 本地兼容', exact: true })).toBeVisible()
+    expect(dialog().querySelector('#provider-name')).not.toBeNull()
+    expect(dialog().textContent).not.toContain('escape-model')
+    expect(document.activeElement).toBe(addButton())
+
+    await clickIn(dialog(), '手动添加模型')
+    await expect.element(page.getByRole('dialog', { name: '添加手动模型', exact: true })).toBeVisible()
     await act(async () => {
-      await page.getByRole('textbox', { name: '模型 ID', exact: true }).fill('')
+      await page.getByRole('textbox', { name: '模型 ID', exact: true }).fill('close-model')
+      dialog().querySelector<HTMLButtonElement>('[data-slot="dialog-close"]')!.click()
     })
+    await settleBrowserTest()
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    await expect.element(page.getByRole('dialog', { name: '编辑 本地兼容', exact: true })).toBeVisible()
+    expect(dialog().querySelector('#provider-name')).not.toBeNull()
+    expect(dialog().textContent).not.toContain('close-model')
+    expect(document.activeElement).toBe(addButton())
+
+    await clickIn(dialog(), '手动添加模型')
+    await expect.element(page.getByRole('dialog', { name: '添加手动模型', exact: true })).toBeVisible()
+    const overlay = document.querySelector<HTMLElement>('[data-slot="dialog-overlay"]')!
     await act(async () => {
-      trigger.click()
+      overlay.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+      overlay.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0 }))
+      overlay.dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 }))
     })
-    expect(entry.getAttribute('data-state')).toBe('closed')
+    await settleBrowserTest()
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    await expect.element(page.getByRole('dialog', { name: '编辑 本地兼容', exact: true })).toBeVisible()
+    expect(document.activeElement).toBe(addButton())
+
+    await clickIn(dialog(), '手动添加模型')
+    await expect.element(page.getByRole('dialog', { name: '添加手动模型', exact: true })).toBeVisible()
+    await act(async () => {
+      await page.getByRole('textbox', { name: '模型 ID', exact: true }).fill('locked-model')
+    })
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: customModels })
+      fixture.root.render(
+        <>
+          <MemoryRouter>
+            <ModelSettings snapshot={customModels} busy />
+          </MemoryRouter>
+          <Toaster />
+        </>,
+      )
+    })
+    expect(dialog().querySelector('[data-slot="dialog-close"]')).toBeNull()
+    expect(page.getByRole('button', { name: '返回手动模型', exact: true }).element().matches(':disabled')).toBe(true)
+    await act(async () => {
+      await userEvent.keyboard('{Escape}')
+    })
+    await settleBrowserTest()
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    await expect.element(page.getByRole('dialog', { name: '添加手动模型', exact: true })).toBeVisible()
+    expect(dialog().querySelector<HTMLInputElement>('#model-entry-id')!.value).toBe('locked-model')
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: customModels })
+      fixture.root.render(
+        <>
+          <MemoryRouter>
+            <ModelSettings snapshot={customModels} busy={false} />
+          </MemoryRouter>
+          <Toaster />
+        </>,
+      )
+    })
+    await clickIn(dialog(), '手动模型')
+    await expect.element(page.getByRole('dialog', { name: '编辑 本地兼容', exact: true })).toBeVisible()
+    expect(document.activeElement).toBe(addButton())
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('manual model view resets dialog scroll and updates the dialog title and description in place', async (): Promise<void> => {
+  const baseModel = customModels.models.providers[0]!.models[0]!
+  const tallModels: LocalSnapshot = {
+    ...customModels,
+    scopeId: 'model-settings-drill-scroll',
+    models: {
+      selection: null,
+      providers: [
+        {
+          ...customModels.models.providers[0]!,
+          models: Array.from({ length: 7 }, (_value, index) => ({ ...baseModel, id: `claude-${index}`, name: `Claude ${index}` })),
+        },
+      ],
+    },
+  }
+  const fixture = mountBrowserTest(notUsedBridge)
+  try {
+    await page.viewport(960, 420)
+    await renderView(fixture, tallModels, settingsView)
+    await openRow(/^本地兼容/u)
+    const content = dialog()
+    expect(content.scrollHeight).toBeGreaterThan(content.clientHeight)
+    const savedScrollTop = Math.max(1, Math.floor((content.scrollHeight - content.clientHeight) / 2))
+    content.scrollTop = savedScrollTop
+    expect(content.scrollTop).toBe(savedScrollTop)
+    await clickIn(dialog(), '手动添加模型')
+    await expect.element(page.getByRole('dialog', { name: '添加手动模型', exact: true })).toBeVisible()
+    await expect.poll(() => dialog().scrollTop).toBe(0)
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    expect(document.querySelectorAll('[data-slot="dialog-content"]')).toHaveLength(1)
+    expect(dialog().querySelector('[data-slot="dialog-description"]')?.textContent).toBe('配置手动模型参数与压缩覆盖')
+    expect(dialog().querySelector('#provider-name')).toBeNull()
+    await act(async () => {
+      await page.getByRole('button', { name: '返回手动模型', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await expect.element(page.getByRole('dialog', { name: '编辑 本地兼容', exact: true })).toBeVisible()
+    await expect.poll(() => dialog().scrollTop).toBe(savedScrollTop)
+    expect(dialog().querySelector('[data-slot="dialog-description"]')?.textContent).toBe('配置模型服务连接')
+    expect(dialog().querySelector('#provider-name')).not.toBeNull()
+  } finally {
+    await page.viewport(1280, 900)
+    await fixture.dispose()
+  }
+})
+
+test('existing compaction opens in custom mode and switching back to default clears fields', async (): Promise<void> => {
+  const writes: Parameters<DesktopBridge['saveModelProvider']>[0][] = []
+  const customProvider = {
+    ...customModels.models.providers[0]!,
+    models: [
+      {
+        ...customModels.models.providers[0]!.models[0]!,
+        compaction: {
+          thresholdRatio: 0.7,
+          retainRatio: 0.2,
+          maxTokens: 4096,
+          headroomTokens: 32768,
+          compactionRetries: 2,
+          maxOverflowRetries: 0,
+          summaryTarget: { provider: 'anthropic', model: 'claude' },
+        },
+      },
+    ],
+  }
+  const snapshot: LocalSnapshot = {
+    ...local,
+    scopeId: 'model-settings-compaction-edit',
+    models: { selection: null, providers: [local.models.providers[0]!, customProvider] },
+  }
+  const fixture = mountBrowserTest({
+    saveModelProvider: async (input) => {
+      writes.push(input)
+      return snapshot.models
+    },
+  })
+  try {
+    await renderView(fixture, snapshot, settingsView)
+    await openRow(/^本地兼容/u)
+    await act(async () => {
+      await page.getByRole('button', { name: /^Claude/u }).click()
+    })
+    await settleBrowserTest()
+    const child = dialog()
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    expect(child.querySelectorAll('[data-slot="collapsible-trigger"]')).toHaveLength(0)
+    expect(child.textContent).not.toContain('更多选项')
+    expect(child.textContent).not.toContain('高级选项')
+    expect(page.getByRole('combobox', { name: '上下文压缩', exact: true }).element().textContent).toContain('自定义')
+    expect(page.getByRole('spinbutton', { name: '触发阈值 %', exact: true }).element()).toHaveValue(70)
+    expect(page.getByRole('combobox', { name: '保留最近上下文', exact: true }).element().textContent).toContain('比例')
+    expect(page.getByRole('spinbutton', { name: '保留比例 %', exact: true }).element()).toHaveValue(20)
+    expect(page.getByRole('spinbutton', { name: '摘要输出上限', exact: true }).element()).toHaveValue(4096)
+    expect(page.getByRole('combobox', { name: '摘要模型', exact: true }).element().textContent).toContain('Anthropic · Claude')
+    expect(page.getByRole('spinbutton', { name: '额外预留 headroom', exact: true }).element()).toHaveValue(32768)
+    expect(page.getByRole('spinbutton', { name: '额外压缩次数', exact: true }).element()).toHaveValue(2)
+    expect(page.getByRole('spinbutton', { name: '溢出恢复上限', exact: true }).element()).toHaveValue(0)
+    expect(child.querySelectorAll('.model-compaction-group')).toHaveLength(3)
+    await expect.element(page.getByRole('heading', { name: '触发与保留', exact: true })).toBeVisible()
+    await expect.element(page.getByRole('heading', { name: '摘要模型', exact: true })).toBeVisible()
+    expect(child.querySelector('label[for="model-entry-compaction-summary-model"]')?.textContent).toBe('摘要模型')
+    expect(page.getByText('摘要模型', { exact: true }).elements()).toHaveLength(2)
+    await expect.element(page.getByRole('heading', { name: '预算与重试', exact: true })).toBeVisible()
+
+    await chooseOption('上下文压缩', '使用默认策略（推荐）')
+    expect(child.querySelector('#model-entry-compaction-thresholdRatio')).toBeNull()
+    expect(child.querySelector('#model-entry-compaction-summary-model')).toBeNull()
+    expect(child.querySelector('#model-entry-compaction-headroomTokens')).toBeNull()
+    await clickIn(dialog(), '保存')
+    expect(page.getByRole('button', { name: /^Claude/u }).element().textContent).toContain('图片 · 推理')
+    expect(page.getByRole('button', { name: /^Claude/u }).element().textContent).not.toContain('自定义压缩')
+    await clickIn(dialog(), '保存')
+    expect(writes).toHaveLength(1)
+    expect(writes[0]?.provider.models[0]?.compaction).toBeUndefined()
+    expect('compaction' in (writes[0]?.provider.models[0] ?? {})).toBe(false)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('manual model view saves direct capacity, exclusive retain budget, summary target and directly grouped compaction options', async (): Promise<void> => {
+  const emptyLocal: LocalSnapshot = {
+    ...local,
+    scopeId: 'model-settings-manual-model-create',
+    models: { selection: null, providers: [] },
+  }
+  const writes: Parameters<DesktopBridge['saveModelProvider']>[0][] = []
+  const fixture = mountBrowserTest({
+    discoverModels: async (): Promise<string[]> => [],
+    saveModelProvider: async (input) => {
+      writes.push(input)
+      return { selection: null, providers: [] }
+    },
+  })
+  try {
+    await renderView(fixture, { ...emptyLocal, models: { selection: null, providers: local.models.providers } }, settingsView)
+    await openRow(/^自定义兼容接口/u)
+    await act(async () => {
+      await page.getByLabelText('Base URL', { exact: true }).fill('https://manual.example.test/v1')
+      await page.getByLabelText('API Key', { exact: true }).fill('manual-key')
+    })
+    await expect.element(page.getByText('接口未返回可用模型，请手动添加。', { exact: true })).toBeVisible()
+    expect([...dialog().querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === '连接')!.disabled).toBe(true)
+    await clickIn(dialog(), '手动添加模型')
+    await expect.element(page.getByRole('dialog', { name: '添加手动模型', exact: true })).toBeVisible()
+    const child = dialog()
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    expect(child.querySelector<HTMLInputElement>('#model-entry-context')!.value).toBe('128000')
+    expect(child.querySelector<HTMLInputElement>('#model-entry-output')!.value).toBe('8192')
+    expect(child.querySelector('[data-slot="field-description"]')).toBeNull()
+    expect(child.querySelector('#model-entry-compaction-thresholdRatio')).toBeNull()
+    expect(child.querySelectorAll('[data-slot="collapsible-trigger"]')).toHaveLength(0)
+    expect(child.textContent).not.toContain('更多选项')
+    expect(child.textContent).not.toContain('高级选项')
+    await act(async () => {
+      await page.getByRole('textbox', { name: '模型 ID', exact: true }).fill('manual-model')
+    })
+    expect(child.querySelector<HTMLInputElement>('#model-entry-name')!.value).toBe('manual-model')
+    await chooseOption('上下文压缩', '自定义')
+    expect(child.querySelectorAll('[data-slot="collapsible-trigger"]')).toHaveLength(0)
+    expect(child.querySelector('#model-entry-compaction-headroomTokens')).not.toBeNull()
+    expect(child.querySelector('#model-entry-compaction-compactionRetries')).not.toBeNull()
+    expect(child.querySelector('#model-entry-compaction-maxOverflowRetries')).not.toBeNull()
+    expect([...child.querySelectorAll('button')].some((button) => /更多选项|高级选项/u.test(button.textContent ?? ''))).toBe(false)
+    const threshold = page.getByRole('spinbutton', { name: '触发阈值 %', exact: true }).element()
+    expect(threshold).toHaveValue(null)
+    expect(threshold.getAttribute('placeholder')).toBe('80')
+    expect(child.querySelector('#model-entry-compaction-retainRatio')).not.toBeNull()
+    expect(child.querySelector('#model-entry-compaction-retainTokens')).toBeNull()
+    await act(async () => {
+      await page.getByRole('spinbutton', { name: '保留比例 %', exact: true }).fill('25')
+    })
+
+    await chooseOption('保留最近上下文', '固定 tokens')
+    expect(child.querySelector('#model-entry-compaction-retainRatio')).toBeNull()
+    expect(child.querySelector<HTMLInputElement>('#model-entry-compaction-retainTokens')!.value).toBe('19169')
+    await act(async () => {
+      await page.getByRole('spinbutton', { name: '保留 tokens', exact: true }).fill('12000')
+    })
+    await chooseOption('保留最近上下文', '比例')
+    expect(child.querySelector('#model-entry-compaction-retainTokens')).toBeNull()
+    expect(child.querySelector<HTMLInputElement>('#model-entry-compaction-retainRatio')!.value).toBe('25')
+    await chooseOption('保留最近上下文', '固定 tokens')
+    expect(child.querySelector('#model-entry-compaction-retainRatio')).toBeNull()
+    expect(child.querySelector<HTMLInputElement>('#model-entry-compaction-retainTokens')!.value).toBe('12000')
+    await act(async () => {
+      await page.getByRole('spinbutton', { name: '触发阈值 %', exact: true }).fill('75')
+      await page.getByRole('spinbutton', { name: '摘要输出上限', exact: true }).fill('3000')
+    })
+    await chooseOption('摘要模型', /Anthropic · Claude/u)
+    await act(async () => {
+      await page.getByRole('checkbox', { name: '支持图片', exact: true }).click()
+      await page.getByRole('checkbox', { name: '推理模型', exact: true }).click()
+      await page.getByRole('spinbutton', { name: '额外预留 headroom', exact: true }).fill('2000')
+      await page.getByRole('spinbutton', { name: '额外压缩次数', exact: true }).fill('2')
+      await page.getByRole('spinbutton', { name: '溢出恢复上限', exact: true }).fill('0')
+    })
+    await clickIn(dialog(), '保存')
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    await expect.element(page.getByRole('dialog', { name: '连接 manual.example.test', exact: true })).toBeVisible()
+    expect(page.getByRole('button', { name: /^manual-model/u }).element().textContent).toContain('图片 · 推理 · 自定义压缩')
+    expect(document.activeElement).toBe(page.getByRole('button', { name: '手动添加模型', exact: true }).element())
     await clickIn(dialog(), '连接')
-    expect(entry.getAttribute('data-state')).toBe('open')
+    expect(writes).toHaveLength(1)
+    expect(writes[0]?.provider.models[0]).toEqual({
+      id: 'manual-model',
+      name: 'manual-model',
+      contextWindow: 128000,
+      maxTokens: 8192,
+      input: ['text', 'image'],
+      reasoning: true,
+      compaction: {
+        thresholdRatio: 0.75,
+        retainTokens: 12000,
+        maxTokens: 3000,
+        summaryTarget: { provider: 'anthropic', model: 'claude' },
+        headroomTokens: 2000,
+        compactionRetries: 2,
+        maxOverflowRetries: 0,
+      },
+    })
+    expect('retainRatio' in (writes[0]?.provider.models[0]?.compaction ?? {})).toBe(false)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('clearing retain tokens returns to ratio mode and keeps saved and reopened state consistent', async (): Promise<void> => {
+  const writes: Parameters<DesktopBridge['saveModelProvider']>[0][] = []
+  const fixture = mountBrowserTest({
+    discoverModels: async (): Promise<string[]> => [],
+    saveModelProvider: async (input) => {
+      writes.push(input)
+      return customModels.models
+    },
+  })
+  try {
+    await renderView(fixture, customModels, settingsView)
+    await openRow(/^本地兼容/u)
+    await act(async () => {
+      await page.getByRole('button', { name: /^Claude/u }).click()
+    })
+    await settleBrowserTest()
+    const child = dialog()
+    await chooseOption('上下文压缩', '自定义')
+    await chooseOption('保留最近上下文', '固定 tokens')
+    await act(async () => {
+      await page.getByRole('spinbutton', { name: '保留 tokens', exact: true }).fill('12000')
+      await page.getByRole('spinbutton', { name: '保留 tokens', exact: true }).fill('')
+    })
+    expect(page.getByRole('combobox', { name: '保留最近上下文', exact: true }).element().textContent).toContain('比例')
+    expect(child.querySelector('#model-entry-compaction-retainTokens')).toBeNull()
+    expect(child.querySelector<HTMLInputElement>('#model-entry-compaction-retainRatio')!.value).toBe('')
+    await clickIn(child, '保存')
+    await expect.element(page.getByRole('dialog', { name: '编辑 本地兼容', exact: true })).toBeVisible()
+    await act(async () => {
+      await page.getByRole('button', { name: /^Claude/u }).click()
+    })
+    await settleBrowserTest()
+    expect(page.getByRole('combobox', { name: '保留最近上下文', exact: true }).element().textContent).toContain('比例')
+    expect(dialog().querySelector('#model-entry-compaction-retainTokens')).toBeNull()
+    expect(dialog().querySelector('#model-entry-compaction-retainRatio')).not.toBeNull()
+    await clickIn(dialog(), '保存')
+    await clickIn(dialog(), '保存')
+    expect(writes).toHaveLength(1)
+    expect(writes[0]?.provider.models[0]?.compaction).toEqual({})
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('manual model view rejects whitespace and duplicate model IDs with inline feedback', async (): Promise<void> => {
+  const fixture = mountBrowserTest(notUsedBridge)
+  try {
+    await renderView(fixture, customModels, settingsView)
+    await openRow(/^本地兼容/u)
+    await clickIn(dialog(), '手动添加模型')
+    await expect.element(page.getByRole('dialog', { name: '添加手动模型', exact: true })).toBeVisible()
+    const current = dialog()
+    const modelId = current.querySelector<HTMLInputElement>('#model-entry-id')!
+    await act(async () => {
+      await page.getByRole('textbox', { name: '模型 ID', exact: true }).fill('   ')
+    })
+    await clickIn(current, '保存')
+    await expect.element(page.getByRole('dialog', { name: '添加手动模型', exact: true })).toBeVisible()
     expect(modelId.getAttribute('aria-invalid')).toBe('true')
-    await expect.poll(() => fixture.container.textContent).toContain('模型 ID')
+    expect(document.activeElement).toBe(modelId)
+    expect(current.textContent).toContain('请输入模型 ID。')
+    await act(async () => {
+      await page.getByRole('textbox', { name: '模型 ID', exact: true }).fill('claude')
+    })
+    await clickIn(current, '保存')
+    await expect.element(page.getByRole('dialog', { name: '添加手动模型', exact: true })).toBeVisible()
+    expect(modelId.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(modelId)
+    expect(current.textContent).toContain('模型 ID“claude”已存在。')
+    await act(async () => {
+      await page.getByRole('textbox', { name: '模型 ID', exact: true }).fill('new-model')
+    })
+    await clickIn(current, '保存')
+    await expect.element(page.getByRole('dialog', { name: '编辑 本地兼容', exact: true })).toBeVisible()
+    await expect.element(page.getByRole('button', { name: /^new-model/u })).toBeVisible()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('summary model inherits the current model when switched back and clears summaryTarget only', async (): Promise<void> => {
+  const writes: Parameters<DesktopBridge['saveModelProvider']>[0][] = []
+  const customProvider = {
+    ...customModels.models.providers[0]!,
+    models: [
+      {
+        ...customModels.models.providers[0]!.models[0]!,
+        compaction: { thresholdRatio: 0.7, summaryTarget: { provider: 'anthropic', model: 'claude' } },
+      },
+    ],
+  }
+  const snapshot: LocalSnapshot = {
+    ...local,
+    scopeId: 'model-settings-summary-current',
+    models: { selection: null, providers: [local.models.providers[0]!, customProvider] },
+  }
+  const fixture = mountBrowserTest({
+    saveModelProvider: async (input) => {
+      writes.push(input)
+      return snapshot.models
+    },
+  })
+  try {
+    await renderView(fixture, snapshot, settingsView)
+    await openRow(/^本地兼容/u)
+    await act(async () => {
+      await page.getByRole('button', { name: /^Claude/u }).click()
+    })
+    await settleBrowserTest()
+    expect(page.getByRole('combobox', { name: '摘要模型', exact: true }).element().textContent).toContain('Anthropic · Claude')
+    await chooseOption('摘要模型', '沿用当前模型')
+    await clickIn(dialog(), '保存')
+    await clickIn(dialog(), '保存')
+    expect(writes).toHaveLength(1)
+    expect(writes[0]?.provider.models[0]?.compaction).toEqual({ thresholdRatio: 0.7 })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('summary model options include configured models while catalogs load and discovered draft models', async (): Promise<void> => {
+  const snapshot: LocalSnapshot = {
+    ...customModels,
+    scopeId: 'model-settings-summary-options',
+    models: {
+      selection: null,
+      providers: [
+        {
+          ...customModels.models.providers[0]!,
+          models: [],
+          catalog: {
+            revision: 1,
+            status: 'loading',
+            updatedAt: 1,
+            error: null,
+            models: [{ id: 'catalog-model', name: 'Catalog Model', contextWindow: 128000, maxTokens: 8192, input: ['text'], reasoning: false }],
+          },
+        },
+      ],
+    },
+  }
+  const fixture = mountBrowserTest({
+    discoverModels: async () => ['discovered-model'],
+  })
+  try {
+    await renderView(fixture, snapshot, settingsView)
+    await openRow(/^本地兼容/u)
+    await expect.poll(() => dialog().textContent, { timeout: 3000 }).toContain('已发现 1 个模型')
+    await clickIn(dialog(), '手动添加模型')
+    await expect.element(page.getByRole('dialog', { name: '添加手动模型', exact: true })).toBeVisible()
+    await chooseOption('上下文压缩', '自定义')
+    await act(async () => {
+      await page.getByRole('combobox', { name: '摘要模型', exact: true }).click()
+    })
+    await expect.element(page.getByRole('option', { name: /本地兼容 · Catalog Model（catalog-model）/u })).toBeVisible()
+    await expect.element(page.getByRole('option', { name: /本地兼容 · discovered-model/u })).toBeVisible()
   } finally {
     toast.dismiss()
     await fixture.dispose()
   }
 })
 
-test('invalid nested compaction fields reopen every collapsed model ancestor', async (): Promise<void> => {
+test('manual model view preserves an unavailable saved summary target and removes models from its footer', async (): Promise<void> => {
+  const writes: Parameters<DesktopBridge['saveModelProvider']>[0][] = []
+  const customProvider = {
+    ...customModels.models.providers[0]!,
+    models: [
+      {
+        ...customModels.models.providers[0]!.models[0]!,
+        compaction: { summaryTarget: { provider: 'missing-provider', model: 'missing-model' } },
+      },
+    ],
+  }
+  const snapshot: LocalSnapshot = {
+    ...local,
+    scopeId: 'model-settings-summary-preserve',
+    models: { selection: null, providers: [customProvider] },
+  }
+  const fixture = mountBrowserTest({
+    saveModelProvider: async (input) => {
+      writes.push(input)
+      return snapshot.models
+    },
+  })
+  try {
+    await renderView(fixture, snapshot, settingsView)
+    await openRow(/^本地兼容/u)
+    await act(async () => {
+      await page.getByRole('button', { name: /^Claude/u }).click()
+    })
+    await settleBrowserTest()
+    const current = dialog()
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    expect(page.getByRole('combobox', { name: '摘要模型', exact: true }).element().textContent).toContain('missing-provider / missing-model（当前不可用）')
+    await clickIn(current, '保存')
+    await clickIn(dialog(), '保存')
+    expect(writes).toHaveLength(1)
+    expect(writes[0]?.provider.models[0]?.compaction?.summaryTarget).toEqual({ provider: 'missing-provider', model: 'missing-model' })
+
+    await openRow(/^本地兼容/u)
+    await act(async () => {
+      await page.getByRole('button', { name: /^Claude/u }).click()
+    })
+    await settleBrowserTest()
+    const removeButton = page.getByRole('button', { name: '移除模型 Claude', exact: true })
+    await expect.element(removeButton).toBeVisible()
+    expect(removeButton.element().className).toContain('is-danger')
+    await clickIn(dialog(), '移除模型')
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    await expect.element(page.getByRole('dialog', { name: '编辑 本地兼容', exact: true })).toBeVisible()
+    expect(dialog().querySelector('.model-entry-row')).toBeNull()
+    expect(document.activeElement).toBe(page.getByRole('button', { name: '手动添加模型', exact: true }).element())
+    await clickIn(dialog(), '取消')
+    expect(writes).toHaveLength(1)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('manual model view validates required fields and focuses invalid compaction fields without disclosures', async (): Promise<void> => {
   const fixture = mountBrowserTest(notUsedBridge)
   try {
     await renderView(fixture, customModels, settingsView)
     await openRow(/^本地兼容/u)
-    const entry = dialog().querySelector<HTMLElement>('.model-entry-details')!
-    const entryTrigger = entry.querySelector<HTMLElement>(':scope > [data-slot="collapsible-trigger"]')!
-    const innerAdvanced = entry.querySelector<HTMLElement>('.model-advanced')!
-    const innerTrigger = innerAdvanced.querySelector<HTMLElement>(':scope > [data-slot="collapsible-trigger"]')!
-    const compaction = [...innerAdvanced.querySelectorAll<HTMLElement>('.settings-details')].find((node) =>
-      node.querySelector('[data-slot="collapsible-trigger"]')?.textContent?.startsWith('上下文压缩'),
-    )!
-    const compactionTrigger = compaction.querySelector<HTMLElement>(':scope > [data-slot="collapsible-trigger"]')!
+    await clickIn(dialog(), '手动添加模型')
+    const current = dialog()
+    await expect.element(page.getByRole('dialog', { name: '添加手动模型', exact: true })).toBeVisible()
+    await clickIn(current, '保存')
+    const modelId = current.querySelector<HTMLInputElement>('#model-entry-id')!
+    expect(modelId.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(modelId)
     await act(async () => {
-      await page.getByText('Claude', { exact: true }).click()
-      innerTrigger.click()
-      compactionTrigger.click()
+      await page.getByRole('textbox', { name: '模型 ID', exact: true }).fill('new-model')
+    })
+    const context = current.querySelector<HTMLInputElement>('#model-entry-context')!
+    await act(async () => {
+      await page.getByRole('spinbutton', { name: '上下文窗口', exact: true }).fill('0')
+    })
+    expect(context.value).toBe('0')
+    await act(async () => {
+      await page.getByRole('spinbutton', { name: '上下文窗口', exact: true }).fill('')
+    })
+    expect(context.value).toBe('')
+    await act(async () => {
+      await page.getByRole('spinbutton', { name: '上下文窗口', exact: true }).fill('1.5')
     })
     await act(async () => {
-      await page.getByRole('spinbutton', { name: '触发比例', exact: true }).fill('1.5')
+      current.querySelector('form')!.requestSubmit()
+    })
+    await settleBrowserTest()
+    expect(context.validity.stepMismatch).toBe(true)
+    expect(context.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(context)
+    await act(async () => {
+      await page.getByRole('spinbutton', { name: '上下文窗口', exact: true }).fill('8192')
+    })
+    await chooseOption('上下文压缩', '自定义')
+    expect(current.querySelectorAll('[data-slot="collapsible-trigger"]')).toHaveLength(0)
+    const headroom = current.querySelector<HTMLInputElement>('#model-entry-compaction-headroomTokens')!
+    await act(async () => {
+      await page.getByRole('spinbutton', { name: '额外预留 headroom', exact: true }).fill('-1')
     })
     await act(async () => {
-      compactionTrigger.click()
-      innerTrigger.click()
-      entryTrigger.click()
+      current.querySelector('form')!.requestSubmit()
     })
-    expect(entry.getAttribute('data-state')).toBe('closed')
-    expect(innerAdvanced.getAttribute('data-state')).toBe('closed')
-    expect(compaction.getAttribute('data-state')).toBe('closed')
-    await clickIn(dialog(), '连接')
-    expect(entry.getAttribute('data-state')).toBe('open')
-    expect(innerAdvanced.getAttribute('data-state')).toBe('open')
-    expect(compaction.getAttribute('data-state')).toBe('open')
-    const threshold = dialog().querySelector<HTMLInputElement>('#model-compaction-0-thresholdRatio')!
-    expect(threshold.getAttribute('aria-invalid')).toBe('true')
-    expect(document.activeElement).toBe(threshold)
-    await expect.poll(() => fixture.container.textContent).toContain('触发比例')
+    await settleBrowserTest()
+    expect(headroom.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(headroom)
+    await expect.poll(() => fixture.container.textContent).toContain('额外预留 headroom')
+    expect(current.querySelectorAll('[data-slot="collapsible-trigger"]')).toHaveLength(0)
+    expect(current.textContent).not.toContain('更多选项')
   } finally {
     toast.dismiss()
     await fixture.dispose()
@@ -889,6 +1640,31 @@ test('model picker excludes models from unkeyed or non-ready catalogs and prompt
   }
 })
 
+test('canceling model provider confirmation leaves the dialog open without an error toast', async (): Promise<void> => {
+  let saves = 0
+  const fixture = mountBrowserTest({
+    getModelCatalog: async (): Promise<never> => {
+      throw new Error('not used')
+    },
+    saveModelProvider: async (): Promise<never> => {
+      saves++
+      throw new Error("Error invoking remote method 'models:saveModelProvider': OperationCancelledError: 操作已取消。")
+    },
+  })
+  try {
+    await renderView(fixture, local, settingsView)
+    await openRow(/^Anthropic/u)
+    await clickIn(dialog(), '保存')
+    expect(saves).toBe(1)
+    await expect.poll(() => toastText(fixture)).not.toContain('操作已取消')
+    expect(toastText(fixture)).not.toContain('获取模型列表出错')
+    await expect.element(page.getByRole('dialog', { name: '编辑 Anthropic', exact: true })).toBeVisible()
+  } finally {
+    toast.dismiss()
+    await fixture.dispose()
+  }
+})
+
 test('provider switch clears transient catalog and save errors', async (): Promise<void> => {
   const twoProviders: LocalSnapshot = {
     ...local,
@@ -934,7 +1710,7 @@ test('provider switch clears transient catalog and save errors', async (): Promi
     await openRow(/^OpenAI/u)
     await expect.element(page.getByRole('dialog', { name: '编辑 OpenAI', exact: true })).toBeVisible()
     expect(dialog().querySelector('[role="alert"]')).toBeNull()
-    await clickIn(dialog(), '连接')
+    await clickIn(dialog(), '保存')
     expect(saves).toBe(1)
     expect(fixture.container.textContent).toContain('写入失败')
     await clickIn(dialog(), '取消')
@@ -992,8 +1768,26 @@ test('saved custom services stay reachable and open the same edit dialog without
   try {
     await renderView(fixture, snapshot, settingsView)
     await expect.element(page.getByRole('heading', { name: '自定义服务', exact: true })).toBeVisible()
+    const commonSection = fixture.container.querySelector<HTMLElement>('section[aria-label="常用服务"]')!
+    const customSection = fixture.container.querySelector<HTMLElement>('section[aria-label="自定义服务"]')!
+    expect(commonSection.nextElementSibling).toBe(customSection)
+    expect(commonSection.classList.contains('settings-section')).toBe(true)
+    expect(customSection.classList.contains('settings-section')).toBe(true)
+    expect(getComputedStyle(customSection).marginTop).toBe('20px')
+    expect(getComputedStyle(customSection).borderTopWidth).toBe('1px')
+    const customRow = page
+      .getByRole('button', { name: /^Memory Provider/u })
+      .element()
+      .closest<HTMLElement>('.model-provider-row')!
+    const removeCustom = customRow.querySelector<HTMLButtonElement>('button[aria-label="移除服务 Memory Provider"]')
+    expect(removeCustom).not.toBeNull()
+    expect(removeCustom!.className).toContain('model-provider-remove')
+    expect(removeCustom!.querySelector('svg')).not.toBeNull()
+    expect(customRow.lastElementChild?.contains(removeCustom!)).toBe(true)
     await openRow(/^Memory Provider/u)
     await expect.element(page.getByRole('dialog', { name: '编辑 Memory Provider', exact: true })).toBeVisible()
+    expect(dialog().querySelector('.settings-danger-zone')).toBeNull()
+    expect(dialog().textContent).not.toContain('移除服务')
     expect(dialog().querySelector('#provider-memory')).toBeNull()
     expect(dialog().textContent).not.toContain('API Key 会以明文保存在本机配置文件中。')
     expect(dialog().querySelector('#provider-listing')).toBeNull()
@@ -1065,6 +1859,67 @@ test('model provider keys save as plaintext without protected storage, close the
       ),
     )
     expect(page.getByRole('button', { name: /^OpenAI/u }).element().textContent).toContain('已连接')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('saving a keyed provider immediately syncs its model catalog for use in new tasks', async (): Promise<void> => {
+  const emptyLocal: LocalSnapshot = {
+    ...local,
+    scopeId: 'model-settings-save-catalog',
+    models: { providers: [], selection: null },
+  }
+  const catalogModel = local.models.providers[0]!.catalog.models[0]!
+  let current = emptyLocal
+  const reads: Parameters<DesktopBridge['getModelCatalog']>[0][] = []
+  const fixture = mountBrowserTest({
+    discoverModels: async () => [catalogModel.id],
+    saveModelProvider: async (input) => {
+      current = {
+        ...current,
+        revision: current.revision + 1,
+        sequence: current.sequence + 1,
+        models: {
+          selection: null,
+          providers: [
+            {
+              ...input.provider,
+              hasKey: true,
+              catalog: { revision: 1, status: 'idle', updatedAt: null, error: null, models: [] },
+            },
+          ],
+        },
+      }
+      return current.models
+    },
+    getModelCatalog: async (input) => {
+      reads.push(input)
+      const provider = current.models.providers.find((candidate) => candidate.id === input.providerId)!
+      const ready = {
+        ...provider,
+        catalog: { revision: 2, status: 'ready' as const, updatedAt: 2, error: null, models: [catalogModel] },
+      }
+      current = { ...current, revision: current.revision + 1, models: { ...current.models, providers: [ready] } }
+      return { scopeId: input.scopeId, generation: input.generation, providerId: input.providerId, revision: 2, provider: ready }
+    },
+    getLocalSnapshot: async () => current,
+    checkLocalSequence: async () => ({ scopeId: current.scopeId, generation: current.generation, version: 1, sequence: current.sequence, resyncRequired: false }),
+    loadUiPreferences: async () => ({ ...current, preferences: defaultPreferences() }),
+  })
+  try {
+    await renderView(fixture, emptyLocal, settingsView)
+    await openRow(/^自定义兼容接口/u)
+    await expect.element(page.getByRole('dialog', { name: '连接 自定义兼容接口', exact: true })).toBeVisible()
+    await act(async () => {
+      await page.getByLabelText('Base URL', { exact: true }).fill('https://opendesign.example.test/v1')
+      await page.getByLabelText('API Key', { exact: true }).fill('opendesign-key')
+    })
+    await expect.element(page.getByText('已发现 1 个模型，保存后可直接使用，无需手动配置。', { exact: true })).toBeVisible()
+    await clickIn(dialog(), '连接')
+    await expect.poll(() => reads.length).toBeGreaterThan(0)
+    expect(reads[0]).toMatchObject({ providerId: 'custom', refresh: true })
+    await expect.poll(() => useLocalView.getState().snapshot?.models.providers[0]?.catalog.models.map((model) => model.id)).toEqual([catalogModel.id])
   } finally {
     await fixture.dispose()
   }
@@ -1198,7 +2053,7 @@ test('model key save treats whitespace as blank and trims a real key', async ():
     await act(async () => {
       await page.getByLabelText('API Key', { exact: true }).fill('  saved-key  ')
     })
-    await clickIn(dialog(), '连接')
+    await clickIn(dialog(), '保存')
     expect(writes).toHaveLength(2)
     expect(writes[1]?.key).toBe('saved-key')
     await expect.poll(() => toastText(fixture)).toContain('模型服务已保存。')
@@ -1219,7 +2074,7 @@ test('model key save treats whitespace as blank and trims a real key', async ():
   }
 })
 
-test('deleting a saved service stays in the edit dialog danger zone and closes after confirmation', async (): Promise<void> => {
+test('deleting a saved service uses the row trailing trash action and closes after confirmation', async (): Promise<void> => {
   let current: LocalSnapshot = { ...local, scopeId: 'model-settings-delete' }
   const removed: Parameters<DesktopBridge['removeModelProvider']>[0][] = []
   const fixture = mountBrowserTest({
@@ -1237,14 +2092,19 @@ test('deleting a saved service stays in the edit dialog danger zone and closes a
   })
   try {
     await renderView(fixture, current, settingsView)
-    await openRow(/^Anthropic/u)
-    await expect.element(page.getByRole('dialog', { name: '编辑 Anthropic', exact: true })).toBeVisible()
-    await clickIn(dialog(), '移除服务…')
+    const removeButton = page.getByRole('button', { name: '移除服务 Anthropic', exact: true })
+    await act(async () => {
+      await removeButton.click()
+    })
+    await settleBrowserTest()
     expect(confirmDialog().textContent).toContain('删除模型接口“Anthropic”？')
     await clickIn(confirmDialog(), '取消')
-    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(0)
 
-    await clickIn(dialog(), '移除服务…')
+    await act(async () => {
+      await removeButton.click()
+    })
+    await settleBrowserTest()
     await clickIn(confirmDialog(), '删除服务')
     expect(removed).toEqual([{ scopeId: current.scopeId, generation: current.generation, providerId: 'anthropic' }])
     await expect.poll(() => document.querySelectorAll('[role="dialog"]').length).toBe(0)
@@ -1277,16 +2137,18 @@ test('deleting a saved service keeps the confirmation locked while pending and r
   })
   try {
     await renderView(fixture, current, settingsView)
-    await openRow(/^Anthropic/u)
-    await expect.element(page.getByRole('dialog', { name: '编辑 Anthropic', exact: true })).toBeVisible()
-    await clickIn(dialog(), '移除服务…')
+    const removeButton = page.getByRole('button', { name: '移除服务 Anthropic', exact: true })
+    await act(async () => {
+      await removeButton.click()
+    })
+    await settleBrowserTest()
     await clickIn(confirmDialog(), '删除服务')
     expect(removeCount).toBe(1)
     expect(confirmDialog().textContent).toContain('删除模型接口“Anthropic”？')
     expect([...confirmDialog().querySelectorAll<HTMLButtonElement>('button')].some((button) => button.disabled)).toBe(false)
     await clickIn(confirmDialog(), '删除服务')
     expect(removeCount).toBe(2)
-    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(2)
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
     await expect.element(page.getByText('正在删除…', { exact: true })).toBeVisible()
     expect([...confirmDialog().querySelectorAll<HTMLButtonElement>('button')].every((button) => button.disabled)).toBe(true)
     expect(confirmDialog().querySelector('[data-slot="dialog-close"]')).toBeNull()
@@ -1294,7 +2156,7 @@ test('deleting a saved service keeps the confirmation locked while pending and r
       await userEvent.keyboard('{Escape}')
     })
     await settleBrowserTest()
-    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(2)
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
 
     await settleBrowserTest(() => pending.resolve(current.models))
     await expect.poll(() => document.querySelectorAll('[role="dialog"]').length).toBe(0)

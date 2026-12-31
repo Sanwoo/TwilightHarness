@@ -661,26 +661,6 @@
   font-size: 12px;
   line-height: 18px;
 }
-.plugin-operation-status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--secondary);
-  color: var(--foreground-secondary);
-  font-size: 12.5px;
-  line-height: 18px;
-}
-.plugin-operation-status > svg {
-  width: 15px;
-  height: 15px;
-  color: var(--muted-foreground);
-}
-.plugin-operation-status .plugin-btn {
-  margin-left: auto;
-}
 .plugin-chip {
   display: inline-flex;
   align-items: center;

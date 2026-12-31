@@ -12,10 +12,41 @@ import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
 import { captureTaskContext, commitTaskModelSelection, restoreTaskContext } from './model-switch-commit.ts'
 
+const safeModelMessages = new Set([
+  '模型目录已关闭。',
+  '模型 ID 不能重复。',
+  '所选模型未声明推理能力。',
+  '模型接口状态已变化，请刷新后重新确认。',
+  '模型选择已改变，请刷新。',
+  '会话维护不可用。',
+  '会话需要空闲且没有待执行输入，才能进行上下文维护。',
+  '上下文维护的会话权限已改变。',
+  'MODEL_IMAGE_UNSUPPORTED: 当前上下文包含图片，请选择支持图片的模型。',
+  '模型切换失败，且任务上下文回滚失败；请刷新后手动核对任务上下文。',
+  '任务模型在上下文回滚前已变化，请刷新后核对。',
+  '默认模型选择提交失败，任务模型已回滚；请刷新后重试。',
+  '默认模型选择提交失败，且任务模型回滚失败；请刷新后手动核对任务模型。',
+  '任务模型在回滚前已变化，请刷新后核对。',
+])
+
+const errorField = (error: unknown, key: string): unknown => (typeof error === 'object' && error !== null && key in error ? (error as Record<string, unknown>)[key] : undefined)
+
+const publicModelErrorMessage = (error: unknown): string | undefined => {
+  const message = errorField(error, 'message')
+  if (typeof message !== 'string') return undefined
+  const category = errorField(error, 'domainCategory')
+  if (category === 'operation-cancelled' || category === 'model-unavailable' || category === 'storage-recovery') return message
+  if (category !== 'local-operation') return undefined
+  if (errorField(error, 'modelPublic') === true || safeModelMessages.has(message)) return message
+  return undefined
+}
+
 /** Model secrets are accepted only by main; responses contain redacted provider descriptors. */
 export const registerModelIpc = (controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation): (() => void) => {
+  const fallback = '模型操作未完成，请刷新设置后重试。'
   const registration = createIpcRegistration(ipcMain, window, url, {
-    fallback: '模型操作未完成，请检查配置、权限或磁盘后重试。',
+    fallback,
+    message: publicModelErrorMessage,
     preserveCause: true,
   })
   const unsubscribe = controller.onModelCatalogChange((change): void => {

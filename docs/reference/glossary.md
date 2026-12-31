@@ -17,7 +17,7 @@
 | Approval                     | 操作级批准（`operation-approval` 等），展示完整命令与参数，由 main 原生确认完成。                                                     |
 | Trusted Confirmation         | `kernel/policy/shared.ts` 定义的受信任确认请求；Renderer 只能请求，不能批准。                                                         |
 | Guarded Operation            | `guardedProfileOperation` 流程：inspect → 可选确认 → 重新 inspect 比对 binding → commit。                                             |
-| Primacy Runtime / Pi Runtime | 独立 utility process，执行模型与工具循环；通过受限协议请求 main 能力与确认。                                                          |
+| Primary Runtime / Pi Runtime | 独立 utility process，执行模型与工具循环；通过受限协议请求 main 能力与确认。                                                          |
 | DurableStore                 | 带 revision、原子写入、校验与写失败冻结回调的 JSON 持久化封装。                                                                       |
 | Envelope                     | 磁盘格式的版本化编解码封装（`storage/envelope.ts`）。                                                                                 |
 | Session Journal              | 追加式事实日志；索引可重建，未完成尾帧可恢复。                                                                                        |

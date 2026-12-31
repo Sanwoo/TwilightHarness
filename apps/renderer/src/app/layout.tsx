@@ -1,5 +1,4 @@
 import type { ReactElement } from 'react'
-import { Button } from '@workspace/ui/components/button'
 import { refreshProfile, useProfileView } from './profile-state.ts'
 import { useQuitState } from './quit-state.ts'
 import { reloadLocalData, useLocalView } from './local-state.ts'
@@ -15,7 +14,11 @@ import { useSessionObserver } from '../workbench/sessions/session-observer.ts'
 import { useTheme } from './theme.ts'
 import { useQuitPreparation } from './quit-preparation.ts'
 import { usePreferencesReady } from '../settings/preferences.ts'
-import { RuntimeResourcesBanner } from '../workbench/resources/runtime-resources.tsx'
+import { lazyContent } from './lazy-content.tsx'
+import { useAppToasts } from './use-app-toasts.tsx'
+import type { AppToastAction, AppToastSpec } from './app-toast.tsx'
+
+const RuntimeResourcesToast = lazyContent(async () => ({ default: (await import('../workbench/resources/runtime-resources.tsx')).RuntimeResourcesToast }), '运行环境提醒', { fallback: null })
 
 /** Share navigation and profile observation while routes own their independent content surfaces. */
 export const AppLayout = (): ReactElement => {
@@ -29,6 +32,39 @@ export const AppLayout = (): ReactElement => {
   const recovering = useStorageRecovery((state) => state.recovering)
   const recoveryNotice = useStorageRecovery((state) => state.notice)
   const preferencesReady = usePreferencesReady()
+  const recoveryText = '本机存储写入失败，当前更改未保存。请检查磁盘空间或权限后重试。'
+  const recoveryMessage = [recoveryText, ...(recoveryNotice ? [recoveryNotice] : []), ...(recovering ? ['正在重新加载…'] : [])].join('\n')
+  const toasts: AppToastSpec[] = [
+    ...(profileError
+      ? [
+          {
+            id: 'profile-error',
+            role: 'alert' as const,
+            message: profileError,
+            actions: [{ label: '重试读取 Profile', onClick: () => void refreshProfile() }],
+          },
+        ]
+      : []),
+    ...(recoveryRequired
+      ? [
+          {
+            id: 'storage-recovery',
+            role: 'alert' as const,
+            message: recoveryMessage,
+            title: recoveryMessage.replace(/\n/gu, ' '),
+            actions: [
+              {
+                label: '重新加载本机数据',
+                disabled: recovering || localBusy,
+                busy: recovering,
+                onClick: () => void reloadLocalData(),
+              },
+            ],
+          },
+        ]
+      : []),
+  ]
+  useAppToasts(toasts)
   return (
     <SidebarProvider className="app-shell" inert={preparing} aria-busy={preparing} data-app-ready={localReady && preferencesReady ? 'true' : 'false'}>
       <a
@@ -44,57 +80,38 @@ export const AppLayout = (): ReactElement => {
       <WorkspaceSidebar />
       <SidebarInset id="workspace-main" tabIndex={-1}>
         <PendingInputNotice />
-        {profileError ? (
-          <div role="alert" className="workspace-alert">
-            {profileError}
-            <Button variant="link" onClick={() => void refreshProfile()}>
-              重试读取 Profile
-            </Button>
-          </div>
-        ) : null}
-        {recoveryRequired ? (
-          <div role="alert" className="workspace-alert">
-            本机存储写入失败，当前更改未保存。请检查磁盘空间或权限后重试。
-            {recoveryNotice ? <span role="status">{recoveryNotice}</span> : null}
-            {recovering ? <span role="status">正在重新加载…</span> : null}
-            <Button variant="link" disabled={recovering || localBusy} aria-busy={recovering} onClick={() => void reloadLocalData()}>
-              重新加载本机数据
-            </Button>
-          </div>
-        ) : null}
-        <RuntimeResourcesBanner />
+        <RuntimeResourcesToast />
         <Outlet />
       </SidebarInset>
-      <Toaster theme={theme} />
+      <Toaster theme={theme} position="bottom-right" containerAriaLabel="通知" visibleToasts={4} />
     </SidebarProvider>
   )
 }
 
-const PendingInputNotice = (): ReactElement | null => {
+const PendingInputNotice = (): null => {
   const input = useQuitState((state) => state.input)
   const local = useLocalView((state) => state.snapshot)
   const entry = useWorkbench((state) => (input ? state.snapshot?.sessions.entries.find((row) => row.id === input.conversationId && row.projectId === input.projectId) : undefined))
   const navigate = useNavigate()
-  if (!input || !local || input.scopeId !== local.scopeId || input.generation !== local.generation) return null
-  return (
-    <div role="status" className="workspace-alert">
-      退出前请处理附件或语音输入。
-      {entry ? (
-        <Button
-          variant="link"
-          onClick={() => {
-            changeResourceLayout(resourceSessionKey({ ...input, taskId: entry.taskId }), { mode: 'hidden' })
-            openWorkspaceSession(entry)
-            void navigate('/')
-            useQuitState.setState({ input: undefined })
-          }}
-        >
-          打开会话 · {entry.title}
-        </Button>
-      ) : null}
-      <Button variant="ghost" onClick={() => useQuitState.setState({ input: undefined })}>
-        关闭提示
-      </Button>
-    </div>
-  )
+  const visible = input !== undefined && local !== null && input.scopeId === local.scopeId && input.generation === local.generation
+  const actions: AppToastAction[] = visible
+    ? [
+        ...(entry
+          ? [
+              {
+                label: `打开会话 · ${entry.title}`,
+                onClick: () => {
+                  changeResourceLayout(resourceSessionKey({ ...input, taskId: entry.taskId }), { mode: 'hidden' })
+                  openWorkspaceSession(entry)
+                  void navigate('/')
+                  useQuitState.setState({ input: undefined })
+                },
+              },
+            ]
+          : []),
+        { label: '关闭提示', variant: 'ghost' as const, onClick: () => useQuitState.setState({ input: undefined }) },
+      ]
+    : []
+  useAppToasts(visible ? [{ id: 'pending-input', role: 'status', message: '退出前请处理附件或语音输入。', actions }] : [])
+  return null
 }

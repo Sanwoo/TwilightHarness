@@ -188,7 +188,6 @@ const useSessionSidebarNavigation = ({
     setManagementError('')
     const result = await openProjectFolder({ openConversation })
     if (!result) return
-    if (result.notice) setManagementError(result.notice)
     if (result.outcome === 'cancelled' || !result.projectId) return
     const projectId = result.projectId
     setExpanded((saved) => ({ ...saved, [projectId]: true }))

@@ -40,7 +40,7 @@ export const openSpeechService = async (options: SpeechServiceOptions): Promise<
     initial: { revision: 0, config: { source: 'huggingface', offlineDirectory: '', language: 'auto' } },
     validate: validateSpeechSettings,
   })
-  const cache = speechCacheDirectory(options.directory)
+  const cache = speechCacheDirectory(options.userData)
   const state: SpeechServiceState = { options, store, cache, current: initialSpeechStatus(store, cache), closed: false }
   const runtime = createSpeechServiceRuntime(state)
   return {

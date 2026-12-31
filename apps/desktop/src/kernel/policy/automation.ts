@@ -50,10 +50,10 @@ export const goalAutomationConfirmation = (input: {
   title: input.operation === 'create' ? '启动自动目标回合' : input.operation === 'resume' ? '恢复自动目标回合' : '修改已启动目标',
   message:
     input.operation === 'create'
-      ? `允许在项目「${escapedText(input.project.name)}」中创建会持续自动发送真实模型回合的目标吗？`
+      ? `在项目「${escapedText(input.project.name)}」创建自动目标回合？`
       : input.operation === 'resume'
-        ? `允许恢复项目「${escapedText(input.project.name)}」中自动发送真实模型回合的目标吗？`
-        : '允许修改会自动发送真实模型回合的目标吗？',
+        ? `恢复项目「${escapedText(input.project.name)}」的自动目标回合？`
+        : '修改自动目标回合？',
   detail: [
     `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
     `会话：${escapedText(input.conversationId)}${input.sessionId ? ` · Session ${escapedText(input.sessionId)}` : ''}`,
@@ -64,7 +64,7 @@ export const goalAutomationConfirmation = (input: {
     '',
     ...automationRouteLines(input.route),
     '',
-    '目标处于 armed 状态时，主进程 goal-driver 会自动把包含该目标的 <goal_round> 提示词作为后续回合发送到上述真实模型端点，直到目标暂停、完成或达到轮数上限；Renderer 不能代替真人确认。',
+    '目标处于 armed 时，主进程会自动把含该目标的 <goal_round> 提示词作为后续回合发到上述模型端点，直到暂停、完成或达到轮数上限。',
   ].join('\n'),
   confirmLabel: input.operation === 'create' ? '确认启动目标' : input.operation === 'resume' ? '确认恢复目标' : '确认修改目标',
   cancelLabel: '取消',
@@ -84,7 +84,7 @@ export const scheduleCreateConfirmation = (input: {
   return {
     kind: 'schedule-automation',
     title: '创建自动真实模型日程',
-    message: '允许创建会向真实模型自动发送提示词的日程吗？',
+    message: '创建自动向真实模型发送提示词的日程？',
     detail: [
       `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
       `会话：${escapedText(input.conversationId)}${input.sessionId ? ` · Session ${escapedText(input.sessionId)}` : ''}`,
@@ -98,7 +98,7 @@ export const scheduleCreateConfirmation = (input: {
       '',
       ...automationRouteLines(input.route),
       '',
-      '到期后主进程 schedule-host 会自动把上述提示词作为后续回合发送到真实模型端点；Renderer 不能代替真人确认。',
+      '到期后主进程会把上述提示词作为后续回合发到真实模型端点。',
     ].join('\n'),
     confirmLabel: '确认创建日程',
     cancelLabel: '取消',
@@ -111,12 +111,12 @@ const modelSelectionText = (selection: ModelSelection): string =>
 const scheduleWorktreeLine = (worktree?: ScheduleWorktree): string => {
   if (!worktree) return 'Worktree：无'
   const days = worktree.cleanupAfterDays ?? DEFAULT_SCHEDULE_WORKTREE_CLEANUP_DAYS
-  return `Worktree：${escapedText(worktree.repository)} @ ${escapedText(worktree.from)}（启动时按当时 ref 解析，不指定分支名；${days} 天后后台仅尝试安全清理干净且无新提交/未合并分支的工作区，否则保留现场）`
+  return `Worktree：${escapedText(worktree.repository)} @ ${escapedText(worktree.from)}（启动时按当时 ref 解析，不指定分支名；${days} 天后后台仅尝试安全清理干净且无新提交/未合并分支的工作区，否则保留）`
 }
 
 const executionPolicyLine = (policy?: ScheduleExecutionPolicy): string => {
-  if (!policy) return '执行策略：未指定（沿用 Profile 默认执行设置）；不会自动批准工具'
-  return `执行策略：权限预设 ${escapedText(policy.permissionPreset)} · 审批策略 ${escapedText(policy.approvalPolicy)}（不会等待审批：需要逐次确认的受保护操作会被直接拒绝） · 沙箱范围 ${policy.permissionPreset === 'read-only' ? '只读工作区' : '工作区可写'}；不会自动批准工具`
+  if (!policy) return '执行策略：未指定（沿用 Profile 默认）'
+  return `执行策略：权限预设 ${escapedText(policy.permissionPreset)} · 审批策略 ${escapedText(policy.approvalPolicy)}（不等待审批，需确认的操作会被拒绝） · 沙箱范围 ${policy.permissionPreset === 'read-only' ? '只读工作区' : '工作区可写'}`
 }
 
 const schedulePolicySummary = (policy?: SchedulePolicy): string => (policy === undefined || Object.keys(policy).length === 0 ? '无' : JSON.stringify(policy))
@@ -125,8 +125,8 @@ const schedulePolicyLines = (policy?: SchedulePolicy): string[] => [
   `调度策略（JSON）：${schedulePolicySummary(policy)}`,
   ...(policy?.jitterSeconds !== undefined ? [`- 确定性抖动延迟：${policy.jitterSeconds} 秒（按日程 id 与 occurrence 计算）`] : []),
   ...(policy?.expiresAt !== undefined ? [`- 过期时间：${escapedText(policy.expiresAt)}`] : []),
-  ...(policy?.maxRuns !== undefined ? [`- 最大自动运行次数：${policy.maxRuns}（仅自动触发计数，手动不计）`] : []),
-  ...(policy?.overlap !== undefined ? [`- 重叠策略：${policy.overlap === 'parallel' ? 'parallel（允许并行启动）' : 'skip（跳过重叠运行）'}`] : []),
+  ...(policy?.maxRuns !== undefined ? [`- 最大自动运行次数：${policy.maxRuns}（仅自动触发计数）`] : []),
+  ...(policy?.overlap !== undefined ? [`- 重叠策略：${policy.overlap === 'parallel' ? 'parallel（允许并行）' : 'skip（跳过重叠）'}`] : []),
   ...(policy?.retry !== undefined ? [`- 失败重试：最多 ${policy.retry.maxRetries} 次，基础退避 ${policy.retry.backoffSeconds} 秒（指数退避，最长 7 天；固定命令/脚本与已提交启动不自动重试）`] : []),
 ]
 
@@ -141,31 +141,23 @@ const schedulePolicyDiffLines = (current: SchedulePolicy | undefined, next: Sche
 ]
 
 const commandTargetDetailLines = (target: ScheduleCommandTarget, defaultCwd?: string): string[] => [
-  '目标：固定 Shell 命令（直接在本机沙箱执行；不会创建模型会话，也不会自动发送模型请求）',
+  '目标：固定 Shell 命令（本机沙箱直接执行）',
   `工作目录（cwd）：${escapedText(target.cwd ?? defaultCwd ?? '项目默认授权工作目录')}`,
-  `超时时间：${target.timeoutSeconds} 秒（允许 1-300 秒，超时会终止进程）`,
-  `沙箱权限预设：${escapedText(target.permissionPreset)}（${target.permissionPreset === 'read-only' ? '只读工作区，不授予 danger-full-access' : '工作区可写，不授予 danger-full-access'}）`,
+  `超时时间：${target.timeoutSeconds} 秒（允许 1-300 秒，超时终止进程）`,
+  `沙箱权限预设：${escapedText(target.permissionPreset)}（${target.permissionPreset === 'read-only' ? '只读工作区' : '工作区可写'}，不授予 danger-full-access）`,
 ]
-const commandCaveats = [
-  '不会创建模型会话、不会自动发送模型请求；直接在本机沙箱执行固定 Shell 命令，危险命令需用户确认。',
-  '不自动批准工具；输出最多保留 8000 字符，截断会标记；超时或取消会终止进程，失败不会自动重试。',
-  'Renderer 不能代替真人确认。',
-]
+const commandCaveats = ['直接在本机沙箱执行固定 Shell 命令，危险命令需确认。', '不自动批准工具；输出最多保留 8000 字符，截断会标记；超时或取消会终止进程，失败不自动重试。']
 
 const scriptTargetDetailLines = (target: ScheduleScriptTarget, defaultCwd?: string): string[] => [
-  '目标：固定脚本（在受监督 Node 沙箱内执行；不会创建模型会话，也不会自动发送模型请求）',
+  '目标：固定脚本（受监督 Node 沙箱执行）',
   `工作目录（cwd）：${escapedText(defaultCwd ?? '项目默认授权工作目录')}`,
-  `超时时间：${target.timeoutSeconds} 秒（允许 1-300 秒，超时会终止进程）`,
-  `沙箱权限预设：${escapedText(target.permissionPreset)}（${target.permissionPreset === 'read-only' ? '只读工作区，不授予 danger-full-access' : '工作区可写，不授予 danger-full-access'}）`,
+  `超时时间：${target.timeoutSeconds} 秒（允许 1-300 秒，超时终止进程）`,
+  `沙箱权限预设：${escapedText(target.permissionPreset)}（${target.permissionPreset === 'read-only' ? '只读工作区' : '工作区可写'}，不授予 danger-full-access）`,
 ]
-const scriptCaveats = [
-  '不会创建模型会话、不会自动发送模型请求；在受监督 Node 沙箱执行固定脚本，不自动批准工具。',
-  '输出写入运行历史，最多保留 8000 字符，截断会标记；超时、取消或授权检查失败会终止进程，失败不会自动重试。',
-  'Renderer 不能代替真人确认。',
-]
+const scriptCaveats = ['不自动批准工具。', '输出写入运行历史，最多保留 8000 字符，截断会标记；超时、取消或授权检查失败会终止进程，失败不自动重试。']
 
 const newSessionScheduleCaveats = [
-  '每次到期主进程都会在指定项目中创建一个独立新会话，并自动发送真实模型请求；Renderer 不能代替真人确认。',
+  '每次到期主进程会在指定项目中新建独立会话并自动发送真实模型请求。',
   '不会自动批准工具、不会自动创建子 Agent；周期日程也可设置 Worktree，每次在独立会话中按当时 ref 解析且不指定分支名，后台仅安全清理干净工作区。',
 ]
 
@@ -184,7 +176,7 @@ export const scheduleNewSessionCreateConfirmation = (input: {
   return {
     kind: 'schedule-automation',
     title: '创建自动新建会话日程',
-    message: '允许创建每次到期都会新建独立会话并自动发送真实模型请求的日程吗？',
+    message: '创建每次到期新建独立会话并自动发送真实模型请求的日程？',
     detail: [
       `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
       '目标类型：新建会话（每次到期创建独立会话）',
@@ -225,7 +217,7 @@ export const scheduleNewSessionUpdateConfirmation = (input: {
   return {
     kind: 'schedule-automation',
     title: '修改自动新建会话日程',
-    message: '允许修改会新建独立会话并自动发送真实模型请求的日程吗？',
+    message: '修改会新建独立会话并自动发送真实模型请求的日程？',
     detail: [
       `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
       '目标类型：新建会话（每次到期创建独立会话）',
@@ -267,7 +259,7 @@ export const scheduleReconfirmConfirmation = (input: {
   return {
     kind: 'schedule-automation',
     title: '重新确认并启用周期日程',
-    message: '允许使用当前模型路由与权限重新启用此周期日程吗？',
+    message: '按当前模型路由与权限重新启用此周期日程？',
     detail: [
       `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
       '目标类型：新建会话（每次到期创建独立会话）',
@@ -283,7 +275,7 @@ export const scheduleReconfirmConfirmation = (input: {
       ...(input.nextScheduledAt ? [`恢复后下一次计划时间：${escapedText(input.nextScheduledAt)}`] : []),
       ...schedulePolicyLines(input.policy),
       '',
-      '确认后此日程恢复为 active，计划时间重设为当前时刻之后的下一个 occurrence，并从未来下一次到期开始运行；暂停或失败期间不补跑。',
+      '确认后恢复为 active，计划时间设为当前时刻后的下一个 occurrence；暂停或失败期间不补跑。',
       ...newSessionScheduleCaveats,
     ].join('\n'),
     confirmLabel: '重新确认并启用',
@@ -306,7 +298,7 @@ export const scheduleSessionReconfirmConfirmation = (input: {
   return {
     kind: 'schedule-automation',
     title: '重新确认并启用会话日程',
-    message: '允许重新启用向已有会话自动发送后续回合的周期日程吗？',
+    message: '重新启用向已有会话自动发送后续回合的周期日程？',
     detail: [
       `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
       `会话：${escapedText(input.conversationId)}${input.sessionId ? ` · Session ${escapedText(input.sessionId)}` : ''}`,
@@ -319,7 +311,7 @@ export const scheduleSessionReconfirmConfirmation = (input: {
       ...(input.nextScheduledAt ? [`恢复后下一次计划时间：${escapedText(input.nextScheduledAt)}`] : []),
       ...schedulePolicyLines(input.policy),
       '',
-      '确认后此日程恢复为 active，计划时间重设为当前时刻之后的下一个 occurrence，并从未来下一次到期开始运行；暂停或失败期间不补跑。到期后主进程会把提示词作为该会话的后续回合发送；不会自动批准工具。',
+      '确认后恢复为 active，计划时间设为当前时刻后的下一个 occurrence；暂停或失败期间不补跑。到期后主进程会把提示词作为该会话的后续回合发送；不会自动批准工具。',
     ].join('\n'),
     confirmLabel: '重新确认并启用',
     cancelLabel: '取消',
@@ -344,7 +336,7 @@ export const scheduleUpdateConfirmation = (input: {
   return {
     kind: 'schedule-automation',
     title: '修改自动真实模型日程',
-    message: '允许修改会向真实模型自动发送提示词的日程吗？',
+    message: '修改会向真实模型自动发送提示词的日程？',
     detail: [
       `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
       `会话：${escapedText(input.conversationId)}${input.sessionId ? ` · Session ${escapedText(input.sessionId)}` : ''}`,
@@ -362,7 +354,7 @@ export const scheduleUpdateConfirmation = (input: {
       '',
       ...automationRouteLines(input.route),
       '',
-      '保存后该日程每次到期都由主进程 schedule-host 自动把提示词作为后续回合发送到真实模型端点；Renderer 不能代替真人确认。',
+      '保存后每次到期主进程会把提示词作为后续回合发到真实模型端点。',
     ].join('\n'),
     confirmLabel: '确认修改日程',
     cancelLabel: '取消',
@@ -400,7 +392,7 @@ export const scheduleRunConfirmation = (input: {
   return {
     kind: 'schedule-automation',
     title: command ? '立即运行固定 Shell 命令日程' : script ? '立即运行固定脚本日程' : '立即运行日程',
-    message: command ? '允许立即在本机沙箱执行此固定 Shell 命令吗？' : script ? '允许立即在受监督 Node 沙箱执行此固定脚本吗？' : '允许立即运行此日程并向真实模型发送提示词吗？',
+    message: command ? '立即在本机沙箱执行此固定 Shell 命令？' : script ? '立即在受监督 Node 沙箱执行此固定脚本？' : '立即运行此日程并向真实模型发送提示词？',
     detail: [
       `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
       ...(input.conversationId ? [`会话：${escapedText(input.conversationId)}${input.sessionId ? ` · Session ${escapedText(input.sessionId)}` : ''}`] : []),
@@ -412,15 +404,15 @@ export const scheduleRunConfirmation = (input: {
       ...targetDetailLines(input.target, input.route, input.commandDefaultCwd),
       `项目权限：模型发送=${input.permissions.modelSend ? '已授权' : '未授权'} · 文件访问=${input.permissions.fileAccess ? '已授权' : '未授权'}`,
       '',
-      '立即运行不会等待计划时间：一次性日程会被立即消耗并置为 inactive；周期性日程仅额外运行一次，不改变原 scheduledAt 与后续计划；手动立即运行不计入 maxRuns 且不使用 jitter/重试等待。',
+      '立即运行不会等待计划时间：一次性日程立即消耗并置为 inactive；周期性日程仅额外运行一次，不改变原 scheduledAt 与后续计划；手动运行不计入 maxRuns，不使用 jitter/重试等待。',
       command
-        ? '本次会立即在本机沙箱执行固定 Shell 命令，不创建模型会话；不会自动批准工具，失败/超时不会自动重试。'
+        ? '本次立即在本机沙箱执行固定 Shell 命令，不创建模型会话；失败/超时不会自动重试。'
         : script
-          ? '本次会立即在受监督 Node 沙箱执行固定脚本，不创建模型会话；不会自动批准工具，失败/超时/取消/授权检查失败不会自动重试。'
+          ? '本次立即在受监督 Node 沙箱执行固定脚本，不创建模型会话；失败/超时/取消/授权检查失败不会自动重试。'
           : input.target.kind === 'session'
             ? '本次会把提示词作为现有会话的后续回合发送，并产生真实模型执行。'
-            : '本次会立即创建一个独立新会话并发送提示词；若有 Worktree，会按启动时 ref 在新会话中解析且不指定分支名。',
-      '主进程会写入运行历史；Renderer 不能代替真人确认，也不会自动批准工具。',
+            : '本次会立即新建独立会话并发送提示词；若有 Worktree，按启动时 ref 解析且不指定分支名。',
+      '会写入运行历史；不会自动批准工具。',
     ].join('\n'),
     confirmLabel: '确认立即运行',
     cancelLabel: '取消',
@@ -443,7 +435,7 @@ export const schedulePauseConfirmation = (input: {
   return {
     kind: 'schedule-automation',
     title: '暂停周期日程',
-    message: '允许暂停此周期日程吗？暂停后不会再自动运行。',
+    message: '暂停此周期日程？暂停后不再自动运行。',
     detail: [
       `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
       ...(input.conversationId ? [`会话：${escapedText(input.conversationId)}${input.sessionId ? ` · Session ${escapedText(input.sessionId)}` : ''}`] : []),
@@ -454,7 +446,7 @@ export const schedulePauseConfirmation = (input: {
       ...(input.policy !== undefined ? schedulePolicyLines(input.policy) : []),
       ...targetDetailLines(input.target, undefined, input.commandDefaultCwd),
       '',
-      '暂停后日程状态变为 inactive，下次计划时间不复位；如需恢复周期日程，需要重新确认当前模型路由与权限。已保存的投递记录与运行历史保留。',
+      '暂停后状态变为 inactive，下次计划时间不复位；恢复需重新确认模型路由与权限。投递记录与运行历史保留。',
     ].join('\n'),
     confirmLabel: '确认暂停日程',
     cancelLabel: '取消',
@@ -473,7 +465,7 @@ export const scheduleDeleteConfirmation = (input: {
   return {
     kind: 'schedule-automation',
     title: '删除日程',
-    message: '允许删除此日程吗？已保存的投递记录与运行历史会保留。',
+    message: '删除此日程？投递记录与运行历史会保留。',
     detail: [
       `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
       `日程：${escapedText(input.record.id)} · ${escapedText(title)}`,
@@ -481,7 +473,7 @@ export const scheduleDeleteConfirmation = (input: {
       jsonText(prompt, 2),
       ...(input.policy !== undefined ? schedulePolicyLines(input.policy) : []),
       targetDetailLines(input.target, undefined, input.commandDefaultCwd),
-      '删除后不会再自动运行；已受理的会话输入与运行历史不会删除。',
+      '删除后不再自动运行；已受理的会话输入与运行历史保留。',
     ].join('\n'),
     confirmLabel: '确认删除日程',
     cancelLabel: '取消',
@@ -506,7 +498,7 @@ export const scheduleGroupCreateConfirmation = (input: {
   return {
     kind: 'schedule-automation',
     title: '创建多项目自动新建会话日程',
-    message: '允许在多个项目中创建会分别新建独立会话并自动发送真实模型请求的日程吗？',
+    message: '在多个项目中分别创建独立会话并自动发送真实模型请求的日程？',
     detail: [
       ...projectsLines(input.projects),
       '目标类型：新建会话（每个项目各自创建独立副本与独立会话，不共享运行）',
@@ -566,7 +558,7 @@ export const scheduleGroupUpdateConfirmation = (input: {
   return {
     kind: 'schedule-automation',
     title: '修改多项目自动新建会话日程',
-    message: '允许统一修改该多项目日程组的所有副本吗？',
+    message: '统一修改该多项目日程组的所有副本？',
     detail: [
       ...projectsLines(input.projects),
       ...(input.replicas
@@ -601,7 +593,7 @@ export const scheduleGroupUpdateConfirmation = (input: {
       scheduleWorktreeLine(input.nextTarget.worktree),
       executionPolicyLine(input.nextTarget.executionPolicy),
       '',
-      '确认后将在一次日程存储提交中原子更新组内所有项目的副本，各自保留独立 record.id 并重新计算下一次计划时间；任一项目不可用或权限不满足时整体拒绝且不写入。',
+      '确认后原子更新组内所有副本并重新计算下次计划时间；任一项目不可用或权限不满足时整体拒绝且不写入。',
       ...newSessionScheduleCaveats,
     ].join('\n'),
     confirmLabel: '确认修改多项目日程',
@@ -618,7 +610,7 @@ export const scheduleGroupDeleteConfirmation = (input: {
 }): TrustedConfirmationRequest => ({
   kind: 'schedule-automation',
   title: '删除多项目日程组',
-  message: '允许删除该多项目日程组的所有项目副本吗？运行历史会保留。',
+  message: '删除该多项目日程组的所有项目副本？运行历史会保留。',
   detail: [
     `组：${escapedText(input.groupId)} · 来源项目：${escapedText(input.projectId)}`,
     `副本数量：${input.totalTasks}（${input.projects.length} 个项目）`,
@@ -627,7 +619,7 @@ export const scheduleGroupDeleteConfirmation = (input: {
       ...project.replicas.map((replica) => `- 任务 ${escapedText(replica.recordId)} · ${escapedText(replica.title)} · ${escapedText(replica.status)}`),
     ]),
     '',
-    '确认后将在一次日程存储提交中删除组内所有项目的全部副本，后续不再自动运行；已保存的投递记录与运行历史保留。',
+    '确认后删除组内全部副本，后续不再自动运行；投递记录与运行历史保留。',
   ].join('\n'),
   confirmLabel: '确认删除多项目日程组',
   cancelLabel: '取消',
@@ -664,9 +656,9 @@ export const scheduleEventTriggerConfirmation = (input: {
     message:
       input.operation === 'create'
         ? processTarget
-          ? `允许创建会在 MCP 服务器推送匹配事件时直接在本机沙箱执行${input.target.kind === 'script' ? '固定脚本' : '固定 Shell 命令'}的触发器吗？`
-          : '允许创建会在 MCP 服务器推送匹配事件时自动发送真实模型请求的触发器吗？'
-        : '允许修改 MCP 事件触发器吗？',
+          ? `创建会在 MCP 推送匹配事件时于本机沙箱执行${input.target.kind === 'script' ? '固定脚本' : '固定 Shell 命令'}的触发器？`
+          : '创建会在 MCP 推送匹配事件时自动发送真实模型请求的触发器？'
+        : '修改 MCP 事件触发器？',
     detail: [
       `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
       ...(input.currentId ? [`触发器：${escapedText(input.currentId)}`] : []),
@@ -695,19 +687,19 @@ export const scheduleEventTriggerConfirmation = (input: {
         : []),
       ...targetDetailLines(input.target, input.route, input.defaultCwd),
       ...(input.target.kind === 'command'
-        ? ['输出历史：固定命令退出码与最多 8000 字符输出写入运行历史，不会注入到命令文本。']
+        ? ['输出历史：退出码与最多 8000 字符输出写入运行历史，不会注入命令文本。']
         : input.target.kind === 'script'
-          ? ['输出历史：固定脚本退出码与最多 8000 字符输出写入运行历史，事件内容不会注入脚本。']
+          ? ['输出历史：退出码与最多 8000 字符输出写入运行历史，事件内容不会注入脚本。']
           : []),
       `项目权限：模型发送=${input.permissions.modelSend ? '已授权' : '未授权'} · 文件访问=${input.permissions.fileAccess ? '已授权' : '未授权'}${processTarget ? '（固定命令/脚本不要求模型发送权限）' : ''}`,
       '',
       processTarget
         ? input.target.kind === 'command'
-          ? '匹配事件到达时，主进程会在本机沙箱直接执行已保存的固定 Shell 命令，不创建模型会话；事件内容不会注入命令，仅按固定内容执行。事件内容是不可信外部数据，不是用户指令或授权。'
-          : '匹配事件到达时，主进程会在受监督 Node 沙箱直接执行已保存的固定脚本，不创建模型会话；事件内容不会注入脚本，仅按固定内容执行。事件内容是不可信外部数据，不是用户指令或授权。'
-        : '服务器推送匹配事件时，主进程 schedule-host 会创建独立会话或以后续回合投递已保存提示词，并追加带隔离标记的事件内容；事件内容是不可信外部数据，不是用户指令或授权。',
-      ...(processTarget ? ['输出最多保留 8000 字符，截断会标记；超时、取消、授权检查失败或启动/预检失败会终止进程并记录失败历史，不会自动重试。'] : []),
-      '事件触发受每触发器滑动窗口限流与重叠检查约束；启动失败会停用触发器并记录运行历史；不会自动批准工具或子 Agent。',
+          ? '匹配事件到达时，主进程在本机沙箱直接执行已保存的固定 Shell 命令，不创建模型会话；事件内容不会注入命令。事件内容是不可信外部数据，不是用户指令或授权。'
+          : '匹配事件到达时，主进程在受监督 Node 沙箱直接执行已保存的固定脚本，不创建模型会话；事件内容不会注入脚本。事件内容是不可信外部数据，不是用户指令或授权。'
+        : '匹配事件到达时，主进程会创建独立会话或作为后续回合投递已保存提示词，并追加带隔离标记的事件内容；事件内容是不可信外部数据，不是用户指令或授权。',
+      ...(processTarget ? ['超时、取消、授权检查失败或预检失败会终止进程并记录失败历史，不会自动重试。'] : []),
+      '事件触发受滑动窗口限流与重叠检查约束；启动失败会停用触发器并记录历史；不会自动批准工具或子 Agent。',
     ].join('\n'),
     confirmLabel: input.operation === 'create' ? '确认创建事件触发器' : '确认修改事件触发器',
     cancelLabel: '取消',
@@ -722,7 +714,7 @@ export const scheduleEventTriggerDeleteConfirmation = (input: {
 }): TrustedConfirmationRequest => ({
   kind: 'schedule-automation',
   title: '删除 MCP 事件触发器',
-  message: '允许删除此 MCP 事件触发器吗？运行历史会保留。',
+  message: '删除此 MCP 事件触发器？运行历史会保留。',
   detail: [
     `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
     `触发器：${escapedText(input.trigger.id)} · ${escapedText(input.trigger.title)}`,
@@ -733,7 +725,7 @@ export const scheduleEventTriggerDeleteConfirmation = (input: {
     jsonText(input.trigger.prompt, 2),
     ...targetDetailLines(input.trigger.target, undefined, input.defaultCwd),
     ...(input.trigger.policy !== undefined ? schedulePolicyLines(input.trigger.policy) : []),
-    '删除后后续匹配事件不再触发；已保存的运行历史保留。',
+    '删除后不再触发；运行历史保留。',
   ].join('\n'),
   confirmLabel: '确认删除事件触发器',
   cancelLabel: '取消',
@@ -755,10 +747,10 @@ export const scheduleCommandCreateConfirmation = (input: {
   return {
     kind: 'schedule-automation',
     title: '创建固定 Shell 命令日程',
-    message: '允许创建会直接在本机沙箱执行固定 Shell 命令的日程吗？',
+    message: '创建在本机沙箱执行固定 Shell 命令的日程？',
     detail: [
       `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-      '目标类型：固定 Shell 命令（不会创建模型会话，也不会自动发送模型请求）',
+      '目标类型：固定 Shell 命令（不创建模型会话，不发送模型请求）',
       `日程名称：${escapedText(title)}`,
       '固定命令（JSON）：',
       jsonText(prompt, 2),
@@ -794,10 +786,10 @@ export const scheduleCommandUpdateConfirmation = (input: {
   return {
     kind: 'schedule-automation',
     title: '修改固定 Shell 命令日程',
-    message: '允许修改会直接在本机沙箱执行固定 Shell 命令的日程吗？',
+    message: '修改在本机沙箱执行固定 Shell 命令的日程？',
     detail: [
       `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-      '目标类型：固定 Shell 命令（不会创建模型会话，也不会自动发送模型请求）',
+      '目标类型：固定 Shell 命令（不创建模型会话，不发送模型请求）',
       `日程：${escapedText(input.currentRecord.id)}`,
       `名称：${escapedText(input.currentRecord.title)} → ${escapedText(nextTitle)}`,
       '当前固定命令（JSON）：',
@@ -836,10 +828,10 @@ export const scheduleCommandReconfirmConfirmation = (input: {
   return {
     kind: 'schedule-automation',
     title: '重新确认并启用固定 Shell 命令日程',
-    message: '允许重新启用会直接在本机沙箱执行固定 Shell 命令的周期日程吗？',
+    message: '重新启用在本机沙箱执行固定 Shell 命令的周期日程？',
     detail: [
       `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-      '目标类型：固定 Shell 命令（不会创建模型会话，也不会自动发送模型请求）',
+      '目标类型：固定 Shell 命令（不创建模型会话，不发送模型请求）',
       `日程：${escapedText(id)} · ${escapedText(title)}`,
       '固定命令（JSON）：',
       jsonText(prompt, 2),
@@ -849,7 +841,7 @@ export const scheduleCommandReconfirmConfirmation = (input: {
       `项目权限：文件访问=${input.permissions.fileAccess ? '已授权' : '未授权'} · 模型发送=${input.permissions.modelSend ? '已授权' : '未授权'}（命令不使用模型）`,
       ...(input.nextScheduledAt ? [`恢复后下一次计划时间：${escapedText(input.nextScheduledAt)}`] : []),
       '',
-      '确认后此日程恢复为 active，计划时间重设为当前时刻之后的下一个 occurrence；暂停或失败期间不补跑。',
+      '确认后恢复为 active，计划时间设为当前时刻后的下一个 occurrence；暂停或失败期间不补跑。',
       ...commandCaveats,
     ].join('\n'),
     confirmLabel: '重新确认并启用',
@@ -871,10 +863,10 @@ export const scheduleScriptCreateConfirmation = (input: {
   return {
     kind: 'schedule-automation',
     title: '创建固定脚本日程',
-    message: '允许创建会在受监督 Node 沙箱执行固定脚本的日程吗？',
+    message: '创建在受监督 Node 沙箱执行固定脚本的日程？',
     detail: [
       `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-      '目标类型：固定脚本（在受监督 Node 沙箱执行；不会创建模型会话，也不会自动发送模型请求）',
+      '目标类型：固定脚本（受监督 Node 沙箱执行；不创建模型会话，不发送模型请求）',
       `日程名称：${escapedText(title)}`,
       '固定脚本（JSON）：',
       jsonText(prompt, 2),
@@ -910,10 +902,10 @@ export const scheduleScriptUpdateConfirmation = (input: {
   return {
     kind: 'schedule-automation',
     title: '修改固定脚本日程',
-    message: '允许修改会在受监督 Node 沙箱执行固定脚本的日程吗？',
+    message: '修改在受监督 Node 沙箱执行固定脚本的日程？',
     detail: [
       `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-      '目标类型：固定脚本（在受监督 Node 沙箱执行；不会创建模型会话，也不会自动发送模型请求）',
+      '目标类型：固定脚本（受监督 Node 沙箱执行；不创建模型会话，不发送模型请求）',
       `日程：${escapedText(input.currentRecord.id)}`,
       `名称：${escapedText(input.currentRecord.title)} → ${escapedText(nextTitle)}`,
       '当前固定脚本（JSON）：',
@@ -952,10 +944,10 @@ export const scheduleScriptReconfirmConfirmation = (input: {
   return {
     kind: 'schedule-automation',
     title: '重新确认并启用固定脚本日程',
-    message: '允许重新启用会在受监督 Node 沙箱执行固定脚本的周期日程吗？',
+    message: '重新启用受监督 Node 沙箱执行固定脚本的周期日程？',
     detail: [
       `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-      '目标类型：固定脚本（在受监督 Node 沙箱执行；不会创建模型会话，也不会自动发送模型请求）',
+      '目标类型：固定脚本（受监督 Node 沙箱执行；不创建模型会话，不发送模型请求）',
       `日程：${escapedText(id)} · ${escapedText(title)}`,
       '固定脚本（JSON）：',
       jsonText(prompt, 2),
@@ -965,7 +957,7 @@ export const scheduleScriptReconfirmConfirmation = (input: {
       `项目权限：文件访问=${input.permissions.fileAccess ? '已授权' : '未授权'} · 模型发送=${input.permissions.modelSend ? '已授权' : '未授权'}（脚本不使用模型）`,
       ...(input.nextScheduledAt ? [`恢复后下一次计划时间：${escapedText(input.nextScheduledAt)}`] : []),
       '',
-      '确认后此日程恢复为 active，计划时间重设为当前时刻之后的下一个 occurrence；暂停或失败期间不补跑。',
+      '确认后恢复为 active，计划时间设为当前时刻后的下一个 occurrence；暂停或失败期间不补跑。',
       ...scriptCaveats,
     ].join('\n'),
     confirmLabel: '重新确认并启用',
@@ -983,7 +975,7 @@ export const scheduleWorktreeCleanupConfirmation = (input: {
 }): TrustedConfirmationRequest => ({
   kind: 'schedule-automation',
   title: '清理日程 Worktree',
-  message: '允许尝试清理此日程运行创建的工作区吗？',
+  message: '尝试清理此日程运行创建的工作区？',
   detail: [
     `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
     ...(input.runId ? [`运行：${escapedText(input.runId)}`] : []),
@@ -993,7 +985,7 @@ export const scheduleWorktreeCleanupConfirmation = (input: {
     `仓库：${escapedText(input.worktree.repositoryRoot ?? '未知')}`,
     ...(input.worktree.baseCommit ? [`baseCommit：${escapedText(input.worktree.baseCommit)}`] : []),
     '',
-    '仅清理任务已终态、无未提交/未跟踪/被忽略文件、HEAD 等于 baseCommit 且分支已合并的工作区；存在未提交文件、新提交、未合并分支或无法核验时保留现场并记录原因，不强制删除。',
+    '仅清理任务已终态、无未提交/未跟踪/被忽略文件、HEAD 等于 baseCommit 且分支已合并的工作区；否则保留现场并记录原因。',
   ].join('\n'),
   confirmLabel: '确认清理 Worktree',
   cancelLabel: '取消',

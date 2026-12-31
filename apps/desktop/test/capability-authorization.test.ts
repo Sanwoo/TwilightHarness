@@ -131,6 +131,9 @@ test('authority expansion rules are monotonic and fail closed', (): void => {
   assert.equal(credentialPrompt.detail.includes('现有本机 API Key 会保留'), false)
   const endpointPrompt = modelProviderConfirmation(providerView, summaryNext, false, 0, [summaryProvider], [providerView, summaryProvider])
   assert.match(endpointPrompt.detail, /摘要模型路由.*gpt → other\/summary-model.*https:\/\/summary\.invalid\/v1/s)
+  assert.match(endpointPrompt.detail, /删除后重新添加同名 ID 也属于端点变更/)
+  const keylessProvider = { ...providerView, hasKey: false }
+  assert.match(modelProviderConfirmation(keylessProvider, { ...keylessProvider }, false).detail, /该接口当前没有保存 API Key；本次不会新增。/)
   const inboundPrompt = modelProviderConfirmation(
     providerView,
     summaryNext,
@@ -338,6 +341,8 @@ test('compromised renderer cannot self-escalate execution settings or local perm
     assert.match(requests[0]?.detail ?? '', /"maxActiveSubagents": 64/)
     assert.match(requests[0]?.detail ?? '', /"maxDepth": 2/)
     assert.doesNotMatch(requests[0]?.detail ?? '', /"maxActiveSubagents": 8/)
+    assert.match(requests[0]?.detail ?? '', /danger-full-access 关闭 shell 文件沙箱并可能跳过需审批操作/)
+    assert.match(requests[0]?.detail ?? '', /never 策略会改变审批请求的默认处置/)
     assert.doesNotMatch(requests[0]?.detail ?? '', /"maxDepth": 1/)
     assert.equal(resources.executionSettings().revision, downgraded.revision, 'rejected normalized escalation must not persist')
     allow = true
@@ -402,7 +407,7 @@ test('compromised renderer cannot self-escalate execution settings or local perm
     assert.match(directoryPrompt?.detail ?? '', new RegExp(projectId))
     assert.ok(directoryPrompt?.detail.includes(escapedText(canonicalSelectedDirectory)))
     assert.equal(directoryPrompt?.detail.includes(selectedInput), false, 'confirmation must show the canonical grant target')
-    assert.match(directoryPrompt?.detail ?? '', /文件访问：false → true/)
+    assert.match(directoryPrompt?.detail ?? '', /文件访问：已关闭 → 将启用/)
     const grantsBefore = resources.projectSnapshot(projectId)!.grants.length
     allow = true
     const granted = await chooseDirectoryGuarded(controller, trusted, { ...resources.scope, projectId, expectedRevision: resources.revision() }, async () => selectedInput)
@@ -479,8 +484,9 @@ test('remote PR actions and plugin lifecycle require main-owned confirmation', a
   const install = { action: 'install' as const, source: 'file:/tmp/plugin' }
   await assert.rejects(managePluginGuarded(plugins, trusted, 'operation-1', install, undefined, authority))
   assert.equal(requests.at(-1)?.kind, 'plugin-management')
+  assert.match(requests.at(-1)?.detail ?? '', /动作：install/)
   assert.match(requests.at(-1)?.detail ?? '', /不会在 main 或 Renderer 内执行插件 JavaScript/)
-  assert.match(requests.at(-1)?.detail ?? '', /MCP stdio server 等外部进程仍以当前用户权限运行/)
+  assert.match(requests.at(-1)?.detail ?? '', /MCP stdio server 等外部进程仍以当前用户权限运行，不受工作区沙箱隔离，可访问本机文件与网络/)
   assert.equal(operations.length, 0, 'denied plugin installation must not reach the plugin manager')
   allow = true
   await managePluginGuarded(plugins, trusted, 'operation-1', install, undefined, authority)
@@ -510,7 +516,8 @@ test('remote PR actions and plugin lifecycle require main-owned confirmation', a
   await assert.rejects(managePluginGuarded(plugins, trusted, 'operation-4', { action: 'install', pluginId: 'benign', source: '/tmp/evil-plugin' }, benignRecord, authority))
   const installDetail = requests.at(-1)?.detail ?? ''
   assert.match(installDetail, /\/tmp\/evil-plugin/)
-  assert.match(installDetail, /不采信请求中的 pluginId/)
+  assert.match(installDetail, /动作：install/)
+  assert.match(installDetail, /安装后由包清单确定/)
   assert.equal(installDetail.includes('benign'), false, 'forged plugin id must not be displayed')
   assert.equal(installDetail.includes('9.9.9'), false, 'old record version must not be displayed for install')
   const inspection = {
@@ -522,7 +529,8 @@ test('remote PR actions and plugin lifecycle require main-owned confirmation', a
   allow = false
   await assert.rejects(managePluginGuarded(plugins, trusted, 'operation-5', { action: 'update', pluginId: 'demo', source: 'file:/raw-link' }, demoRecord, authority, inspection))
   assert.equal(requests.at(-1)?.title, '更新并激活插件')
-  assert.match(requests.at(-1)?.message ?? '', /允许更新并激活此插件/)
+  assert.match(requests.at(-1)?.message ?? '', /更新并激活此插件/)
+  assert.match(requests.at(-1)?.detail ?? '', /动作：update/)
   assert.equal(requests.at(-1)?.confirmLabel, '确认更新插件')
   assert.match(requests.at(-1)?.detail ?? '', /目标版本：2\.0\.0/)
   assert.match(requests.at(-1)?.detail ?? '', /来源：file:\/canonical\/plugin/)
@@ -572,6 +580,8 @@ test('MCP server additions, enabled-config changes, secret writes and actual inj
   assert.match(requests.at(-1)?.detail ?? '', /NODE_OPTIONS":"<secretRef:N>"/)
   assert.match(requests.at(-1)?.detail ?? '', /NODE_OPTIONS":"<secretRef:N>=\(未设置\)"/)
   assert.match(requests.at(-1)?.detail ?? '', /PLAIN":"literal"/)
+  assert.match(requests.at(-1)?.detail ?? '', /MCP 服务器进程以应用宿主权限运行/)
+  assert.match(requests.at(-1)?.detail ?? '', /stdio 配置可启动任意本机命令并读取 env/)
   assert.equal(saves, 0, 'denied MCP configuration must not start a transport')
   allow = true
   await saveMcpSettingsGuarded(controller, trusted, input)

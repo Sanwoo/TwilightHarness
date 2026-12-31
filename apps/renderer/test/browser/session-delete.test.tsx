@@ -1,6 +1,7 @@
 import { act } from 'react'
 import { MemoryRouter } from 'react-router'
-import { expect, test } from 'vitest'
+import { beforeEach, expect, test } from 'vitest'
+import { toast } from 'sonner'
 import { page } from 'vitest/browser'
 import type { SessionDirectory, SessionEntry } from '@workspace/shared/sessions'
 import { defaultPreferences, type DesktopBridge } from '@workspace/shared/shell'
@@ -78,6 +79,10 @@ const searchSessions = async (input: Parameters<DesktopBridge['searchSessions']>
 const resetPendingDeletes = (): void => {
   usePendingSessionDeletes.setState({ pending: [], offers: [], error: '' })
 }
+
+beforeEach(() => {
+  toast.dismiss()
+})
 
 const renderSidebar = async (fixture: ReturnType<typeof mountBrowserTest>, taskId = scope.taskId): Promise<void> => {
   await settleBrowserTest(() => {
@@ -289,6 +294,60 @@ test('quit flushing also waits for an in-flight session deletion', async (): Pro
   }
 })
 
+test('dismissing pending delete toasts reconciles store state and cannot resurrect them', async (): Promise<void> => {
+  const fixture = mountBrowserTest({
+    manageSession: async () => {
+      throw new Error('删除未完成，请重试。')
+    },
+    searchSessions,
+    getWorkbenchSnapshot: async () => snapshot(),
+    loadUiPreferences: async () => ({ ...local, preferences: defaultPreferences() }),
+  })
+  try {
+    await page.viewport(1280, 900)
+    await renderSidebar(fixture)
+    await settleBrowserTest(() => scheduleSessionDelete(entries[0]!))
+    await expect.element(page.getByText(/8 秒内可撤销/)).toBeVisible()
+    await act(async () => toast.dismiss(`session-delete-${entries[0]!.id}`))
+    await expect.poll(() => usePendingSessionDeletes.getState().pending).toEqual([])
+    expect(usePendingSessionDeletes.getState().offers).toEqual([])
+    await expect.poll(() => fixture.container.ownerDocument.querySelectorAll('[role="status"].app-toast').length).toBe(0)
+
+    await act(async () => scheduleSessionDelete(entries[1]!))
+    expect(usePendingSessionDeletes.getState().pending.map((row) => row.id)).toEqual([entries[1]!.id])
+    await act(async () => {
+      await flushPendingSessionDeletes()
+    })
+    await expect.poll(() => usePendingSessionDeletes.getState().error).toContain('删除未完成')
+    await expect.element(page.getByText(/删除未完成，请重试/)).toBeVisible()
+    expect(usePendingSessionDeletes.getState().error).toContain('删除未完成')
+    await act(async () => {
+      const close = [...fixture.container.ownerDocument.querySelectorAll<HTMLButtonElement>('[role="alert"].app-toast button')].find((button) => button.textContent === '关闭')
+      close!.click()
+    })
+    await expect.poll(() => usePendingSessionDeletes.getState().error).toBe('')
+    await expect.poll(() => fixture.container.ownerDocument.querySelectorAll('[role="alert"].app-toast').length).toBe(0)
+
+    await settleBrowserTest(() => {
+      fixture.root.render(
+        <MemoryRouter>
+          <SidebarProvider>
+            <WorkspaceSidebar />
+          </SidebarProvider>
+          <Toaster />
+        </MemoryRouter>,
+      )
+    })
+    await act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 100))
+    })
+    expect(fixture.container.ownerDocument.querySelectorAll('.app-toast')).toHaveLength(0)
+  } finally {
+    resetPendingDeletes()
+    await fixture.dispose()
+  }
+})
+
 test('multiple pending deletes keep independent Sonner undo toasts', async (): Promise<void> => {
   const fixture = mountBrowserTest({ searchSessions })
   try {
@@ -300,7 +359,7 @@ test('multiple pending deletes keep independent Sonner undo toasts', async (): P
     })
     await settleBrowserTest()
     expect(usePendingSessionDeletes.getState().offers.map((row) => row.id)).toEqual([entries[0]!.id, entries[1]!.id])
-    const cards = [...fixture.container.ownerDocument.querySelectorAll<HTMLElement>('[role="status"].session-delete-toast')]
+    const cards = [...fixture.container.ownerDocument.querySelectorAll<HTMLElement>('[role="status"].app-toast')]
     expect(cards).toHaveLength(2)
     expect(cards.some((card) => card.textContent?.includes('第一个会话'))).toBe(true)
     expect(cards.some((card) => card.textContent?.includes('第二个会话'))).toBe(true)
@@ -310,7 +369,7 @@ test('multiple pending deletes keep independent Sonner undo toasts', async (): P
     })
     await settleBrowserTest()
     expect(usePendingSessionDeletes.getState().offers.map((row) => row.id)).toEqual([entries[1]!.id])
-    await expect.poll(() => fixture.container.ownerDocument.querySelectorAll<HTMLElement>('[role="status"].session-delete-toast').length).toBe(1)
+    await expect.poll(() => fixture.container.ownerDocument.querySelectorAll<HTMLElement>('[role="status"].app-toast').length).toBe(1)
   } finally {
     resetPendingDeletes()
     await fixture.dispose()

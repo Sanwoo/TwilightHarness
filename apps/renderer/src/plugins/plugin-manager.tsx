@@ -35,13 +35,18 @@ interface PluginPaneProps {
 const WorkspaceStatus = ({ controller, scope }: { controller: PluginController; scope: string }): ReactElement | null => {
   const { catalog, actions } = controller
   const actionError = actions.errorView === scope ? actions.error : null
-  if (!catalog.clients.loading && !catalog.clients.catalogError && !catalog.readError && !actionError && !actions.activeOperation) return null
+  const hasStatusContent = catalog.clients.loading || Boolean(catalog.clients.catalogError) || Boolean(catalog.readError) || Boolean(actionError)
+  if (!hasStatusContent && !actions.activeOperation) return null
   return (
-    <div className="plugin-status-region">
+    <>
       {actions.activeOperation ? <PluginOperationStatus operationId={actions.activeOperation} onCancel={(operationId) => actions.cancel(operationId, scope)} /> : null}
-      <PluginCatalogStatus />
-      {actionError || catalog.readError ? <SettingsStatusLine error>{actionError || catalog.readError}</SettingsStatusLine> : null}
-    </div>
+      {hasStatusContent ? (
+        <div className="plugin-status-region">
+          <PluginCatalogStatus />
+          {actionError || catalog.readError ? <SettingsStatusLine error>{actionError || catalog.readError}</SettingsStatusLine> : null}
+        </div>
+      ) : null}
+    </>
   )
 }
 

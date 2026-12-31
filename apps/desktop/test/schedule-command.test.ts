@@ -799,8 +799,8 @@ test('host command preflight authorizes cwd/preset/timeout, guarded confirmation
   assert.match(createDetail, /沙箱权限预设：read-only/)
   assert.match(createDetail, /"jitterSeconds":4/)
   assert.doesNotMatch(createDetail, /"retry"|"overlap"/)
-  assert.match(createDetail, /不会创建模型会话/)
-  assert.match(createDetail, /不会自动发送模型请求/)
+  assert.match(createDetail, /不创建模型会话/)
+  assert.match(createDetail, /不发送模型请求/)
   const createdTask = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!
   assert.equal(createdTask.target.kind, 'command')
   assert.equal(createdTask.policy?.maxRuns, 3)

@@ -232,7 +232,7 @@ test('automation API settings confirmation shows security boundaries, cancels wi
     '不能触发事件触发器',
     '轮换令牌：否',
     '一次性显示',
-    '旧令牌立即失效',
+    '旧令牌轮换或停用后立即失效',
     '系统受保护存储不可用',
     '当前 Profile 生命周期内存',
     '不进入本地备份',
@@ -307,7 +307,7 @@ test('automation API settings confirmation shows security boundaries, cancels wi
   assert.equal(stopRotateTrusted.requests.length, 1)
   assert.equal(stopRotateTrusted.requests[0]!.kind, 'automation-api')
   assert.equal(stopRotateTrusted.requests[0]!.title, '轮换令牌并保持停用')
-  assert.equal(stopRotateTrusted.requests[0]!.message, '允许轮换本机触发接口令牌并保持停用吗？')
+  assert.equal(stopRotateTrusted.requests[0]!.message, '轮换本机触发接口令牌并保持停用？')
   assert.equal(stopRotateTrusted.requests[0]!.confirmLabel, '轮换令牌并保持停用')
   assert.ok(stopRotateTrusted.requests[0]!.detail.includes('轮换后服务状态：保持停用，不启动监听'))
   assert.ok(stopRotated.token && stopRotated.token !== rotated.token)

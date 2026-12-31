@@ -257,6 +257,49 @@ test('configured provider without a default selection keeps the composer visible
   }
 })
 
+test('configured provider with an idle catalog refreshes its models instead of staying unavailable', async (): Promise<void> => {
+  const baseProvider = readyModelSnapshot.models.providers[0]!
+  const idleProvider = {
+    ...baseProvider,
+    catalog: { revision: 1, status: 'idle' as const, updatedAt: null, error: null, models: [] },
+  }
+  const readyProvider = {
+    ...baseProvider,
+    catalog: { ...baseProvider.catalog, revision: 2 },
+  }
+  const snapshot: LocalSnapshot = {
+    ...readyModelSnapshot,
+    models: { selection: null, providers: [idleProvider] },
+  }
+  const reads: Parameters<DesktopBridge['getModelCatalog']>[0][] = []
+  const fixture = mountBrowserTest({
+    getModelCatalog: async (input) => {
+      reads.push(input)
+      return { scopeId: input.scopeId, generation: input.generation, providerId: input.providerId, revision: 2, provider: readyProvider }
+    },
+    loadChatDraft: async () => ({ revision: 1, document: chatDocument(), issues: [] }),
+    saveChatDraft: async ({ document }) => ({ revision: 2, document, issues: [] }),
+    getSpeechStatus: speechStatus,
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot })
+      useWorkspaceShell.setState({ sessionId: scope.conversationId })
+      fixture.root.render(<NewTaskView />)
+    })
+    await expect.element(page.getByRole('button', { name: '选择模型', exact: true })).toBeVisible()
+    expect(reads.length).toBeGreaterThan(0)
+    expect(reads[0]).toMatchObject({ providerId: 'local' })
+    await act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 100))
+    })
+    expect(reads.map((input) => input.providerId)).toEqual(['local'])
+    expect(fixture.container.textContent).not.toContain('模型尚不可用')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 test('harness sessions, including legacy fake branches, create tasks through the narrow test harness channel with no model configured', async () => {
   const harnessCreated: { projectId: string; sessionId?: string; confirmLocalInputs: true; agent: { prompt: string; chatInputId?: string; mode?: string } }[] = []
   let productCreates = 0

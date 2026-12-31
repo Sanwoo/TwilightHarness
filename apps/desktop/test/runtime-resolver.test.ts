@@ -294,7 +294,7 @@ test(
       assert.equal(status.phase, 'failed')
       assert.equal(status.diagnostic?.code, 'missing')
       assert.equal(status.diagnostic?.retryable, true)
-      assert.match(status.diagnostic?.message ?? '', /可通过修复运行环境重新准备/u)
+      assert.match(status.diagnostic?.message ?? '', /可重新准备运行环境/u)
       assert.doesNotMatch(status.diagnostic?.message ?? '', /重新安装应用/u)
       assert.ok(!(status.diagnostic?.message ?? '').includes(caseDirectory))
       await resolver.close()
@@ -355,7 +355,7 @@ test(
     assert.equal(installedStatus.phase, 'failed')
     assert.equal(installedStatus.diagnostic?.code, 'missing')
     assert.equal(installedStatus.diagnostic?.retryable, true)
-    assert.equal(installedStatus.diagnostic?.message, '运行资源清单缺失。 可通过修复运行环境重新准备。')
+    assert.equal(installedStatus.diagnostic?.message, '运行资源清单缺失。 可重新准备运行环境。')
     assert.ok(!(installedStatus.diagnostic?.message ?? '').includes(installedCase))
     const installedPublished: RuntimeResources[] = []
     const installedResolver = createRuntimeResolver({
@@ -371,7 +371,7 @@ test(
     assert.equal(installedPublished[0]?.phase, 'failed')
     assert.equal(installedPublished[0]?.diagnostic?.code, 'missing')
     assert.equal(installedPublished[0]?.diagnostic?.retryable, true)
-    assert.equal(installedPublished[0]?.diagnostic?.message, '运行资源清单缺失。 可通过修复运行环境重新准备。')
+    assert.equal(installedPublished[0]?.diagnostic?.message, '运行资源清单缺失。 可重新准备运行环境。')
     assert.ok(!(installedPublished[0]?.diagnostic?.message ?? '').includes(installedCase))
   },
 )
