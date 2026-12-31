@@ -14,9 +14,11 @@ import { useSessionObserver } from '../workbench/sessions/session-observer.ts'
 import { useTheme } from './theme.ts'
 import { useQuitPreparation } from './quit-preparation.ts'
 import { usePreferencesReady } from '../settings/preferences.ts'
-import { RuntimeResourcesToast } from '../workbench/resources/runtime-resources.tsx'
+import { lazyContent } from './lazy-content.tsx'
 import { useAppToasts } from './use-app-toasts.tsx'
 import type { AppToastAction, AppToastSpec } from './app-toast.tsx'
+
+const RuntimeResourcesToast = lazyContent(async () => ({ default: (await import('../workbench/resources/runtime-resources.tsx')).RuntimeResourcesToast }), '运行环境提醒', { fallback: null })
 
 /** Share navigation and profile observation while routes own their independent content surfaces. */
 export const AppLayout = (): ReactElement => {

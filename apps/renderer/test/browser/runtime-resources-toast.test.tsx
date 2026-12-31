@@ -99,7 +99,7 @@ test('app layout starts the runtime self-check asynchronously and stays silent w
   try {
     await renderLayout(fixture)
     expect(fixture.container.textContent).toContain('工作区内容')
-    expect(reads).toBe(1)
+    await waitFor(() => reads === 1, '读取运行环境状态')
     expect(fixture.container.querySelector('.app-toast')).toBeNull()
     expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
     expect(fixture.container.querySelector('[role="status"]')).toBeNull()
