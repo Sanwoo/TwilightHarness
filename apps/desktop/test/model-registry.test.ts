@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { ModelPublicError, loadModelListing } from '../src/execution/models/model-listing.ts'
 import { openModelRegistry } from '../src/execution/models/model-registry.ts'
 import { collectBackup } from '../src/storage/local-backup-collect.ts'
 import { snapshotEnvelope } from '../src/storage/envelope.ts'
@@ -153,6 +154,99 @@ test('model registry trims provider keys and treats blank keys as absent for sav
 
     await models.discover({ ...scope, provider: { id: 'probe', name: 'Probe', baseURL: 'https://probe.invalid/v1', api: 'openai-completions' }, key: '  probe-key  ' })
     assert.equal(requests.at(-1)?.authorization, 'Bearer probe-key')
+  } finally {
+    globalThis.fetch = originalFetch
+    await models.close()
+  }
+})
+
+test('model listing distinguishes timeouts from caller aborts and wraps response body failures', async (context): Promise<void> => {
+  const originalFetch = globalThis.fetch
+  context.after(() => {
+    globalThis.fetch = originalFetch
+  })
+  const settings = { api: 'openai-completions' as const, baseURL: 'https://listing.invalid/v1', key: '', maxAgeMs: 0 }
+  const pendingFetch = async (_input: string | URL | Request, init?: RequestInit): Promise<Response> =>
+    await new Promise<Response>((_resolve, reject) => {
+      const signal = init?.signal
+      if (!signal) {
+        reject(new Error('missing abort signal'))
+        return
+      }
+      if (signal.aborted) {
+        reject(signal.reason)
+        return
+      }
+      signal.addEventListener('abort', (): void => reject(signal.reason), { once: true })
+    })
+
+  globalThis.fetch = pendingFetch
+  await assert.rejects(loadModelListing(settings, AbortSignal.timeout(10)), (error: unknown) => {
+    assert.ok(error instanceof ModelPublicError)
+    assert.equal(error.message, '获取模型列表超时，请重试。')
+    return true
+  })
+
+  const controller = new AbortController()
+  const aborted = loadModelListing(settings, controller.signal)
+  controller.abort()
+  await assert.rejects(aborted, (error: unknown) => {
+    assert.ok(error instanceof ModelPublicError)
+    assert.equal(error.message, '获取模型列表已取消。')
+    return true
+  })
+
+  globalThis.fetch = async () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(stream): void {
+          stream.enqueue(new TextEncoder().encode('{"data": ['))
+          stream.error(new Error('socket reset mid-body'))
+        },
+      }),
+      { status: 200 },
+    )
+  await assert.rejects(loadModelListing(settings, new AbortController().signal), (error: unknown) => {
+    assert.ok(error instanceof ModelPublicError)
+    assert.equal(error.message, '读取模型列表响应失败，请检查网络后重试。')
+    assert.match(String((error as Error & { cause?: unknown }).cause), /socket reset mid-body/)
+    return true
+  })
+})
+
+test('removing a provider cancels its pending model discovery as a caller abort', async (context): Promise<void> => {
+  const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-model-registry-abort-'))
+  const originalFetch = globalThis.fetch
+  context.after(async () => {
+    globalThis.fetch = originalFetch
+    await rm(directory, { recursive: true, force: true })
+  })
+  const fetchStarted = Promise.withResolvers<void>()
+  globalThis.fetch = async (_input, init) =>
+    await new Promise<Response>((_resolve, reject) => {
+      fetchStarted.resolve()
+      const signal = init?.signal
+      if (!signal) {
+        reject(new Error('missing abort signal'))
+        return
+      }
+      if (signal.aborted) {
+        reject(signal.reason)
+        return
+      }
+      signal.addEventListener('abort', (): void => reject(signal.reason), { once: true })
+    })
+  const models = await openModelRegistry(directory, () => {})
+  try {
+    const pending = models.discover({
+      scopeId: 'scope',
+      generation: 'generation',
+      provider: { id: 'local', name: 'Local', baseURL: 'https://listing.invalid/v1', api: 'openai-completions' },
+    })
+    const cancelled = assert.rejects(pending, { message: '获取模型列表已取消。' })
+    await fetchStarted.promise
+    await models.remove('local')
+    await cancelled
   } finally {
     globalThis.fetch = originalFetch
     await models.close()

@@ -110,7 +110,7 @@ const startListingLoad = async (cache: ListingCacheState, settings: ListingSetti
   const version = cache.generation
   const controller = new AbortController()
   cache.request = controller
-  const deadline = setTimeout((): void => controller.abort(), 15000)
+  const deadline = setTimeout((): void => controller.abort(Object.assign(new Error('模型列表获取超时。'), { name: 'TimeoutError' })), 15000)
   deadline.unref()
   cache.state = { ...cache.state, status: 'loading', error: null }
   // Defer transport until the shared task is owned, so reentrant reads cannot start another load.

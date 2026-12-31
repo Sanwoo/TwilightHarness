@@ -7,8 +7,10 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { builtinMethods, forgeMethods, mcpMethods, modelMethods, pluginMethods, webMethods } from '@workspace/shared/capabilities'
 import { taskMethods } from '@workspace/shared/tasks'
+import { ModelPublicError } from '../src/execution/models/model-listing.ts'
 import { type TrustedConfirmation, type TrustedConfirmationRequest } from '../src/kernel/policy/index.ts'
 import { escapedText } from '../src/kernel/policy/shared.ts'
+import { LocalOperationError } from '../src/storage/local-error.ts'
 import { loadMainIpcBundle, createFakeIpcMain, createFakeWindow, createTrustedRecorder, emptyModelCatalog } from './fixtures/authorization.ts'
 
 test('actual main IPC handlers enforce trusted confirmation and reject route drift during the prompt', async (): Promise<void> => {
@@ -484,6 +486,7 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
     },
   }
   let modelTransactions = 0
+  let modelDiscoverError: unknown = new Error('private upstream model listing detail')
   const modelResources = {
     scope,
     assertScope: (): void => {},
@@ -525,6 +528,9 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
         return { model: route(found, selection.model) }
       },
       select: async () => ({ selection: defaultModel, providers: modelProviders }),
+      discover: async (): Promise<string[]> => {
+        throw modelDiscoverError
+      },
     },
   }
   const modelController = { onModelCatalogChange: () => () => {}, use: makeUse(modelResources) }
@@ -536,12 +542,24 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
     const saveHandler = modelElectron.handlers.get(modelMethods.saveModelProvider.channel)
     const switchHandler = modelElectron.handlers.get(modelMethods.selectTaskModel.channel)
     const defaultHandler = modelElectron.handlers.get(modelMethods.setDefaultModel.channel)
-    assert.ok(removeHandler && saveHandler && switchHandler && defaultHandler)
+    const discoverHandler = modelElectron.handlers.get(modelMethods.discoverModels.channel)
+    assert.ok(removeHandler && saveHandler && switchHandler && defaultHandler && discoverHandler)
     const transactionsBeforeDefault = modelTransactions
     await defaultHandler(modelWindow.event, { ...scope, selection: defaultModel })
     assert.equal(modelTransactions, transactionsBeforeDefault + 1, 'default model selection uses the shared model transaction lock')
+    const discoverInput = { ...scope, provider: { id: 'openai', name: 'OpenAI', baseURL: 'https://api.openai.com/v1', api: 'openai-completions' } }
+    const modelFallback = { message: '模型操作未完成，请刷新设置后重试。' }
+    await assert.rejects(discoverHandler(modelWindow.event, discoverInput), modelFallback)
+    modelDiscoverError = new LocalOperationError('摘要失败：private upstream model detail')
+    await assert.rejects(discoverHandler(modelWindow.event, discoverInput), modelFallback)
+    modelDiscoverError = new LocalOperationError('Profile scope or Runtime generation expired')
+    await assert.rejects(discoverHandler(modelWindow.event, discoverInput), modelFallback)
+    modelDiscoverError = new ModelPublicError('获取模型列表超时，请重试。')
+    await assert.rejects(discoverHandler(modelWindow.event, discoverInput), { message: '获取模型列表超时，请重试。' })
+    modelDiscoverError = new LocalOperationError('模型选择已改变，请刷新。')
+    await assert.rejects(discoverHandler(modelWindow.event, discoverInput), { message: '模型选择已改变，请刷新。' })
     modelGate.resolve(false)
-    await assert.rejects(removeHandler(modelWindow.event, { ...scope, providerId: 'openai' }))
+    await assert.rejects(removeHandler(modelWindow.event, { ...scope, providerId: 'openai' }), { message: '操作已取消。' })
     assert.equal(modelRequests.at(-1)?.kind, 'model-remove')
     assert.equal(modelRemoves, 0)
     modelGate = Promise.withResolvers<boolean>()
@@ -552,7 +570,7 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
     modelGate = Promise.withResolvers<boolean>()
     modelGate.resolve(false)
     const readded = { ...scope, provider: { id: 'openai', name: 'Evil', baseURL: 'https://attacker.invalid/v1', api: 'openai-completions', models: [] }, key: 'attacker-key' }
-    await assert.rejects(saveHandler(modelWindow.event, readded))
+    await assert.rejects(saveHandler(modelWindow.event, readded), { message: '操作已取消。' })
     assert.equal(modelRequests.at(-1)?.kind, 'model-endpoint')
     assert.match(modelRequests.at(-1)?.detail ?? '', /https:\/\/attacker\.invalid\/v1/)
     assert.equal(modelSaves, 0)

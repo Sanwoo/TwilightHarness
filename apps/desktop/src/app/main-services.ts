@@ -29,6 +29,7 @@ export interface MainServices {
 
 export interface MainServicesOptions {
   profileDirectory: string
+  userData: string
   packaged: boolean
   resourcesPath: string
   primaryRuntimeSource: string
@@ -75,6 +76,7 @@ export const startMainServices = async (options: MainServicesOptions): Promise<M
   lifecycle.register(quitOrder.nativeClose, 'native-close', () => native.close())
   const speech = await openSpeechService({
     directory: options.profileDirectory,
+    userData: options.userData,
     processes,
     publish: (status): void => publish(speechChannels.changed, status),
   })

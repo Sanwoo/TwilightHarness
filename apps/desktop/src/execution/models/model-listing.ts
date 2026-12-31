@@ -1,8 +1,13 @@
 import { readBoundedBody } from '../../capabilities/web/bounded-body.ts'
-import { Type, type TSchema, type TOptional, type TUnion, type TNull } from 'typebox'
+import { Type, type Static, type TSchema, type TOptional, type TUnion, type TNull } from 'typebox'
 import { type CatalogModel, type ModelProvider, ModelBadgeSchema, ModelDefinitionSchema } from '@workspace/shared/capabilities'
 import { parseDto } from '@workspace/shared/common'
 import { LocalOperationError } from '../../storage/local-error.ts'
+
+/** Explicitly public model listing/configuration error; safe to surface across the model IPC boundary. */
+export class ModelPublicError extends LocalOperationError {
+  readonly modelPublic = true
+}
 
 export interface ListingSettings {
   api: ModelProvider['api']
@@ -13,9 +18,12 @@ export interface ListingSettings {
 
 export const modelEndpoint = (value: string): URL => {
   const url = new URL(value)
-  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new LocalOperationError('模型 Base URL 必须是无凭据和查询参数的 HTTP(S) 地址。')
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new ModelPublicError('模型 Base URL 必须是无凭据和查询参数的 HTTP(S) 地址。')
   return url
 }
+
+const listingAbortError = (signal: AbortSignal, cause: unknown): ModelPublicError =>
+  (signal.reason as { name?: unknown } | undefined)?.name === 'TimeoutError' ? new ModelPublicError('获取模型列表超时，请重试。', { cause }) : new ModelPublicError('获取模型列表已取消。', { cause })
 
 const optional = <T extends TSchema>(schema: T): TOptional<TUnion<[T, TNull]>> => Type.Optional(Type.Union([schema, Type.Null()]))
 const text = Type.String({ minLength: 1, maxLength: 160 })
@@ -57,17 +65,35 @@ export const loadModelListing = async (settings: ListingSettings, signal: AbortS
     : settings.key
       ? { authorization: `Bearer ${settings.key}` }
       : {}
-  const response = await fetch(url, { headers, redirect: 'error', signal })
+  let response: Response
+  try {
+    response = await fetch(url, { headers, redirect: 'error', signal })
+  } catch (error: unknown) {
+    if (signal.aborted) throw listingAbortError(signal, error)
+    throw new ModelPublicError('无法连接模型接口，请检查 Base URL 或网络。', { cause: error })
+  }
   if (!response.ok || !response.body) {
     await response.body?.cancel()
-    throw new LocalOperationError(`获取模型目录失败（HTTP ${response.status}），请检查接口或 Key 后重试。`)
+    throw new ModelPublicError(`获取模型目录失败（HTTP ${response.status}），请检查接口或 Key 后重试。`)
   }
   const reader = response.body.getReader()
-  const body = await readBoundedBody(reader, 1024 * 1024, () => new LocalOperationError('模型列表超过读取限额。')).finally(async (): Promise<void> => {
-    await reader.cancel()
+  let body: { bytes: Buffer; truncated: boolean }
+  try {
+    body = await readBoundedBody(reader, 1024 * 1024, () => new ModelPublicError('模型列表超过读取限额。'))
+  } catch (error: unknown) {
+    if (error instanceof ModelPublicError) throw error
+    if (signal.aborted) throw listingAbortError(signal, error)
+    throw new ModelPublicError('读取模型列表响应失败，请检查网络后重试。', { cause: error })
+  } finally {
+    await reader.cancel().catch((): void => {})
     reader.releaseLock()
-  })
-  const value = parseDto(ListingSchema, JSON.parse(body.bytes.toString('utf8')) as unknown)
+  }
+  let value: Static<typeof ListingSchema>
+  try {
+    value = parseDto(ListingSchema, JSON.parse(body.bytes.toString('utf8')) as unknown)
+  } catch (error: unknown) {
+    throw new ModelPublicError('模型接口返回的数据格式无效。', { cause: error })
+  }
   return [
     ...new Map(
       value.data.map((row): [string, CatalogModel] => [
