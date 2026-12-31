@@ -1,11 +1,15 @@
 import { type ChatReference, type ChatScope, type CreateWorktree, chatDocument, chatText } from '@workspace/shared/sessions'
+import type { ModelSelection } from '@workspace/shared/capabilities'
 import type { LocalScopeInput, LocalSnapshot } from '@workspace/shared/shell'
 import { imageAdmissionLimits } from '@workspace/shared/resources'
+import { useLocation } from 'react-router'
+import { useShallow } from 'zustand/react/shallow'
 import { WorktreeSelection } from '../sessions/session-worktree.tsx'
-import { ModelPicker } from '../../settings/model-picker.tsx'
 import { ModelCatalogAlerts } from '../../settings/model-catalog-status.tsx'
 import { ModelOnboardingCard } from '../../settings/model-onboarding.tsx'
-import { hasAvailableModel, hasUsableModel, unavailableModelReason } from '../../settings/model-readiness.ts'
+import { useModelCatalogRefresh, useModelSelectionChooser } from '../../settings/model-picker-state.ts'
+import { ModelPickerControls, type ModelPickerOption } from '../../settings/model-picker-parts.tsx'
+import { hasAvailableModel, hasUsableModel, providerModelsReady, unavailableModelReason } from '../../settings/model-readiness.ts'
 import { DraftFeedback } from './draft-feedback.tsx'
 import { attachmentSubmitState, useChatAttachments } from './editor/chat-attachment-state.ts'
 import { desktopClient } from '../../app/clients/sessions.ts'
@@ -105,6 +109,62 @@ const createNewTask = async ({ scope, projectId, sessionId, draft, harnessTask, 
   await refreshWorkbench(scope)
 }
 
+const buildModelOptions = (models: LocalSnapshot['models'] | undefined): ModelPickerOption[] =>
+  models?.providers.flatMap((provider) =>
+    providerModelsReady(provider)
+      ? provider.catalog.models.map((model) => ({
+          value: JSON.stringify([provider.id, model.id]),
+          label: `${provider.name} / ${model.name}`,
+          providerId: provider.id,
+          providerName: provider.name,
+          modelName: model.name,
+          reasoning: model.reasoning,
+          ...(model.badge ? { badge: model.badge } : {}),
+          selection: { provider: provider.id, model: model.id },
+        }))
+      : [],
+  ) ?? []
+
+/** New-task picker uses the page-owned catalog refresh so onboarding and ready views request each catalog once. */
+const NewTaskModelPicker = (): ReactElement | null => {
+  const { pathname } = useLocation()
+  const { models, scopeId, generation } = useLocalView(useShallow((state) => ({ models: state.snapshot?.models, scopeId: state.snapshot?.scopeId, generation: state.snapshot?.generation })))
+  const options = buildModelOptions(models)
+  const providerIds = models?.providers.map((provider) => provider.id).join('\n') ?? ''
+  const { error, pending, setError, select } = useModelSelectionChooser(undefined, scopeId, generation)
+  if (!models || !scopeId || generation === undefined) return null
+  const selected: ModelSelection | null = models.selection
+  const value = selected ? JSON.stringify([selected.provider, selected.model]) : ''
+  const available = options.find((option) => option.value === value)
+  return (
+    <div className="model-picker">
+      <ModelPickerControls
+        pathname={pathname}
+        value={value}
+        available={available}
+        options={options}
+        selected={selected}
+        pending={pending}
+        providerIds={providerIds}
+        scopeId={scopeId}
+        generation={generation}
+        setError={setError}
+        onChoose={select}
+      />
+      {selected && !available ? (
+        <p role="status" className="model-picker-notice">
+          原模型 {selected.provider} / {selected.model} 不可用，请重新选择。
+        </p>
+      ) : null}
+      {error ? (
+        <p role="alert" className="model-picker-notice">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
 const NewTaskPanel = (props: NewTaskPanelProps): ReactElement => (
   <div className="welcome-start">
     {props.sourceMode ? <p className="conversation-note">此分支尚未执行。发送将使用已固定的截点历史，按当前项目许可开启独立新轮；父分支可能已在截点后执行工具。</p> : null}
@@ -121,7 +181,7 @@ const NewTaskPanel = (props: NewTaskPanelProps): ReactElement => (
           onReference={props.onPreview}
           toolbar={
             <div className="composer-tools">
-              <ModelPicker />
+              <NewTaskModelPicker />
               <ChatAttachmentButton count={props.draft.document.attachments.length} disabled={props.busy || !props.draft.ready} onAttach={(): void => props.attachments.intake()} />
             </div>
           }
@@ -157,7 +217,15 @@ export const NewTask = ({ scope, projectId, sessionId, onCreated }: { sessionId:
   const sourceMode = useWorkbench((state) => state.snapshot?.sessions.entries.find((entry) => entry.id === sessionId)?.source?.mode)
   const harnessTask = isTestHarness()
   const models = useLocalView((state) => state.snapshot?.models)
+  const scopeId = useLocalView((state) => state.snapshot?.scopeId)
+  const generation = useLocalView((state) => state.snapshot?.generation)
   const modelReady = harnessTask || hasAvailableModel(models)
+  const refreshProviderIds =
+    models?.providers
+      .filter((provider) => provider.hasKey)
+      .map((provider) => provider.id)
+      .join('\n') ?? ''
+  useModelCatalogRefresh(scopeId, generation, refreshProviderIds)
   const [{ busy, message }, setPanel] = useMergeState((): NewTaskState => ({
     busy: false,
     message: '',
