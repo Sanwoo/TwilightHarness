@@ -86,7 +86,6 @@ export const OpenLocalProjectResultSchema = Type.Object(
     outcome: Type.Union([Type.Literal('created'), Type.Literal('existing'), Type.Literal('cancelled')]),
     snapshot: LocalSnapshotSchema,
     projectId: Type.Optional(LocalId),
-    notice: Type.Optional(Type.String({ maxLength: 300 })),
   },
   exact,
 )

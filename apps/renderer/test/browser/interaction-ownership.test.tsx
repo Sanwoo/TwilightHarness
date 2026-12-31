@@ -754,12 +754,13 @@ test('welcome shows a folder action instead of a project-name form', async () =>
     await settleBrowserTest()
     expect(requests).toBe(1)
     expect(useLocalView.getState().error).toBeNull()
-    result = { outcome: 'existing', projectId: scope.projectId, notice: '该文件夹已关联现有项目。', snapshot: { ...local, projects: [] } }
+    result = { outcome: 'existing', projectId: scope.projectId, snapshot: { ...local, projects: [] } }
     await act(async () => {
       await button.click()
     })
-    await expect.element(page.getByText('该文件夹已关联现有项目。', { exact: true })).toBeVisible()
+    await settleBrowserTest()
     expect(requests).toBe(2)
+    expect(fixture.container.querySelector('.project-folder-notice')).toBeNull()
   } finally {
     await fixture.dispose()
   }
@@ -771,7 +772,6 @@ test('sidebar folder picker actions use the same folder picker', async () => {
   const result = {
     outcome: 'existing' as const,
     projectId: scope.projectId,
-    notice: '该文件夹已关联现有项目，但该项目的文件访问已关闭；请在侧边栏该项目的项目设置中重新启用。',
     snapshot: local,
   }
   const fixture = mountBrowserTest({
@@ -808,7 +808,7 @@ test('sidebar folder picker actions use the same folder picker', async () => {
     await settleBrowserTest()
     expect(requests).toBe(1)
     expect(creates).toBe(0)
-    await expect.element(page.getByText(result.notice, { exact: true })).toBeVisible()
+    expect(fixture.container.textContent ?? '').not.toContain('该文件夹已关联现有项目')
     await settleBrowserTest(() => {
       useLocalView.setState({ snapshot: { ...local, projects: [] } })
       useWorkbench.setState({ snapshot: { ...snapshot(), projects: [] } })
@@ -823,7 +823,7 @@ test('sidebar folder picker actions use the same folder picker', async () => {
     await click('打开项目文件夹')
     expect(requests).toBe(2)
     expect(creates).toBe(0)
-    await expect.element(page.getByText(result.notice, { exact: true })).toBeVisible()
+    expect(fixture.container.textContent ?? '').not.toContain('该文件夹已关联现有项目')
   } finally {
     await fixture.dispose()
   }

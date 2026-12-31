@@ -53,12 +53,7 @@ const loadProjectDraft = (ctx: ProjectOperationsContext, input: LocalInput<'load
 export const existingProjectFolderResult = (snapshot: LocalSnapshot, root: string): LocalOutput<'openProjectFolder'> | undefined => {
   const project = snapshot.projects.find((row): boolean => row.folder?.path === root)
   if (!project) return undefined
-  return {
-    outcome: 'existing',
-    snapshot,
-    projectId: project.id,
-    ...(project.permissions.fileAccess ? {} : { notice: '该文件夹已关联现有项目，但该项目的文件访问已关闭；请在侧边栏该项目的项目设置中重新启用。' }),
-  }
+  return { outcome: 'existing', snapshot, projectId: project.id }
 }
 
 /** Open a folder as a project, reusing an existing project or atomically creating one with its root grant. */
