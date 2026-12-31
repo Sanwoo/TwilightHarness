@@ -22,7 +22,7 @@ const confirmScheduledExit = async (state: DesktopRuntimeState, options: { deskt
     type: 'question',
     title: '退出 Twilight Harness',
     message: `仍有 ${active} 个启用的日程。`,
-    detail: '退出后不会定时投递，也不会唤醒电脑。下次启动后重新扫描，周期日程只补最新一次。',
+    detail: '退出后不会定时投递或唤醒电脑。下次启动后重新扫描，周期日程只补最新一次。',
     buttons: ['取消退出', '退出应用'],
     defaultId: 0,
     cancelId: 0,
@@ -42,7 +42,7 @@ const confirmQuitPreparation = async (state: DesktopRuntimeState): Promise<boole
     state.quitPreparation.cancel()
     state.appState.send({ type: 'cancel-quit' })
     restoreWindow(state, { allowQuitting: true })
-    await dialog.showMessageBox(state.window!, { type: 'info', title: '当前输入尚未处理完成', message: result.message, detail: '请完成或取消当前处理后退出。', buttons: ['返回应用'] })
+    await dialog.showMessageBox(state.window!, { type: 'info', title: '当前输入尚未处理完成', message: result.message, detail: '请先完成或取消当前处理。', buttons: ['返回应用'] })
     return false
   }
   if (result.status === 'failed') throw new Error(result.message || '退出前草稿保存未确认。')
@@ -62,7 +62,7 @@ const handleQuitFailure = async (state: DesktopRuntimeState, desktopSmoke: boole
       type: 'error' as const,
       title: '尚未安全保存',
       message: '退出前的草稿或检查点保存失败或超时。',
-      detail: '重试将再次等待保存。取消退出后不会继续新步骤。强制退出将丢弃未确认步骤，下次启动仅恢复最近确认快照。',
+      detail: '重试会再次等待保存；取消后不会继续新步骤；强制退出会丢弃未确认步骤，下次启动仅恢复最近确认快照。',
       buttons: ['取消', '重试保存并退出', '强制退出'],
       defaultId: 0,
       cancelId: 0,

@@ -470,7 +470,7 @@ test('real createSchedules host runs script through startNode with cwd/policy/ti
   assert.match(createDetail, /超时时间：20 秒/)
   assert.match(createDetail, /允许 1-300 秒/)
   assert.match(createDetail, /沙箱权限预设：read-only/)
-  assert.match(createDetail, /不会创建模型会话/)
+  assert.match(createDetail, /不创建模型会话/)
   assert.match(createDetail, /受监督 Node 沙箱/)
   assert.match(createDetail, /输出/)
   assert.match(createDetail, /"jitterSeconds":4/)

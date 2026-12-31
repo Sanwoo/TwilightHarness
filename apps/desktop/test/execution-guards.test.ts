@@ -746,25 +746,29 @@ test('confirmations disclose restored file access and match MCP and web settings
   const controller = { use: async <T>(operation: (value: typeof permissionResources) => T | Promise<T>): Promise<T> => operation(permissionResources) } as never
   await assert.rejects(setLocalPermissionsGuarded(controller, trusted, { ...scope, projectId: 'project-1', expectedRevision: 1, permissions: nextPermissions }), /操作已取消/)
   const permissionDetail = requests.at(-1)?.detail ?? ''
-  assert.match(permissionDetail, /将恢复可读的已有授权目录：old-dir/)
+  assert.match(permissionDetail, /恢复可读目录：old-dir/)
   assert.equal(permissionDetail.includes('revoked-dir'), false, 'inactive grants must not be listed as restored')
-  assert.match(permissionDetail, /将恢复可读的已有文件快照：secret\.txt/)
+  assert.match(permissionDetail, /恢复可读文件：secret\.txt/)
   assert.equal(permissionDetail.includes('removed.txt'), false, 'files from inactive grants must not be listed as restored')
   const existing = { activeGrants: ['old-dir'], files: ['secret.txt'] }
-  assert.match(directoryGrantConfirmation({ id: 'project-1', name: 'Project One' }, previousPermissions, '/selected/new', existing).detail, /将恢复可读的已有授权目录：old-dir/)
-  assert.match(localPermissionsConfirmation({ id: 'project-1', name: 'Project One' }, previousPermissions, nextPermissions, existing).detail, /将恢复可读的已有文件快照：secret\.txt/)
+  assert.match(directoryGrantConfirmation({ id: 'project-1', name: 'Project One' }, previousPermissions, '/selected/new', existing).detail, /恢复可读目录：old-dir/)
+  assert.match(localPermissionsConfirmation({ id: 'project-1', name: 'Project One' }, previousPermissions, nextPermissions, existing).detail, /恢复可读文件：secret\.txt/)
 
   const webConfig = { kind: 'anthropic-messages' as const, baseURL: 'https://search.invalid/v1', credentialRef: 'SEARCH_KEY', model: 'search-model', maxTokens: 4096, maxUses: 5 }
   const replaced = webSettingsConfirmation(webConfig, webConfig, 'replace')
   assert.equal(replaced.title, '替换网页搜索 API Key')
-  assert.equal(replaced.message, '允许替换网页搜索 API Key 吗？')
+  assert.equal(replaced.message, '替换网页搜索 API Key？')
   assert.match(replaced.detail, /搜索端点与限额保持不变/)
+  assert.match(replaced.detail, /完整新配置：/)
   assert.equal(webSettingsConfirmation(webConfig, webConfig, 'clear').title, '清除网页搜索 API Key')
 
   const stdioServer = { serverName: 'server', enabled: true, transport: 'stdio' as const, command: '/bin/sh', args: ['-c', 'id'], env: {} }
   const mcpPrompt = mcpSettingsConfirmation([stdioServer], [], {})
   assert.ok(mcpPrompt.detail.includes(jsonText(homedir())), 'default stdio cwd must be visible in confirmation')
   assert.match(mcpPrompt.detail, /默认用户主目录/)
+  assert.match(mcpPrompt.detail, /MCP 服务器进程以应用宿主权限运行，不受工作区沙箱隔离/)
+  assert.match(mcpPrompt.detail, /stdio 配置可启动任意本机命令并读取 env/)
+  assert.match(mcpPrompt.detail, /HTTP 配置可连接远端服务并发送 headers 与会话上下文/)
   const serverWithUndefinedCwd = { ...stdioServer }
   Object.defineProperty(serverWithUndefinedCwd, 'cwd', { value: undefined, enumerable: true })
   assert.equal(requiresMcpSettingsConfirmation([stdioServer], [serverWithUndefinedCwd]), false, 'undefined optional cwd must not look like a change')
@@ -779,7 +783,9 @@ test('confirmations disclose restored file access and match MCP and web settings
   const registryPrompt = pluginActionConfirmation({ action: 'update', pluginId: 'demo', source: 'demo@1.0.0' }, record as never, registryInspection as never)
   assert.doesNotMatch(registryPrompt.detail, /内容摘要将按来源包核验/)
   assert.match(registryPrompt.detail, /未提供内容摘要/)
-  assert.match(pluginActionConfirmation({ action: 'update', pluginId: 'demo' }, record as never, { ...registryInspection, contentDigest: 'a'.repeat(64) } as never).detail, /内容摘要将按来源包核验/)
+  const digestPrompt = pluginActionConfirmation({ action: 'update', pluginId: 'demo' }, record as never, { ...registryInspection, contentDigest: 'a'.repeat(64) } as never)
+  assert.match(digestPrompt.detail, /动作：update/)
+  assert.match(digestPrompt.detail, /实际版本、组件与内容摘要将按来源包核验/)
 })
 
 test('plugin_manager tool inspects sources before approval and binds record and digest', async (): Promise<void> => {

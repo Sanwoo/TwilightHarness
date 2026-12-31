@@ -47,12 +47,12 @@ const failRuntimePreparation = (state: RuntimeResolverState, error: unknown, opt
     ? '准备已取消，未发布新的运行环境。可重新准备。'
     : code === 'missing'
       ? retryable
-        ? `${detail ?? '已安装的运行环境资源缺失。'} 可通过修复运行环境重新准备。`
+        ? `${detail ?? '已安装的运行环境资源缺失。'} 可重新准备运行环境。`
         : `${detail ?? '内置运行环境资源缺失。'} 请重新安装应用，或检查安装资源是否完整。`
       : code === 'incompatible'
         ? `${detail ?? '运行资源版本或平台不匹配。'} 请重新安装与当前平台匹配的应用版本。`
         : code === 'integrity'
-          ? `${detail ?? '运行资源校验失败。'} ${retryable ? '可修复运行环境重新准备；若仍失败，请检查磁盘权限或重新安装应用。' : '请检查磁盘权限或重新安装应用。'}`
+          ? `${detail ?? '运行资源校验失败。'} ${retryable ? '可重新准备运行环境；若仍失败，请检查磁盘权限或重新安装应用。' : '请检查磁盘权限或重新安装应用。'}`
           : '运行环境准备失败。请检查磁盘空间或权限后重试。'
   return publishResolverStatus(state, {
     ...state.current,

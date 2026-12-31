@@ -37,7 +37,7 @@ const resolvePluginConfirmationTargets = (
   const verifiedRecord = request.action === 'install' ? undefined : record
   const inspected = request.action === 'install' || request.action === 'update' ? inspection : undefined
   const source = inspected?.source ?? (request.action === 'install' || request.action === 'update' ? (request.source ?? verifiedRecord?.source) : verifiedRecord?.source)
-  const pluginId = inspected?.manifest.id ?? verifiedRecord?.manifest.id ?? (request.action === 'install' ? '（安装后由包清单确定，不采信请求中的 pluginId）' : '（未知或未安装）')
+  const pluginId = inspected?.manifest.id ?? verifiedRecord?.manifest.id ?? (request.action === 'install' ? '（安装后由包清单确定）' : '（未知或未安装）')
   return { verifiedRecord, inspected, source, pluginId }
 }
 
@@ -121,20 +121,20 @@ const pluginTargetDetailLines = (request: Pick<PluginAction, 'action' | 'source'
     ...(request.action === 'update'
       ? [
           inspected?.contentDigest
-            ? '更新包的实际版本、组件与内容摘要将按来源包核验；身份不符合会拒绝。'
-            : '更新包的实际版本与组件将按来源包核验；身份不一致会拒绝；来源包未提供内容摘要，不校验包文件字节。',
+            ? '更新包的实际版本、组件与内容摘要将按来源包核验；身份不一致时会拒绝。'
+            : '更新包的实际版本与组件将按来源包核验；身份不一致时会拒绝；来源包未提供内容摘要，不校验包文件。',
         ]
       : []),
-    ...(inspected?.contentDigest ? ['本地包内容摘要绑定确认时的全部包文件；确认后文件被修改或替换会拒绝安装。'] : []),
+    ...(inspected?.contentDigest ? ['包内容摘要绑定确认时的包文件；确认后文件变更会拒绝安装。'] : []),
     ...(request.action === 'remove'
       ? [
-          request.removeData === true ? '将删除插件的缓存与 PLUGIN_DATA 数据目录。' : '将删除插件的缓存；PLUGIN_DATA 数据目录默认保留。',
-          request.retainCredentials === true ? '将保留该插件已保存的 MCP 秘密引用与 OAuth 授权，便于重新安装后继续使用。' : '将清除该插件已保存的 MCP 秘密引用与 OAuth 授权（默认不静默保留）。',
+          request.removeData === true ? '将删除插件缓存与 PLUGIN_DATA 数据目录。' : '将删除插件缓存；PLUGIN_DATA 数据目录默认保留。',
+          request.retainCredentials === true ? '将保留已保存的 MCP 秘密引用与 OAuth 授权。' : '将清除已保存的 MCP 秘密引用与 OAuth 授权。',
         ]
       : []),
-    ...(request.action === 'trust-hooks' ? ['将对当前内容摘要与该 Hooks 配置哈希绑定信任；包内容或 hook 配置变化后失效并要求重新审核。'] : []),
-    ...(request.action === 'revoke-hooks' ? ['将立即停止执行该插件的所有 Hooks，直到重新审核信任。'] : []),
-    '该插件只提供 Skills、MCP servers 与元数据，不会在 main 或 Renderer 内执行插件 JavaScript。',
+    ...(request.action === 'trust-hooks' ? ['将按当前内容摘要与 Hooks 配置哈希绑定信任；变化后失效。'] : []),
+    ...(request.action === 'revoke-hooks' ? ['将立即停止执行该插件的所有 Hooks，直到重新允许。'] : []),
+    '插件只提供 Skills、MCP servers 与元数据，不会在 main 或 Renderer 内执行插件 JavaScript。',
   ]
 }
 
@@ -148,10 +148,11 @@ export const pluginActionConfirmation = (
   const targets = resolvePluginConfirmationTargets(request, record, inspection)
   const labels = pluginActionLabels(request.action)
   const clearingRetained = request.action === 'clear-retained-credentials'
+  const actionMessage = request.action === 'trust-hooks' ? '信任此插件的 Hooks？' : request.action === 'revoke-hooks' ? '撤销此插件的 Hooks 信任？' : `${labels.actionLabel}此插件？`
   return {
     kind: 'plugin-management',
     title: labels.title,
-    message: clearingRetained ? '允许清除此插件保留的凭据吗？' : `允许${labels.actionLabel}此插件吗？`,
+    message: clearingRetained ? '清除此插件保留的凭据？' : actionMessage,
     detail: [
       ...(clearingRetained
         ? [
@@ -166,7 +167,7 @@ export const pluginActionConfirmation = (
         ? []
         : [
             'MCP stdio server 等外部进程仍以当前用户权限运行，不受工作区沙箱隔离，可访问本机文件与网络。',
-            request.action === 'remove' ? '仅在你确认移除该插件及其缓存/数据范围时继续。' : '仅在你信任该来源与代码时确认安装/启用。',
+            request.action === 'remove' ? '确认后从插件列表移除该插件；缓存、PLUGIN_DATA 与凭据按上述范围处理。' : '仅在信任该来源与代码时继续。',
           ]),
     ].join('\n'),
     confirmLabel: labels.confirmLabel,
@@ -203,7 +204,7 @@ export const pluginOAuthConfirmation = (input: {
   return {
     kind: 'plugin-settings',
     title: input.clearing ? '清除插件 MCP OAuth 授权' : '授权插件 MCP OAuth',
-    message: input.clearing ? '允许清除此插件的 MCP OAuth 凭据吗？' : '允许打开浏览器完成此插件的 MCP OAuth 授权吗？',
+    message: input.clearing ? '清除此插件的 MCP OAuth 凭据？' : '打开浏览器完成此插件的 MCP OAuth 授权？',
     detail: [
       `插件：${escapedText(input.pluginName)}`,
       `MCP server：${escapedText(input.serverName)}`,
@@ -211,13 +212,13 @@ export const pluginOAuthConfirmation = (input: {
       ...(tokenOrigin ? [`令牌端点：${escapedText(tokenOrigin)}`] : []),
       ...(registrationOrigin ? [`注册端点：${escapedText(registrationOrigin)}`] : []),
       ...(resourceOrigin ? [`资源端点：${escapedText(resourceOrigin)}`] : []),
-      ...(input.discovery ? ['端点发现：通过 OAuth protected-resource 与 authorization-server 元数据自动解析授权/令牌/注册端点（HTTPS 或 loopback HTTP）。'] : []),
+      ...(input.discovery ? ['端点发现：通过 OAuth protected-resource 与 authorization-server 元数据自动解析。'] : []),
       ...(input.clientMode
         ? [
             `客户端：${escapedText(input.clientMode)}${input.clientMode === 'cimd' && clientOrigin ? `（客户端元数据文档来源：${escapedText(clientOrigin)}）` : input.clientId && input.clientMode !== 'cimd' ? `（clientId：${escapedText(input.clientId.slice(0, 160))}）` : ''}`,
           ]
         : []),
-      input.clearing ? '将删除已保存的访问/刷新令牌与动态客户端注册信息。' : '浏览器回调仅监听 127.0.0.1 临时端口；访问/刷新令牌写入受保护存储（不可用时仅本次会话内存）。',
+      input.clearing ? '将删除已保存的访问/刷新令牌与动态客户端注册信息。' : '回调仅监听 127.0.0.1 临时端口；令牌写入受保护存储（不可用时仅保存在本次会话内存）。',
     ].join('\n'),
     confirmLabel: input.clearing ? '确认清除' : '确认授权',
     cancelLabel: '取消',
@@ -228,14 +229,12 @@ export const pluginOAuthConfirmation = (input: {
 export const pluginMcpSecretConfirmation = (input: { pluginName: string; serverName: string; key: string; clearing: boolean; protectedStorage: boolean }): TrustedConfirmationRequest => ({
   kind: 'plugin-settings',
   title: input.clearing ? '清除插件 MCP 秘密' : '配置插件 MCP 秘密',
-  message: input.clearing ? '允许清除此插件 MCP 秘密吗？' : '允许保存此插件 MCP 秘密吗？',
+  message: input.clearing ? '清除此插件 MCP 秘密？' : '保存此插件 MCP 秘密？',
   detail: [
     `插件：${escapedText(input.pluginName)}`,
     `MCP server：${escapedText(input.serverName)}`,
     `字段：${escapedText(input.key)}`,
-    input.clearing
-      ? '将删除当前保存的秘密值，插件 MCP 将回退到包内公开字面量。'
-      : `秘密将写入${input.protectedStorage ? '受保护存储' : '仅本次会话内存存储（受保护存储不可用）'}；不会出现在插件包、诊断日志或模型上下文。`,
+    input.clearing ? '将删除已保存的秘密，回退到包内公开字面量。' : `将写入${input.protectedStorage ? '受保护存储' : '本次会话内存（受保护存储不可用）'}，不会进入插件包、诊断日志或模型上下文。`,
   ].join('\n'),
   confirmLabel: input.clearing ? '确认清除' : '确认保存秘密',
   cancelLabel: '取消',
@@ -253,8 +252,8 @@ const builtinBrowserChange = (previousValue: unknown, next: unknown): TrustedCon
   return {
     kind: 'plugin-settings',
     title: '启用内置浏览器能力',
-    message: '允许启用内置浏览器工具吗？',
-    detail: '启用后，已获得项目和文件授权的会话可驱动真实浏览器访问网站，并读取页面内容、截图和下载。请确认这是你的真实操作。',
+    message: '启用内置浏览器工具？',
+    detail: '已获项目与文件授权的会话可驱动真实浏览器访问网站、读取页面、截图和下载。',
     confirmLabel: '确认启用浏览器',
     cancelLabel: '取消',
   }
@@ -267,8 +266,8 @@ const builtinPtcChange = (previousValue: unknown, next: unknown): TrustedConfirm
   return {
     kind: 'plugin-settings',
     title: '修改 PTC 脚本工具设置',
-    message: '允许修改 PTC 设置吗？',
-    detail: `将修改 PTC 脚本工具配置：\n旧：${jsonText(displayPtc(previousValue), 2)}\n新：${jsonText(displayPtc(next), 2)}\n\nPTC 允许模型生成并运行脚本调用已授权工具；请核对配置变化后确认。`,
+    message: '修改 PTC 脚本工具设置？',
+    detail: `旧：${jsonText(displayPtc(previousValue), 2)}\n新：${jsonText(displayPtc(next), 2)}\n\nPTC 允许模型生成并运行脚本调用已授权工具。`,
     confirmLabel: '确认修改 PTC',
     cancelLabel: '取消',
   }
@@ -294,11 +293,11 @@ const builtinSkillsChange = (previousValue: unknown, next: unknown): TrustedConf
   return {
     kind: 'plugin-settings',
     title: '添加技能根目录',
-    message: '允许添加新的技能根目录吗？',
+    message: '添加新的技能根目录？',
     detail: [
       ...added.map((root) => `- ${escapedText(root.scope)}${root.scope === 'workspace' && root.projectId ? `（项目 ${escapedText(root.projectId)}）` : ''}：${escapedText(root.path)}`),
       '',
-      '新增根目录由 Host 直接读取本地文件并暴露给模型/用户；请核对完整绝对路径与作用域后确认。',
+      '新增目录会直接读取本地文件并暴露给模型。',
     ].join('\n'),
     confirmLabel: '确认添加根目录',
     cancelLabel: '取消',

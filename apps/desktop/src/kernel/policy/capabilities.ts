@@ -12,15 +12,12 @@ import { escapedText, jsonText, type TrustedConfirmationRequest } from './shared
 export const forgeActionConfirmation = (input: Pick<ForgeAction, 'action' | 'bindingId' | 'headSha' | 'requestId' | 'method'>, referenceUrl?: string): TrustedConfirmationRequest => ({
   kind: 'forge-action',
   title: input.action === 'merge' ? '合并远端 Pull Request' : '标记远端 Pull Request 为 Ready',
-  message: input.action === 'merge' ? '允许合并远端 GitHub PR 吗？' : '允许将远端 GitHub PR 标记为 Ready 吗？',
+  message: input.action === 'merge' ? '合并远端 GitHub PR？' : '将远端 GitHub PR 标记为 Ready？',
   detail: [
     ...(referenceUrl ? [`PR：${escapedText(referenceUrl)}`] : []),
-    `动作：${input.action}${input.method ? `（${escapedText(input.method)}）` : ''}`,
-    `Head SHA：${escapedText(input.headSha)}`,
-    `绑定：${escapedText(input.bindingId)} · 操作：${escapedText(input.requestId)}`,
-    '',
-    '此操作会直接修改远端 GitHub 仓库，可能不可逆；Renderer 请求本身不构成授权，必须由真人确认。',
-    '请核对 PR、提交 SHA 与合并方式后由真人确认。',
+    `动作：${input.action}${input.method ? `（${escapedText(input.method)}）` : ''} · Head SHA：${escapedText(input.headSha)}`,
+    `绑定：${escapedText(input.bindingId)} · 请求：${escapedText(input.requestId)}`,
+    '将直接修改远端 GitHub 仓库，可能不可逆。',
   ].join('\n'),
   confirmLabel: input.action === 'merge' ? '确认合并 PR' : '确认标记 Ready',
   cancelLabel: '取消',
@@ -58,7 +55,7 @@ export const mcpSettingsConfirmation = (
 ): TrustedConfirmationRequest => ({
   kind: 'mcp-settings',
   title: '保存并连接 MCP 服务器',
-  message: '允许保存会启用 MCP 服务器、修改已启用服务器配置或更新密钥绑定的设置吗？',
+  message: '保存会启用或修改 MCP 服务器/密钥的设置？',
   detail: [
     ...next
       .filter((server) => server.enabled)
@@ -69,22 +66,21 @@ export const mcpSettingsConfirmation = (
             `- 服务器：${jsonText(server.serverName)}（stdio）`,
             `  argv（JSON）：${jsonText([server.command, ...server.args])}`,
             ...(server.cwd ? [`  cwd：${jsonText(server.cwd)}`] : [`  cwd：${jsonText(homedir())}（默认用户主目录）`]),
-            ...(env.length ? [`  env 绑定（JSON）：${mcpEntriesJson(env.map(([key, binding]) => [key, mcpBindingDisplay(binding)]))}`] : []),
-            ...(env.length ? [`  实际注入 env（JSON）：${mcpEntriesJson(env.map(([key, binding]) => [key, mcpResolvedDisplay(binding, resolvedSecrets)]))}`] : []),
+            ...(env.length ? [`  env（JSON）：${mcpEntriesJson(env.map(([key, binding]) => [key, mcpBindingDisplay(binding)]))}`] : []),
+            ...(env.length ? [`  注入 env（JSON）：${mcpEntriesJson(env.map(([key, binding]) => [key, mcpResolvedDisplay(binding, resolvedSecrets)]))}`] : []),
           ].join('\n')
         }
         const headers = Object.entries(server.headers)
         return [
           `- 服务器：${jsonText(server.serverName)}（${server.transport}）`,
           `  URL：${jsonText(server.url)}`,
-          ...(headers.length ? [`  headers 绑定（JSON）：${mcpEntriesJson(headers.map(([key, binding]) => [key, mcpBindingDisplay(binding)]))}`] : []),
-          ...(headers.length ? [`  实际注入 headers（JSON）：${mcpEntriesJson(headers.map(([key, binding]) => [key, mcpResolvedDisplay(binding, resolvedSecrets)]))}`] : []),
+          ...(headers.length ? [`  headers（JSON）：${mcpEntriesJson(headers.map(([key, binding]) => [key, mcpBindingDisplay(binding)]))}`] : []),
+          ...(headers.length ? [`  注入 headers（JSON）：${mcpEntriesJson(headers.map(([key, binding]) => [key, mcpResolvedDisplay(binding, resolvedSecrets)]))}`] : []),
         ].join('\n')
       }),
     ...(changedSecrets.length ? ['', `本次更新的密钥引用：${changedSecrets.map(escapedText).join('、')}`] : []),
     '',
     'MCP 服务器进程以应用宿主权限运行，不受工作区沙箱隔离；stdio 配置可启动任意本机命令并读取 env，HTTP 配置可连接远端服务并发送 headers 与会话上下文。',
-    '请核对完整命令、参数、URL、env 与 headers 的实际注入值后由真人确认。',
   ].join('\n'),
   confirmLabel: '确认保存并连接',
   cancelLabel: '取消',
@@ -119,7 +115,7 @@ export const mcpOAuthConfirmation = (input: {
   return {
     kind: 'mcp-oauth',
     title: input.clearing ? '清除 MCP 服务 OAuth 授权' : '授权 MCP 服务 OAuth',
-    message: input.clearing ? '允许清除此 MCP 服务的 OAuth 凭据吗？' : '允许打开浏览器完成此 MCP 服务的 OAuth 授权吗？',
+    message: input.clearing ? '清除此 MCP 服务的 OAuth 凭据？' : '打开浏览器完成此 MCP 服务的 OAuth 授权？',
     detail: [
       `MCP 服务：${escapedText(input.serverName)}`,
       ...(input.serverUrl ? [`服务 URL：${escapedText(input.serverUrl)}`] : []),
@@ -127,13 +123,13 @@ export const mcpOAuthConfirmation = (input: {
       ...(tokenOrigin ? [`令牌端点：${escapedText(tokenOrigin)}`] : []),
       ...(registrationOrigin ? [`注册端点：${escapedText(registrationOrigin)}`] : []),
       ...(resourceOrigin ? [`资源端点：${escapedText(resourceOrigin)}`] : []),
-      ...(input.discovery ? ['端点发现：通过 OAuth protected-resource 与 authorization-server 元数据自动解析授权/令牌/注册端点（HTTPS 或 loopback HTTP）。'] : []),
+      ...(input.discovery ? ['端点发现：通过 OAuth protected-resource 与 authorization-server 元数据自动解析。'] : []),
       ...(input.clientMode
         ? [
             `客户端：${escapedText(input.clientMode)}${input.clientMode === 'cimd' && clientOrigin ? `（客户端元数据文档来源：${escapedText(clientOrigin)}）` : input.clientId && input.clientMode !== 'cimd' ? `（clientId：${escapedText(input.clientId.slice(0, 160))}）` : ''}`,
           ]
         : []),
-      input.clearing ? '将删除已保存的访问/刷新令牌与动态客户端注册信息。' : '浏览器回调仅监听 127.0.0.1 临时端口；访问/刷新令牌写入受保护存储（不可用时仅本次会话内存）。',
+      input.clearing ? '将删除已保存的访问/刷新令牌与动态客户端注册信息。' : '回调仅监听 127.0.0.1 临时端口；令牌写入受保护存储（不可用时仅保存在本次会话内存）。',
     ].join('\n'),
     confirmLabel: input.clearing ? '确认清除' : '确认授权',
     cancelLabel: '取消',
@@ -155,12 +151,12 @@ const webCredentialChangeLabel = (keyAction: WebCredentialAction, previousHasKey
     if (!previousHasKey) return nextRequiresKey ? '当前无已保存的 Key，保存后仍需填写 Key' : '当前无已保存的 Key，目标无需 Key'
     return nextRequiresKey ? '清除已保存的 Key（需重新填写 Key）' : '清除已保存的 Key（目标无需 Key）'
   }
-  if (previousHasKey) return nextRequiresKey ? '端点或凭据引用变化，已保存的旧 Key 将被清除，需要重新填写 Key' : '端点或凭据引用变化，目标无需 Key，将移除已保存的旧 Key'
-  return nextRequiresKey ? '端点或凭据引用变化，当前无已保存的 Key 可清除，保存后需重新填写 Key' : '端点或凭据引用变化，当前无已保存的 Key，目标无需 Key'
+  if (previousHasKey) return nextRequiresKey ? '已保存的旧 Key 将被清除，需要重新填写 Key' : '目标无需 Key，将移除已保存的旧 Key'
+  return nextRequiresKey ? '当前无已保存的 Key 可清除，保存后需重新填写 Key' : '当前无已保存的 Key，目标无需 Key'
 }
 
 const webSearchKindLabels: Record<WebSearchConfig['kind'], string> = {
-  keyless: '免费搜索（OpenCode keyless provider）',
+  keyless: '免费搜索',
   'anthropic-messages': '自备搜索 · Anthropic Messages',
   'openai-responses': '自备搜索 · OpenAI Responses',
   exa: '自备搜索 · Exa',
@@ -185,10 +181,10 @@ const webSettingsHeading = (
   previousHasKey: boolean,
 ): { title: string; message: string } => {
   const credentialTitle = keyAction === 'clear' ? '清除网页搜索 API Key' : previousHasKey ? '替换网页搜索 API Key' : '设置网页搜索 API Key'
-  const credentialMessage = keyAction === 'clear' ? '允许清除网页搜索 API Key 吗？' : previousHasKey ? '允许替换网页搜索 API Key 吗？' : '允许设置网页搜索 API Key 吗？'
+  const credentialMessage = keyAction === 'clear' ? '清除网页搜索 API Key？' : previousHasKey ? '替换网页搜索 API Key？' : '设置网页搜索 API Key？'
   return {
     title: providerChanged ? '修改网页搜索服务' : endpointChanged ? '修改网页搜索服务端点' : credentialOnly ? credentialTitle : '修改网页搜索限额',
-    message: providerChanged ? '允许修改网页搜索服务吗？' : endpointChanged ? '允许修改网页检索设置吗？' : credentialOnly ? credentialMessage : '允许修改网页检索限额吗？',
+    message: providerChanged ? '修改网页搜索服务？' : endpointChanged ? '修改网页搜索服务端点？' : credentialOnly ? credentialMessage : '修改网页搜索限额？',
   }
 }
 
@@ -200,7 +196,7 @@ const webSettingsChangeNote = (
   previousHasKey: boolean,
   nextRequiresKey: boolean,
 ): string[] => {
-  if (providerChanged) return ['保存后将切换 web_search 的搜索 provider；请核对服务类型、端点、模型与凭据绑定。']
+  if (providerChanged) return ['保存后将切换 web_search 的搜索服务；模型生成的对话派生查询将发送到新的搜索服务，请核对服务类型、端点、模型与凭据绑定。']
   if (endpointChanged) return ['保存后 web_search 工具会把模型生成的对话派生查询发送到新的搜索端点；请核对端点、模型与凭据绑定。']
   if (!credentialOnly) return ['保存后 web_search 工具会按新的额度限制调用搜索服务，请核对限额变化。']
   if (keyAction === 'clear') {

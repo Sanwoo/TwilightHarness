@@ -86,8 +86,8 @@ export interface FileAccessReenableContext {
 
 /** Format existing grants and files restored by re-enabling file access. */
 export const existingFileAccessLines = (existing?: FileAccessReenableContext): string[] => [
-  ...(existing?.activeGrants.length ? [`将恢复可读的已有授权目录：${existing.activeGrants.map(escapedText).join('、')}`] : []),
-  ...(existing?.files.length ? [`将恢复可读的已有文件快照：${existing.files.map(escapedText).join('、')}`] : []),
+  ...(existing?.activeGrants.length ? [`恢复可读目录：${existing.activeGrants.map(escapedText).join('、')}`] : []),
+  ...(existing?.files.length ? [`恢复可读文件：${existing.files.map(escapedText).join('、')}`] : []),
 ]
 
 import type { ModelSummaryRoute } from '@workspace/shared/capabilities'

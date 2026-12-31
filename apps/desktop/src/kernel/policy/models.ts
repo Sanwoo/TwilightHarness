@@ -35,7 +35,7 @@ export const realModelTaskConfirmation = (input: {
 }): TrustedConfirmationRequest => ({
   kind: 'real-model-task',
   title: '使用真实模型发送任务',
-  message: `允许为项目「${escapedText(input.project.name)}」创建真实模型任务并发送上下文吗？`,
+  message: `为项目「${escapedText(input.project.name)}」创建真实模型任务并发送上下文？`,
   detail: [
     `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
     ...realModelRouteDetailLines(input),
@@ -43,16 +43,16 @@ export const realModelTaskConfirmation = (input: {
       ? [
           `分支来源会话：${escapedText(input.fork.sourceTitle ?? '（未知名称）')}（${escapedText(input.fork.sourceConversationId)}）`,
           `分支来源轮次：${escapedText(input.fork.sourceTaskId)} · 版本 ${input.fork.sourceVersion} · 尝试 ${input.fork.sourceAttempt}${input.fork.boundary !== undefined ? ` · 截点 ${input.fork.boundary}` : ''}`,
-          `继承分支历史上下文：${input.fork.messages} 条消息，${input.fork.bytes} 字节；将随任务提示词发送给模型。`,
+          `继承分支历史上下文：${input.fork.messages} 条消息，${input.fork.bytes} 字节`,
         ]
       : []),
-    escapedText(input.contextNotice ?? '将向模型服务发送提示词以及本项目已授权的文件、附件和历史上下文。'),
+    escapedText(input.contextNotice ?? '将发送提示词、已授权文件、附件与历史上下文。'),
     ...(input.contextSummary?.length ? ['', '结构化输入引用与附件：', ...input.contextSummary.map((entry) => `- ${escapedText(entry)}`)] : []),
     '',
     '完整提示词（JSON）：',
     jsonText(input.prompt),
     '',
-    '真实模型请求（包括上下文压缩摘要）会离开本机并发送到上述模型端点；只有在本机作为真实操作确认后才会创建任务。',
+    '请求内容会发送到上述模型端点，离开本机。',
   ].join('\n'),
   confirmLabel: '确认发送真实模型任务',
   cancelLabel: '取消',
@@ -73,7 +73,7 @@ export const realModelTurnConfirmation = (input: {
 }): TrustedConfirmationRequest => ({
   kind: 'real-model-turn',
   title: input.edit ? '修改真实模型排队消息' : '使用真实模型发送消息',
-  message: input.edit ? `允许修改项目「${escapedText(input.project.name)}」中待发送的真实模型消息吗？` : `允许向项目「${escapedText(input.project.name)}」的真实模型会话发送新消息吗？`,
+  message: input.edit ? `修改项目「${escapedText(input.project.name)}」中待发送的消息？` : `向项目「${escapedText(input.project.name)}」的真实模型会话发送消息？`,
   detail: [
     `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
     `会话：${escapedText(input.conversationId)} · 任务：${escapedText(input.taskId)}`,
@@ -84,7 +84,7 @@ export const realModelTurnConfirmation = (input: {
     '完整提示词（JSON）：',
     jsonText(input.prompt, 2),
     '',
-    '真实模型请求（包括上下文压缩摘要）会离开本机并发送到上述模型端点；只有在本机作为真实操作确认后才会发送。',
+    '请求内容会发送到上述模型端点。',
   ].join('\n'),
   confirmLabel: input.edit ? '确认修改消息' : '确认发送消息',
   cancelLabel: '取消',
@@ -104,8 +104,8 @@ export const realModelChildConfirmation = (input: {
   summary?: ModelSummaryRoute
 }): TrustedConfirmationRequest => ({
   kind: 'real-model-child',
-  title: '向真实模型子代理发送消息',
-  message: `允许向项目「${escapedText(input.project.name)}」中的真实模型子代理发送消息吗？`,
+  title: '发送真实模型子代理消息',
+  message: `向项目「${escapedText(input.project.name)}」的真实模型子代理发送消息？`,
   detail: [
     `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
     `会话：${escapedText(input.conversationId)} · 父任务：${escapedText(input.taskId)}`,
@@ -117,7 +117,7 @@ export const realModelChildConfirmation = (input: {
     '完整消息（JSON）：',
     jsonText(input.prompt, 2),
     '',
-    '发送后子代理会把该消息及其上下文发送到上述真实模型端点，并可能在当前项目权限下继续调用工具；Renderer 不能代替真人确认。',
+    '消息及其上下文将发送到上述模型端点，子代理可在当前项目权限内调用工具。',
   ].join('\n'),
   confirmLabel: '确认发送子代理消息',
   cancelLabel: '取消',
@@ -137,7 +137,7 @@ export const realModelAnswerConfirmation = (input: {
 }): TrustedConfirmationRequest => ({
   kind: 'real-model-answer',
   title: '提交真实模型问答',
-  message: `允许把本次回答发送给项目「${escapedText(input.project.name)}」中的真实模型会话吗？`,
+  message: `将本次回答发送给项目「${escapedText(input.project.name)}」的真实模型会话？`,
   detail: [
     `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
     `会话：${escapedText(input.conversationId)} · 任务：${escapedText(input.taskId)}${input.latestTaskId && input.latestTaskId !== input.taskId ? ` · 最新任务：${escapedText(input.latestTaskId)}` : ''}`,
@@ -150,10 +150,7 @@ export const realModelAnswerConfirmation = (input: {
     '回答（JSON）：',
     jsonText(input.answer, 2),
     '',
-    input.question.status === 'pending'
-      ? '该超时问答的回答会作为后续消息入队并触发新的真实模型回合；回答内容会发送到上述模型端点。'
-      : '提交后等待中的工具将收到此回答，真实模型会继续把后续请求发送到上述模型端点。',
-    'Renderer 不能代替真人确认。',
+    input.question.status === 'pending' ? '超时问答的回答会作为后续消息入队并发送到上述模型端点。' : '等待中的工具将收到此回答，模型会继续向上述端点发送请求。',
   ].join('\n'),
   confirmLabel: '确认提交回答',
   cancelLabel: '取消',
@@ -164,26 +161,26 @@ export type RealModelWakeOperation = 'continue' | 'retry_child' | 'resume_queue'
 const realModelWakeCopy: Record<RealModelWakeOperation, { title: string; message: (projectName: string) => string; note: string; confirmLabel: string }> = {
   continue: {
     title: '继续真实模型任务',
-    message: (projectName) => `允许继续执行项目「${projectName}」中的真实模型任务吗？`,
-    note: '继续后当前任务会恢复执行，已有输入和上下文将发送到上述真实模型端点。',
+    message: (projectName) => `继续项目「${projectName}」的真实模型任务？`,
+    note: '已有输入和上下文将发送到上述端点。',
     confirmLabel: '确认继续任务',
   },
   retry_child: {
     title: '重试真实模型子代理',
-    message: (projectName) => `允许重试项目「${projectName}」中的真实模型子代理吗？`,
-    note: '重试会启动新的子代理尝试，其目标与上下文将发送到上述真实模型端点。',
+    message: (projectName) => `重试项目「${projectName}」的真实模型子代理？`,
+    note: '子代理目标与上下文将发送到上述端点。',
     confirmLabel: '确认重试子代理',
   },
   resume_queue: {
     title: '恢复真实模型消息队列',
-    message: (projectName) => `允许恢复项目「${projectName}」中的真实模型消息队列吗？`,
-    note: '恢复队列会立即发送下列等待中的真实模型输入并触发新回合。',
+    message: (projectName) => `恢复项目「${projectName}」的真实模型消息队列？`,
+    note: '将立即发送下列等待中的输入。',
     confirmLabel: '确认恢复队列',
   },
   steer_turn: {
     title: '立即投递真实模型排队消息',
-    message: (projectName) => `允许将项目「${projectName}」中的排队消息立即作为下一步发送给真实模型吗？`,
-    note: '立即投递会让该排队消息在下一步发送到上述真实模型端点。',
+    message: (projectName) => `立即投递项目「${projectName}」的排队消息？`,
+    note: '该消息将在下一步投递到上述端点。',
     confirmLabel: '确认立即投递',
   },
 }
@@ -218,7 +215,6 @@ export const realModelWakeConfirmation = (input: {
       ...realModelRouteDetailLines(input),
       '',
       copy.note,
-      'Renderer 不能代替真人确认。',
     ].join('\n'),
     confirmLabel: copy.confirmLabel,
     cancelLabel: '取消',

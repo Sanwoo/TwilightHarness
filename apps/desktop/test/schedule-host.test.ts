@@ -168,7 +168,7 @@ test('new-session create, update and reconfirm confirmations bind route and perm
   const detail = requests.at(-1)?.detail ?? ''
   assert.match(detail, /目标类型：新建会话/)
   assert.match(detail, /https:\/\/local\.invalid\/v1/)
-  assert.match(detail, /独立新会话/)
+  assert.match(detail, /新建独立会话/)
   assert.match(detail, /不会自动批准工具/)
   assert.match(detail, /不会自动创建子 Agent/)
   const createdTask = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === createdRecord.id)!

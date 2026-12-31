@@ -300,6 +300,8 @@ test('trusted confirmation for hook trust lists commands and binds to record sta
   assert.equal(requiresPluginActionConfirmation('trust-hooks'), true)
   assert.equal(requiresPluginActionConfirmation('revoke-hooks'), false)
   const confirmation = pluginActionConfirmation({ action: 'trust-hooks', pluginId: record.id }, record)
+  assert.equal(confirmation.title, '审核并信任插件 Hooks')
+  assert.equal(confirmation.confirmLabel, '确认信任 Hooks')
   assert.match(confirmation.detail, /动作：trust-hooks/)
   assert.match(confirmation.detail, /Hook PreToolUse \[Bash\]（command）：command=`node hooks\/check\.js`；Windows=`node\.exe hooks\/check\.js`/)
   assert.match(confirmation.detail, /绑定信任/)

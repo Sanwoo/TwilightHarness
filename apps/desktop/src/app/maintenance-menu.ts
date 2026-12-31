@@ -26,16 +26,14 @@ export const maintenanceMenu = (controller: () => ProfileController | undefined)
         if (kind === 'restore') return restoreBackup(source!, parent!, identity, app.getVersion())
         clearRebuildableCache(directory, historyRoot)
         await session.defaultSession.clearCache()
-        return '已清除可重建索引、派生图片、暂存区和页面缓存；草稿、输入、收发队列及检查点保留。'
+        return '已清除可重建缓存；草稿、输入、收发队列及检查点保留。'
       })
       await dialog.showMessageBox({
         type: 'info',
-        message: kind === 'restore' ? '备份已核验并恢复到隔离目录。未激活任务；须核对本机 Profile、核对原执行设备和未知副作用。' : '维护完成；任务保持暂停。',
+        message: kind === 'restore' ? '备份已核验并恢复到隔离目录，未激活任务；请核对本机 Profile、原执行设备与未知副作用。' : '维护完成，任务保持暂停。',
         detail: result,
       })
-    })().catch((error: unknown): void =>
-      dialog.showErrorBox('维护未完成', error instanceof UnsupportedBackupError ? error.message : '未能停止写入或核验版本、文件及 Profile。原数据保持保留；请检查本机保存状态。'),
-    )
+    })().catch((error: unknown): void => dialog.showErrorBox('维护未完成', error instanceof UnsupportedBackupError ? error.message : '未能停止写入或核验备份；原有数据保留。'))
   }
   return [
     { label: '备份当前 Profile（暂停任务）', click: (): void => run('backup') },
