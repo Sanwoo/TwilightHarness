@@ -1,4 +1,5 @@
 import type { ForgeDiff, ForgeScope, ForgeText, ForgeView } from '@workspace/shared/capabilities'
+import { PlainCodeBlock } from '../markdown/code-block-view.tsx'
 import { Button } from '@workspace/ui/components/button'
 import { SelectControl } from '@workspace/ui/composites/select-control'
 import { useLayoutEffect, useRef, useState, type ReactElement } from 'react'
@@ -87,7 +88,7 @@ const ForgeDiffText = ({ snapshot, fileKey, fileText }: { snapshot: ForgeSnapsho
   [JSON.stringify([fileKey, 'head', snapshot.headSha]), JSON.stringify([fileKey, 'base', snapshot.baseSha])].includes(fileText.key) ? (
     <div className="grid min-w-0 gap-2">
       <p className="text-xs break-all">{fileText.label}</p>
-      {fileText.value.error ? <p role="alert">{fileText.value.error.message}</p> : <pre className="bg-muted max-h-96 overflow-auto rounded-md p-3 text-xs">{fileText.value.text}</pre>}
+      {fileText.value.error ? <p role="alert">{fileText.value.error.message}</p> : <PlainCodeBlock text={fileText.value.text ?? ''} className="max-h-96 overflow-y-auto" />}
     </div>
   ) : null
 

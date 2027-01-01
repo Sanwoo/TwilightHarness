@@ -431,7 +431,12 @@ test.each(['success', 'failure'])('MCP switching retires old %s without resettin
     expect(fixture.container.textContent).not.toContain('old server')
     await expect.element(page.getByRole('button', { name: '发现资源' })).toBeDisabled()
     await settleBrowserTest(() => reads[1]!.response.resolve({ result: 'new server' }))
-    expect(document.querySelector('[aria-label="MCP 资源结果"]')?.textContent).toContain('new server')
+    const resourceResult = document.querySelector<HTMLElement>('[aria-label="MCP 资源结果"]')
+    expect(resourceResult?.textContent).toContain('new server')
+    expect(resourceResult?.getAttribute('data-slot')).toBe('code-block-content')
+    expect(resourceResult?.closest('[data-slot="code-block"]')).not.toBeNull()
+    expect(resourceResult?.classList.contains('settings-code-block')).toBe(false)
+    expect(fixture.container.querySelectorAll('.settings-code-block')).toHaveLength(0)
     await expect.element(page.getByRole('button', { name: '发现资源' })).toBeEnabled()
   } finally {
     await fixture.dispose()

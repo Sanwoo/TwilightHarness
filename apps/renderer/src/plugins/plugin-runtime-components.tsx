@@ -3,7 +3,6 @@
  * Responsibility: plugin slot renderers, catalog status and declarative settings editor.
  * Boundary: renders slots through boundary isolation; main owns plugin authority.
  */
-import { isCancelledToolError } from '../workbench/execution/task-presentation.ts'
 import { PluginBoundary } from './plugin-boundary.tsx'
 import { useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
 import { usePluginClientState } from './plugin-client-state.ts'
@@ -76,6 +75,8 @@ export const PluginResource = ({ pluginId, id, value }: { pluginId: string; id: 
   const Render = slots.get(`resources:${pluginId}:${id}`)
   return Render ? <PluginSlot renderer={Render} value={value} /> : <p role="status">资源模块不可用。</p>
 }
+
+const isCancelledToolError = (code: string | undefined): boolean => code === 'WEB_ABORTED' || code === 'ABORTED' || code === 'ABORTED_BEFORE_DISPATCH'
 
 const RawToolResult = ({ result }: { result: ToolResult }): ReactElement => <pre className="text-sm break-words whitespace-pre-wrap">{JSON.stringify(result.value ?? result.content, null, 2)}</pre>
 

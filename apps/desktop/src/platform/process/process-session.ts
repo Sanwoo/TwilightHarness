@@ -10,6 +10,7 @@ import { rm } from 'node:fs/promises'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
 import type { ConfinedProcess } from '../sandbox/sandbox.ts'
 import { classifyProcess } from './process-classify.ts'
+import { advanceOutputAnsi, outputAnsiText, processOutputByteLimit, processOutputChunkLimit, processOutputStyledResetMarker, type OutputAnsiState } from './output-ansi.ts'
 import { ProcessEventSchema, type ProcessCommand, type ProcessEvent } from './process-protocol.ts'
 import type { ManagedProcess, ProcessHostContext, ProcessRpc, ProcessServiceOptions } from './process-host.ts'
 
@@ -42,6 +43,8 @@ export interface ProcessSession extends ProcessSessionInput {
   readiness: Promise<void>
   started: () => void
   chunks: ProcessOutput['chunks']
+  chunkStates: OutputAnsiState[]
+  scan: OutputAnsiState
   rpcAbort: AbortController
   allowed: Set<string>
   lastRpc: number
@@ -71,6 +74,8 @@ export const createProcessSession = (input: ProcessSessionInput): ProcessSession
     readiness: readiness.promise,
     started: readiness.resolve,
     chunks: [],
+    chunkStates: [],
+    scan: outputAnsiText(),
     rpcAbort,
     allowed: new Set(input.rpc?.tools),
     lastRpc: 0,
@@ -141,16 +146,64 @@ const handleProcessMessage = (session: ProcessSession, message: unknown): void =
   }
 }
 
+const sliceProcessOutputText = (text: string, minimumSkip: number): string => {
+  let state = outputAnsiText()
+  let index = 0
+  while (index < text.length && (index < minimumSkip || state.mode !== 'text')) {
+    state = advanceOutputAnsi(state, text[index]!, false).state
+    index += 1
+  }
+  if (index > 0 && index < text.length && text.charCodeAt(index - 1) >= 0xd800 && text.charCodeAt(index - 1) <= 0xdbff && text.charCodeAt(index) >= 0xdc00 && text.charCodeAt(index) <= 0xdfff)
+    index += 1
+  return text.slice(index)
+}
+
+const trimProcessChunks = (session: ProcessSession): void => {
+  let dropped = false
+  const dropFront = (): void => {
+    const droppedChunk = session.chunks.shift()!
+    session.chunkStates.shift()
+    session.size -= Buffer.byteLength(droppedChunk.text)
+    session.truncated = true
+    dropped = true
+  }
+  for (;;) {
+    while (session.chunks.length > 0 && (session.size > processOutputByteLimit || session.chunks.length > 256)) dropFront()
+    if (session.chunks.length === 0) return
+    const start = session.chunkStates[0]!
+    if (start.mode === 'text' && !dropped) return
+    const chunk = session.chunks[0]!
+    const scanned = start.mode === 'text' ? undefined : advanceOutputAnsi(start, chunk.text, true)
+    if (scanned && scanned.state.mode !== 'text') {
+      dropFront()
+      continue
+    }
+    const suffix = scanned ? chunk.text.slice(scanned.index) : chunk.text
+    const overflow = suffix.length + processOutputStyledResetMarker.length - processOutputChunkLimit
+    const clipped = overflow > 0 ? sliceProcessOutputText(suffix, overflow) : suffix
+    if (!clipped && (session.chunkStates[1] ?? session.scan).mode !== 'text') {
+      dropFront()
+      continue
+    }
+    const replacement = `${processOutputStyledResetMarker}${clipped}`
+    session.size += Buffer.byteLength(replacement) - Buffer.byteLength(chunk.text)
+    chunk.text = replacement
+    session.chunkStates[0] = outputAnsiText()
+    session.truncated = true
+    if (session.size <= processOutputByteLimit && session.chunks.length <= 256) return
+  }
+}
+
 const appendProcessOutput = (session: ProcessSession, message: Extract<ProcessEvent, { type: 'output' }>): void => {
   const sequence = ++session.sequence
-  session.chunks.push({ sequence, stream: message.stream, text: message.text })
+  const chunk = { sequence, stream: message.stream, text: message.text }
+  session.chunks.push(chunk)
+  session.chunkStates.push(session.scan)
+  session.scan = advanceOutputAnsi(session.scan, message.text, false).state
   session.output?.({ sequence, stream: message.stream, text: message.text }, message.truncated)
   session.truncated ||= message.truncated
   session.size += Buffer.byteLength(message.text)
-  while (session.size > 131072 || session.chunks.length > 256) {
-    session.size -= Buffer.byteLength(session.chunks.shift()!.text)
-    session.truncated = true
-  }
+  trimProcessChunks(session)
 }
 
 const handleProcessRpcCall = (session: ProcessSession, call: Extract<ProcessEvent, { type: 'tool' }>): void => {

@@ -60,7 +60,7 @@
   accent-color: var(--primary);
 }
 .markdown-table,
-.markdown-code pre,
+.markdown-code .code-block-content,
 .markdown-math {
   max-width: 100%;
   overflow-x: auto;
@@ -86,53 +86,12 @@
   background: var(--muted);
   font-weight: 500;
 }
-.markdown-code {
+.markdown-code-block {
   margin: 12px 0;
   min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: 12px;
+}
+.markdown-code .code-block {
   background: var(--card);
-  overflow: hidden;
-}
-.markdown-code-toolbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 4px 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--muted);
-}
-.markdown-code-language {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: 12px;
-  color: var(--muted-foreground);
-  font-family: var(--font-mono);
-}
-.code-copy {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-  font-size: 12px;
-}
-.code-copy button {
-  min-width: 80px;
-}
-.markdown-code pre {
-  margin: 0;
-  padding: 16px;
-  white-space: pre;
-  tab-size: 2;
-  font-size: 13px;
-  line-height: 20px;
-  font-family: var(--font-mono);
-}
-.markdown-code[data-code-wrap='true'] pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 .markdown-math {
   display: inline-block;
@@ -182,17 +141,4 @@
 .markdown-preview :is(pre, .markdown-table, .markdown-math):focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
-}
-.markdown-code :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal) {
-  color: var(--syntax-keyword);
-  font-weight: 500;
-}
-.markdown-code :is(.hljs-string, .hljs-regexp, .hljs-attr) {
-  color: var(--syntax-string);
-}
-.markdown-code :is(.hljs-number, .hljs-built_in, .hljs-title) {
-  color: var(--syntax-value);
-}
-.markdown-code :is(.hljs-comment, .hljs-quote) {
-  color: var(--muted-foreground);
 }

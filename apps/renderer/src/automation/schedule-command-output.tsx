@@ -1,5 +1,6 @@
 import type { ScheduleHistoryCommand } from '@workspace/shared/schedules'
 import type { ReactElement } from 'react'
+import { PlainCodeBlock } from '../workbench/markdown/code-block-view.tsx'
 
 /** Safe plain-text execution output shared by schedule history and event trigger cards. */
 export const ScheduleCommandOutput = ({ executionKind, command }: { executionKind: 'command' | 'script'; command: ScheduleHistoryCommand }): ReactElement => (
@@ -10,8 +11,6 @@ export const ScheduleCommandOutput = ({ executionKind, command }: { executionKin
       {` · 耗时 ${command.durationMs} ms`}
       {command.truncated ? ' · 输出已截断' : ''}
     </p>
-    <pre data-command-output className="max-h-48 overflow-auto font-mono text-xs break-words whitespace-pre-wrap">
-      {command.output || '（无输出）'}
-    </pre>
+    <PlainCodeBlock ansi dataCommandOutput text={command.output || '（无输出）'} className="max-h-48 overflow-y-auto text-xs" />
   </div>
 )

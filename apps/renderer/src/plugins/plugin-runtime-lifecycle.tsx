@@ -10,7 +10,7 @@ import { loadPluginClient } from './plugin-client-module.ts'
 import { emptyClientState, type PluginClientState } from './plugin-client-state.ts'
 import { desktopClient, getDesktopBridge } from '../app/clients/plugins.ts'
 import { activateClient } from './plugin-runtime-store'
-import { DeclarativeSetting } from './declarative-setting.tsx'
+import { lazyContent } from '../app/lazy-content.tsx'
 
 interface InstalledClient {
   key: string
@@ -31,6 +31,8 @@ export interface PluginClientLifecycle {
   state: PluginClientState
   refresh: () => void
 }
+
+const LazyDeclarativeSetting = lazyContent(async () => ({ default: (await import('./declarative-setting.tsx')).DeclarativeSetting }), '插件设置')
 
 const removeStaleClients = (catalog: BuiltinCatalog, installed: Map<string, InstalledClient>): void => {
   installed.forEach((value, id) => {
@@ -63,7 +65,7 @@ const activateNewClients = async (
     try {
       if ('error' in loaded) throw loaded.error
       const dispose = activateClient(module, loaded.client, scope, (pluginId, id, settingScope, schema) => () => (
-        <DeclarativeSetting pluginId={pluginId} id={id} scope={settingScope} schema={schema} />
+        <LazyDeclarativeSetting pluginId={pluginId} id={id} scope={settingScope} schema={schema} />
       ))
       if (!isActive()) dispose()
       else installed.set(module.id, { key: JSON.stringify(module), dispose })
