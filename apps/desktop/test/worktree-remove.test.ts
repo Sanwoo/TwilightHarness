@@ -1426,10 +1426,8 @@ test('project worktree options surface real Git stderr failures', { skip: proces
 test('project worktree options paginate large branch lists under the process stdout cap', async (context) => {
   const f = await fixture(context)
   const branchNames: string[] = []
-  const segment = (index: number): string => `segment-${String(index).padStart(2, '0')}-${'x'.repeat(30)}`
-  const prefix = `feature/${Array.from({ length: 20 }, (_, index) => segment(index)).join('/')}`
-  assert.ok(prefix.length > 800)
-  for (let index = 0; index < 160; index++) branchNames.push(`${prefix}-${String(index).padStart(3, '0')}`)
+  const prefix = `feature/${'x'.repeat(120)}-`
+  for (let index = 0; index < 499; index++) branchNames.push(`${prefix}${String(index).padStart(3, '0')}`)
   const created = spawnSync('git', ['update-ref', '--stdin'], {
     cwd: f.repoDir,
     encoding: 'utf8',
