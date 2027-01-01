@@ -687,10 +687,10 @@ test('custom discovery refresh during the debounce window cancels the stale time
       await page.getByLabelText('API Key', { exact: true }).fill('refresh-key')
     })
     expect(dialog().querySelector('.model-discovery-skeleton')).not.toBeNull()
-    const refresh = page.getByRole('button', { name: '获取模型列表', exact: true })
-    await expect.element(refresh).toBeEnabled()
+    const refresh = [...dialog().querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === '获取模型列表')
+    expect(refresh?.disabled).toBe(false)
     await act(async () => {
-      await refresh.click()
+      refresh!.click()
     })
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 600))
