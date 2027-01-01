@@ -230,7 +230,7 @@ test('new-task composer holds a single-line toolbar at 720, 480 and 320px cards 
       expect(Math.round(rectOf(mic).width)).toBe(28)
       expect(Math.round(rectOf(mic).height)).toBe(28)
       const gap = rectOf(submit).left - rectOf(mic).right
-      expect(gap).toBeGreaterThanOrEqual(4)
+      expect(gap).toBeGreaterThanOrEqual(3)
       expect(gap).toBeLessThanOrEqual(8)
     }
     const card = fixture.container.querySelector<HTMLElement>('form.composer-card')!

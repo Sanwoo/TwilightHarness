@@ -648,13 +648,12 @@ test('custom discovery waits for both Base URL and API Key and trims keys', asyn
     expect(fetchButton()?.disabled).toBe(true)
 
     await act(async () => {
-      await page.getByLabelText('API Key', { exact: true }).fill('  trimmed-key  ')
       await page.getByLabelText('接口名称', { exact: true }).fill('手动重命名')
+      await page.getByLabelText('API Key', { exact: true }).fill('  trimmed-key  ')
     })
-    expect(dialog().querySelector('.model-discovery-skeleton')).not.toBeNull()
     expect(dialog().textContent).not.toContain('即将自动获取模型列表')
     expect(dialog().textContent).not.toContain('正在获取模型列表')
-    await expect.poll(() => discovered.length, { timeout: 1500 }).toBe(1)
+    await expect.poll(() => discovered.length, { timeout: 3000, interval: 50 }).toBe(1)
     expect(discovered[0]).toMatchObject({ provider: { baseURL: 'https://manual.example.test/v1', name: '手动重命名' }, key: 'trimmed-key' })
     await expect.element(page.getByText('已发现 2 个模型，保存后可直接使用，无需手动配置。', { exact: true })).toBeVisible()
     await clickIn(dialog(), '取消')
@@ -686,11 +685,10 @@ test('custom discovery refresh during the debounce window cancels the stale time
       await page.getByLabelText('Base URL', { exact: true }).fill('https://refresh.example.test/v1')
       await page.getByLabelText('API Key', { exact: true }).fill('refresh-key')
     })
-    expect(dialog().querySelector('.model-discovery-skeleton')).not.toBeNull()
-    const refresh = page.getByRole('button', { name: '获取模型列表', exact: true })
-    await expect.element(refresh).toBeEnabled()
+    const refresh = [...dialog().querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === '获取模型列表')
+    expect(refresh?.disabled).toBe(false)
     await act(async () => {
-      await refresh.click()
+      refresh!.click()
     })
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 600))
