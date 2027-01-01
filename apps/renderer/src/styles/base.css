@@ -23,6 +23,36 @@
   --syntax-keyword: #6f42c1;
   --syntax-string: #13683c;
   --syntax-value: #0550ae;
+  --shiki-foreground: var(--foreground);
+  --shiki-background: transparent;
+  --shiki-token-keyword: var(--syntax-keyword);
+  --shiki-token-string: var(--syntax-string);
+  --shiki-token-string-expression: var(--syntax-string);
+  --shiki-token-constant: var(--syntax-value);
+  --shiki-token-function: var(--syntax-value);
+  --shiki-token-parameter: var(--foreground-secondary);
+  --shiki-token-punctuation: var(--foreground-secondary);
+  --shiki-token-comment: var(--muted-foreground);
+  --shiki-token-link: var(--brand);
+  --shiki-token-inserted: #1a7f37;
+  --shiki-token-deleted: var(--destructive);
+  --shiki-token-changed: #9a6700;
+  --ansi-black: #57606a;
+  --ansi-red: #cf222e;
+  --ansi-green: #1a7f37;
+  --ansi-yellow: #9a6700;
+  --ansi-blue: #0550ae;
+  --ansi-magenta: #8250df;
+  --ansi-cyan: #0e7490;
+  --ansi-white: #6e7781;
+  --ansi-bright-black: #6e7781;
+  --ansi-bright-red: #a40e26;
+  --ansi-bright-green: #116329;
+  --ansi-bright-yellow: #7d4e00;
+  --ansi-bright-blue: #0969da;
+  --ansi-bright-magenta: #6639ba;
+  --ansi-bright-cyan: #1b7c83;
+  --ansi-bright-white: #24292f;
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
   font-synthesis: none;
@@ -34,6 +64,24 @@
   --syntax-keyword: #d2a8ff;
   --syntax-string: #7ee787;
   --syntax-value: #79c0ff;
+  --shiki-token-inserted: #7ee787;
+  --shiki-token-changed: #e3b341;
+  --ansi-black: #8b949e;
+  --ansi-red: #ff7b72;
+  --ansi-green: #7ee787;
+  --ansi-yellow: #e3b341;
+  --ansi-blue: #79c0ff;
+  --ansi-magenta: #d2a8ff;
+  --ansi-cyan: #56d4dd;
+  --ansi-white: #c9d1d9;
+  --ansi-bright-black: #c9d1d9;
+  --ansi-bright-red: #ffa198;
+  --ansi-bright-green: #aff5b4;
+  --ansi-bright-yellow: #f2cc60;
+  --ansi-bright-blue: #a5d6ff;
+  --ansi-bright-magenta: #e2c5ff;
+  --ansi-bright-cyan: #76e3ea;
+  --ansi-bright-white: #f0f6fc;
 }
 html {
   min-width: 320px;
@@ -101,7 +149,11 @@ button:disabled {
 .disclosure-content[data-state='closed'] {
   display: none;
 }
-:where(.settings-content, .operation-approvals, .parameter-form) [data-disclosure] > [data-slot='collapsible-trigger'] {
+:where(.settings-content, .operation-approvals, .parameter-form) [data-disclosure] > [data-slot='collapsible-trigger'],
+:where(.settings-content, .operation-approvals, .parameter-form) [data-slot='trace-collapsible'] > [data-slot='trace-collapsible-trigger'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   min-height: 32px;
   padding: 4px 8px;
   border-radius: 8px;
@@ -111,15 +163,21 @@ button:disabled {
     color 160ms var(--ease-out),
     background-color 160ms var(--ease-out);
 }
-:where(.settings-content, .operation-approvals, .parameter-form) [data-disclosure] > [data-slot='collapsible-trigger']:hover {
+:where(.settings-content, .operation-approvals, .parameter-form) [data-disclosure] > [data-slot='collapsible-trigger']:hover,
+:where(.settings-content, .operation-approvals, .parameter-form) [data-slot='trace-collapsible'] > [data-slot='trace-collapsible-trigger']:hover {
   background: var(--accent);
   color: var(--foreground);
 }
-:where(.settings-content, .operation-approvals, .parameter-form) [data-disclosure] > [data-slot='collapsible-trigger']:active {
+:where(.settings-content, .operation-approvals, .parameter-form) [data-disclosure] > [data-slot='collapsible-trigger']:active,
+:where(.settings-content, .operation-approvals, .parameter-form) [data-slot='trace-collapsible'] > [data-slot='trace-collapsible-trigger']:active {
   background: var(--pressed);
 }
-:where(.settings-content, .operation-approvals, .parameter-form) [data-disclosure][data-state='open'] > [data-slot='collapsible-trigger'] {
+:where(.settings-content, .operation-approvals, .parameter-form) [data-disclosure][data-state='open'] > [data-slot='collapsible-trigger'],
+:where(.settings-content, .operation-approvals, .parameter-form) [data-slot='trace-collapsible'][data-state='open'] > [data-slot='trace-collapsible-trigger'] {
   color: var(--foreground);
+}
+[data-slot='trace-collapsible-trigger'] .disclosure-chevron {
+  transition: rotate 160ms var(--ease-out);
 }
 ::selection {
   background: color-mix(in srgb, var(--ring) 22%, transparent);

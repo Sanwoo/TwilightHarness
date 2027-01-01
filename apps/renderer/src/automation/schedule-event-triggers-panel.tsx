@@ -7,9 +7,11 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useEffect, useState, type ReactElement } from 'react'
 import { desktopClient } from '../app/clients/automation.ts'
 import { settleAsync } from '../app/async-result.ts'
+import { useLocalView } from '../app/local-state.ts'
 import { useDialogReturnFocus } from '../hooks/use-dialog-return-focus.ts'
 import { useVisiblePolling } from '../hooks/use-visible-polling.ts'
 import { ScheduleListSkeleton } from './schedule-skeleton.tsx'
+import { PlainCodeBlock } from '../workbench/markdown/code-block-view.tsx'
 import { ScheduleCommandOutput } from './schedule-command-output.tsx'
 import { ScheduleEventTriggerEditor } from './schedule-event-trigger-editor.tsx'
 import { ScheduleRuns } from './schedule-runs.tsx'
@@ -32,6 +34,7 @@ export const ScheduleEventTriggersPanel = ({
   onOpenSession: (sessionId: string) => void
 }): ReactElement => {
   const { scopeId, generation } = scope
+  const models = useLocalView((state) => state.snapshot?.models)
   const [revision, setRevision] = useState(0)
   const [directory, setDirectory] = useState<ScheduleEventTriggerDirectory | null>(null)
   const [history, setHistory] = useState<ScheduleHistoryRecord[]>([])
@@ -162,7 +165,7 @@ export const ScheduleEventTriggersPanel = ({
                   ` · ${targetSession?.title ?? target.sessionId.slice(0, 8)}`
                 ) : target.kind === 'new-session' ? (
                   <>
-                    {` · 项目 ${projectName} · 模型 ${modelSelectionLabel(target.model)} · 执行策略 ${executionPolicyLabel(target.executionPolicy)}`}
+                    {` · 项目 ${projectName} · 模型 ${modelSelectionLabel(target.model, models)} · 执行策略 ${executionPolicyLabel(target.executionPolicy)}`}
                     {target.worktree ? ` · Worktree ${worktreeText(target.worktree)}` : ''}
                   </>
                 ) : target.kind === 'command' ? (
@@ -177,7 +180,7 @@ export const ScheduleEventTriggersPanel = ({
               </p>
               {trigger.filter !== undefined ? <p className="text-muted-foreground text-xs">过滤：{JSON.stringify(trigger.filter)}</p> : null}
               {target.kind === 'command' || target.kind === 'script' ? (
-                <pre className="bg-muted/40 overflow-x-auto rounded-md p-2 font-mono text-xs whitespace-pre-wrap">{trigger.prompt}</pre>
+                <PlainCodeBlock text={trigger.prompt} className="text-xs" />
               ) : (
                 <p className="break-words whitespace-pre-wrap">{trigger.prompt}</p>
               )}

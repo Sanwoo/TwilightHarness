@@ -6,6 +6,7 @@ import { desktopClient } from '../../../app/clients/sessions.ts'
 
 interface Entry {
   scope: ChatScope
+  identity: string
   document: ChatDocument
   revision: number
   ready: boolean
@@ -18,6 +19,7 @@ const empty = chatDocument()
 const useDraftStore = create<Record<string, Entry>>(() => ({}))
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
 const saves = new Map<string, Promise<void>>()
+const invalidationListeners = new Set<(key: string | undefined) => void>()
 let epoch = 0
 /** Key every in-memory entry by authenticated runtime scope and durable session identity. */
 const keyFor = (scope: ChatScope): string => JSON.stringify([scope.scopeId, scope.generation, scope.projectId, scope.conversationId])
@@ -26,6 +28,16 @@ const patch = (key: string, update: Partial<Entry>): void => {
   const entry = useDraftStore.getState()[key]
   if (entry) useDraftStore.setState({ [key]: { ...entry, ...update } })
 }
+/** Observe draft identity rotation or clearing so pending per-draft work can be discarded immediately. */
+export const onStructuredDraftInvalidated = (listener: (key: string | undefined) => void): (() => void) => {
+  invalidationListeners.add(listener)
+  return (): void => {
+    invalidationListeners.delete(listener)
+  }
+}
+const notifyDraftInvalidated = (key: string | undefined): void => {
+  for (const listener of invalidationListeners) listener(key)
+}
 /** Forget memory on account switch; main retains only that profile's durable drafts. */
 export const clearStructuredDrafts = (): void => {
   epoch++
@@ -33,13 +45,15 @@ export const clearStructuredDrafts = (): void => {
   timers.clear()
   saves.clear()
   useDraftStore.setState({}, true)
+  notifyDraftInvalidated(undefined)
 }
 /** Hydrate once and ignore late replies from an old account, leaving failed loads retryable. */
 export const loadStructuredDraft = async (scope: ChatScope, retry = false): Promise<void> => {
   const key = keyFor(scope)
   if (useDraftStore.getState()[key] && !retry) return
   const current = epoch
-  useDraftStore.setState({ [key]: { scope, document: empty, revision: 0, ready: false, error: '', issues: [], saving: false, savedDocument: '' } })
+  if (useDraftStore.getState()[key]) notifyDraftInvalidated(key)
+  useDraftStore.setState({ [key]: { scope, identity: crypto.randomUUID(), document: empty, revision: 0, ready: false, error: '', issues: [], saving: false, savedDocument: '' } })
   try {
     const result = await desktopClient.loadChatDraft(scope)
     if (current !== epoch) return
@@ -96,11 +110,7 @@ const flushStructuredDraft = (scope: ChatScope): Promise<void> => {
   saves.set(key, pending)
   return pending
 }
-/** Preserve all structured fields and schedule an acknowledged business save after edits settle. */
-export const changeStructuredDraft = (scope: ChatScope, document: ChatDocument, submissionId: string = crypto.randomUUID()): void => {
-  const key = keyFor(scope)
-  if (!useDraftStore.getState()[key]?.ready) return
-  patch(key, { document: { ...document, submissionId }, issues: [], error: '' })
+const scheduleStructuredDraftSave = (scope: ChatScope, key: string): void => {
   clearTimeout(timers.get(key))
   timers.set(
     key,
@@ -108,6 +118,23 @@ export const changeStructuredDraft = (scope: ChatScope, document: ChatDocument, 
       void flushStructuredDraft(scope).catch((): void => {})
     }, 300),
   )
+}
+
+/** Preserve all structured fields and schedule an acknowledged business save after edits settle. */
+export const changeStructuredDraft = (scope: ChatScope, document: ChatDocument, submissionId: string = crypto.randomUUID()): void => {
+  const key = keyFor(scope)
+  if (!useDraftStore.getState()[key]?.ready) return
+  patch(key, { document: { ...document, submissionId }, issues: [], error: '' })
+  scheduleStructuredDraftSave(scope, key)
+}
+
+/** Replace or clear a draft so pending work bound to the previous draft identity cannot attach to it. */
+const replaceStructuredDraft = (scope: ChatScope, document: ChatDocument, submissionId: string = crypto.randomUUID()): void => {
+  const key = keyFor(scope)
+  if (!useDraftStore.getState()[key]?.ready) return
+  patch(key, { identity: crypto.randomUUID(), document: { ...document, submissionId }, issues: [], error: '' })
+  notifyDraftInvalidated(key)
+  scheduleStructuredDraftSave(scope, key)
 }
 /** Restore a submitted input only while its destination draft and profile epoch remain unchanged. */
 export const restoreStructuredDraft = async (scope: ChatScope, text: string, id?: string, intent: 'resend' | 'retry' = 'resend'): Promise<void> => {
@@ -117,7 +144,7 @@ export const restoreStructuredDraft = async (scope: ChatScope, text: string, id?
   const current = epoch
   try {
     const document = id ? await desktopClient.restoreChatInput({ ...scope, id }) : chatDocument(text)
-    if (document && current === epoch && useDraftStore.getState()[key]?.document === original.document) changeStructuredDraft(scope, document, intent === 'retry' ? id : undefined)
+    if (document && current === epoch && useDraftStore.getState()[key]?.document === original.document) replaceStructuredDraft(scope, document, intent === 'retry' ? id : undefined)
   } catch {
     if (current === epoch && useDraftStore.getState()[key]?.document === original.document) patch(key, { error: '结构化草稿恢复失败，请核验本机来源后重试。' })
   }
@@ -161,6 +188,11 @@ export const useStructuredDraft = (
 }
 /** Read the latest value inside asynchronous attachment callbacks instead of reviving an old draft. */
 export const currentStructuredDraft = (scope: ChatScope): ChatDocument | undefined => useDraftStore.getState()[keyFor(scope)]?.document
+/** Stable identity for one loaded draft; edits keep it while restore, replacement, reload and clear rotate it. */
+export const currentStructuredDraftIdentity = (scope: ChatScope): string | undefined => {
+  const entry = useDraftStore.getState()[keyFor(scope)]
+  return entry?.ready ? entry.identity : undefined
+}
 
 /** Subscribe command controls to readiness without subscribing the transcript to every edit. */
 export const useStructuredDraftReady = (scope: ChatScope): boolean => {
@@ -190,7 +222,7 @@ export const prepareStructuredDraft = async (scope: ChatScope): Promise<{ id: st
 
 export const acknowledgeStructuredDraft = async (scope: ChatScope, document: ChatDocument): Promise<void> => {
   if (JSON.stringify(currentStructuredDraft(scope)) !== JSON.stringify(document)) return
-  changeStructuredDraft(scope, chatDocument())
+  replaceStructuredDraft(scope, chatDocument())
   // The accepted command is final. The draft store owns save feedback and retry.
   const cleared = currentStructuredDraft(scope)
   await flushStructuredDraft(scope).catch((): void => {

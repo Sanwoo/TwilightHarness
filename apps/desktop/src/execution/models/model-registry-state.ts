@@ -7,6 +7,9 @@ import {
   defaultModelCatalogMaxAgeMs,
   ModelProviderSchema,
   ModelSelectionSchema,
+  isConsistentModelReasoningCapability,
+  modelCatalogModelsMax,
+  supportsReasoningLevel,
   type CatalogModel,
   type ModelCatalogChange,
   type ModelProviderView,
@@ -80,7 +83,7 @@ const listingCache = (context: ModelRegistryContext, id: string): ModelListingCa
   const created = createModelListingCache({
     settings: async () => {
       const provider = savedProvider(context, id)
-      return !context.closed && provider ? { api: provider.api, baseURL: provider.baseURL, key: await readRegistryKey(context, id), maxAgeMs: defaultModelCatalogMaxAgeMs } : undefined
+      return !context.closed && provider ? { id: provider.id, api: provider.api, baseURL: provider.baseURL, key: await readRegistryKey(context, id), maxAgeMs: defaultModelCatalogMaxAgeMs } : undefined
     },
     changed: () => publishRegistryChange(context, id),
   })
@@ -101,7 +104,19 @@ const providerView = (context: ModelRegistryContext, saved: ModelRegistrySnapsho
     catalog: {
       ...listing,
       revision: context.revisions.get(id) ?? 0,
-      models: [...provider.models.map((model) => ({ ...listed.get(model.id), ...model })), ...[...listed.values()].filter((model) => !manualIds.has(model.id))],
+      models: [
+        ...provider.models.map((model) => {
+          const listedModel = listed.get(model.id)
+          if (!listedModel) return model
+          const { reasoningCapability: listedCapability, ...listedBase } = listedModel
+          const { reasoningCapability: manualCapability, ...manualBase } = model
+          const merged = { ...listedBase, ...manualBase }
+          if (manualCapability !== undefined) return { ...merged, reasoningCapability: manualCapability }
+          if (!model.reasoning || !listedModel.reasoning || listedCapability === undefined || !isConsistentModelReasoningCapability(listedCapability)) return merged
+          return { ...merged, reasoningCapability: listedCapability }
+        }),
+        ...[...listed.values()].filter((model) => !manualIds.has(model.id)),
+      ].slice(0, modelCatalogModelsMax),
     },
   }
 }
@@ -134,6 +149,22 @@ export const registryView = (context: ModelRegistryContext): ModelSettings => {
   return { selection: saved.selection, providers: saved.providers.map((provider) => providerView(context, provider)!) }
 }
 
+export const isConsistentModelDefinitionReasoning = (model: { reasoning: boolean; reasoningCapability?: ModelRoute['reasoningCapability'] }): boolean =>
+  model.reasoning ? model.reasoningCapability === undefined || isConsistentModelReasoningCapability(model.reasoningCapability) : model.reasoningCapability === undefined
+
+const assertSelectionReasoning = (model: { reasoning: boolean; reasoningCapability?: ModelRoute['reasoningCapability'] } | undefined, selection: ModelSelection): void => {
+  if (!model) return
+  if (!isConsistentModelDefinitionReasoning(model)) throw new LocalOperationError('模型推理能力配置无效。')
+  const effort = selection.reasoningEffort
+  if (!effort) {
+    const defaultEffort = model.reasoningCapability?.default
+    if (defaultEffort && !supportsReasoningLevel(model, defaultEffort)) throw new LocalOperationError('所选模型不支持该推理档位。')
+    return
+  }
+  if (!model.reasoning) throw new LocalOperationError('所选模型未声明推理能力。')
+  if (!supportsReasoningLevel(model, effort)) throw new LocalOperationError('所选模型不支持该推理档位。')
+}
+
 /** Compute a route plan from saved configuration without reading credentials or fetching a catalog. */
 export const planRegistrySelection = (context: ModelRegistryContext, selection?: ModelSelection): ModelSelectionPlan => {
   if (context.closed) throw new LocalOperationError('模型目录已关闭。')
@@ -147,7 +178,7 @@ export const planRegistrySelection = (context: ModelRegistryContext, selection?:
   if (!provider) throw new ModelUnavailableError('模型接口已删除，请重新选择模型。')
   const known = provider.catalog.models.find((row) => row.id === resolved.model)
   if (!known && provider.catalog.status === 'ready') throw new ModelUnavailableError(`模型 ${resolved.provider} / ${resolved.model} 已不可用，请刷新目录或重新选择模型。`)
-  if (known && resolved.reasoningEffort && !known.reasoning) throw new LocalOperationError('所选模型未声明推理能力。')
+  assertSelectionReasoning(known, resolved)
   return { selection: resolved, route: { provider: record.id, id: resolved.model, baseURL: record.baseURL, api: record.api } }
 }
 
@@ -160,7 +191,7 @@ export const resolveModelRegistry = (context: ModelRegistryContext, selection?: 
   const provider = providerView(context, record)
   const model = provider?.catalog.models.find((row) => row.id === selection?.model)
   if (!provider || !model) throw new ModelUnavailableError(selection ? `模型 ${selection.provider} / ${selection.model} 已不可用，请刷新目录或重新选择模型。` : '请选择可用的模型。')
-  if (selection?.reasoningEffort && !model.reasoning) throw new LocalOperationError('所选模型未声明推理能力。')
+  if (selection) assertSelectionReasoning(model, selection)
   modelEndpoint(provider.baseURL)
   return {
     model: {
@@ -172,6 +203,7 @@ export const resolveModelRegistry = (context: ModelRegistryContext, selection?: 
       input: model.input,
       ...(model.imagePolicy ? { imagePolicy: model.imagePolicy } : {}),
       reasoning: model.reasoning,
+      ...(model.reasoning && model.reasoningCapability ? { reasoningCapability: model.reasoningCapability } : {}),
       provider: provider.id,
       api: provider.api,
       baseURL: provider.baseURL,

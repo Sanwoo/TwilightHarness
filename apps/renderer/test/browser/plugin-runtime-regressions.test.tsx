@@ -4,7 +4,7 @@ import { page } from 'vitest/browser'
 import { toast } from 'sonner'
 import type { BuiltinCatalog } from '@workspace/shared/capabilities'
 import type { DesktopBridge } from '@workspace/shared/shell'
-import { Toaster } from '@workspace/ui/components/sonner'
+import { AppToaster } from '../../src/app/app-toaster.tsx'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { PluginProvider } from '../../src/plugins/plugin-runtime.tsx'
 import { PluginCatalogStatus } from '../../src/plugins/plugin-runtime-components.tsx'
@@ -104,7 +104,7 @@ test('declarative settings recover first reads, submit typed schema values, cach
       fixture.root.render(
         <>
           <DeclarativeSetting pluginId="general" id="browser" scope={{ scopeId: local.scopeId, generation: local.generation }} schema={schema} />
-          <Toaster />
+          <AppToaster />
         </>,
       )
     })
@@ -125,7 +125,7 @@ test('declarative settings recover first reads, submit typed schema values, cach
       fixture.root.render(
         <>
           <DeclarativeSetting pluginId="general" id="ptc" scope={{ scopeId: local.scopeId, generation: local.generation }} schema={{ type: 'object', properties: { nested: { type: 'object' } } }} />
-          <Toaster />
+          <AppToaster />
         </>,
       )
     })

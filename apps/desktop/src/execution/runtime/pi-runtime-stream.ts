@@ -9,7 +9,7 @@ import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.l
 import { parseDto } from '@workspace/shared/common'
 import type { ModelFailure } from '@workspace/shared/tasks'
 import { parsePiTranscript } from '../agent/pi-recovery.ts'
-import { piModel, piModelRoute, runtimeModel } from '../models/pi-model.ts'
+import { piModel, piModelRoute, runtimeStreamModel } from '../models/pi-model.ts'
 import { providerFailure, providerRetryAfter } from '../models/pi-provider-failure.ts'
 import { PiCredentialSchema } from './runtime-protocol.ts'
 import { requestFromMain } from './pi-runtime-request.ts'
@@ -113,10 +113,12 @@ const executePiStreamAttempt = async (session: PiStreamSession, prepared: Stream
     session.providerSelected = true
     let source: AssistantMessageEventStream
     if (credential?.model) {
-      source = modelApis[credential.model.api].streamSimple(runtimeModel(credential.model), prepared, {
-        ...session.settings,
+      const { reasoning: _inheritedReasoning, ...streamSettings } = session.settings ?? {}
+      const reasoning = credential.reasoningEffort && credential.reasoningEffort !== 'off' ? credential.reasoningEffort : undefined
+      source = modelApis[credential.model.api].streamSimple(runtimeStreamModel(credential.model, credential.reasoningEffort), prepared, {
+        ...streamSettings,
         ...(state.key ? { apiKey: state.key } : {}),
-        ...(credential.reasoningEffort ? { reasoning: credential.reasoningEffort } : {}),
+        ...(reasoning ? { reasoning } : {}),
         env: {},
         maxTokens: credential.model.maxTokens,
         maxRetries: 0,

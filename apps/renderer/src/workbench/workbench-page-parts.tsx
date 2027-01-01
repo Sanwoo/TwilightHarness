@@ -225,12 +225,15 @@ const WelcomeView = ({ controller }: { controller: HomePageController }): ReactE
   )
 }
 
-const WorkspaceStatusFooter = ({ controller }: { controller: HomePageController }): ReactElement => (
-  <footer className="workspace-status">
-    <Monitor aria-hidden="true" />
-    <span>{!getDesktopBridge() ? '界面预览 · 在桌面应用中开始任务' : !controller.local ? '任务在此电脑执行' : controller.view.connected ? '本机任务可用' : '连接未确认 · 已保留本机内容'}</span>
-  </footer>
-)
+const WorkspaceStatusFooter = ({ controller }: { controller: HomePageController }): ReactElement | null => {
+  if (getDesktopBridge() && controller.local && controller.view.connected) return null
+  return (
+    <footer className="workspace-status">
+      <Monitor aria-hidden="true" />
+      <span>{!getDesktopBridge() ? '界面预览 · 在桌面应用中开始任务' : !controller.local ? '任务在此电脑执行' : '连接未确认 · 已保留本机内容'}</span>
+    </footer>
+  )
+}
 
 /** Conversation pane showing welcome flow or retained task conversation with status footer. */
 export const HomeConversationPane = ({ controller }: { controller: HomePageController }): ReactElement => {

@@ -8,7 +8,7 @@ import { openWorkspaceSession } from '../workbench/workspace-shell.ts'
 import { changeResourceLayout, resourceSessionKey } from '../workbench/resources/resource-state.ts'
 import { Outlet, useNavigate } from 'react-router'
 import { SidebarProvider, SidebarInset } from '@workspace/ui/components/sidebar'
-import { Toaster } from '@workspace/ui/components/sonner'
+import { AppToaster } from './app-toaster.tsx'
 import { WorkspaceSidebar } from '../workbench/workspace-sidebar.tsx'
 import { useSessionObserver } from '../workbench/sessions/session-observer.ts'
 import { useTheme } from './theme.ts'
@@ -83,7 +83,7 @@ export const AppLayout = (): ReactElement => {
         <RuntimeResourcesToast />
         <Outlet />
       </SidebarInset>
-      <Toaster theme={theme} position="bottom-right" containerAriaLabel="通知" visibleToasts={4} />
+      <AppToaster theme={theme} position="bottom-right" containerAriaLabel="通知" />
     </SidebarProvider>
   )
 }

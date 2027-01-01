@@ -12,13 +12,12 @@ import { SelectControl } from '@workspace/ui/composites/select-control'
 import { Textarea } from '@workspace/ui/components/textarea'
 import type { ReactElement } from 'react'
 import type { Draft } from '../app/session-draft.ts'
+import { applyReasoningValue, reasoningOptions, selectedReasoningValue } from '../settings/model-reasoning.ts'
+import { availableModelSelection, modelSelectionAvailable, scheduleModelOptions } from './schedule-model-options.ts'
 import {
-  availableModelSelection,
   commandPermissionLabels,
   executionPolicyLabels,
   kinds,
-  modelSelectionAvailable,
-  scheduleModelOptions,
   schedulePresets,
   targetLabels,
   timeText,
@@ -30,8 +29,6 @@ import {
 type DraftChange = Draft<ScheduleDraft>['change']
 type SchedulePreview = ReturnType<typeof previewOccurrence>
 type LocalProject = LocalSnapshot['projects'][number]
-
-const reasoningEfforts = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 
 const projectFolderPath = (projects: LocalProject[], projectId: string): string => projects.find((project) => project.id === projectId)?.folder?.path ?? ''
 
@@ -68,7 +65,7 @@ export const NewSessionFields = ({
   const selectedOption = modelSelectionAvailable(modelOptions, model) ? modelOptions.find((option) => option.value === JSON.stringify([model.provider, model.model])) : undefined
   const modelSelectOptions = modelOptions.map(({ value, label }) => ({ value, label }))
   const selectedModelValue = selectedOption?.value ?? ''
-  const reasoningAvailable = !!selectedOption && (selectedOption.reasoning || !!model?.reasoningEffort)
+  const reasoningAvailable = !!selectedOption && selectedOption.reasoning
   const readOnlyPolicy = executionPolicy === 'read-only'
   const worktreeDisabled = busy || grouped || readOnlyPolicy
   return (
@@ -104,21 +101,16 @@ export const NewSessionFields = ({
           <p className="text-muted-foreground text-xs">暂无可选模型，请先在“本机设置 → 模型”连接服务并同步模型目录。</p>
         )}
       </Field>
-      {model && reasoningAvailable ? (
+      {model && selectedOption && reasoningAvailable ? (
         <Field>
           <FieldLabel htmlFor="schedule-model-reasoning">推理强度</FieldLabel>
           <SelectControl
             id="schedule-model-reasoning"
             triggerClassName="w-full"
-            value={model.reasoningEffort ?? 'off'}
+            value={selectedReasoningValue(model, selectedOption)}
             disabled={busy}
-            onValueChange={(value): void => {
-              if (!model) return
-              if (value === 'off') return onChange({ model: { provider: model.provider, model: model.model } })
-              const effort = reasoningEfforts.find((entry) => entry === value)
-              if (effort) onChange({ model: { ...model, reasoningEffort: effort } })
-            }}
-            options={['off', ...reasoningEfforts].map((value) => ({ value, label: value === 'off' ? '默认' : value }))}
+            onValueChange={(value): void => onChange({ model: applyReasoningValue(model, value, selectedOption) })}
+            options={reasoningOptions(selectedOption, model.reasoningEffort)}
           />
         </Field>
       ) : null}

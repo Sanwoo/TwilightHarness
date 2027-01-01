@@ -24,10 +24,8 @@
     "@tanstack/react-virtual": "catalog:",
     "@workspace/shared": "workspace:*",
     "@workspace/ui": "workspace:*",
-    "hast-util-to-jsx-runtime": "catalog:",
     "katex": "catalog:",
     "lexical": "catalog:",
-    "lowlight": "catalog:",
     "lucide-react": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
@@ -35,6 +33,7 @@
     "react-router": "catalog:",
     "remark-gfm": "catalog:",
     "remark-math": "catalog:",
+    "shiki": "catalog:",
     "sonner": "catalog:",
     "zod": "catalog:",
     "zustand": "catalog:"

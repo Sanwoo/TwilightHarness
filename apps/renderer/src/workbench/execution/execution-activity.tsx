@@ -1,15 +1,15 @@
 import type { ConversationTurnDisplay } from '@workspace/shared/resources'
 import type { LocalScopeInput } from '@workspace/shared/shell'
-import type { TaskCommand, TaskViewRow, TurnExecution } from '@workspace/shared/tasks'
+import type { TaskCommand, TaskViewRow, TurnExecution, TurnOutcome } from '@workspace/shared/tasks'
 import { ChevronDown } from 'lucide-react'
 import { useState, type ReactElement } from 'react'
 import { Button } from '@workspace/ui/components/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@workspace/ui/components/collapsible'
+import { Trace, TraceIcon, TraceLine, TraceTitle, type TraceStatusKind } from '@workspace/ui/components/trace'
 import { useWorkbench } from '../workbench-state.ts'
 import { SubagentDirectoryContent } from '../sessions/subagent-directory-parts.tsx'
 import { phaseLabel, taskDisplayState } from '../sessions/task-label.ts'
 import { ModelRetryStatus } from './model-retry-status.tsx'
-import { StatusIcon } from './execution-status-icon.tsx'
 import { ToolOutcomes } from './execution-tool-outcomes.tsx'
 export { ToolOutcomes }
 import { childPhaseLabels, elapsedLabel } from './task-presentation.ts'
@@ -27,6 +27,29 @@ const outcomeLabels = {
   forked: '于分支截点结束',
 }
 
+const outcomeTraceStatuses: Record<TurnOutcome, TraceStatusKind> = {
+  completed: 'success',
+  tool_completed: 'success',
+  error: 'error',
+  length: 'error',
+  empty: 'error',
+  cancelled: 'cancelled',
+  aborted: 'cancelled',
+  interrupted: 'cancelled',
+  blocked: 'pending',
+  forked: 'pending',
+}
+
+const traceStatusFor = (status: string, outcome: TurnOutcome | undefined): TraceStatusKind => {
+  if (status === 'requires_review') return 'error'
+  if (outcome) return outcomeTraceStatuses[outcome]
+  if (status === 'completed') return 'success'
+  if (status === 'running' || status === 'stopping') return 'running'
+  if (status === 'error') return 'error'
+  if (status === 'cancelled') return 'cancelled'
+  return 'pending'
+}
+
 const ExecutionHeader = ({
   current,
   row,
@@ -35,6 +58,7 @@ const ExecutionHeader = ({
   status,
   execution,
   open,
+  traceStatus,
 }: {
   current: boolean
   row: TaskViewRow
@@ -43,11 +67,14 @@ const ExecutionHeader = ({
   status: string
   execution: TurnExecution | undefined
   open: boolean
+  traceStatus: TraceStatusKind
 }): ReactElement => (
   <CollapsibleTrigger asChild>
     <Button variant="ghost" className="execution-trigger" aria-label={current ? '查看执行过程' : `查看第 ${turn.order + 1} 轮执行过程`}>
-      <StatusIcon status={status} />
-      <span>{status === 'stopping' ? '正在收敛' : execution?.outcome ? outcomeLabels[execution.outcome] : current ? phaseLabel(row, connected) : (childPhaseLabels[turn.phase] ?? turn.phase)}</span>
+      <TraceIcon status={traceStatus} className="mt-0" />
+      <TraceTitle className="font-normal">
+        {status === 'stopping' ? '正在收敛' : execution?.outcome ? outcomeLabels[execution.outcome] : current ? phaseLabel(row, connected) : (childPhaseLabels[turn.phase] ?? turn.phase)}
+      </TraceTitle>
       {execution?.stepCount ? <span className="execution-duration">{execution.stepCount} 个步骤</span> : null}
       {execution?.requestCount ? <span className="execution-duration">{execution.requestCount} 次模型请求</span> : null}
       {turn.toolCount ? (
@@ -56,7 +83,7 @@ const ExecutionHeader = ({
         </span>
       ) : null}
       <span className="execution-duration">{turn.elapsedMs === null ? '耗时未知' : elapsedLabel(turn.elapsedMs)}</span>
-      <ChevronDown data-icon="inline-end" className={open ? 'rotate-180' : undefined} />
+      <ChevronDown data-icon="inline-end" className={open ? 'execution-chevron rotate-180' : 'execution-chevron'} />
     </Button>
   </CollapsibleTrigger>
 )
@@ -82,22 +109,29 @@ export const ExecutionActivity = ({
   const revision = useWorkbench((state) => state.snapshot?.localTasks.find((item): boolean => item.taskId === turn.taskId)?.revision)
   const status = current ? taskDisplayState(row, connected) : turn.execution?.status === 'stopping' ? 'stopping' : turn.phase
   const execution = current ? (row.task.execution ?? turn.execution) : turn.execution
+  const traceStatus = traceStatusFor(status, execution?.outcome)
   return (
     <div className="execution-activity" data-session-id={execution?.sessionId} data-turn-status={execution?.status} data-turn-outcome={execution?.outcome}>
-      <Collapsible open={open} onOpenChange={setOpen}>
-        <ExecutionHeader current={current} row={row} connected={connected} turn={turn} status={status} execution={execution} open={open} />
-        <CollapsibleContent>
-          <ToolOutcomes
-            key={`${turn.taskId}/${turn.taskVersion}`}
-            scope={scope}
-            projectId={row.task.project_id}
-            taskId={turn.taskId}
-            taskVersion={turn.taskVersion}
-            conversationId={row.task.conversation?.id}
-            revision={current ? revision : turn.revision}
-          />
-        </CollapsibleContent>
-      </Collapsible>
+      <Trace className="execution-process">
+        <TraceLine status={traceStatus}>
+          <div className="min-w-0 flex-1">
+            <Collapsible open={open} onOpenChange={setOpen}>
+              <ExecutionHeader current={current} row={row} connected={connected} turn={turn} status={status} execution={execution} open={open} traceStatus={traceStatus} />
+              <CollapsibleContent>
+                <ToolOutcomes
+                  key={`${turn.taskId}/${turn.taskVersion}`}
+                  scope={scope}
+                  projectId={row.task.project_id}
+                  taskId={turn.taskId}
+                  taskVersion={turn.taskVersion}
+                  conversationId={row.task.conversation?.id}
+                  revision={current ? revision : turn.revision}
+                />
+              </CollapsibleContent>
+            </Collapsible>
+          </div>
+        </TraceLine>
+      </Trace>
       <ModelRetryStatus
         execution={execution}
         disabled={disabled || !connected}
@@ -109,7 +143,7 @@ export const ExecutionActivity = ({
             : undefined
         }
       />
-      <SubagentDirectoryContent scope={scope} row={row} turn={turn} disabled={disabled} send={send} />
+      <SubagentDirectoryContent scope={scope} row={row} turn={turn} disabled={disabled} send={send} visible={current || open} />
     </div>
   )
 }

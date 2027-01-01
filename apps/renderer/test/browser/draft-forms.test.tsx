@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
 import { toast } from 'sonner'
 import { page, userEvent } from 'vitest/browser'
-import { defaultPreferences, type DesktopBridge } from '@workspace/shared/shell'
+import { defaultPreferences, type DesktopBridge, type LocalSnapshot } from '@workspace/shared/shell'
 import { defaultPtcUserSettings, type SpeechStatus } from '@workspace/shared/capabilities'
 import type { TaskCommand, TaskViewRow, UserQuestionState } from '@workspace/shared/tasks'
 import { chatDocument, type ChatDocument } from '@workspace/shared/sessions'
@@ -16,7 +16,7 @@ import { ModelSettings } from '../../src/settings/model-settings.tsx'
 import { SkillSettingsPanel } from '../../src/settings/skill-settings.tsx'
 import { WorkspaceSidebar } from '../../src/workbench/workspace-sidebar.tsx'
 import { SidebarProvider } from '@workspace/ui/components/sidebar'
-import { Toaster } from '@workspace/ui/components/sonner'
+import { AppToaster } from '../../src/app/app-toaster.tsx'
 import type { BuiltinPluginBridge, BuiltinSettingResults } from '../../src/plugins/builtin-plugin-types.ts'
 import { ParameterAnswer } from '../../src/workbench/execution/task-forms.tsx'
 import '../../src/styles/globals.css'
@@ -153,7 +153,45 @@ test('legacy fake tasks stay read-only in product entry and remain usable under 
     },
     current_project_version: 1,
   }
-  const bridge: Partial<DesktopBridge> = conversationBridge()
+  const modelLocal: LocalSnapshot = {
+    ...local,
+    models: {
+      selection: { provider: 'local', model: 'm1' },
+      providers: [
+        {
+          id: 'local',
+          name: 'Local',
+          baseURL: 'https://local.invalid/v1',
+          api: 'openai-completions',
+          hasKey: true,
+          models: [],
+          catalog: {
+            revision: 1,
+            status: 'ready',
+            updatedAt: 1,
+            error: null,
+            models: [{ id: 'm1', name: 'M1', contextWindow: 4096, maxTokens: 256, input: ['text'], reasoning: true }],
+          },
+        },
+      ],
+    },
+  }
+  const modelSelections: Parameters<DesktopBridge['selectTaskModel']>[0][] = []
+  const defaultSelections: unknown[] = []
+  const bridge: Partial<DesktopBridge> = {
+    ...conversationBridge(),
+    getModelCatalog: async (): Promise<never> => {
+      throw new Error('not used')
+    },
+    selectTaskModel: async (input) => {
+      modelSelections.push(input)
+      return modelLocal.models!
+    },
+    setDefaultModel: async (input) => {
+      defaultSelections.push(input)
+      return modelLocal.models!
+    },
+  }
   const render = async (testHarness: boolean): Promise<Awaited<ReturnType<typeof mountBrowserTest>>> => {
     const fixture = mountBrowserTest(
       testHarness
@@ -164,6 +202,7 @@ test('legacy fake tasks stay read-only in product entry and remain usable under 
         : bridge,
     )
     await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: modelLocal })
       useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), control: { tasks: [row], commands: [] } } })
       fixture.root.render(
         <MemoryRouter>
@@ -179,7 +218,7 @@ test('legacy fake tasks stay read-only in product entry and remain usable under 
     expect([...product.container.querySelectorAll('button')].some((button) => button.textContent?.includes('会话日程'))).toBe(false)
     await expect.element(page.getByRole('button', { name: '发送后续要求', exact: true })).toBeDisabled()
     expect(product.container.querySelector('[contenteditable="true"]')).toBeNull()
-    const composer = product.container.querySelector('[aria-label="后续要求"]')
+    const composer = product.container.querySelector('[role="textbox"][aria-label="后续要求"]')
     expect(composer?.getAttribute('aria-disabled')).toBe('true')
   } finally {
     await product.dispose()
@@ -188,7 +227,11 @@ test('legacy fake tasks stay read-only in product entry and remain usable under 
   try {
     expect(harness.container.textContent).not.toContain('此会话仅保留历史记录，不能继续执行、重试或创建分支。')
     expect(harness.container.querySelector('[contenteditable="true"]')).not.toBeNull()
-    expect(harness.container.querySelector('[aria-label="后续要求"]')?.getAttribute('aria-disabled')).toBe('false')
+    expect(harness.container.querySelector('[role="textbox"][aria-label="后续要求"]')?.getAttribute('aria-disabled')).toBe('false')
+    expect(harness.container.querySelector('.model-picker')).toBeNull()
+    expect([...harness.container.querySelectorAll('button')].some((button) => /^(?:模型：|选择模型)/u.test(button.getAttribute('aria-label') ?? button.textContent ?? ''))).toBe(false)
+    expect(modelSelections).toHaveLength(0)
+    expect(defaultSelections).toHaveLength(0)
   } finally {
     await harness.dispose()
   }
@@ -296,7 +339,7 @@ test('provider form identifies required and integer fields and keeps a failed ke
           <MemoryRouter>
             <ModelSettings snapshot={local} busy={false} />
           </MemoryRouter>
-          <Toaster />
+          <AppToaster />
         </>,
       )
     })
@@ -368,7 +411,7 @@ test('provider form identifies required and integer fields and keeps a failed ke
           <MemoryRouter>
             <ModelSettings snapshot={saved} busy={false} />
           </MemoryRouter>
-          <Toaster />
+          <AppToaster />
         </>,
       ),
     )

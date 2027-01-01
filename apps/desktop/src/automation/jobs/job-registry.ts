@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { type JobView, type JobOutput, jobTerminal, JobViewSchema } from '@workspace/shared/capabilities'
 import { parseDto } from '@workspace/shared/common'
 import {
+  appendJobOutput,
   cancelJobRecord,
   createJobRegistryContext,
   disposeJobs,
@@ -17,7 +18,6 @@ import {
   readJobAt,
   recordJobLifecycle,
   settleJob,
-  trimJob,
   waitForJobRecord,
   type JobRegistryContext,
 } from './job-records.ts'
@@ -52,11 +52,7 @@ const createJobHandle = (job: JobRecord, id: string, abort: AbortController): Jo
   id,
   signal: abort.signal,
   append: (text): void => {
-    if (jobTerminal(job.view.status) || !text) return
-    const bytes = Buffer.from(text)
-    job.buffer = Buffer.concat([job.buffer, bytes])
-    job.view.output.total += bytes.length
-    trimJob(job, 262144)
+    appendJobOutput(job, text)
   },
   progress: (line): void => {
     if (!jobTerminal(job.view.status)) job.view.progress = line.slice(0, 1000)

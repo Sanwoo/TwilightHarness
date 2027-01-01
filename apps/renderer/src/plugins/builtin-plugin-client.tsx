@@ -3,6 +3,7 @@ import { WorkspaceToolResultSchema } from '@workspace/shared/resources'
 import type { ReactElement } from 'react'
 import { Skeleton } from '@workspace/ui/components/skeleton'
 import { BrowserResultCard } from '../workbench/resources/browser-result.tsx'
+import { PlainCodeBlock } from '../workbench/markdown/code-block-view.tsx'
 import { TodoList } from '../workbench/execution/todo-list.tsx'
 import { PtcResultCard } from '../workbench/resources/ptc-result.tsx'
 import { WebResultCard } from '../workbench/resources/web-result.tsx'
@@ -53,7 +54,7 @@ export const activate = (context: ClientPluginContext): { dispose: () => void } 
     context.registerSettings('ptc', () => <PtcSettingsPanel bridge={bridge} />),
     context.registerResource('skills', (value) => <SkillsView value={value as BuiltinResourceResults['skills']} />),
     registerResult('web', (value) => <WebResultCard value={value} />),
-    registerResult('json', (value) => <pre className="max-h-80 overflow-auto text-sm break-words whitespace-pre-wrap">{JSON.stringify(value, null, 2)}</pre>),
+    registerResult('json', (value) => <PlainCodeBlock text={JSON.stringify(value, null, 2) ?? ''} className="max-h-80 overflow-y-auto" />),
     registerResult('ptc', (value) => <PtcResultCard value={value} />),
     registerResult('skill', (value) => <SkillCard value={value} />),
     registerResult('workspace', (value) => <WorkspaceFileCard value={value} />),

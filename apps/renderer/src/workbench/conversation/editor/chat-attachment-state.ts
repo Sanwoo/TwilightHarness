@@ -2,13 +2,69 @@ import { type ChatAttachment, type ChatDocument, type ChatScope, chatImageFiles 
 import type { LocalScopeInput } from '@workspace/shared/shell'
 import { imageAdmissionLimits } from '@workspace/shared/resources'
 import { useEffect, useRef } from 'react'
+import { create } from 'zustand'
 import { useLocalView } from '../../../app/local-state.ts'
-import { changeStructuredDraft, currentStructuredDraft } from './structured-drafts.ts'
+import { changeStructuredDraft, currentStructuredDraft, currentStructuredDraftIdentity, onStructuredDraftInvalidated } from './structured-drafts.ts'
 import { desktopClient } from '../../../app/clients/sessions.ts'
 
 const imports = new Map<Promise<ChatAttachment[]>, ChatScope>()
 export const pendingChatAttachment = (scope?: LocalScopeInput): ChatScope | undefined =>
   [...imports.values()].find((input) => !scope || (input.scopeId === scope.scopeId && input.generation === scope.generation))
+
+type NativeSelectionOutcome = { items: ChatAttachment[] } | { error: unknown }
+interface PendingNativeSelection {
+  id: string
+  replace: string | undefined
+  draftIdentity: string
+  outcome: NativeSelectionOutcome | undefined
+  invalidated: boolean
+}
+const nativeSelections = new Map<string, PendingNativeSelection[]>()
+const scopeKey = (scope: ChatScope): string => JSON.stringify([scope.scopeId, scope.generation, scope.projectId, scope.conversationId])
+const attachmentError = (error: unknown): string => (error instanceof Error ? error.message.slice(0, 300) : '准备未完成，请重试；重启后需要重新选择文件。')
+const useNativeSelectionStore = create<{ pending: Record<string, number> }>()(() => ({ pending: {} }))
+export const hasPendingNativeSelection = (scope: ChatScope): boolean => (useNativeSelectionStore.getState().pending[scopeKey(scope)] ?? 0) > 0
+const adjustNativeSelection = (key: string, delta: number): void => {
+  useNativeSelectionStore.setState((state) => {
+    const count = (state.pending[key] ?? 0) + delta
+    const pending = { ...state.pending }
+    if (count > 0) pending[key] = count
+    else delete pending[key]
+    return { pending }
+  })
+}
+const invalidateNativeSelections = (key: string | undefined): void => {
+  if (key === undefined) {
+    for (const queue of nativeSelections.values()) {
+      queue.forEach((entry): void => {
+        entry.invalidated = true
+      })
+    }
+    nativeSelections.clear()
+    useNativeSelectionStore.setState({ pending: {} })
+    imports.clear()
+    return
+  }
+  const queue = nativeSelections.get(key)
+  if (queue) {
+    queue.forEach((entry): void => {
+      entry.invalidated = true
+    })
+    nativeSelections.delete(key)
+    adjustNativeSelection(key, -queue.length)
+  }
+  for (const [operation, input] of imports) {
+    if (scopeKey(input) === key) imports.delete(operation)
+  }
+}
+onStructuredDraftInvalidated(invalidateNativeSelections)
+const callAsync = <T>(operation: () => Promise<T>): Promise<T> => {
+  try {
+    return operation()
+  } catch (error) {
+    return Promise.reject(error)
+  }
+}
 
 const createPlaceholders = (files: File[] | undefined, id: string, overflow: boolean, handles: { current: Map<string, File> }): ChatAttachment[] =>
   (overflow ? [undefined] : files?.length ? files : [undefined]).map((file, index) => {
@@ -42,8 +98,47 @@ const reconcileImported = (scope: ChatScope, handles: { current: Map<string, Fil
   changeStructuredDraft(scope, { ...current, attachments: [...available.slice(0, index), ...inserted, ...available.slice(index)] })
 }
 
+const commitNativeOutcome = (scope: ChatScope, entry: PendingNativeSelection, outcome: NativeSelectionOutcome): void => {
+  const active = useLocalView.getState().snapshot
+  const current = currentStructuredDraft(scope)
+  if (active?.scopeId !== scope.scopeId || active.generation !== scope.generation || !current || currentStructuredDraftIdentity(scope) !== entry.draftIdentity) return
+  const index = entry.replace ? current.attachments.findIndex((item) => item.id === entry.replace) : -1
+  if (entry.replace && index < 0) return
+  if ('error' in outcome) {
+    const failed: ChatAttachment = { id: entry.id, name: '选择附件', state: 'failed', error: attachmentError(outcome.error) }
+    const available = entry.replace ? current.attachments.filter((item) => item.id !== entry.replace) : current.attachments
+    const attachments = entry.replace ? [...available.slice(0, index), failed, ...available.slice(index)] : [...available, failed]
+    changeStructuredDraft(scope, { ...current, attachments })
+    return
+  }
+  if (!outcome.items.length) return
+  const available = entry.replace ? current.attachments.filter((item) => item.id !== entry.replace) : current.attachments
+  const inserted: ChatAttachment[] =
+    available.length + outcome.items.length > imageAdmissionLimits.count ? [{ id: entry.id, name: '选择附件', state: 'failed', error: '最多添加 20 个附件，请减少选择后重试。' }] : outcome.items
+  const attachments = entry.replace ? [...available.slice(0, index), ...inserted, ...available.slice(index)] : [...available, ...inserted]
+  changeStructuredDraft(scope, { ...current, attachments })
+}
+
+const flushNativeSelections = (scope: ChatScope, key: string): void => {
+  const queue = nativeSelections.get(key)
+  if (!queue) return
+  while (queue.length) {
+    const entry = queue[0]!
+    if (!entry.outcome) break
+    queue.shift()
+    commitNativeOutcome(scope, entry, entry.outcome)
+    adjustNativeSelection(key, -1)
+    if (!queue.length) nativeSelections.delete(key)
+  }
+}
+
 /** Manage explicit file intake without reading file bytes or retaining native paths in renderer. */
-export const useChatAttachments = (scope: ChatScope, disabled: boolean): { intake: (files?: File[], replace?: string) => void; remove: (id: string) => void; retry: (id: string) => void } => {
+export const useChatAttachments = (
+  scope: ChatScope,
+  disabled: boolean,
+): { pending: boolean; intake: (files?: File[], replace?: string) => void; remove: (id: string) => void; retry: (id: string) => void } => {
+  const key = scopeKey(scope)
+  const pending = useNativeSelectionStore((state): boolean => (state.pending[key] ?? 0) > 0)
   const handles = useRef(new Map<string, File>())
   useEffect((): (() => void) => {
     const retained = handles.current
@@ -51,22 +146,45 @@ export const useChatAttachments = (scope: ChatScope, disabled: boolean): { intak
   }, [scope.scopeId, scope.generation, scope.projectId, scope.conversationId])
   /** Reconcile late imports only with their still-present placeholder in the originating profile and draft. */
   const intake = (files?: File[], replace?: string): void => {
-    if (disabled) return
+    if (disabled || (files && !files.length)) return
     const document = currentStructuredDraft(scope)
-    if (!document) return
+    const draftIdentity = currentStructuredDraftIdentity(scope)
+    if (!document || !draftIdentity) return
     const id = replace ?? crypto.randomUUID()
     const rest = document.attachments.filter((item) => item.id !== id)
     if (rest.length >= imageAdmissionLimits.count) return
-    const overflow = (files?.length ?? 1) + rest.length > imageAdmissionLimits.count
+    if (!files) {
+      const entry: PendingNativeSelection = { id, replace, draftIdentity, outcome: undefined, invalidated: false }
+      const queue = nativeSelections.get(key)
+      if (queue) queue.push(entry)
+      else nativeSelections.set(key, [entry])
+      adjustNativeSelection(key, 1)
+      const operation = callAsync(() => desktopClient.chooseChatFiles(scope))
+      imports.set(operation, scope)
+      void operation
+        .then((items): void => {
+          if (entry.invalidated) return
+          entry.outcome = { items }
+          flushNativeSelections(scope, key)
+        })
+        .catch((error: unknown): void => {
+          if (entry.invalidated) return
+          entry.outcome = { error }
+          flushNativeSelections(scope, key)
+        })
+        .finally((): void => {
+          imports.delete(operation)
+        })
+      return
+    }
+    const overflow = files.length + rest.length > imageAdmissionLimits.count
     const placeholders = createPlaceholders(files, id, overflow, handles)
     changeStructuredDraft(scope, { ...document, attachments: replace ? document.attachments.flatMap((item) => (item.id === replace ? placeholders : [item])) : [...rest, ...placeholders] })
     if (overflow) return
-    const operation = files ? desktopClient.importChatFiles(scope, files) : desktopClient.chooseChatFiles(scope)
+    const operation = callAsync(() => desktopClient.importChatFiles(scope, files))
     imports.set(operation, scope)
     void operation
-      .catch((error: unknown): ChatAttachment[] =>
-        placeholders.map((placeholder) => ({ ...placeholder, state: 'failed', error: error instanceof Error ? error.message.slice(0, 300) : '准备未完成，请重试；重启后需要重新选择文件。' })),
-      )
+      .catch((error: unknown): ChatAttachment[] => placeholders.map((placeholder) => ({ ...placeholder, state: 'failed', error: attachmentError(error) })))
       .then((items): void => reconcileImported(scope, handles, placeholders, items))
       .finally((): void => {
         imports.delete(operation)
@@ -74,6 +192,7 @@ export const useChatAttachments = (scope: ChatScope, disabled: boolean): { intak
   }
 
   return {
+    pending,
     intake,
     remove: (id): void => {
       const document = currentStructuredDraft(scope)
@@ -97,7 +216,7 @@ const chatImageNotice = (document: ChatDocument): string => {
 }
 
 /** Derive submit availability and its image notice together for each composer render. */
-export const attachmentSubmitState = (document: ChatDocument): { pending: boolean; notice: string } => {
+export const attachmentSubmitState = (document: ChatDocument, pendingSelection = false): { pending: boolean; notice: string } => {
   const notice = chatImageNotice(document)
-  return { pending: document.attachments.some((item) => item.state !== 'ready' || !item.file) || !!notice, notice }
+  return { pending: pendingSelection || document.attachments.some((item) => item.state !== 'ready' || !item.file) || !!notice, notice }
 }

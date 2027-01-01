@@ -4,6 +4,7 @@ import type { ScheduleTask } from '@workspace/shared/schedules'
 import { Button } from '@workspace/ui/components/button'
 import { Skeleton } from '@workspace/ui/components/skeleton'
 import { Disclosure } from '@workspace/ui/composites/disclosure'
+import { PlainCodeBlock } from '../workbench/markdown/code-block-view.tsx'
 import { useState, type ReactElement } from 'react'
 
 const scheduleTriggerCommand = ({ endpoint, projectId, scheduleId, acceptsInput }: { endpoint: string; projectId: string; scheduleId: string; acceptsInput: boolean }): string =>
@@ -58,7 +59,7 @@ export const ScheduleTriggerSection = ({ task, view, loaded, loadError }: { task
                   ? `仅 127.0.0.1 · 需 Bearer token；$TWILIGHT_TOKEN 请替换为设置页保存的令牌；input 可选（≤${AUTOMATION_API_INPUT_MAX_LENGTH} 字符，作为不可信输入）。`
                   : '仅 127.0.0.1 · 需 Bearer token；$TWILIGHT_TOKEN 请替换为设置页保存的令牌；固定命令/脚本仅支持空请求体触发。'}
               </p>
-              <pre className="bg-muted/40 overflow-x-auto rounded-md p-2 font-mono text-xs whitespace-pre-wrap">{command}</pre>
+              <PlainCodeBlock text={command} className="text-xs" />
               <div className="flex flex-wrap items-center gap-2">
                 <Button size="sm" variant="outline" aria-label={`复制触发命令 ${task.record.title}`} onClick={() => void copy()}>
                   复制触发命令

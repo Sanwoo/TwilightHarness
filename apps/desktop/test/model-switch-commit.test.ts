@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { modelMethods } from '@workspace/shared/capabilities'
+import { parseDto } from '@workspace/shared/common'
 import { captureTaskContext, commitTaskModelSelection, restoreTaskContext } from '../src/execution/models/model-switch-commit.ts'
 import { LocalOperationError } from '../src/storage/local-error.ts'
 
@@ -24,6 +26,7 @@ const createResources = (options: { selectFails?: boolean; rollbackFails?: boole
       return task
     },
     models: {
+      view: () => ({ selection: { provider: 'local', model: 'profile-default' }, providers: [] }),
       selectPrepared: async (expectedSelection: typeof selection, expected: unknown, guard?: () => void) => {
         commits.push({ selection: expectedSelection, expected })
         guard?.()
@@ -78,6 +81,53 @@ test('task model commit writes both records once when the prepared route remains
   assert.equal(fake.commits.length, 1)
   assert.deepEqual(fake.commits[0], { selection, expected: route })
   assert.deepEqual(result, { selection, providers: [] })
+})
+
+test('task model commit can preserve the profile default while updating only the task model', async (): Promise<void> => {
+  const fake = createResources()
+  let commitGuardCalls = 0
+  let rollbackGuardCalls = 0
+  const result = await commitTaskModelSelection(fake.resources as never, { taskId: 'task-1', expectedModel, selection, preserveProfileDefault: true }, route, {
+    commit: () => {
+      commitGuardCalls++
+    },
+    rollback: () => {
+      rollbackGuardCalls++
+    },
+  })
+  assert.deepEqual(fake.task().agent?.model, selection)
+  assert.equal(fake.commits.length, 0, 'profile default selection must not be committed')
+  assert.equal(commitGuardCalls, 1)
+  assert.equal(rollbackGuardCalls, 0)
+  assert.deepEqual(result, { selection: { provider: 'local', model: 'profile-default' }, providers: [] })
+})
+
+test('preserveProfileDefault is an optional boolean in the shared selectTaskModel input schema', (): void => {
+  const base = { scopeId: 'scope', generation: 'generation', taskId: 'task-1', selection }
+  assert.doesNotThrow(() => parseDto(modelMethods.selectTaskModel.input, base))
+  assert.doesNotThrow(() => parseDto(modelMethods.selectTaskModel.input, { ...base, preserveProfileDefault: true }))
+  assert.doesNotThrow(() => parseDto(modelMethods.selectTaskModel.input, { ...base, preserveProfileDefault: false }))
+  assert.throws(() => parseDto(modelMethods.selectTaskModel.input, { ...base, preserveProfileDefault: 'true' }), /Invalid request or response/)
+  assert.throws(() => parseDto(modelMethods.selectTaskModel.input, { ...base, preserveProfileDefault: 1 }), /Invalid request or response/)
+})
+
+test('preserveProfileDefault task guard failure skips profile commit and leaves the task unchanged', async (): Promise<void> => {
+  const fake = createResources()
+  let rollbackGuardCalls = 0
+  await assert.rejects(
+    commitTaskModelSelection(fake.resources as never, { taskId: 'task-1', expectedModel, selection, preserveProfileDefault: true }, route, {
+      commit: () => {
+        throw new Error('Stale task guard')
+      },
+      rollback: () => {
+        rollbackGuardCalls++
+      },
+    }),
+    /Stale task guard/,
+  )
+  assert.deepEqual(fake.task().agent?.model, expectedModel)
+  assert.equal(fake.commits.length, 0)
+  assert.equal(rollbackGuardCalls, 0)
 })
 
 test('task context rollback restores compaction fields only while the original model remains', async (): Promise<void> => {

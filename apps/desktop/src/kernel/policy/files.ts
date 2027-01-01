@@ -89,3 +89,23 @@ export const openSourceFileConfirmation = (path: string, version: string): Trust
   confirmLabel: '用系统应用打开',
   cancelLabel: '取消',
 })
+
+/** Confirmation for removing a worktree, with a stronger second confirmation when local work would be discarded. */
+export const worktreeRemovalConfirmation = (input: { path: string; branch: string; reason?: string; mode?: 'remove' | 'force' }): TrustedConfirmationRequest => {
+  const force = input.mode === 'force'
+  return {
+    kind: 'worktree-removal',
+    title: force ? '强制移除 Worktree' : '移除 Worktree',
+    message: force ? `强制移除 Worktree 并删除分支「${escapedText(input.branch)}」？` : `移除 Worktree 并删除分支「${escapedText(input.branch)}」？`,
+    detail: [
+      `路径：${escapedText(input.path)}`,
+      `分支：${escapedText(input.branch)}`,
+      ...(input.reason ? [`原因：${escapedText(input.reason)}`] : []),
+      force
+        ? `不可恢复：Worktree 中的未提交、未跟踪或被忽略文件，以及分支「${escapedText(input.branch)}」上尚未合并的提交将被删除；该分支也会被强制删除。`
+        : '仅当任务已结束、Worktree 干净、HEAD 与记录的 baseCommit 一致且分支已合并时自动移除；否则保留现场并另行请求强制移除确认。会话会恢复到原工作目录。',
+    ].join('\n'),
+    confirmLabel: force ? '强制移除' : '移除 Worktree',
+    cancelLabel: '取消',
+  }
+}

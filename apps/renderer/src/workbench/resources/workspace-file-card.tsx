@@ -3,6 +3,7 @@ import { Button } from '@workspace/ui/components/button'
 import { useContext, type ReactElement } from 'react'
 import { HistoryRequestContext } from '../conversation/conversation-history-context.ts'
 import { openResource } from './resource-state.ts'
+import { HighlightedCodeBlock, PlainCodeBlock } from '../markdown/code-block-view.tsx'
 
 type WorkspaceImageResult = Extract<WorkspaceToolResult, { image: unknown }>
 
@@ -17,7 +18,16 @@ const WorkspaceLinesCard = ({ result }: { result: WorkspaceReadResult }): ReactE
     <p className="break-all">
       {result.target.path} · 读取时共 {result.totalLines} 行
     </p>
-    <pre className="break-words whitespace-pre-wrap">{result.lines.map((line) => `${line.number}: ${line.text}`).join('\n') || '（空文件）'}</pre>
+    <HighlightedCodeBlock
+      source={result.lines.length ? result.lines.map((line) => line.text).join('\n') : '（空文件）'}
+      language=""
+      highlight={false}
+      lineNumbers={result.lines.length > 0}
+      lineNumberStart={(result.lines[0]?.number ?? 1) - 1}
+      copyable={false}
+      wrapable={false}
+      showHeader={false}
+    />
     {result.next !== null || result.truncatedLines ? (
       <p className="text-muted-foreground">
         {result.truncatedLines ? '长行已截断。' : ''}
@@ -35,9 +45,9 @@ const WorkspaceImageCard = ({ result }: { result: WorkspaceImageResult }): React
 
 const WorkspaceMatchesCard = ({ result, scope }: { result: WorkspaceSearchResult; scope: ConversationHistoryRequest | null }): ReactElement => (
   <div className="flex min-w-0 flex-col gap-2 text-sm">
-    <pre className="break-words whitespace-pre-wrap">
-      {result.files.map((file) => file.path).join('\n') || result.matches.map((match) => `${match.path}:${match.line}: ${match.text}${match.truncated ? '…' : ''}`).join('\n') || '未找到匹配'}
-    </pre>
+    <PlainCodeBlock
+      text={result.files.map((file) => file.path).join('\n') || result.matches.map((match) => `${match.path}:${match.line}: ${match.text}${match.truncated ? '…' : ''}`).join('\n') || '未找到匹配'}
+    />
     <p className="text-muted-foreground">
       {result.incomplete ? '已搜索部分共' : '共'} {result.total} 个匹配{result.truncated ? ' · 仅展示部分结果' : ''}
       {result.incomplete ? ' · 搜索未完整完成' : ''}

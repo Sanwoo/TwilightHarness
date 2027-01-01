@@ -16,7 +16,7 @@ export const buildPiAgentConfiguration = (state: PiRunState, messages: AgentMess
     steeringMode: 'all',
     initialState: {
       model: state.loaded.model ? runtimeModel(state.loaded.model) : piModel,
-      thinkingLevel: state.loaded.reasoningEffort ?? 'off',
+      thinkingLevel: state.loaded.reasoningEffort ?? state.loaded.model?.reasoningCapability?.default ?? 'off',
       systemPrompt: buildPiSystemPrompt(state.loaded),
       ...(messages.length ? { messages } : {}),
       tools: piDefinitions(state, state.activeTools),

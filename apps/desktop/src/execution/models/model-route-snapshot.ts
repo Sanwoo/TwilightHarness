@@ -15,8 +15,16 @@ const snapshotModelRoute = (route: RecordedModelRoute): ModelRouteSnapshot => {
   }
 }
 
-export const sameModelRoute = (route: ModelRoute, recorded: RecordedModelRoute | undefined): boolean =>
-  !!recorded && canonicalJson(snapshotModelRoute(route)) === canonicalJson(snapshotModelRoute(recorded))
+const routeFacts = (route: RecordedModelRoute): string => canonicalJson(snapshotModelRoute(route))
+
+export const sameModelRoute = (route: ModelRoute, recorded: RecordedModelRoute | undefined): boolean => {
+  if (!recorded) return false
+  if (!('reasoningCapability' in recorded) && route.reasoningCapability) {
+    const { reasoningCapability: _capability, ...legacyFacts } = route
+    return routeFacts(legacyFacts) === routeFacts(recorded)
+  }
+  return routeFacts(route) === routeFacts(recorded)
+}
 
 /** Project only application-owned model facts; messages, programs and tool artifacts retain their actual content. */
 export const snapshotTaskModelRoutes = (task: TaskState): TaskState => ({

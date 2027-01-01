@@ -18,8 +18,8 @@ import { toast } from 'sonner'
 import { createSessionDraft, type Draft } from '../app/session-draft.ts'
 import { useLocalView } from '../app/local-state.ts'
 import { useReadingVisible } from '../hooks/reading-visibility.ts'
+import { availableModelSelection } from './schedule-model-options.ts'
 import {
-  availableModelSelection,
   buildExecutionPolicy,
   errorText,
   oneShotKind,
@@ -135,6 +135,7 @@ export const useScheduleEditorState = ({
   const models = local?.models
   const projects = local?.projects ?? []
   const record = task?.record
+  const preferredSelection = task?.target.kind === 'new-session' ? task.target.model : models?.selection
   const [previewNow, setPreviewNow] = useState(Date.now)
   const visible = useReadingVisible()
   const [localZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
@@ -146,7 +147,7 @@ export const useScheduleEditorState = ({
     const session = sessions.find((entry) => entry.id === sessionId)
     const initialProjectId = task?.projectId ?? (targetKind === 'session' ? session?.projectId : defaultProjectId) ?? session?.projectId ?? projects[0]?.id ?? ''
     const groupProjectIds = [...new Set((groupTasks ?? []).flatMap((groupTask) => [groupTask.projectId]))]
-    const model = target?.kind === 'new-session' ? availableModelSelection(models, target.model) : availableModelSelection(models, models?.selection)
+    const model = availableModelSelection(models, preferredSelection)
     const zone = record && 'timeZone' in record ? record.timeZone : localZone
     return {
       targetKind,
@@ -221,6 +222,16 @@ export const useScheduleEditorState = ({
     policyRetryBackoffSeconds,
   } = value
   const model = availableModelSelection(models, draftModel)
+  useEffect((): void => {
+    if (draftModel) {
+      if (!model) return
+      if (model.provider === draftModel.provider && model.model === draftModel.model && model.reasoningEffort === draftModel.reasoningEffort) return
+      draft.change({ model })
+      return
+    }
+    const backfilled = availableModelSelection(models, preferredSelection)
+    if (backfilled) draft.change({ model: backfilled })
+  }, [draft, draftModel, model, models, preferredSelection])
   const policyResult = parsePolicyDraft(value, localZone, task?.policy?.overlap)
   const policy = policyResult.policy
   const policyChanged = canonicalJson(policy ?? {}) !== canonicalJson(task?.policy ?? {})

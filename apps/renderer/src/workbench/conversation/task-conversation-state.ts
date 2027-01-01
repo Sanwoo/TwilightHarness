@@ -1,7 +1,7 @@
 /** State, derived conversation model and action bindings for the task conversation view. */
 
 import { useShallow } from 'zustand/react/shallow'
-import { useRef, useState } from 'react'
+import { createContext, useRef, useState } from 'react'
 import { chatText } from '@workspace/shared/sessions'
 import type { ConversationHistoryRequest } from '@workspace/shared/resources'
 import type { LocalScopeInput } from '@workspace/shared/shell'
@@ -101,3 +101,6 @@ export const useTaskConversationController = ({ scope, row, visible }: { scope: 
 
 /** Complete controller state consumed by the task conversation container and sections. */
 export type TaskConversationController = ReturnType<typeof useTaskConversationController>
+
+/** Model mode shared with docked composers without threading it through every section prop. */
+export const TaskModelModeContext = createContext<'real' | 'fake'>('real')

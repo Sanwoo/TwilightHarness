@@ -11,6 +11,7 @@ import { localQueryKey, useLocalQuery } from '../../app/query-client.ts'
 import { useWorkbench } from '../workbench-state.ts'
 import { useReadingVisible } from '../../hooks/reading-visibility.ts'
 import { desktopClient } from '../../app/clients/resources.ts'
+import { DiffCodeBlock } from '../markdown/code-block-view.tsx'
 
 const TurnChangesError = ({ message, onRetry }: { message: string; onRetry: () => void }): ReactElement => (
   <div className="conversation-note" role="status">
@@ -145,10 +146,6 @@ export const WorkspaceDiffView = ({ comparison }: { comparison: WorkspaceFileDif
         {comparison.reason}
       </p>
     ) : null}
-    {comparison.kind === 'text' ? (
-      <pre className="overflow-auto text-xs" aria-label="轮前与轮后 Diff">
-        {comparison.diff || '内容未变化（仅文件元数据改变）'}
-      </pre>
-    ) : null}
+    {comparison.kind === 'text' ? <DiffCodeBlock text={comparison.diff || '内容未变化（仅文件元数据改变）'} ariaLabel="轮前与轮后 Diff" className="max-h-96 overflow-y-auto" /> : null}
   </section>
 )

@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import type { WorkbenchSnapshot } from '@workspace/shared/resources'
 import { defaultPreferences, type DesktopBridge, type LocalProject, type LocalSnapshot } from '@workspace/shared/shell'
 import { SidebarProvider } from '@workspace/ui/components/sidebar'
-import { Toaster } from '@workspace/ui/components/sonner'
+import { AppToaster } from '../../src/app/app-toaster.tsx'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { useWorkbench } from '../../src/workbench/workbench-state.ts'
 import { WorkspaceSidebar } from '../../src/workbench/workspace-sidebar.tsx'
@@ -75,7 +75,7 @@ const renderSidebar = async (fixture: ReturnType<typeof mountBrowserTest>, snaps
           <WorkspaceSidebar />
         </SidebarProvider>
         <div id="workspace-main" tabIndex={-1} />
-        <Toaster />
+        <AppToaster />
       </MemoryRouter>,
     )
   })

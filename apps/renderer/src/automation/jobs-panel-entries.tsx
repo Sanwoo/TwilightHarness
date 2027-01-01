@@ -8,6 +8,7 @@ import { localQueryKey, useLocalQuery } from '../app/query-client.ts'
 import { useResourceAccess } from '../workbench/resources/resource-catalog.ts'
 import { useReadingVisible } from '../hooks/reading-visibility.ts'
 import { desktopClient } from '../app/clients/automation.ts'
+import { PlainCodeBlock } from '../workbench/markdown/code-block-view.tsx'
 
 const jobTitle = (job: JobView): string => `${job.label.slice(0, 120)}${job.label.length > 120 ? '…' : ''}`
 
@@ -45,7 +46,7 @@ const JobOutputView = ({ input, job, visible }: { input: JobListRequest; job: Jo
       ) : page ? (
         <>
           {page.lossy || page.job.output.earliest > 0 ? <p role="status">较早输出已裁剪，从字节 {page.from} 开始。</p> : null}
-          <pre className="max-h-64 overflow-auto rounded border p-3 text-xs break-all whitespace-pre-wrap">{page.text || '暂无输出'}</pre>
+          <PlainCodeBlock ansi text={page.text || '暂无输出'} className="max-h-64 overflow-y-auto text-xs" />
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-muted-foreground text-xs">
               字节 {page.from}–{page.next} / {page.job.output.total}

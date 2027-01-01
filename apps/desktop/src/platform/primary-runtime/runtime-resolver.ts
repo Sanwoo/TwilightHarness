@@ -44,15 +44,19 @@ const failRuntimePreparation = (state: RuntimeResolverState, error: unknown, opt
   const retryable = cancelled ? true : (options.retryable ?? true)
   const detail = error instanceof RuntimeResourceError ? error.message : undefined
   const message = cancelled
-    ? '准备已取消，未发布新的运行环境。可重新准备。'
+    ? '准备已取消。'
     : code === 'missing'
       ? retryable
-        ? `${detail ?? '已安装的运行环境资源缺失。'} 可重新准备运行环境。`
-        : `${detail ?? '内置运行环境资源缺失。'} 请重新安装应用，或检查安装资源是否完整。`
+        ? (detail ?? '缺少运行资源。')
+        : `${detail ?? '缺少运行资源。'}请重装应用。`
       : code === 'incompatible'
-        ? `${detail ?? '运行资源版本或平台不匹配。'} 请重新安装与当前平台匹配的应用版本。`
+        ? retryable
+          ? (detail ?? '运行资源版本不匹配。')
+          : `${detail ?? '运行资源版本不匹配。'}请重装应用。`
         : code === 'integrity'
-          ? `${detail ?? '运行资源校验失败。'} ${retryable ? '可重新准备运行环境；若仍失败，请检查磁盘权限或重新安装应用。' : '请检查磁盘权限或重新安装应用。'}`
+          ? retryable
+            ? (detail ?? '运行资源校验失败。')
+            : `${detail ?? '运行资源校验失败。'}请重装应用。`
           : '运行环境准备失败。请检查磁盘空间或权限后重试。'
   return publishResolverStatus(state, {
     ...state.current,
@@ -65,11 +69,11 @@ const failRuntimePreparation = (state: RuntimeResolverState, error: unknown, opt
 const readRuntimePin = async (options: RuntimeResolverState['options']): Promise<string> => {
   const digest = (
     await readFile(options.manifestPin, 'utf8').catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') throw new RuntimeResourceError('missing', '运行资源的应用校验锚点缺失。')
+      if (error.code === 'ENOENT') throw new RuntimeResourceError('missing', '缺少运行校验文件。')
       throw error
     })
   ).trim()
-  if (!/^[a-f0-9]{64}$/.test(digest)) throw new RuntimeResourceError('integrity', '运行资源的应用校验锚点无效。')
+  if (!/^[a-f0-9]{64}$/.test(digest)) throw new RuntimeResourceError('integrity', '运行校验文件无效。')
   return digest
 }
 
@@ -78,7 +82,7 @@ const verifyRuntimePayloadAt = (path: string, digest: string, signal?: AbortSign
 const observeUnsupported = (state: RuntimeResolverState): RuntimeResources =>
   publishResolverStatus(state, {
     ...state.current,
-    diagnostic: { code: 'incompatible', message: `暂不支持 ${process.platform}/${process.arch} 的独立运行资源。其他本地功能可继续使用。`, retryable: false },
+    diagnostic: { code: 'incompatible', message: '暂不支持当前平台运行资源。', retryable: false },
   })
 
 const installedDestination = async (state: RuntimeResolverState): Promise<{ digest: string; destination: string; installed: boolean }> => {
@@ -108,7 +112,7 @@ const checkRuntimeState = async (state: RuntimeResolverState, abort: AbortContro
       ...state.current,
       phase: 'unprepared',
       progress: '',
-      diagnostic: { code: 'not_prepared', message: '安装资源已校验，可离线准备工作区依赖。', retryable: true },
+      diagnostic: { code: 'not_prepared', message: '尚未准备运行环境。', retryable: true },
     })
   } catch (error: unknown) {
     if (state.job || abort.signal.aborted) return structuredClone(state.current)
@@ -129,7 +133,7 @@ const inspectRuntimeState = async (state: RuntimeResolverState, abort: AbortCont
     if (state.verified?.path !== path || state.verified.digest !== destination.digest || state.verified.fingerprint !== fingerprint) {
       state.verified = undefined
       await verifyRuntimePayloadAt(path, destination.digest, abort.signal)
-      if ((await runtimeFingerprint(path, abort.signal)) !== fingerprint) throw new RuntimeResourceError('integrity', '运行资源在校验期间发生变化。')
+      if ((await runtimeFingerprint(path, abort.signal)) !== fingerprint) throw new RuntimeResourceError('integrity', '运行资源已变化。')
       state.verified = { path, digest: destination.digest, fingerprint }
     }
     if (state.job) return structuredClone(state.current)
@@ -139,7 +143,7 @@ const inspectRuntimeState = async (state: RuntimeResolverState, abort: AbortCont
       ...state.current,
       phase: 'unprepared',
       progress: '',
-      diagnostic: { code: 'not_prepared', message: '安装资源已校验，可离线准备工作区依赖。', retryable: true },
+      diagnostic: { code: 'not_prepared', message: '尚未准备运行环境。', retryable: true },
     })
   } catch (error: unknown) {
     if (state.job || abort.signal.aborted) return structuredClone(state.current)
@@ -188,15 +192,17 @@ const observeRuntimeStatus = (state: RuntimeResolverState): Promise<RuntimeResou
 
 const prepareRuntimePayload = async (state: RuntimeResolverState, abort: AbortController): Promise<RuntimeResources> => {
   let staging: string | undefined
+  let sourceVerified = false
   try {
     await state.inspection
     const digest = await readRuntimePin(state.options)
     await verifyRuntimePayloadAt(state.options.source, digest, abort.signal)
+    sourceVerified = true
     await mkdir(state.options.directory, { recursive: true, mode: 0o700 })
-    if ((await lstat(state.options.directory)).isSymbolicLink()) throw new RuntimeResourceError('integrity', '运行环境准备目录不能为符号链接。')
+    if ((await lstat(state.options.directory)).isSymbolicLink()) throw new RuntimeResourceError('integrity', '准备目录无效。')
     staging = await mkdtemp(join(state.options.directory, '.preparing-'))
     const payload = join(staging, 'payload')
-    publishResolverStatus(state, { ...state.current, progress: '正在复制内置运行资源…' })
+    publishResolverStatus(state, { ...state.current, progress: '正在复制运行资源…' })
     await cp(state.options.source, payload, {
       recursive: true,
       verbatimSymlinks: true,
@@ -207,7 +213,7 @@ const prepareRuntimePayload = async (state: RuntimeResolverState, abort: AbortCo
     })
     publishResolverStatus(state, { ...state.current, progress: '正在核对复制内容…' })
     await verifyRuntimePayloadAt(payload, digest, abort.signal)
-    publishResolverStatus(state, { ...state.current, progress: '正在检查解释器、文档库与 Office 引擎…' })
+    publishResolverStatus(state, { ...state.current, progress: '正在检查运行环境…' })
     await smokeRuntimePayload(runtimePaths(payload, process.platform), join(staging, 'check'), abort.signal)
     await verifyRuntimePayloadAt(payload, digest, abort.signal)
     abort.signal.throwIfAborted()
@@ -224,7 +230,7 @@ const prepareRuntimePayload = async (state: RuntimeResolverState, abort: AbortCo
   } catch (error: unknown) {
     const cancelled = abort.signal.aborted
     const code = runtimeFailureCode(error)
-    return failRuntimePreparation(state, error, { cancelled, retryable: code === 'execution' })
+    return failRuntimePreparation(state, error, { cancelled, retryable: sourceVerified || code === 'execution' })
   } finally {
     if (staging) await rm(staging, { recursive: true, force: true })
   }

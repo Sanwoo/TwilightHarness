@@ -372,6 +372,7 @@ export const createSchedules = (resources: ScheduleHostResources, options: Creat
             conversations: resources.conversations,
             findTask: resources.findTask,
             ...(resources.worktrees ? { worktrees: resources.worktrees } : {}),
+            taskControl: resources.taskControl,
             schedules: service,
           },
           {

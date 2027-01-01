@@ -2,6 +2,7 @@
   "limits": {
     "totalGzipKb": 1010,
     "largestChunkGzipKb": 140,
-    "markdownVendorGzipKb": 50
+    "markdownVendorGzipKb": 50,
+    "shikiOnDemandGzipKb": 340
   }
 }

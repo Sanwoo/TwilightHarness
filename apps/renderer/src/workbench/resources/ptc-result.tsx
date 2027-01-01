@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react'
 import { Disclosure } from '@workspace/ui/composites/disclosure'
+import { HighlightedCodeBlock, PlainCodeBlock } from '../markdown/code-block-view.tsx'
 import type { BuiltinResultTypes } from '../../plugins/builtin-plugin-types.ts'
 
 export const PtcResultCard = ({ value }: { value: BuiltinResultTypes['ptc'] }): ReactElement => {
@@ -11,14 +12,15 @@ export const PtcResultCard = ({ value }: { value: BuiltinResultTypes['ptc'] }): 
         {result.programFormat} · {result.retainsState ? '保留环境' : '独立环境'} · {result.durationMs} ms · 内层工具 {result.toolCalls.completed} 次结算，{result.toolCalls.failed} 次失败
       </p>
       <Disclosure summary="程序" triggerClassName="cursor-pointer text-sm">
-        <pre className="mt-2 max-h-80 overflow-auto text-sm break-words whitespace-pre-wrap">
-          <code>{result.code}</code>
-        </pre>
+        <HighlightedCodeBlock source={result.code} language="text" highlight={false} copyable={false} wrapable={false} contentClassName="mt-2 max-h-80 overflow-y-auto" />
       </Disclosure>
       <div aria-label="程序输出">
-        <pre className="max-h-80 overflow-auto text-sm break-words whitespace-pre-wrap">
-          {[...result.logs, ...(result.value === undefined ? [] : [JSON.stringify(result.value, null, 2)])].join('\n') || '无输出'}
-        </pre>
+        <PlainCodeBlock
+          ansi
+          ariaLabel="程序输出文本"
+          className="max-h-80 overflow-y-auto"
+          text={[...result.logs, ...(result.value === undefined ? [] : [JSON.stringify(result.value, null, 2)])].join('\n') || '无输出'}
+        />
       </div>
       {result.error ? (
         <p role="status" className="text-destructive text-sm">

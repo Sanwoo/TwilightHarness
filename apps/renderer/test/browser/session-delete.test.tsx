@@ -6,12 +6,12 @@ import { page } from 'vitest/browser'
 import type { SessionDirectory, SessionEntry } from '@workspace/shared/sessions'
 import { defaultPreferences, type DesktopBridge } from '@workspace/shared/shell'
 import { SidebarProvider } from '@workspace/ui/components/sidebar'
-import { Toaster } from '@workspace/ui/components/sonner'
+import { AppToaster } from '../../src/app/app-toaster.tsx'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { useWorkbench } from '../../src/workbench/workbench-state.ts'
 import { useWorkspaceShell } from '../../src/workbench/workspace-shell.ts'
 import { WorkspaceSidebar } from '../../src/workbench/workspace-sidebar.tsx'
-import { flushPendingSessionDeletes, scheduleSessionDelete, sessionDeleteUndoMs, usePendingSessionDeletes } from '../../src/workbench/sessions/pending-session-deletes.ts'
+import { flushPendingSessionDeletes, scheduleSessionDelete, sessionDeleteUndoMs, undoSessionDelete, usePendingSessionDeletes } from '../../src/workbench/sessions/pending-session-deletes.ts'
 import { workbenchSnapshot, mountBrowserTest, settleBrowserTest, localSnapshot } from './fixture.tsx'
 import '../../src/styles/globals.css'
 
@@ -95,7 +95,7 @@ const renderSidebar = async (fixture: ReturnType<typeof mountBrowserTest>, taskI
         <SidebarProvider>
           <WorkspaceSidebar />
         </SidebarProvider>
-        <Toaster />
+        <AppToaster />
       </MemoryRouter>,
     )
   })
@@ -334,7 +334,7 @@ test('dismissing pending delete toasts reconciles store state and cannot resurre
           <SidebarProvider>
             <WorkspaceSidebar />
           </SidebarProvider>
-          <Toaster />
+          <AppToaster />
         </MemoryRouter>,
       )
     })
@@ -342,6 +342,33 @@ test('dismissing pending delete toasts reconciles store state and cannot resurre
       await new Promise<void>((resolve) => setTimeout(resolve, 100))
     })
     expect(fixture.container.ownerDocument.querySelectorAll('.app-toast')).toHaveLength(0)
+  } finally {
+    resetPendingDeletes()
+    await fixture.dispose()
+  }
+})
+
+test('re-adding the same undo toast during its Sonner exit window keeps the new offer', async (): Promise<void> => {
+  const fixture = mountBrowserTest({
+    searchSessions,
+    getWorkbenchSnapshot: async () => snapshot(),
+    loadUiPreferences: async () => ({ ...local, preferences: defaultPreferences() }),
+  })
+  try {
+    await page.viewport(1280, 900)
+    await renderSidebar(fixture)
+    await settleBrowserTest(() => scheduleSessionDelete(entries[0]!))
+    await expect.element(page.getByText(/8 秒内可撤销/)).toBeVisible()
+    await settleBrowserTest(() => undoSessionDelete(entries[0]!.id))
+    await expect.poll(() => fixture.container.ownerDocument.querySelector('[data-sonner-toast][data-removed="true"]')?.textContent?.includes('第一个会话') ?? false).toBe(true)
+    await settleBrowserTest(() => scheduleSessionDelete(entries[0]!))
+    expect(usePendingSessionDeletes.getState().offers.map((row) => row.id)).toEqual([entries[0]!.id])
+    await expect.element(page.getByText(/8 秒内可撤销/)).toBeVisible()
+    await act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 600))
+    })
+    expect(usePendingSessionDeletes.getState().offers.map((row) => row.id)).toEqual([entries[0]!.id])
+    await expect.element(page.getByText(/8 秒内可撤销/)).toBeVisible()
   } finally {
     resetPendingDeletes()
     await fixture.dispose()

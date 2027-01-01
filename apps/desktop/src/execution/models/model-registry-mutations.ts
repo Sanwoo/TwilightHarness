@@ -7,6 +7,7 @@ import type { ModelInput, ModelRoute, ModelSelection, ModelSettings } from '@wor
 import { LocalOperationError } from '../../storage/local-error.ts'
 import { loadModelListing, modelEndpoint } from './model-listing.ts'
 import {
+  isConsistentModelDefinitionReasoning,
   prepareModelRegistry,
   publishRegistryChange,
   readRegistryKey,
@@ -23,6 +24,7 @@ type SavedProvider = ModelRegistrySnapshot['providers'][number]
 const assertValidProviderInput = (provider: RegistryProvider): void => {
   modelEndpoint(provider.baseURL)
   if (new Set(provider.models.map((model) => model.id)).size !== provider.models.length) throw new LocalOperationError('模型 ID 不能重复。')
+  if (provider.models.some((model) => !isConsistentModelDefinitionReasoning(model))) throw new LocalOperationError('模型推理能力配置无效。')
 }
 
 const providerRouteChanged = (previous: SavedProvider | undefined, provider: RegistryProvider, key: string | undefined): boolean =>

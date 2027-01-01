@@ -40,7 +40,13 @@ const ResourceWorkspace = ({ session, visible }: { session: ResourceSession; vis
     >
       <ResourceWorkspaceHeader model={model} headingRef={headingRef} />
       <SessionWorktree
-        scope={{ scopeId: model.scope.scopeId, generation: model.scope.generation, projectId: model.scope.projectId, conversationId: model.scope.conversationId }}
+        scope={{
+          scopeId: model.scope.scopeId,
+          generation: model.scope.generation,
+          projectId: model.scope.projectId,
+          conversationId: model.scope.conversationId,
+          taskId: model.scope.taskId,
+        }}
         visible={model.readingVisible}
       />
       <ResourceWorkspaceError model={model} />

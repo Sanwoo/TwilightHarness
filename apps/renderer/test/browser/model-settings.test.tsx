@@ -3,13 +3,16 @@ import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
 import { toast } from 'sonner'
 import { page, userEvent } from 'vitest/browser'
-import type { ModelSelection } from '@workspace/shared/capabilities'
+import type { ModelReasoningCapability, ModelSelection } from '@workspace/shared/capabilities'
 import { defaultPreferences, type DesktopBridge, type LocalSnapshot } from '@workspace/shared/shell'
-import { Toaster } from '@workspace/ui/components/sonner'
+import type { TaskViewRow } from '@workspace/shared/tasks'
+import { AppToaster } from '../../src/app/app-toaster.tsx'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { ModelPicker } from '../../src/settings/model-picker.tsx'
+import { useModelPicker } from '../../src/settings/model-picker-hook.tsx'
 import { ModelSettings } from '../../src/settings/model-settings.tsx'
-import { mountBrowserTest, settleBrowserTest } from './fixture.tsx'
+import { useWorkbench } from '../../src/workbench/workbench-state.ts'
+import { mountBrowserTest, settleBrowserTest, workbenchSnapshot } from './fixture.tsx'
 import '../../src/styles/globals.css'
 
 const local: LocalSnapshot = {
@@ -120,6 +123,76 @@ const customModels: LocalSnapshot = {
 
 const settingsView = (snapshot: LocalSnapshot): ReactElement => <ModelSettings snapshot={snapshot} busy={false} />
 const pickerView = (): ReactElement => <ModelPicker />
+const PickerHarness = ({ enabled }: { enabled: boolean }): ReactElement | null => {
+  const picker = useModelPicker(undefined, enabled)
+  return picker ? (
+    <div className="model-picker">
+      {picker.controls}
+      {picker.notices}
+    </div>
+  ) : null
+}
+
+type SelectTaskModelRequest = Parameters<DesktopBridge['selectTaskModel']>[0]
+
+const singleModelSnapshot = ({
+  scopeId,
+  selection,
+  reasoning,
+  capability,
+}: {
+  scopeId: string
+  selection: ModelSelection | null
+  reasoning?: boolean
+  capability?: ModelReasoningCapability
+}): LocalSnapshot => ({
+  ...pickerSnapshot,
+  scopeId,
+  models: {
+    selection,
+    providers: [
+      {
+        id: 'local',
+        name: 'Local',
+        baseURL: 'https://local.invalid/v1',
+        api: 'openai-completions',
+        hasKey: true,
+        models: [],
+        catalog: {
+          revision: 1,
+          status: 'ready',
+          updatedAt: 1,
+          error: null,
+          models: [
+            {
+              id: 'limited',
+              name: 'Limited',
+              contextWindow: 128000,
+              maxTokens: 8192,
+              input: ['text'],
+              reasoning: reasoning ?? true,
+              ...(capability ? { reasoningCapability: capability } : {}),
+            },
+          ],
+        },
+      },
+    ],
+  },
+})
+
+const stableCatalogBridge = (snapshot: () => LocalSnapshot): Pick<DesktopBridge, 'getModelCatalog' | 'getLocalSnapshot' | 'checkLocalSequence' | 'loadUiPreferences'> => ({
+  getModelCatalog: async (input) => {
+    const current = snapshot()
+    const provider = current.models.providers.find((entry) => entry.id === input.providerId) ?? null
+    return { scopeId: input.scopeId, generation: input.generation, providerId: input.providerId, revision: provider?.catalog.revision ?? 0, provider }
+  },
+  getLocalSnapshot: async () => snapshot(),
+  checkLocalSequence: async () => {
+    const current = snapshot()
+    return { scopeId: current.scopeId, generation: current.generation, version: 1, sequence: current.sequence, resyncRequired: false }
+  },
+  loadUiPreferences: async () => ({ ...snapshot(), preferences: defaultPreferences() }),
+})
 const renderView = (fixture: ReturnType<typeof mountBrowserTest>, snapshot: LocalSnapshot, view: (snapshot: LocalSnapshot) => ReactElement): Promise<void> => {
   toast.dismiss()
   return settleBrowserTest(() => {
@@ -127,7 +200,7 @@ const renderView = (fixture: ReturnType<typeof mountBrowserTest>, snapshot: Loca
     fixture.root.render(
       <>
         <MemoryRouter>{view(snapshot)}</MemoryRouter>
-        <Toaster />
+        <AppToaster />
       </>,
     )
   })
@@ -975,7 +1048,7 @@ test('manual model view returns to the provider form on Escape, close and overla
           <MemoryRouter>
             <ModelSettings snapshot={customModels} busy />
           </MemoryRouter>
-          <Toaster />
+          <AppToaster />
         </>,
       )
     })
@@ -995,7 +1068,7 @@ test('manual model view returns to the provider form on Escape, close and overla
           <MemoryRouter>
             <ModelSettings snapshot={customModels} busy={false} />
           </MemoryRouter>
-          <Toaster />
+          <AppToaster />
         </>,
       )
     })
@@ -1520,6 +1593,13 @@ test('model picker groups models by provider and filters them with search', asyn
     })
     await expect.element(page.getByRole('option', { name: /Claude/u })).toBeVisible()
     await expect.element(page.getByRole('option', { name: /o3/u })).toBeVisible()
+    const groups = [...fixture.container.ownerDocument.querySelectorAll<HTMLElement>('[data-slot="command-group"]')]
+    expect(groups.length).toBeGreaterThanOrEqual(2)
+    expect(getComputedStyle(groups[1]!).borderTopStyle).toBe('solid')
+    expect(getComputedStyle(groups[1]!).borderTopWidth).toBe('1px')
+    const heading = groups[1]!.querySelector<HTMLElement>('[cmdk-group-heading]')!
+    expect(getComputedStyle(heading).fontWeight).toBe('600')
+    expect(getComputedStyle(heading).fontSize).toBe('12px')
     expect(fixture.container.ownerDocument.querySelector('[role="option"][aria-current="true"]')?.textContent).toContain('GPT')
     await act(async () => {
       await page.getByRole('combobox', { name: '搜索模型', exact: true }).fill('claude')
@@ -1532,24 +1612,26 @@ test('model picker groups models by provider and filters them with search', asyn
   }
 })
 
-test('task model picker switches the task model without changing the profile selection', async (): Promise<void> => {
-  const selections: Parameters<DesktopBridge['selectTaskModel']>[0][] = []
+test('task model picker explicit selection updates the task and keeps the original profile default behavior', async (): Promise<void> => {
+  const selections: SelectTaskModelRequest[] = []
   let defaultCalls = 0
+  let current = pickerSnapshot
   const fixture = mountBrowserTest({
     getModelCatalog: async (): Promise<never> => {
       throw new Error('not used')
     },
     selectTaskModel: async (input) => {
       selections.push(input)
-      return pickerSnapshot.models
+      if (input.preserveProfileDefault !== true) current = { ...current, revision: current.revision + 1, models: { ...current.models, selection: input.selection } }
+      return current.models
     },
     setDefaultModel: async () => {
       defaultCalls++
       return pickerSnapshot.models
     },
-    getLocalSnapshot: async () => pickerSnapshot,
-    checkLocalSequence: async () => ({ scopeId: pickerSnapshot.scopeId, generation: pickerSnapshot.generation, version: 1, sequence: pickerSnapshot.sequence, resyncRequired: false }),
-    loadUiPreferences: async () => ({ ...pickerSnapshot, preferences: defaultPreferences() }),
+    getLocalSnapshot: async () => current,
+    checkLocalSequence: async () => ({ scopeId: current.scopeId, generation: current.generation, version: 1, sequence: current.sequence, resyncRequired: false }),
+    loadUiPreferences: async () => ({ ...current, preferences: defaultPreferences() }),
   })
   try {
     await renderView(fixture, pickerSnapshot, () => <ModelPicker task={{ task_id: 'task-one', model: { provider: 'openai', model: 'gpt' } }} />)
@@ -1562,6 +1644,8 @@ test('task model picker switches the task model without changing the profile sel
     await settleBrowserTest()
     expect(selections).toHaveLength(1)
     expect(selections[0]).toMatchObject({ taskId: 'task-one', expectedModel: { provider: 'openai', model: 'gpt' }, selection: { provider: 'openai', model: 'o3' } })
+    expect('preserveProfileDefault' in selections[0]!).toBe(false)
+    expect(useLocalView.getState().snapshot?.models.selection).toEqual({ provider: 'openai', model: 'o3' })
     expect(defaultCalls).toBe(0)
   } finally {
     await fixture.dispose()
@@ -2042,7 +2126,7 @@ test('model key save treats whitespace as blank and trims a real key', async ():
           <MemoryRouter>
             <ModelSettings snapshot={current} busy={false} />
           </MemoryRouter>
-          <Toaster />
+          <AppToaster />
         </>,
       )
     })
@@ -2064,7 +2148,7 @@ test('model key save treats whitespace as blank and trims a real key', async ():
           <MemoryRouter>
             <ModelSettings snapshot={current} busy={false} />
           </MemoryRouter>
-          <Toaster />
+          <AppToaster />
         </>,
       )
     })
@@ -2161,6 +2245,805 @@ test('deleting a saved service keeps the confirmation locked while pending and r
     await settleBrowserTest(() => pending.resolve(current.models))
     await expect.poll(() => document.querySelectorAll('[role="dialog"]').length).toBe(0)
     await expect.element(page.getByRole('button', { name: /^Anthropic/u })).toBeVisible()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('model picker shows only the selected model Pi levels and distinguishes default from explicit off', async (): Promise<void> => {
+  const capability: ModelReasoningCapability = {
+    levels: ['off', 'low', 'high'],
+    map: { off: 'none', minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: null },
+    default: 'high',
+  }
+  const reasoningSnapshot: LocalSnapshot = {
+    ...pickerSnapshot,
+    scopeId: 'model-picker-reasoning-levels',
+    models: {
+      selection: { provider: 'local', model: 'limited', reasoningEffort: 'low' },
+      providers: [
+        {
+          id: 'local',
+          name: 'Local',
+          baseURL: 'https://local.invalid/v1',
+          api: 'openai-completions',
+          hasKey: true,
+          models: [],
+          catalog: {
+            revision: 1,
+            status: 'ready',
+            updatedAt: 1,
+            error: null,
+            models: [{ id: 'limited', name: 'Limited', contextWindow: 128000, maxTokens: 8192, input: ['text'], reasoning: true, reasoningCapability: capability }],
+          },
+        },
+      ],
+    },
+  }
+  const selections: ModelSelection[] = []
+  let current = reasoningSnapshot
+  const fixture = mountBrowserTest({
+    getModelCatalog: async (): Promise<never> => {
+      throw new Error('not used')
+    },
+    getLocalSnapshot: async () => current,
+    checkLocalSequence: async () => ({ scopeId: current.scopeId, generation: current.generation, version: 1, sequence: current.sequence, resyncRequired: false }),
+    loadUiPreferences: async () => ({ ...current, preferences: defaultPreferences() }),
+    setDefaultModel: async (input) => {
+      selections.push(input.selection)
+      current = { ...current, models: { ...current.models, selection: input.selection } }
+      return current.models
+    },
+  })
+  try {
+    await renderView(fixture, reasoningSnapshot, pickerView)
+    await act(async () => {
+      await page.getByRole('combobox', { name: '推理强度', exact: true }).click()
+    })
+    const optionTexts = [...fixture.container.ownerDocument.querySelectorAll<HTMLElement>('[role="option"]')].map((option) => option.textContent ?? '')
+    expect(optionTexts).toEqual(['默认（高）', '关闭', '低', '高'])
+    expect(fixture.container.ownerDocument.querySelector('.model-picker-option-check')).toBeNull()
+    await act(async () => {
+      await page.getByRole('option', { name: '关闭', exact: true }).click()
+    })
+    await expect.poll(() => document.querySelectorAll('[data-slot="select-content"]').length, { timeout: 2000 }).toBe(0)
+    await settleBrowserTest()
+    expect(selections).toHaveLength(1)
+    expect(selections[0]).toEqual({ provider: 'local', model: 'limited', reasoningEffort: 'off' })
+
+    await act(async () => {
+      await page.getByRole('combobox', { name: '推理强度', exact: true }).click()
+    })
+    await act(async () => {
+      await page.getByRole('option', { name: '默认（高）', exact: true }).click()
+    })
+    await expect.poll(() => document.querySelectorAll('[data-slot="select-content"]').length, { timeout: 2000 }).toBe(0)
+    await settleBrowserTest()
+    expect(selections).toHaveLength(2)
+    expect(selections[1]).toEqual({ provider: 'local', model: 'limited' })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('model picker normalizes a stale Pi reasoning level after catalog capability refresh', async (): Promise<void> => {
+  const capability: ModelReasoningCapability = {
+    levels: ['low', 'high'],
+    map: { off: null, minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: null },
+  }
+  const staleSnapshot: LocalSnapshot = {
+    ...pickerSnapshot,
+    scopeId: 'model-picker-reasoning-normalize',
+    models: {
+      selection: { provider: 'local', model: 'limited', reasoningEffort: 'max' },
+      providers: [
+        {
+          id: 'local',
+          name: 'Local',
+          baseURL: 'https://local.invalid/v1',
+          api: 'openai-completions',
+          hasKey: true,
+          models: [],
+          catalog: {
+            revision: 2,
+            status: 'ready',
+            updatedAt: 2,
+            error: null,
+            models: [{ id: 'limited', name: 'Limited', contextWindow: 128000, maxTokens: 8192, input: ['text'], reasoning: true, reasoningCapability: capability }],
+          },
+        },
+      ],
+    },
+  }
+  const selections: ModelSelection[] = []
+  const fixture = mountBrowserTest({
+    getModelCatalog: async (): Promise<never> => {
+      throw new Error('not used')
+    },
+    getLocalSnapshot: async () => staleSnapshot,
+    checkLocalSequence: async () => ({ scopeId: staleSnapshot.scopeId, generation: staleSnapshot.generation, version: 1, sequence: staleSnapshot.sequence, resyncRequired: false }),
+    setDefaultModel: async (input) => {
+      selections.push(input.selection)
+      return staleSnapshot.models
+    },
+  })
+  try {
+    await renderView(fixture, staleSnapshot, pickerView)
+    await settleBrowserTest()
+    expect(selections).toEqual([{ provider: 'local', model: 'limited' }])
+    await expect.element(page.getByRole('combobox', { name: '推理强度', exact: true })).toHaveTextContent('默认')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('task model picker normalizes a stale reasoning level without changing the profile default', async (): Promise<void> => {
+  const taskModel: ModelSelection = { provider: 'local', model: 'limited', reasoningEffort: 'max' }
+  const limitedCapability: ModelReasoningCapability = {
+    levels: ['off', 'low', 'high'],
+    map: { off: 'none', minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: null },
+    default: 'high',
+  }
+  let current = singleModelSnapshot({
+    scopeId: 'model-picker-task-normalize',
+    selection: { provider: 'local', model: 'limited', reasoningEffort: 'low' },
+    capability: limitedCapability,
+  })
+  const requests: SelectTaskModelRequest[] = []
+  let defaultCalls = 0
+  const fixture = mountBrowserTest({
+    ...stableCatalogBridge(() => current),
+    selectTaskModel: async (input) => {
+      requests.push(input)
+      if (input.preserveProfileDefault !== true) current = { ...current, revision: current.revision + 1, models: { ...current.models, selection: input.selection } }
+      return current.models
+    },
+    setDefaultModel: async () => {
+      defaultCalls++
+      return current.models
+    },
+  })
+  try {
+    await renderView(fixture, current, () => <ModelPicker task={{ task_id: 'task-stale', model: taskModel }} />)
+    await expect.poll(() => requests.length, { timeout: 2000 }).toBe(1)
+    await settleBrowserTest()
+    expect(requests[0]).toMatchObject({ taskId: 'task-stale', expectedModel: taskModel, selection: { provider: 'local', model: 'limited' }, preserveProfileDefault: true })
+    expect(current.models.selection).toEqual({ provider: 'local', model: 'limited', reasoningEffort: 'low' })
+    expect(useLocalView.getState().snapshot?.models.selection).toEqual({ provider: 'local', model: 'limited', reasoningEffort: 'low' })
+    expect(defaultCalls).toBe(0)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('model picker retries a failed stale reasoning normalization after a successful catalog refresh', async (): Promise<void> => {
+  const capability: ModelReasoningCapability = {
+    levels: ['off', 'low', 'high'],
+    map: { off: 'none', minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: null },
+    default: 'high',
+  }
+  const snapshot = singleModelSnapshot({ scopeId: 'model-picker-normalize-retry', selection: { provider: 'local', model: 'limited', reasoningEffort: 'max' }, capability })
+  const selections: ModelSelection[] = []
+  let attempts = 0
+  const bridge = stableCatalogBridge(() => snapshot)
+  let releaseCatalog!: () => void
+  const catalogGate = new Promise<void>((resolve) => {
+    releaseCatalog = resolve
+  })
+  const fixture = mountBrowserTest({
+    ...bridge,
+    getModelCatalog: async (input) => {
+      await catalogGate
+      return bridge.getModelCatalog(input)
+    },
+    setDefaultModel: async (input) => {
+      selections.push(input.selection)
+      attempts += 1
+      if (attempts === 1) throw new Error('目录暂时不可用')
+      return snapshot.models
+    },
+  })
+  try {
+    await renderView(fixture, snapshot, pickerView)
+    await expect.poll(() => selections.length, { timeout: 2000 }).toBe(1)
+    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toContain('目录暂时不可用')
+    await act(async () => {
+      releaseCatalog()
+    })
+    await expect.poll(() => selections.length, { timeout: 2000 }).toBe(2)
+    await settleBrowserTest()
+    expect(selections).toEqual([
+      { provider: 'local', model: 'limited' },
+      { provider: 'local', model: 'limited' },
+    ])
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('model picker runs at most one automatic normalization retry when opening the menu refreshes catalogs', async (): Promise<void> => {
+  const capability: ModelReasoningCapability = {
+    levels: ['off', 'low', 'high'],
+    map: { off: 'none', minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: null },
+    default: 'high',
+  }
+  const snapshot = singleModelSnapshot({ scopeId: 'model-picker-normalize-menu-coalesce', selection: { provider: 'local', model: 'limited', reasoningEffort: 'max' }, capability })
+  const bridge = stableCatalogBridge(() => snapshot)
+  let gate: PromiseWithResolvers<void> | null = null
+  let attempts = 0
+  const fixture = mountBrowserTest({
+    ...bridge,
+    getModelCatalog: async (input) => {
+      if (gate) await gate.promise
+      return bridge.getModelCatalog(input)
+    },
+    setDefaultModel: async () => {
+      attempts += 1
+      throw new Error('档位调整失败')
+    },
+  })
+  try {
+    await renderView(fixture, snapshot, pickerView)
+    await expect.poll(() => attempts, { timeout: 2000 }).toBeGreaterThanOrEqual(1)
+    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toContain('档位调整失败')
+    await settleBrowserTest()
+    const attemptsBeforeOpen = attempts
+    gate = Promise.withResolvers<void>()
+    await act(async () => {
+      await page.getByRole('button', { name: '模型：Local Limited', exact: true }).click()
+    })
+    await settleBrowserTest()
+    expect(attempts).toBe(attemptsBeforeOpen + 1)
+    await act(async () => {
+      gate!.resolve()
+      await Promise.resolve()
+    })
+    await settleBrowserTest()
+    await settleBrowserTest()
+    expect(attempts).toBe(attemptsBeforeOpen + 1)
+    expect(fixture.container.querySelector('[role="alert"]')?.textContent ?? '').toContain('档位调整失败')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('model picker recovers after repeated normalization failures by reopening the menu', async (): Promise<void> => {
+  const capability: ModelReasoningCapability = {
+    levels: ['off', 'low', 'high'],
+    map: { off: 'none', minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: null },
+    default: 'high',
+  }
+  const snapshot = singleModelSnapshot({ scopeId: 'model-picker-normalize-reopen', selection: { provider: 'local', model: 'limited', reasoningEffort: 'max' }, capability })
+  const selections: ModelSelection[] = []
+  let failNormalize = true
+  let attempts = 0
+  const fixture = mountBrowserTest({
+    ...stableCatalogBridge(() => snapshot),
+    setDefaultModel: async (input) => {
+      selections.push(input.selection)
+      attempts += 1
+      if (failNormalize) throw new Error('模型目录暂时不可用')
+      return snapshot.models
+    },
+  })
+  const openMenu = async (): Promise<void> => {
+    await act(async () => {
+      await page.getByRole('button', { name: '模型：Local Limited', exact: true }).click()
+    })
+    await settleBrowserTest()
+  }
+  const closeMenu = async (): Promise<void> => {
+    await act(async () => {
+      fixture.container.ownerDocument.querySelector<HTMLInputElement>('[cmdk-input]')!.focus()
+      await userEvent.keyboard('{Escape}')
+    })
+    await settleBrowserTest()
+    await expect.poll(() => fixture.container.ownerDocument.querySelector('[cmdk-input]'), { timeout: 1500 }).toBeNull()
+  }
+  try {
+    await renderView(fixture, snapshot, pickerView)
+    await expect.poll(() => selections.length, { timeout: 2000 }).toBeGreaterThanOrEqual(1)
+    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toContain('模型目录暂时不可用')
+    await settleBrowserTest()
+    const attemptsBeforeOpen = attempts
+    await openMenu()
+    await expect.poll(() => attempts, { timeout: 2000 }).toBe(attemptsBeforeOpen + 1)
+    expect(fixture.container.querySelector('[role="alert"]')?.textContent ?? '').toContain('模型目录暂时不可用')
+    await closeMenu()
+    const attemptsBeforeRecovery = attempts
+    failNormalize = false
+    await openMenu()
+    await expect.poll(() => fixture.container.querySelector('[role="alert"]'), { timeout: 2000 }).toBeNull()
+    expect(attempts).toBe(attemptsBeforeRecovery + 1)
+    expect(selections.at(-1)).toEqual({ provider: 'local', model: 'limited' })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('task model picker refreshes a stale expectedModel after a failed normalization attempt', async (): Promise<void> => {
+  const capability: ModelReasoningCapability = {
+    levels: ['low', 'high'],
+    map: { off: null, minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: null },
+  }
+  const snapshot = singleModelSnapshot({
+    scopeId: 'model-picker-normalize-expected',
+    selection: { provider: 'local', model: 'limited', reasoningEffort: 'low' },
+    capability,
+  })
+  const scope = { scopeId: snapshot.scopeId, generation: snapshot.generation, projectId: 'project', conversationId: 'session', taskId: 'task-normalize-expected' }
+  const initialTaskModel: ModelSelection = { provider: 'local', model: 'limited', reasoningEffort: 'max' }
+  const staleBackendModel: ModelSelection = { provider: 'local', model: 'limited', reasoningEffort: 'xhigh' }
+  let backendTaskModel = staleBackendModel
+  let workbenchTaskModel = initialTaskModel
+  const taskRow = (model: ModelSelection): TaskViewRow => ({
+    task: {
+      task_id: scope.taskId,
+      project_id: scope.projectId,
+      task_version: 1,
+      revision: 1,
+      attempt: 1,
+      phase: 'ready',
+      owner_device_id: 'owner',
+      question_id: null,
+      project_version: 1,
+      model,
+    },
+    current_project_version: 1,
+  })
+  const workbenchFor = (model: ModelSelection) => ({ ...workbenchSnapshot(scope, 1), control: { tasks: [taskRow(model)], commands: [] } })
+  const requests: SelectTaskModelRequest[] = []
+  let workbenchReads = 0
+  const fixture = mountBrowserTest({
+    ...stableCatalogBridge(() => snapshot),
+    selectTaskModel: async (input) => {
+      requests.push(input)
+      if (JSON.stringify(input.expectedModel ?? null) !== JSON.stringify(backendTaskModel)) {
+        workbenchTaskModel = backendTaskModel
+        throw new Error('模型选择已改变，请刷新。')
+      }
+      backendTaskModel = input.selection
+      workbenchTaskModel = input.selection
+      return snapshot.models
+    },
+    getWorkbenchSnapshot: async () => {
+      workbenchReads += 1
+      return workbenchFor(workbenchTaskModel)
+    },
+  })
+  const TaskPickerHarness = (): ReactElement => {
+    const workbench = useWorkbench((state) => state.snapshot)
+    const task = workbench?.control?.tasks[0]?.task
+    return <ModelPicker task={task ? { task_id: task.task_id, ...(task.model !== undefined ? { model: task.model } : {}) } : { task_id: scope.taskId }} />
+  }
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot })
+      useWorkbench.setState({ snapshot: workbenchFor(workbenchTaskModel), projectId: scope.projectId, taskId: scope.taskId })
+      fixture.root.render(
+        <MemoryRouter>
+          <TaskPickerHarness />
+        </MemoryRouter>,
+      )
+    })
+    await expect.poll(() => requests.length, { timeout: 2000 }).toBe(2)
+    await settleBrowserTest()
+    expect(workbenchReads).toBeGreaterThan(0)
+    expect(requests[0]).toMatchObject({ taskId: scope.taskId, expectedModel: initialTaskModel, selection: { provider: 'local', model: 'limited' }, preserveProfileDefault: true })
+    expect(requests[1]).toMatchObject({ taskId: scope.taskId, expectedModel: staleBackendModel, selection: { provider: 'local', model: 'limited' }, preserveProfileDefault: true })
+    expect(backendTaskModel).toEqual({ provider: 'local', model: 'limited' })
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('model picker clears a normalization error once normalization is no longer needed', async (): Promise<void> => {
+  const capability: ModelReasoningCapability = {
+    levels: ['off', 'low', 'high'],
+    map: { off: 'none', minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: null },
+    default: 'high',
+  }
+  const snapshot = singleModelSnapshot({ scopeId: 'model-picker-normalize-clear', selection: { provider: 'local', model: 'limited', reasoningEffort: 'max' }, capability })
+  const fixture = mountBrowserTest({
+    ...stableCatalogBridge(() => snapshot),
+    setDefaultModel: async () => {
+      throw new Error('档位调整失败')
+    },
+  })
+  try {
+    await renderView(fixture, snapshot, pickerView)
+    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toContain('档位调整失败')
+    const recovered = singleModelSnapshot({
+      scopeId: snapshot.scopeId,
+      selection: { provider: 'local', model: 'limited', reasoningEffort: 'max' },
+      capability: {
+        levels: ['off', 'low', 'high', 'max'],
+        map: { off: 'none', minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: 'max' },
+        default: 'high',
+      },
+    })
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: recovered })
+    })
+    await expect.poll(() => fixture.container.querySelector('[role="alert"]'), { timeout: 2000 }).toBeNull()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('model picker waits until enabled before normalizing a stale reasoning level', async (): Promise<void> => {
+  const capability: ModelReasoningCapability = {
+    levels: ['off', 'low', 'high'],
+    map: { off: 'none', minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: null },
+    default: 'high',
+  }
+  const snapshot = singleModelSnapshot({ scopeId: 'model-picker-normalize-disabled', selection: { provider: 'local', model: 'limited', reasoningEffort: 'max' }, capability })
+  const selections: ModelSelection[] = []
+  const fixture = mountBrowserTest({
+    ...stableCatalogBridge(() => snapshot),
+    setDefaultModel: async (input) => {
+      selections.push(input.selection)
+      return snapshot.models
+    },
+  })
+  const renderEnabled = (enabled: boolean): Promise<void> =>
+    settleBrowserTest(() => {
+      useLocalView.setState({ snapshot })
+      fixture.root.render(
+        <MemoryRouter>
+          <PickerHarness enabled={enabled} />
+        </MemoryRouter>,
+      )
+    })
+  try {
+    await renderEnabled(false)
+    await settleBrowserTest()
+    expect(selections).toEqual([])
+    await renderEnabled(true)
+    await expect.poll(() => selections.length, { timeout: 2000 }).toBe(1)
+    await settleBrowserTest()
+    expect(selections[0]).toEqual({ provider: 'local', model: 'limited' })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('model picker shows a legacy explicit reasoning effort without capability and only offers its own level', async (): Promise<void> => {
+  const snapshot = singleModelSnapshot({ scopeId: 'model-picker-legacy-reasoning', selection: { provider: 'local', model: 'limited', reasoningEffort: 'max' } })
+  const selections: ModelSelection[] = []
+  const fixture = mountBrowserTest({
+    ...stableCatalogBridge(() => snapshot),
+    setDefaultModel: async (input) => {
+      selections.push(input.selection)
+      return snapshot.models
+    },
+  })
+  try {
+    await renderView(fixture, snapshot, pickerView)
+    await settleBrowserTest()
+    await settleBrowserTest()
+    expect(selections).toEqual([])
+    const reasoning = page.getByRole('combobox', { name: '推理强度', exact: true })
+    await expect.element(reasoning).toHaveTextContent('最高')
+    await act(async () => {
+      await reasoning.click()
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    })
+    expect([...fixture.container.ownerDocument.querySelectorAll<HTMLElement>('[role="option"]')].map((option) => option.textContent?.trim())).toEqual(['默认', '最高'])
+    await act(async () => {
+      await page.getByRole('option', { name: '默认', exact: true }).click()
+    })
+    await expect.poll(() => fixture.container.ownerDocument.querySelectorAll('[data-slot="select-content"]').length, { timeout: 2000 }).toBe(0)
+    await settleBrowserTest()
+    expect(selections).toEqual([{ provider: 'local', model: 'limited' }])
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('model picker strips stale reasoning effort when the model does not reason', async (): Promise<void> => {
+  const capability: ModelReasoningCapability = {
+    levels: ['off', 'low', 'high'],
+    map: { off: 'none', minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: null },
+    default: 'high',
+  }
+  const snapshot = singleModelSnapshot({
+    scopeId: 'model-picker-non-reasoning',
+    selection: { provider: 'local', model: 'limited', reasoningEffort: 'high' },
+    reasoning: false,
+    capability,
+  })
+  const selections: ModelSelection[] = []
+  const fixture = mountBrowserTest({
+    ...stableCatalogBridge(() => snapshot),
+    setDefaultModel: async (input) => {
+      selections.push(input.selection)
+      return snapshot.models
+    },
+  })
+  try {
+    await renderView(fixture, snapshot, pickerView)
+    await expect.poll(() => selections.length, { timeout: 2000 }).toBe(1)
+    await settleBrowserTest()
+    expect(selections).toEqual([{ provider: 'local', model: 'limited' }])
+    expect(fixture.container.querySelector('.model-picker-reasoning-chip')).toBeNull()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('model picker clears a stale catalog error when enabled again before the new refresh settles', async (): Promise<void> => {
+  const snapshot = singleModelSnapshot({ scopeId: 'model-picker-catalog-error-toggle', selection: { provider: 'local', model: 'limited' } })
+  const bridge = stableCatalogBridge(() => snapshot)
+  let fail = true
+  let gate: PromiseWithResolvers<void> | null = null
+  const fixture = mountBrowserTest({
+    ...bridge,
+    getModelCatalog: async (input) => {
+      if (fail) throw new Error('目录暂时不可用')
+      if (gate) await gate.promise
+      return bridge.getModelCatalog(input)
+    },
+  })
+  const renderEnabled = (enabled: boolean): Promise<void> =>
+    settleBrowserTest(() => {
+      useLocalView.setState({ snapshot })
+      fixture.root.render(
+        <MemoryRouter>
+          <PickerHarness enabled={enabled} />
+        </MemoryRouter>,
+      )
+    })
+  try {
+    await renderEnabled(true)
+    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toBe('模型目录读取未完成，请重试刷新。')
+    await renderEnabled(false)
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+    fail = false
+    gate = Promise.withResolvers<void>()
+    await renderEnabled(true)
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+    await settleBrowserTest(() => gate!.resolve())
+    await settleBrowserTest()
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('model picker hides a stale catalog error immediately when the provider set changes', async (): Promise<void> => {
+  const onlyOpenAi: LocalSnapshot = {
+    ...pickerSnapshot,
+    scopeId: 'model-picker-catalog-error-providers',
+    models: { ...pickerSnapshot.models, providers: [pickerSnapshot.models.providers[0]!] },
+  }
+  let current = pickerSnapshot
+  const bridge = stableCatalogBridge(() => current)
+  let fail = true
+  let gate: PromiseWithResolvers<void> | null = null
+  const fixture = mountBrowserTest({
+    ...bridge,
+    getModelCatalog: async (input) => {
+      if (fail) throw new Error('目录暂时不可用')
+      if (gate) await gate.promise
+      return bridge.getModelCatalog(input)
+    },
+  })
+  try {
+    await renderView(fixture, current, pickerView)
+    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toBe('模型目录读取未完成，请重试刷新。')
+    fail = false
+    gate = Promise.withResolvers<void>()
+    current = onlyOpenAi
+    await renderView(fixture, current, pickerView)
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+    await settleBrowserTest(() => gate!.resolve())
+    await settleBrowserTest()
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('catalog refresh start clears only the catalog error and keeps the selection error', async (): Promise<void> => {
+  const bridge = stableCatalogBridge(() => pickerSnapshot)
+  let fail = true
+  let gate: PromiseWithResolvers<void> | null = null
+  const fixture = mountBrowserTest({
+    ...bridge,
+    getModelCatalog: async (input) => {
+      if (fail) throw new Error('目录暂时不可用')
+      if (gate) await gate.promise
+      return bridge.getModelCatalog(input)
+    },
+    setDefaultModel: async () => {
+      throw new Error('模型选择被拒绝')
+    },
+  })
+  try {
+    await renderView(fixture, pickerSnapshot, pickerView)
+    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toBe('模型目录读取未完成，请重试刷新。')
+    await act(async () => {
+      await page.getByRole('button', { name: '模型：OpenAI GPT', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await act(async () => {
+      await page.getByRole('option', { name: /o3/u }).click()
+    })
+    await settleBrowserTest()
+    await expect.poll(() => fixture.container.textContent ?? '', { timeout: 2000 }).toContain('模型选择被拒绝')
+    expect(fixture.container.textContent).toContain('模型目录读取未完成，请重试刷新。')
+    fail = false
+    gate = Promise.withResolvers<void>()
+    await act(async () => {
+      await page.getByRole('button', { name: '模型：OpenAI GPT', exact: true }).click()
+    })
+    await settleBrowserTest()
+    expect(fixture.container.textContent).not.toContain('模型目录读取未完成，请重试刷新。')
+    expect(fixture.container.textContent).toContain('模型选择被拒绝')
+    await settleBrowserTest(() => gate!.resolve())
+    await settleBrowserTest()
+    expect(fixture.container.textContent).not.toContain('模型目录读取未完成，请重试刷新。')
+    expect(fixture.container.textContent).toContain('模型选择被拒绝')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('model picker clears a catalog refresh error after a successful reopen refresh', async (): Promise<void> => {
+  let fail = false
+  const fixture = mountBrowserTest({
+    getModelCatalog: async (input) => {
+      if (fail) throw new Error('目录暂时不可用')
+      const provider = local.models.providers.find((entry) => entry.id === input.providerId)!
+      return { scopeId: input.scopeId, generation: input.generation, providerId: input.providerId, revision: provider.catalog.revision, provider }
+    },
+    setDefaultModel: async () => local.models,
+  })
+  try {
+    await renderView(fixture, local, pickerView)
+    await settleBrowserTest()
+    fail = true
+    await act(async () => {
+      await page.getByRole('button', { name: '模型：Anthropic Claude', exact: true }).click()
+    })
+    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toBe('模型目录读取未完成，请重试刷新。')
+    await act(async () => {
+      fixture.container.ownerDocument.querySelector<HTMLInputElement>('[cmdk-input]')!.focus()
+      await userEvent.keyboard('{Escape}')
+    })
+    await settleBrowserTest()
+    fail = false
+    await act(async () => {
+      await page.getByRole('button', { name: '模型：Anthropic Claude', exact: true }).click()
+    })
+    await expect.poll(() => fixture.container.querySelector('[role="alert"]'), { timeout: 2000 }).toBeNull()
+    await expect.element(page.getByRole('option', { name: /Claude/u })).toBeVisible()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('model picker ignores stale catalog refresh failures and successes across providers', async (): Promise<void> => {
+  type CatalogCall = {
+    input: Parameters<DesktopBridge['getModelCatalog']>[0]
+    resolve: (provider: LocalSnapshot['models']['providers'][number] | null) => void
+    reject: (error: Error) => void
+  }
+  let manual = false
+  const pending: CatalogCall[] = []
+  const providerFor = (providerId: string): LocalSnapshot['models']['providers'][number] | null => pickerSnapshot.models.providers.find((entry) => entry.id === providerId) ?? null
+  const fixture = mountBrowserTest({
+    getModelCatalog: (input) => {
+      if (!manual) {
+        const provider = providerFor(input.providerId)
+        return Promise.resolve({ scopeId: input.scopeId, generation: input.generation, providerId: input.providerId, revision: provider?.catalog.revision ?? 0, provider })
+      }
+      return new Promise((resolve, reject) => {
+        pending.push({
+          input,
+          resolve: (provider) => resolve({ scopeId: input.scopeId, generation: input.generation, providerId: input.providerId, revision: provider?.catalog.revision ?? 0, provider }),
+          reject,
+        })
+      })
+    },
+  })
+  const openMenu = async (): Promise<void> => {
+    await act(async () => {
+      await page.getByRole('button', { name: '模型：OpenAI GPT', exact: true }).click()
+    })
+    await settleBrowserTest()
+  }
+  const closeMenu = async (): Promise<void> => {
+    await act(async () => {
+      fixture.container.ownerDocument.querySelector<HTMLInputElement>('[cmdk-input]')!.focus()
+      await userEvent.keyboard('{Escape}')
+    })
+    await settleBrowserTest()
+    await expect.poll(() => fixture.container.ownerDocument.querySelector('[cmdk-input]'), { timeout: 1500 }).toBeNull()
+  }
+  let consumed = 0
+  const takeRequest = async (): Promise<CatalogCall[]> => {
+    await expect.poll(() => pending.length - consumed, { timeout: 2000 }).toBe(2)
+    const calls = pending.slice(consumed)
+    consumed = pending.length
+    return calls
+  }
+  const settleCalls = async (calls: CatalogCall[], settle: (call: CatalogCall) => void): Promise<void> => {
+    await act(async () => {
+      calls.forEach(settle)
+      await Promise.resolve()
+    })
+    await settleBrowserTest()
+  }
+  try {
+    await renderView(fixture, pickerSnapshot, pickerView)
+    await settleBrowserTest()
+    manual = true
+    await openMenu()
+    await expect.poll(() => fixture.container.ownerDocument.querySelector('[cmdk-input]') !== null, { timeout: 1500 }).toBe(true)
+    const older = await takeRequest()
+    await closeMenu()
+    await openMenu()
+    const newer = await takeRequest()
+    await settleCalls(newer, (call) => call.resolve(providerFor(call.input.providerId)))
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+    await settleCalls(older, (call) => call.reject(new Error('旧目录失败')))
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+    await closeMenu()
+    await openMenu()
+    const olderSuccess = await takeRequest()
+    await closeMenu()
+    await openMenu()
+    const newerFailure = await takeRequest()
+    await settleCalls(newerFailure, (call) => {
+      if (call === newerFailure[0]) call.reject(new Error('新目录失败'))
+      else call.resolve(providerFor(call.input.providerId))
+    })
+    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toContain('模型目录读取未完成，请重试刷新。')
+    await settleCalls(olderSuccess, (call) => call.resolve(providerFor(call.input.providerId)))
+    expect(fixture.container.querySelector('[role="alert"]')?.textContent ?? '').toContain('模型目录读取未完成，请重试刷新。')
+    await closeMenu()
+    await openMenu()
+    const recovery = await takeRequest()
+    await settleCalls(recovery, (call) => call.resolve(providerFor(call.input.providerId)))
+    await expect.poll(() => fixture.container.querySelector('[role="alert"]'), { timeout: 2000 }).toBeNull()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('model picker keeps a selection error when a catalog refresh succeeds', async (): Promise<void> => {
+  const fixture = mountBrowserTest({
+    getModelCatalog: async (input) => {
+      const provider = pickerSnapshot.models.providers.find((entry) => entry.id === input.providerId) ?? null
+      return { scopeId: input.scopeId, generation: input.generation, providerId: input.providerId, revision: provider?.catalog.revision ?? 0, provider }
+    },
+    setDefaultModel: async () => {
+      throw new Error('模型选择被拒绝')
+    },
+  })
+  try {
+    await renderView(fixture, pickerSnapshot, pickerView)
+    await settleBrowserTest()
+    await act(async () => {
+      await page.getByRole('button', { name: '模型：OpenAI GPT', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await act(async () => {
+      await page.getByRole('option', { name: /o3/u }).click()
+    })
+    await settleBrowserTest()
+    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toContain('模型选择被拒绝')
+    await act(async () => {
+      await page.getByRole('button', { name: '模型：OpenAI GPT', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toContain('模型选择被拒绝')
   } finally {
     await fixture.dispose()
   }

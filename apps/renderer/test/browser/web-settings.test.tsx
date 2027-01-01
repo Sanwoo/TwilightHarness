@@ -2,7 +2,7 @@ import { act } from 'react'
 import { expect, test } from 'vitest'
 import { toast } from 'sonner'
 import { page } from 'vitest/browser'
-import { Toaster } from '@workspace/ui/components/sonner'
+import { AppToaster } from '../../src/app/app-toaster.tsx'
 import type { WebSearchConfig, WebSettings } from '@workspace/shared/capabilities'
 import type { DesktopBridge } from '@workspace/shared/shell'
 import { useLocalView } from '../../src/app/local-state.ts'
@@ -29,7 +29,7 @@ const renderSettings = (fixture: ReturnType<typeof mountBrowserTest>): Promise<v
     fixture.root.render(
       <>
         <WebSettingsPanel {...scope} />
-        <Toaster />
+        <AppToaster />
       </>,
     )
   })

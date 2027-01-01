@@ -607,6 +607,22 @@ test('real model task creation and task model switching bind the confirmed route
   assert.equal(await switchOk, 'applied')
   assert.equal(switchPrepareCalls, 2)
   assert.equal(performCalls, 1)
+
+  started = Promise.withResolvers<void>()
+  gate = Promise.withResolvers<boolean>()
+  requests.length = 0
+  const switchPreserve = selectTaskModelGuarded(switchController, trusted, { ...switchInput, preserveProfileDefault: true }, async () => {
+    assert.equal(queueDepth, 0, 'preserved-default model switching must not hold the profile mutation queue')
+    performCalls++
+    return 'preserved'
+  })
+  await started.promise
+  assert.equal(requests.at(-1)?.kind, 'model-switch')
+  assert.equal(switchPrepareCalls, 2, 'preserveProfileDefault still confirms and prepares before switching')
+  gate.resolve(true)
+  assert.equal(await switchPreserve, 'preserved')
+  assert.equal(switchPrepareCalls, 3)
+  assert.equal(performCalls, 2)
 })
 
 test('model summary targets require endpoint confirmation when saved and are bound in real task creation', async (): Promise<void> => {

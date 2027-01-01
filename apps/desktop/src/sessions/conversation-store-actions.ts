@@ -7,7 +7,7 @@ import { canonicalJson, parseDto } from '@workspace/shared/common'
 import { randomUUID } from 'node:crypto'
 import type { ConversationState } from './conversation-schema.ts'
 import { SavedChatDraftSchema } from './conversation-schema.ts'
-import type { ConversationStore } from './conversation-store-types.ts'
+import type { ConversationStore, ConversationWorktree } from './conversation-store-types.ts'
 import { InputRecordSchema, IntentSchema } from './conversation-store-types.ts'
 import {
   conversationDrafts,
@@ -44,15 +44,45 @@ const commitConversationUpdate = (ctx: ConversationStoreContext, id: string, app
   )
 }
 
+const conversationWorktree = (value: unknown): ConversationWorktree | undefined => {
+  if (!value || typeof value !== 'object') return undefined
+  const record = value as { path?: unknown; repositoryRoot?: unknown; branch?: unknown }
+  return typeof record.path === 'string' && typeof record.repositoryRoot === 'string' && typeof record.branch === 'string'
+    ? { path: record.path, repositoryRoot: record.repositoryRoot, branch: record.branch }
+    : undefined
+}
+
+const readWorktreeBindings = (ctx: ConversationStoreContext): { id: string; worktree: ConversationWorktree }[] => {
+  ctx.guard()
+  return ctx.journal.entries('conversation:').flatMap((entry) => {
+    const metadata = entry.metadata
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return []
+    const record = metadata as { id?: unknown; worktree?: unknown }
+    if (typeof record.id !== 'string') return []
+    if (Object.hasOwn(record, 'worktree')) {
+      const worktree = conversationWorktree(record.worktree)
+      return worktree ? [{ id: record.id, worktree }] : []
+    }
+    // Legacy entries predate the lightweight metadata summary; read only the binding field and skip unreadable rows.
+    try {
+      const worktree = ctx.journal.read(entry, (value) => conversationWorktree(value && typeof value === 'object' && !Array.isArray(value) ? (value as { worktree?: unknown }).worktree : undefined))
+      return worktree ? [{ id: record.id, worktree }] : []
+    } catch {
+      return []
+    }
+  })
+}
+
 const createConversationQueryApi = (
   ctx: ConversationStoreContext,
-): Pick<ConversationStore, 'flush' | 'subscribe' | 'identities' | 'chatDrafts' | 'chatInputs' | 'catalog' | 'find' | 'findById' | 'goalAt'> => ({
+): Pick<ConversationStore, 'flush' | 'subscribe' | 'identities' | 'worktreeBindings' | 'chatDrafts' | 'chatInputs' | 'catalog' | 'find' | 'findById' | 'goalAt'> => ({
   flush: (id) => openConversationEntity(ctx, id).drain(),
   subscribe: (id, listener) =>
     ctx.journal.subscribe((_session, event): void => {
       if (event.key === `conversation:${id}`) listener()
     }),
   identities: () => conversationIdentities(ctx),
+  worktreeBindings: () => readWorktreeBindings(ctx),
   chatDrafts: () => {
     ctx.guard()
     return conversationDrafts(ctx)

@@ -522,7 +522,6 @@ export const scheduleGroupCreateConfirmation = (input: {
   }
 }
 
-/** Confirmation for updating every copy in a multi-project schedule group. */
 const policySummaryText = (policy?: ScheduleExecutionPolicy): string => (policy ? `${policy.permissionPreset}/${policy.approvalPolicy}` : '未指定')
 
 const worktreeSummaryText = (worktree?: ScheduleWorktree): string => {
@@ -540,6 +539,7 @@ const targetSummaryText = (target: ScheduleTarget): string =>
         ? `固定脚本 · 受监督 Node 沙箱 · 超时 ${target.timeoutSeconds} 秒 · 沙箱 ${escapedText(target.permissionPreset)}`
         : `新建会话 · ${modelSelectionText(target.model)} · 执行策略 ${escapedText(policySummaryText(target.executionPolicy))} · Worktree ${worktreeSummaryText(target.worktree)}`
 
+/** Confirmation for updating every copy in a multi-project schedule group. */
 export const scheduleGroupUpdateConfirmation = (input: {
   projects: readonly { id: string; name: string }[]
   replicas?: readonly { projectId: string; projectName: string; recordId: string; model?: { provider: string; model: string } | undefined }[]

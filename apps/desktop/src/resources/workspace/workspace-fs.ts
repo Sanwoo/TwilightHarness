@@ -65,7 +65,8 @@ export const canonicalWorkspacePath = (cwd: string, input: string): { path: stri
   return { path: resolveWorkspaceAncestor(displayPath), displayPath }
 }
 
-const validateGrantRoot = (grant: DirectoryGrant): void => {
+/** Verify an authorized directory grant still points at the same non-symlink directory identity. */
+export const validateGrantRoot = (grant: DirectoryGrant): void => {
   const root = lstatSync(grant.root, { bigint: true })
   if (!root.isDirectory() || root.isSymbolicLink() || realpathSync.native(grant.root) !== grant.root || String(root.dev) !== grant.device || String(root.ino) !== grant.inode)
     throw new ToolExecutionError('FS_ACCESS_DENIED', 'Authorized directory identity changed')

@@ -2,7 +2,7 @@ import { act } from 'react'
 import { expect, test } from 'vitest'
 import { toast } from 'sonner'
 import { page, userEvent } from 'vitest/browser'
-import { Toaster } from '@workspace/ui/components/sonner'
+import { AppToaster } from '../../src/app/app-toaster.tsx'
 import type { AutomationApiSaveRequest, AutomationApiSaveResult, AutomationApiView } from '@workspace/shared/shell'
 import { AutomationApiSettingsPanel } from '../../src/settings/automation-api-settings.tsx'
 import { ExecutionRuntimeSettings } from '../../src/settings/execution-runtime-settings.tsx'
@@ -178,7 +178,7 @@ test('automation API enable save returns one-time token, copies with fallback, r
       fixture.root.render(
         <>
           <AutomationApiSettingsPanel scopeId={scope.scopeId} generation={scope.generation} />
-          <Toaster />
+          <AppToaster />
         </>,
       )
     })
@@ -334,7 +334,7 @@ test('automation API validates port, preserves form and current view after cance
       fixture.root.render(
         <>
           <AutomationApiSettingsPanel scopeId={scope.scopeId} generation={scope.generation} />
-          <Toaster />
+          <AppToaster />
         </>,
       )
     })
@@ -491,7 +491,7 @@ test('automation API rotates token while disabled at boundary port 1024 and keep
       fixture.root.render(
         <>
           <AutomationApiSettingsPanel scopeId={scope.scopeId} generation={scope.generation} />
-          <Toaster />
+          <AppToaster />
         </>,
       )
     })

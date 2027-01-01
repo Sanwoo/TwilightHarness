@@ -1,4 +1,5 @@
 /** Presentational controls, observation view, screenshot and action form for native resources. */
+import { PlainCodeBlock } from '../markdown/code-block-view.tsx'
 
 import type { ReactElement } from 'react'
 import { Link } from 'react-router'
@@ -105,7 +106,7 @@ export const NativeObservationPanel = ({ controller }: { controller: NativeResou
           />
         </Field>
       </FieldGroup>
-      <pre className="max-h-96 overflow-auto rounded-md border p-3 text-xs whitespace-pre-wrap">{observed.tree || '该窗口未公开 AX 控件。'}</pre>
+      <PlainCodeBlock text={observed.tree || '该窗口未公开 AX 控件。'} className="max-h-96 overflow-y-auto" />
       {observed.truncated ? (
         <p role="status" className="text-muted-foreground text-sm">
           AX 树达到数量或深度上限。

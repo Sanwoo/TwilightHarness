@@ -4,10 +4,12 @@ import { useState, type ReactElement } from 'react'
 import { lazyContent } from '../../app/lazy-content.tsx'
 import { type PreviewFormat, type Resource, type ResourceContent, type ResourceScope, previewLanguage } from '@workspace/shared/resources'
 import { Button } from '@workspace/ui/components/button'
+import { CodeBlock, CodeBlockContent } from '@workspace/ui/components/code-block'
 import { Disclosure } from '@workspace/ui/composites/disclosure'
 import { usePreviewWindowOpen, type ActiveHtmlPreview } from './preview-window.ts'
 import { PreviewWindowButton, PreviewWindowStatus } from './preview-window.tsx'
-import { MarkdownCode } from '../markdown/markdown-code.tsx'
+import { copyCodeText } from '../markdown/code-copy.ts'
+import { HighlightedCodeBlock } from '../markdown/code-block-view.tsx'
 import { MarkdownFileContext } from '../markdown/markdown-file-context.ts'
 import { SafeMarkdown } from '../markdown/safe-markdown.tsx'
 import { PluginResource } from '../../plugins/plugin-runtime.tsx'
@@ -31,6 +33,14 @@ interface LoadedResourceProps {
   onHtmlActiveChange: (entry: ActiveHtmlPreview | null) => void
 }
 
+const emptyFilePlaceholder = '（空文件）'
+
+const EmptyFileBlock = (): ReactElement => (
+  <CodeBlock>
+    <CodeBlockContent wrap>{emptyFilePlaceholder}</CodeBlockContent>
+  </CodeBlock>
+)
+
 const WorkspaceFileContent = ({
   scope,
   sourcePath,
@@ -44,17 +54,20 @@ const WorkspaceFileContent = ({
   offsets: number[]
   setOffsets: (offsets: number[]) => void
 }): ReactElement => {
-  const text = content.format === 'markdown' || content.format === 'code' ? content.lines.map((line) => line.text).join('\n') : ''
+  const hasLines = content.lines.length > 0
+  const text = hasLines ? content.lines.map((line) => line.text).join('\n') : ''
   return (
     <>
       {!sourcePath ? <p className="text-muted-foreground text-xs">{content.target.path} · 本机当前文件</p> : null}
       <MarkdownFileContext.Provider value={{ scope, path: content.target.path }}>
-        {content.format === 'markdown' ? (
+        {!hasLines ? (
+          <EmptyFileBlock />
+        ) : content.format === 'markdown' ? (
           <SafeMarkdown text={text} />
         ) : content.format === 'code' ? (
-          <MarkdownCode source={text} language={previewLanguage(content.name)} />
+          <HighlightedCodeBlock source={text} language={previewLanguage(content.name)} onCopy={copyCodeText} />
         ) : (
-          <pre className="text-sm break-words whitespace-pre-wrap">{content.lines.map((line) => `${line.number}: ${line.text}`).join('\n') || '（空文件）'}</pre>
+          <HighlightedCodeBlock source={text} language="" highlight={false} copyable={false} lineNumbers lineNumberStart={(content.lines[0]?.number ?? 1) - 1} />
         )}
       </MarkdownFileContext.Provider>
       <p className="text-muted-foreground text-xs">
@@ -72,9 +85,13 @@ const FileChangeContent = ({ content }: { content: Extract<ResourceContent, { ki
       {content.path} · {content.operation === 'create' ? '创建' : content.operation === 'edit' ? '编辑' : '替换'}回执 · 工具执行时的内容
     </p>
     <p className="text-sm font-medium">修改前</p>
-    <pre className="text-sm break-words whitespace-pre-wrap">{!content.beforeText ? '（二进制原内容已保存）' : content.before === null ? '（文件不存在）' : content.before || '（空文件）'}</pre>
+    <CodeBlock>
+      <CodeBlockContent wrap>{!content.beforeText ? '（二进制原内容已保存）' : content.before === null ? '（文件不存在）' : content.before || emptyFilePlaceholder}</CodeBlockContent>
+    </CodeBlock>
     <p className="text-sm font-medium">修改后</p>
-    <pre className="text-sm break-words whitespace-pre-wrap">{content.after || '（空文件）'}</pre>
+    <CodeBlock>
+      <CodeBlockContent wrap>{content.after || emptyFilePlaceholder}</CodeBlockContent>
+    </CodeBlock>
     {content.truncated ? <p className="text-muted-foreground text-xs">回执预览已截断。</p> : null}
   </>
 )
@@ -84,7 +101,13 @@ const FileContent = ({ content, offsets, setOffsets }: { content: Extract<Resour
     <p className="text-muted-foreground text-xs">
       {content.name} · 已授权的本机导入快照 · 字符 {content.offset + 1}–{content.offset + content.text.length} / {content.total}
     </p>
-    {/\.(md|markdown)$/iu.test(content.name) ? <SafeMarkdown text={content.text} /> : <MarkdownCode source={content.text} language={previewLanguage(content.name)} />}
+    {!content.text && content.total === 0 ? (
+      <EmptyFileBlock />
+    ) : /\.(md|markdown)$/iu.test(content.name) ? (
+      <SafeMarkdown text={content.text} />
+    ) : (
+      <HighlightedCodeBlock source={content.text} language={previewLanguage(content.name)} onCopy={copyCodeText} />
+    )}
     <FilePagination offsets={offsets} next={content.next} onChange={setOffsets} />
   </>
 )

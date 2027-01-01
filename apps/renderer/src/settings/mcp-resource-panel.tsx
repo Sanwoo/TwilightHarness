@@ -4,6 +4,7 @@ import { Input } from '@workspace/ui/components/input'
 import type { ReactElement } from 'react'
 import { SettingsDetails } from './settings-details.tsx'
 import { SettingsStatusLine, SettingsTextButton } from './settings-feedback.tsx'
+import { PlainCodeBlock } from '../workbench/markdown/code-block-view.tsx'
 
 /** Collapsed read-only shared-resource browser for one selected MCP server. */
 export const McpResourcePanel = ({
@@ -50,11 +51,7 @@ export const McpResourcePanel = ({
           </SettingsTextButton>
         ) : null}
       </div>
-      {result ? (
-        <pre aria-label="MCP 资源结果" className="settings-code-block">
-          {result}
-        </pre>
-      ) : null}
+      {result ? <PlainCodeBlock ariaLabel="MCP 资源结果" text={result} className="max-h-96 overflow-y-auto text-xs" /> : null}
       {error ? <SettingsStatusLine error>{error}</SettingsStatusLine> : null}
     </SettingsDetails>
   )

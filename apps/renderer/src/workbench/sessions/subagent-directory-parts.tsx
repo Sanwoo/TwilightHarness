@@ -8,13 +8,21 @@ import type { LocalScopeInput } from '@workspace/shared/shell'
 import type { TaskViewRow, TaskCommand } from '@workspace/shared/tasks'
 import type { ReactElement } from 'react'
 import { Button } from '@workspace/ui/components/button'
-import { Badge } from '@workspace/ui/components/badge'
+import { Trace, TraceIcon, TraceLine, TraceStatus, TraceTitle, type TraceStatusKind } from '@workspace/ui/components/trace'
 import { openResource } from '../resources/resource-state.ts'
 import { useSubagentDirectory } from './use-subagent-directory.ts'
 import { roleLabels } from './task-label.ts'
 import { childPhaseLabels, elapsedLabel } from '../execution/task-presentation.ts'
 
 type SubagentChild = SubagentDirectoryRows[number]
+
+const childTraceStatus = (phase: SubagentChild['phase']): TraceStatusKind => {
+  if (phase === 'completed') return 'success'
+  if (phase === 'running') return 'running'
+  if (phase === 'cancelled') return 'cancelled'
+  if (phase === 'requires_review') return 'error'
+  return 'pending'
+}
 
 const SubagentChildActions = ({
   child,
@@ -83,12 +91,14 @@ const SubagentDirectoryItem = ({
   send: (action: TaskCommand['action']) => Promise<boolean>
 }): ReactElement => {
   const canMutate = turn.taskId === row.task.task_id && turn.taskVersion === row.task.task_version
+  const status = childTraceStatus(child.phase)
   return (
-    <li key={child.id}>
-      <div className="execution-step-body min-w-0">
+    <TraceLine key={child.id} status={status} data-child-id={child.id}>
+      <TraceIcon status={status} />
+      <div className="execution-step-body min-w-0 flex-1">
         <div className="execution-step-title">
-          <span>{roleLabels[child.role]}</span>
-          <Badge variant="secondary">{childPhaseLabels[child.phase] ?? child.phase}</Badge>
+          <TraceTitle className="font-normal">{roleLabels[child.role]}</TraceTitle>
+          <TraceStatus status={status}>{childPhaseLabels[child.phase] ?? child.phase}</TraceStatus>
         </div>
         <p className="text-sm break-words">{child.title}</p>
         <small>
@@ -103,7 +113,7 @@ const SubagentDirectoryItem = ({
         </p>
         <SubagentChildActions child={child} workspace={workspace} turn={turn} canMutate={canMutate} disabled={disabled} send={send} />
       </div>
-    </li>
+    </TraceLine>
   )
 }
 
@@ -114,16 +124,18 @@ export const SubagentDirectoryContent = ({
   turn,
   disabled,
   send,
+  visible,
 }: {
   scope: LocalScopeInput
   row: TaskViewRow
   turn: ConversationTurnDisplay
   disabled: boolean
   send: (action: TaskCommand['action']) => Promise<boolean>
+  visible: boolean
 }): ReactElement | null => {
   const workspace: ResourceScope = { ...scope, projectId: row.task.project_id, conversationId: row.task.conversation?.id ?? row.task.task_id, taskId: row.task.task_id }
-  const directory = useSubagentDirectory({ ...workspace, taskId: turn.taskId, taskVersion: turn.taskVersion })
-  if (!directory.rows.length && !directory.error) return null
+  const directory = useSubagentDirectory({ ...workspace, taskId: turn.taskId, taskVersion: turn.taskVersion }, visible)
+  if (!visible || (!directory.rows.length && !directory.error)) return null
   return (
     <section className="subtask-group" aria-label="子代理目录">
       <p className="text-sm font-medium">子代理 · {directory.rows.length}</p>
@@ -135,11 +147,11 @@ export const SubagentDirectoryContent = ({
           </Button>
         </p>
       ) : null}
-      <ul className="execution-steps" aria-label="子任务进度">
+      <Trace className="execution-steps" aria-label="子任务进度">
         {directory.rows.map((child): ReactElement => (
           <SubagentDirectoryItem key={child.id} child={child} rows={directory.rows} workspace={workspace} row={row} turn={turn} disabled={disabled} send={send} />
         ))}
-      </ul>
+      </Trace>
     </section>
   )
 }

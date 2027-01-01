@@ -1,5 +1,6 @@
 import type { ScheduleHistoryRecord } from '@workspace/shared/schedules'
-import type { CapabilityResources, ConversationResources, ProfileScopeResources, TaskApi } from '../../kernel/contracts/profile.ts'
+import { worktreeRemovalBlocker } from '../../capabilities/worktrees/worktree-context.ts'
+import type { CapabilityResources, ConversationResources, ExecutionResources, ProfileScopeResources, TaskApi } from '../../kernel/contracts/profile.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
 import type { ScheduleClock } from './schedule-runtime.ts'
 import { scheduleClock } from './schedule-runtime.ts'
@@ -8,7 +9,12 @@ import type { Schedules } from './schedule-service.ts'
 const MAINTENANCE_INTERVAL_MS = 6 * 60 * 60 * 1000
 
 export interface ScheduleMaintenanceResources
-  extends Pick<ProfileScopeResources, 'revision' | 'scope'>, Pick<ConversationResources, 'conversations'>, Pick<TaskApi, 'findTask'>, Pick<CapabilityResources, 'worktrees'> {
+  extends
+    Pick<ProfileScopeResources, 'revision' | 'scope'>,
+    Pick<ConversationResources, 'conversations'>,
+    Pick<TaskApi, 'findTask'>,
+    Pick<CapabilityResources, 'worktrees'>,
+    Pick<ExecutionResources, 'taskControl'> {
   schedules: Schedules
 }
 
@@ -20,10 +26,7 @@ export interface ScheduleMaintenance {
   dispose: () => void
 }
 
-const blockedReason = (record: ScheduleHistoryRecord): string => {
-  if (!record.taskId) return '缺少任务标识，无法安全清理 Worktree。'
-  return `任务 ${record.taskId} 的 Worktree 无法安全清理。`
-}
+const blockedReason = (record: ScheduleHistoryRecord): string => (!record.taskId ? '缺少任务标识，无法安全清理 Worktree。' : '任务标识无效，无法安全清理 Worktree。')
 
 /** Low-frequency background cleanup for recovered worktree bindings; never force-removes dirty or active worktrees. */
 export const createScheduleMaintenance = (
@@ -71,21 +74,49 @@ export const createScheduleMaintenance = (
           await updateCleanup(record, 'blocked', blockedReason(record))
           continue
         }
-        if (!resources.findTask(record.taskId) || !resources.conversations.find(record.taskId)) {
+        const conversation = resources.conversations.find(record.taskId)
+        if (!resources.findTask(record.taskId) || !conversation) {
           await updateCleanup(record, 'blocked', '结果任务或会话已不存在，无法安全验证 Worktree。')
           continue
         }
-        if (!resources.worktrees) {
+        if (!conversation.worktree && !conversation.pendingWorktree) {
+          await updateCleanup(record, 'removed')
+          continue
+        }
+        const worktrees = resources.worktrees
+        if (!worktrees) {
           await updateCleanup(record, 'blocked', 'Worktree 执行宿主不可用。')
           continue
         }
+        const task = resources.findTask(record.taskId)
+        const blocker = worktreeRemovalBlocker(conversation, task, record.taskId)
+        if (blocker) {
+          await updateCleanup(record, 'blocked', blocker)
+          continue
+        }
+        const taskControl = resources.taskControl
+        if (!taskControl) {
+          await updateCleanup(record, 'blocked', '任务维护不可用，无法安全清理 Worktree。')
+          continue
+        }
         try {
-          const result = await resources.worktrees.remove(record.taskId, abort.signal)
+          const result = await taskControl.maintain(
+            record.taskId,
+            async (current, signal, admit) => {
+              await admit()
+              return worktrees.remove(current.taskId, AbortSignal.any([signal, abort.signal]))
+            },
+            'workspace',
+          )
           if (result.removed) await updateCleanup(record, 'removed')
-          else await updateCleanup(record, 'blocked', result.reason ?? 'Worktree 未清理。')
+          else {
+            const current = resources.conversations.find(record.taskId)
+            if (current && !current.worktree && !current.pendingWorktree) await updateCleanup(record, 'removed')
+            else await updateCleanup(record, 'blocked', result.reason ?? 'Worktree 未清理。')
+          }
         } catch (error: unknown) {
           if (abort.signal.aborted || disposed) break
-          await updateCleanup(record, 'blocked', error instanceof LocalOperationError ? error.message : error instanceof Error ? error.message : 'Worktree 清理失败。')
+          await updateCleanup(record, 'blocked', error instanceof LocalOperationError ? error.message : 'Worktree 清理失败。')
         }
       }
     } catch (error: unknown) {

@@ -3,30 +3,26 @@ import type { ReactElement } from 'react'
 import { SidebarTrigger } from '@workspace/ui/components/sidebar'
 import { Skeleton } from '@workspace/ui/components/skeleton'
 
-/** Composer-sized placeholder matching the welcome/new-task input card and its captions. */
+/** Composer-sized placeholder matching the welcome/new-task input card. */
 export const HomeComposerSkeleton = (): ReactElement => (
   <div className="composer-stack" aria-hidden="true">
-    <div className="home-composer-skeleton">
-      <div className="flex flex-col gap-3">
-        <Skeleton className="h-5 w-2/3 max-w-md" />
-        <Skeleton className="h-5 w-1/3 max-w-xs" />
-      </div>
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2">
-          <Skeleton className="h-8 w-24 rounded-md" />
-          <Skeleton className="size-8 rounded-md" />
+    <div className="composer-card">
+      <div className="composer-editor-viewport">
+        <div className="composer-editor">
+          <Skeleton className="h-5 w-2/3 max-w-md" />
         </div>
-        <div className="flex items-center gap-2">
-          <Skeleton className="h-8 w-24 rounded-md" />
-          <Skeleton className="size-8 rounded-lg" />
+      </div>
+      <div className="composer-toolbar">
+        <div className="composer-toolbar-leading">
+          <Skeleton className="size-7 rounded-md" />
+          <Skeleton className="size-7 rounded-md" />
+        </div>
+        <div className="composer-toolbar-trailing">
+          <Skeleton className="size-7 rounded-md" />
+          <Skeleton className="size-7 rounded-lg" />
         </div>
       </div>
     </div>
-    <div className="flex gap-2">
-      <Skeleton className="h-4 w-24" />
-      <Skeleton className="h-4 w-32" />
-    </div>
-    <Skeleton className="h-4 w-64 max-w-full" />
   </div>
 )
 
@@ -58,10 +54,6 @@ export const HomePageSkeleton = (): ReactElement => (
             <HomeComposerSkeleton />
           </div>
         </div>
-        <footer className="workspace-status" aria-hidden="true">
-          <Skeleton className="size-4 rounded" />
-          <Skeleton className="h-4 w-28" />
-        </footer>
       </section>
     </div>
   </div>
@@ -70,10 +62,10 @@ export const HomePageSkeleton = (): ReactElement => (
 /** Conversation fallback matching action bar, transcript column and docked composer. */
 export const HomeConversationSkeleton = (): ReactElement => (
   <div role="status" aria-label="正在载入会话…" aria-busy="true" className="task-chat">
-    <div className="conversation-actions" aria-hidden="true">
-      <Skeleton className="h-8 w-28 rounded-md" />
-      <Skeleton className="h-8 w-24 rounded-md" />
-      <Skeleton className="h-8 w-20 rounded-md" />
+    <div className="conversation-toolbar" aria-hidden="true">
+      <Skeleton className="h-7 w-28 rounded-md" />
+      <Skeleton className="h-7 w-24 rounded-md" />
+      <Skeleton className="h-7 w-20 rounded-md" />
     </div>
     <div className="conversation-scroll" aria-hidden="true">
       <div className="conversation-thread">

@@ -1,13 +1,41 @@
-.speech-input {
+.speech-control {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  min-width: 0;
+  flex: 0 0 auto;
+}
+.speech-control-status {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 20px;
+}
+.speech-preview {
   width: 100%;
   min-width: 0;
-  padding: 0.25rem 0.75rem;
+  max-height: 160px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 8px 12px 0;
+}
+.speech-preview-message {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
 }
 .speech-result {
-  margin-top: 0.5rem;
-  padding: 0.5rem;
+  margin-top: 8px;
+  padding: 8px;
   border: 1px solid var(--border);
-  border-radius: 0.5rem;
+  border-radius: 8px;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;

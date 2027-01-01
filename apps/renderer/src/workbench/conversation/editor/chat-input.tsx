@@ -37,14 +37,16 @@ export const ChatInput = (input: ChatInputProps): ReactElement => {
     editorState: (): void => $writeDocument(props.document),
   }))
   return (
-    <div className="chat-editor-wrap" onDragOver={(event): void => handleDragOver(props, event)} onDrop={(event): void => handleDrop(props, event)}>
+    <div className="composer-editor-viewport" onDragOver={(event): void => handleDragOver(props, event)} onDrop={(event): void => handleDrop(props, event)}>
+      <label className="sr-only" htmlFor={props.id}>
+        {props.label ?? '任务要求'}
+      </label>
       <LexicalComposer initialConfig={config}>
         <PlainTextPlugin
           contentEditable={
             <ContentEditable
               id={props.id}
-              className="chat-editor"
-              data-slot="input-group-control"
+              className="composer-editor"
               aria-label={props.label ?? '任务要求'}
               aria-multiline="true"
               onKeyDownCapture={(event): void => {

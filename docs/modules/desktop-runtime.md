@@ -30,7 +30,7 @@ App 状态机、窗口引用、ProfileController、主服务（插件宿主、Ru
 - 单实例锁与 host profile 解析发生在 ready 前；测试 userData 必须在临时目录前缀下。
 - `--background`/`--hidden` 在存在托盘或 macOS Dock 恢复入口时以无窗口方式进入 ready；托盘创建失败在非 macOS 回退创建可见窗口，macOS 保留 Dock fallback；托盘/Dock/`second-instance` 经 `restoreWindow` 创建或显示窗口。托盘菜单提供可选“登录时启动（后台）”。有启用日程且无可用窗口时退出确认 fail-closed（取消退出），不为了弹窗新建窗口；详见 [ADR-0031](../adr/0031-schedules-and-automation.md)。
 - 诊断只记录固定 token 字段与计数；任何路径/凭据/自由文本被替换为 `redacted`；诊断或日志写入失败绝不阻塞启动、IPC 或退出。
-- 启动首屏不等待内置运行环境自检；`AppLayout` 异步挂载全局运行环境 toast，启动自检不显示检测/加载或成功 toast，`ready`/`unprepared`/`unsupported`/`cancelled` 与读取失败等静默结果不创建 toast，仅内置运行环境真正失败/准备中时呈现全局持久错误/进度提示，可重试失败提供“重新准备运行环境”，准备中允许取消，不把应用 Runtime 或进程沙箱状态混入同一修复入口（见 [ADR-0007](../adr/0007-renderer-runtime-resources-and-notifications.md)）。
+- 启动首屏不等待内置运行环境自检；`AppLayout` 异步挂载全局运行环境 toast，启动自检不显示检测/加载或成功 toast，`ready`/`unprepared`/`unsupported`/`cancelled` 与读取失败等静默结果不创建 toast，仅内置运行环境真正失败/准备中时呈现全局持久错误/进度提示；可重试失败仅提供“修复”（执行阶段失败文案提示检查磁盘空间或权限后重试），不可重试失败由主进程诊断消息给出“请重装应用”指引并提供“稍后处理”，准备中允许取消；迟到读取/操作响应受状态代际保护，不覆盖更新的推送状态（含 `preparing` 进度与 rejected 响应）；不把应用 Runtime 或进程沙箱状态混入同一修复入口（见 [ADR-0007](../adr/0007-renderer-runtime-resources-and-notifications.md)）。
 - IPC 只绑定可信窗口与文档，重复 dispose 幂等；Harness IPC disposer 与普通窗口 IPC 同一生命周期释放。
 - 正式装配拒绝 fake 运行，旧 fake 任务/来源的继续、分支与自动化执行在 main 侧拒绝；Profile 打开/恢复时的中断修复、问题与审批清理以及退出清理跳过旧 fake 任务与会话；Harness 才开启测试替身。详见 [ADR-0006](../adr/0006-execution-and-model-runtime.md)。
 
@@ -75,7 +75,7 @@ App 状态机、窗口引用、ProfileController、主服务（插件宿主、Ru
 - `ipc/preload-invoke.ts`：preload 侧 DTO 校验与固定方法映射；正式 preload 与独立测试 Harness preload 共用该基础设施，Harness 仅通过固定窄通道追加 `testHarness`（见 [ADR-0006](../adr/0006-execution-and-model-runtime.md)）。
 - `electron/window-policy.ts`：可信文档匹配、权限/请求/导航/预览窗口策略。
 - `resources/packaged-resources.ts`：worker/static/module 资源清单。
-- `primary-runtime/`：目标平台/架构定义、运行时解析器、payload 哈希验证；`status()` 轻量校验清单锚点/兼容性/清单结构与入口存在性，`resolve()`/`prepare()` 保留全量逐字节 SHA-256 与发布前烟测/复核，轻量检查、完整 inspection 与准备 job 单飞并协调取消（见 [ADR-0007](../adr/0007-renderer-runtime-resources-and-notifications.md)）。
+- `primary-runtime/`：目标平台/架构定义、运行时解析器、payload 哈希验证；`status()` 轻量校验清单锚点/兼容性/清单结构与入口存在性，`resolve()`/`prepare()` 保留全量逐字节 SHA-256 与发布前烟测/复核，轻量检查、完整 inspection 与准备 job 单飞并协调取消；内置源缺失/完整性/不兼容失败不可重试并引导重装，已安装 payload 或准备阶段 profile 目录/staging 复制校验等本地失败可重试，悬空/循环符号链接、符号链接目标嵌套 `ENOTDIR`、符号链接 manifest 以及源根目录被普通文件替换等场景转为受控 `missing`/`integrity` 文案且不泄漏路径（见 [ADR-0007](../adr/0007-renderer-runtime-resources-and-notifications.md)）。
 - `process/`：ProcessHost、process-tools、worker、平台 PTY 适配。
 - `sandbox/`：macOS/Windows 沙箱与受限 token 进程。
 - `network/`：出站代理环境与安装。
@@ -86,7 +86,7 @@ App 状态机、窗口引用、ProfileController、主服务（插件宿主、Ru
 
 - IPC 注册校验 sender、senderFrame、可信文档 URL、参数个数；错误只透传 `LocalOperationError` 消息。
 - 打包资源哈希/供应链固定；Windows 沙箱与 ConPTY 差异由适配器处理。
-- 内置运行环境轻量状态校验不读取 payload 字节；真正使用或准备运行环境前仍完成全量哈希校验并保留首次使用自动准备语义（见 [ADR-0007](../adr/0007-renderer-runtime-resources-and-notifications.md)）。
+- 内置运行环境轻量状态校验不读取 payload 字节；真正使用或准备运行环境前仍完成全量哈希校验并保留首次使用自动准备语义；诊断文案受控且不暴露路径、命令或子进程输出（见 [ADR-0007](../adr/0007-renderer-runtime-resources-and-notifications.md)）。
 - 文件路径 canonical 身份统一使用 native realpath 长路径。
 - Windows 控制子进程的 fd 7 管道使用 overlapped 模式。
 - 出站代理仅接受 HTTP(S) 代理；无效或不受支持的代理环境变量安全回退为直连或由显式协议代理覆盖，并按变量名/原因写入主进程诊断（不输出原始 URL），Runtime 进程不重复告警。

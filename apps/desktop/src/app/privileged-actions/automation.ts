@@ -15,6 +15,7 @@ import {
   type ScheduleGroupDeleteInput,
   type ScheduleGroupGetInput,
   type ScheduleGroupUpdateInput,
+  type ScheduleHistoryWorktree,
   type ScheduleNewSessionTarget,
   type SchedulePolicy,
   type ScheduleReconfirmInput,
@@ -36,9 +37,11 @@ import {
   renewRecurringScheduleRecord,
   resolveScheduleTiming,
 } from '@workspace/shared/schedules'
+import type { WorktreeBinding } from '@workspace/shared/sessions'
 import type { TaskState } from '@workspace/shared/tasks'
 import type { Static } from 'typebox'
 import { assertScheduleTarget as assertScheduleSessionTarget, assertScheduleWorktree } from '../../automation/schedules/schedule-host.ts'
+import { worktreeRemovalBlocker } from '../../capabilities/worktrees/worktree-context.ts'
 import { applyPolicyUpdate, assertProcessTargetPolicy, normalizeEventPolicyInput, normalizeSchedulePolicyInput } from '../../automation/schedules/schedule-policy-rules.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
 import {
@@ -1463,96 +1466,189 @@ export const deleteScheduleEventTriggerGuarded = async (
   })
 
 interface WorktreeCleanupBinding {
-  mode: 'cleanup' | 'blocked' | 'noop'
+  mode: 'cleanup' | 'blocked' | 'noop' | 'reconciled'
   projectId: string
   runId: string
   taskId: string | null
   reason?: string
+  history?: {
+    cleanupState: string | null
+    cleanupReason: string | null
+    cleanupCheckedAt: string | null
+  }
+  revision?: number
+  permissions?: unknown
+  worktree?: ScheduleHistoryWorktree
+  recordWorktree?: ScheduleHistoryWorktree
+  taskPhase?: string
 }
 
-export const cleanupScheduleWorktreeGuarded = async (controller: Pick<ProfileController, 'use'>, trusted: TrustedConfirmation, input: Static<typeof ScheduleCleanupWorktreeInput>): Promise<boolean> =>
-  guardedProfileOperation({
-    controller,
-    trusted,
-    inspect: async (resources) => {
-      resources.assertScope(input)
-      const project = projectFor(resources, input)
-      if (!input.runId && !input.taskId) throw new LocalOperationError('需要提供运行或任务标识。')
-      const schedules = resources.schedules
-      if (!schedules) throw new Error('Schedule Host unavailable')
-      const record = input.runId ? await schedules.findRun({ projectId: input.projectId, runId: input.runId }) : await schedules.findRun({ projectId: input.projectId, taskId: input.taskId! })
-      if (!record) throw new LocalOperationError('该项目没有对应的日程运行历史，不能清理非日程任务。')
-      if (input.taskId && record.taskId !== input.taskId) throw new LocalOperationError('运行记录与任务标识不匹配。')
-      if (!record.worktree) throw new LocalOperationError('此运行没有 Worktree 绑定。')
-      const base = {
-        kind: 'schedule-automation',
-        operation: 'worktree-cleanup',
-        scopeId: input.scopeId,
-        generation: input.generation,
-        projectId: input.projectId,
+export const cleanupScheduleWorktreeGuarded = async (
+  controller: Pick<ProfileController, 'use'>,
+  trusted: TrustedConfirmation,
+  input: Static<typeof ScheduleCleanupWorktreeInput>,
+): Promise<boolean> => {
+  const inspect = async (resources: ScheduleActionResources) => {
+    resources.assertScope(input)
+    const project = projectFor(resources, input)
+    if (!input.runId && !input.taskId) throw new LocalOperationError('需要提供运行或任务标识。')
+    const schedules = resources.schedules
+    if (!schedules) throw new Error('Schedule Host unavailable')
+    const record = input.runId ? await schedules.findRun({ projectId: input.projectId, runId: input.runId }) : await schedules.findRun({ projectId: input.projectId, taskId: input.taskId! })
+    if (!record) throw new LocalOperationError('该项目没有对应的日程运行历史，不能清理非日程任务。')
+    if (input.taskId && record.taskId !== input.taskId) throw new LocalOperationError('运行记录与任务标识不匹配。')
+    if (!record.worktree) throw new LocalOperationError('此运行没有 Worktree 绑定。')
+    const base = {
+      kind: 'schedule-automation',
+      operation: 'worktree-cleanup',
+      scopeId: input.scopeId,
+      generation: input.generation,
+      projectId: input.projectId,
+      runId: record.runId,
+      history: {
+        cleanupState: record.worktreeCleanupState ?? null,
+        cleanupReason: record.worktreeCleanupReason ?? null,
+        cleanupCheckedAt: record.worktreeCleanupCheckedAt ?? null,
+      },
+      revision: resources.revision(),
+      permissions: project.permissions,
+    }
+    if (record.worktreeCleanupState === 'removed') return { binding: canonicalJson({ ...base, mode: 'noop', taskId: null }) }
+    const blocked = (reason: string, taskId?: string) => ({ binding: canonicalJson({ ...base, mode: 'blocked', reason, taskId: taskId ?? null, worktree: record.worktree }) })
+    const taskId = record.taskId
+    if (!taskId) return blocked('缺少结果任务标识，无法安全清理 Worktree。')
+    const task = resources.findTask(taskId)
+    const conversation = resources.conversations.find(taskId)
+    if (!task || !conversation) return blocked('结果任务或会话已不存在，无法安全清理 Worktree。', taskId)
+    if (task.projectId !== input.projectId || conversation.projectId !== input.projectId) throw new LocalOperationError('任务或会话不属于该项目，不能清理 Worktree。')
+    if (!conversation.worktree && !conversation.pendingWorktree) return { binding: canonicalJson({ ...base, mode: 'reconciled', taskId }) }
+    if (!conversation.worktree) return blocked('会话 Worktree 绑定不存在，无法安全清理。', taskId)
+    if (!project.permissions.fileAccess) throw new LocalOperationError('项目文件访问许可已撤销，不能清理 Worktree。')
+    if (!resources.worktrees) throw new LocalOperationError('Worktree 执行宿主不可用。')
+    const blocker = worktreeRemovalBlocker(conversation, task, taskId)
+    if (blocker) return blocked(blocker, taskId)
+    const snapshot = {
+      ...conversation.worktree,
+      ...(record.worktree.cleanupAfterDays !== undefined ? { cleanupAfterDays: record.worktree.cleanupAfterDays } : {}),
+    }
+    return {
+      request: scheduleWorktreeCleanupConfirmation({
+        project: { id: project.id, name: project.name },
         runId: record.runId,
-        history: {
-          cleanupState: record.worktreeCleanupState ?? null,
-          cleanupReason: record.worktreeCleanupReason ?? null,
-          cleanupCheckedAt: record.worktreeCleanupCheckedAt ?? null,
-        },
-        revision: resources.revision(),
+        taskId,
+        worktree: snapshot,
+        taskPhase: task.phase,
+      }),
+      binding: canonicalJson({
+        ...base,
+        mode: 'cleanup',
+        taskId,
+        worktree: snapshot,
+        taskPhase: task.phase,
+        recordWorktree: record.worktree,
         permissions: project.permissions,
-      }
-      if (record.worktreeCleanupState === 'removed') return { binding: canonicalJson({ ...base, mode: 'noop', taskId: null }) }
-      const blocked = (reason: string, taskId?: string) => ({ binding: canonicalJson({ ...base, mode: 'blocked', reason, taskId: taskId ?? null, worktree: record.worktree }) })
-      const taskId = record.taskId
-      if (!taskId) return blocked('缺少结果任务标识，无法安全清理 Worktree。')
-      const task = resources.findTask(taskId)
-      const conversation = resources.conversations.find(taskId)
-      if (!task || !conversation) return blocked('结果任务或会话已不存在，无法安全清理 Worktree。', taskId)
-      if (task.projectId !== input.projectId || conversation.projectId !== input.projectId) throw new LocalOperationError('任务或会话不属于该项目，不能清理 Worktree。')
-      if (!conversation.worktree) return blocked('会话 Worktree 绑定不存在，无法安全清理。', taskId)
-      if (!resources.worktrees) throw new LocalOperationError('Worktree 执行宿主不可用。')
-      const snapshot = {
-        ...conversation.worktree,
-        ...(record.worktree.cleanupAfterDays !== undefined ? { cleanupAfterDays: record.worktree.cleanupAfterDays } : {}),
-      }
-      return {
-        request: scheduleWorktreeCleanupConfirmation({
-          project: { id: project.id, name: project.name },
-          runId: record.runId,
-          taskId,
-          worktree: snapshot,
-          taskPhase: task.phase,
-        }),
-        binding: canonicalJson({
-          ...base,
-          mode: 'cleanup',
-          taskId,
-          worktree: snapshot,
-          taskPhase: task.phase,
-          recordWorktree: record.worktree,
-          permissions: project.permissions,
-        }),
-      }
-    },
-    commit: async (resources, binding) => {
-      const data = JSON.parse(binding) as WorktreeCleanupBinding
-      const schedules = resources.schedules
-      if (!schedules) throw new Error('Schedule Host unavailable')
-      if (data.mode === 'noop') return false
-      if (data.mode === 'blocked') {
-        await schedules.recordWorktreeCleanup(data.runId, 'blocked', data.reason)
-        return false
-      }
-      if (!data.taskId) throw new LocalOperationError('缺少结果任务标识，无法清理 Worktree。')
-      if (!resources.worktrees) throw new LocalOperationError('Worktree 执行宿主不可用。')
-      let result: { removed: boolean; reason?: string }
-      try {
-        result = await resources.worktrees.remove(data.taskId)
-      } catch (error: unknown) {
-        const reason = error instanceof Error ? error.message : 'Worktree 清理失败。'
-        await schedules.recordWorktreeCleanup(data.runId, 'blocked', reason)
-        return false
-      }
-      await schedules.recordWorktreeCleanup(data.runId, result.removed ? 'removed' : 'blocked', result.removed ? undefined : result.reason)
-      return result.removed
-    },
-    driftMessage: '任务状态、Worktree 绑定或历史记录已变化，请刷新后重新确认。',
+      }),
+    }
+  }
+  const driftMessage = '任务状态、Worktree 绑定或历史记录已变化，请刷新后重新确认。'
+  const planned = await controller.use((resources) => inspect(resources))
+  if (planned.request) await requireConfirmation(trusted, planned.request)
+  const decision = await controller.use(async (resources) => {
+    const current = await inspect(resources)
+    if (Boolean(current.request) !== Boolean(planned.request) || canonicalJson(current.binding) !== canonicalJson(planned.binding)) throw new LocalOperationError(driftMessage)
+    const data = JSON.parse(current.binding) as WorktreeCleanupBinding
+    const schedules = resources.schedules
+    if (!schedules) throw new Error('Schedule Host unavailable')
+    if (data.mode === 'noop') return { kind: 'immediate' as const, value: false }
+    if (data.mode === 'reconciled') {
+      await schedules.recordWorktreeCleanup(data.runId, 'removed')
+      return { kind: 'immediate' as const, value: true }
+    }
+    if (data.mode === 'blocked') {
+      await schedules.recordWorktreeCleanup(data.runId, 'blocked', data.reason)
+      return { kind: 'immediate' as const, value: false }
+    }
+    if (!data.taskId) throw new LocalOperationError('缺少结果任务标识，无法清理 Worktree。')
+    const worktrees = resources.worktrees
+    if (!worktrees) throw new LocalOperationError('Worktree 执行宿主不可用。')
+    const taskId = data.taskId
+    const taskControl = resources.taskControl
+    return {
+      kind: 'deferred' as const,
+      work: Promise.resolve().then(async (): Promise<boolean> => {
+        const run = async (signal?: AbortSignal, expected?: WorktreeBinding): Promise<boolean> => {
+          let result: { removed: boolean; reason?: string }
+          try {
+            result = await worktrees.remove(taskId, signal, expected ? { expected } : {})
+          } catch (error: unknown) {
+            if (signal?.aborted) return false
+            const reason = error instanceof LocalOperationError ? error.message : 'Worktree 清理失败。'
+            await schedules.recordWorktreeCleanup(data.runId, 'blocked', reason)
+            return false
+          }
+          if (!result.removed) {
+            const conversation = resources.conversations.find(taskId)
+            if (conversation && !conversation.worktree && !conversation.pendingWorktree) {
+              await schedules.recordWorktreeCleanup(data.runId, 'removed')
+              return true
+            }
+          }
+          await schedules.recordWorktreeCleanup(data.runId, result.removed ? 'removed' : 'blocked', result.removed ? undefined : result.reason)
+          return result.removed
+        }
+        try {
+          if (!taskControl) throw new LocalOperationError('任务维护不可用，无法安全清理 Worktree。')
+          return await taskControl.maintain(
+            taskId,
+            async (task, signal, admit) => {
+              await admit()
+              resources.assertScope(input)
+              const project = resources.projectSnapshot(input.projectId)
+              if (!project) throw new LocalOperationError('项目不可访问。')
+              if (!project.permissions.fileAccess) throw new LocalOperationError('项目文件访问许可已撤销，不能清理 Worktree。')
+              const conversation = resources.conversations.find(task.taskId)
+              const current = conversation?.worktree
+              const expected = data.recordWorktree
+              if (!current || !expected) throw new LocalOperationError('任务状态或 Worktree 绑定已改变，请刷新后重试。')
+              const currentBinding: WorktreeBinding = {
+                repositoryRoot: current.repositoryRoot,
+                path: current.path,
+                branch: current.branch,
+                baseCommit: current.baseCommit,
+                originalDirectory: current.originalDirectory,
+                gitCommonDir: current.gitCommonDir,
+                gitDirectory: current.gitDirectory,
+              }
+              const expectedFields = {
+                repositoryRoot: expected.repositoryRoot,
+                path: expected.path,
+                branch: expected.branch,
+                baseCommit: expected.baseCommit,
+                originalDirectory: expected.originalDirectory,
+                gitCommonDir: expected.gitCommonDir,
+                gitDirectory: expected.gitDirectory,
+              }
+              if (canonicalJson(currentBinding) !== canonicalJson(expectedFields)) throw new LocalOperationError('任务状态或 Worktree 绑定已改变，请刷新后重试。')
+              return run(signal, currentBinding)
+            },
+            'workspace',
+          )
+        } catch (error: unknown) {
+          const reason = error instanceof LocalOperationError ? error.message : 'Worktree 清理失败。'
+          try {
+            await schedules.recordWorktreeCleanup(data.runId, 'blocked', reason)
+          } catch {
+            throw error
+          }
+          return false
+        }
+      }),
+    }
   })
+  if (decision.kind === 'immediate') return decision.value
+  const result = await decision.work
+  return controller.use((resources) => {
+    resources.assertScope(input)
+    return result
+  })
+}

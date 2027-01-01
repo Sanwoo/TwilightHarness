@@ -5,6 +5,8 @@ import { StringDecoder } from 'node:string_decoder'
 import timers from 'node:timers/promises'
 import { matchesSchema } from '@workspace/shared/common'
 import { readJsonLines } from './json-lines.ts'
+import { processOutputByteLimit } from './output-ansi.ts'
+import { createProcessOutputQueue, type ProcessOutputStream } from './process-output-queue.ts'
 import { ProcessCommandSchema, ProgramCallSchema, type ProcessCommand, type ProcessEvent } from './process-protocol.ts'
 import { markPtyReady, ptyEndInput, ptyEnvironment, ptyInput, waitForPtyPid } from './pty-adapter.ts'
 import { createProcessTable, observeProcesses, type ProcessRow } from './process-table.ts'
@@ -24,9 +26,8 @@ let cancelled = false
 let windowsScope: Awaited<ReturnType<typeof import('../sandbox/windows-scope.ts').createWindowsScope>> | undefined
 let cancellationReason: string | null = null
 let closed: Promise<void> = Promise.resolve()
-const output: { stream: 'stdout' | 'stderr' | 'terminal'; text: string; truncated: boolean }[] = []
-let outputBytes = 0
-let maxOutputBytes = 131072
+let maxOutputBytes = processOutputByteLimit
+const output = createProcessOutputQueue({ maxBytes: () => maxOutputBytes })
 let sending = false
 let timer: NodeJS.Timeout | undefined
 
@@ -40,28 +41,17 @@ const flush = async (): Promise<void> => {
   if (sending) return
   sending = true
   try {
-    while (output.length) {
-      const next = output.shift()!
-      outputBytes -= Buffer.byteLength(next.text)
+    while (output.hasOutput()) {
+      const next = output.shift()
+      if (!next) break
       await send({ type: 'output', ...next })
     }
   } finally {
     sending = false
   }
 }
-const receive = (stream: 'stdout' | 'stderr' | 'terminal', text: string): void => {
-  for (let offset = 0; offset < text.length;) {
-    let end = Math.min(offset + 8192, text.length)
-    if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1]!)) end--
-    const chunk = text.slice(offset, end)
-    offset = end
-    output.push({ stream, text: chunk, truncated: false })
-    outputBytes += Buffer.byteLength(chunk)
-    while (outputBytes > maxOutputBytes || output.length > Math.ceil(maxOutputBytes / 8192)) {
-      outputBytes -= Buffer.byteLength(output.shift()!.text)
-      if (output[0]) output[0].truncated = true
-    }
-  }
+const receive = (stream: ProcessOutputStream, text: string): void => {
+  output.receive(stream, text)
   void flush()
 }
 const processTable = createProcessTable()
@@ -114,7 +104,7 @@ const finish = async (): Promise<void> => {
     }, 500)
     return
   }
-  while (sending || output.length) {
+  while (sending || output.hasOutput()) {
     await flush()
     if (sending) await timers.setTimeout(5)
   }
@@ -168,7 +158,7 @@ process.on('message', (message: unknown): void => {
   started = true
   void (async (): Promise<void> => {
     const { launch } = command
-    maxOutputBytes = command.maxOutputBytes ?? 131072
+    maxOutputBytes = command.maxOutputBytes ?? processOutputByteLimit
     if (!command.ownerDeadline) timer = setTimeout(() => cancel('timeout'), launch.timeoutMs)
     if (process.platform === 'win32') windowsScope = await (await import('../sandbox/windows-scope.ts')).createWindowsScope()
     if (cancelled) return finish()

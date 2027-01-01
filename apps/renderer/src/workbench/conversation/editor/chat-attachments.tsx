@@ -2,13 +2,14 @@ import { desktopClient } from '../../../app/clients/sessions.ts'
 import { imageAdmissionLimits, type ResourceContent } from '@workspace/shared/resources'
 import { useResourceAccess } from '../../resources/resource-catalog.ts'
 import { useEffect, useEffectEvent, useState, type ReactElement } from 'react'
-import { RotateCcw, X } from 'lucide-react'
+import { Paperclip, RotateCcw, X } from 'lucide-react'
 import { Button } from '@workspace/ui/components/button'
 import { Badge } from '@workspace/ui/components/badge'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@workspace/ui/components/dialog'
 import { Skeleton } from '@workspace/ui/components/skeleton'
 import type { ChatAttachment, ChatReference, ChatScope } from '@workspace/shared/sessions'
 import { useDialogReturnFocus } from '../../../hooks/use-dialog-return-focus.ts'
+import { PlainCodeBlock } from '../../markdown/code-block-view.tsx'
 
 /** Show the same durable attachment facts in drafts and sent messages. */
 export const ChatAttachmentList = ({
@@ -119,7 +120,7 @@ const ChatPreviewFilePages = ({
   onPage: (next: { identity: string; offset: number; attempt: number; previous: number[] }) => void
 }): ReactElement => (
   <>
-    <pre>{content.text}</pre>
+    <PlainCodeBlock text={content.text} className="max-h-96 overflow-y-auto" />
     <p className="text-muted-foreground text-xs">
       {content.offset + 1}–{content.offset + content.text.length} / {content.total} 字符
     </p>
@@ -209,16 +210,11 @@ export const ChatFilePreview = ({ scope, taskId: taskIdInput, reference, onClose
 }
 
 /** Reuse the shared button for explicit native attachment selection. */
-export const ChatAttachmentButton = ({ disabled, count, onAttach }: { count: number; disabled: boolean; onAttach: () => void }): ReactElement => (
-  <Button
-    type="button"
-    variant="ghost"
-    size="sm"
-    aria-label={count >= imageAdmissionLimits.count ? '已达附件数量上限' : '添加附件'}
-    title={count >= imageAdmissionLimits.count ? '已达附件数量上限' : '选择已有目录授权内的文本或图片'}
-    disabled={disabled || count >= imageAdmissionLimits.count}
-    onClick={onAttach}
-  >
-    添加附件
-  </Button>
-)
+export const ChatAttachmentButton = ({ disabled, count, onAttach }: { count: number; disabled: boolean; onAttach: () => void }): ReactElement => {
+  const full = count >= imageAdmissionLimits.count
+  return (
+    <Button type="button" variant="ghost" size="icon" aria-label={full ? '已达附件数量上限' : '添加附件'} disabled={disabled || full} onClick={onAttach}>
+      <Paperclip aria-hidden="true" />
+    </Button>
+  )
+}

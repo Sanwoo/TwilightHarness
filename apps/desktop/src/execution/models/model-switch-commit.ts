@@ -75,24 +75,31 @@ export const restoreTaskContext = async (
 /** Commit task and default model changes at one serialized boundary; restore the task model if the second write fails. */
 export const commitTaskModelSelection = async (
   resources: TaskModelCommitResources,
-  input: Pick<ModelInput<'selectTaskModel'>, 'taskId' | 'expectedModel' | 'selection'>,
+  input: Pick<ModelInput<'selectTaskModel'>, 'taskId' | 'expectedModel' | 'selection' | 'preserveProfileDefault'>,
   confirmedRoute: ConfirmedModelRoute,
   guards: { commit: () => void; rollback: () => void },
 ): Promise<ModelSettings> => {
   if (!resources.taskControl) throw new LocalOperationError('会话维护不可用。')
   const expectedModel = canonicalJson(input.expectedModel ?? null)
   const selection = canonicalJson(input.selection)
+  const updateTask = async (): Promise<void> => {
+    await resources.updateTask(
+      input.taskId,
+      (saved) => {
+        if (!saved.agent || canonicalJson(saved.agent.model ?? null) !== expectedModel) throw new LocalOperationError('模型选择已改变，请刷新。')
+        return { ...saved, agent: { ...saved.agent, model: input.selection } }
+      },
+      guards.commit,
+    )
+  }
   const commit = async (): Promise<ModelSettings> => {
+    if (input.preserveProfileDefault === true) {
+      await updateTask()
+      return resources.models.view()
+    }
     let taskUpdated = false
     try {
-      await resources.updateTask(
-        input.taskId,
-        (saved) => {
-          if (!saved.agent || canonicalJson(saved.agent.model ?? null) !== expectedModel) throw new LocalOperationError('模型选择已改变，请刷新。')
-          return { ...saved, agent: { ...saved.agent, model: input.selection } }
-        },
-        guards.commit,
-      )
+      await updateTask()
       taskUpdated = true
       return await resources.models.selectPrepared(input.selection, confirmedRoute, guards.commit)
     } catch (error: unknown) {

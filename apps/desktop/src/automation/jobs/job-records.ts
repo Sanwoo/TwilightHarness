@@ -32,13 +32,280 @@ export const expectJob = (ctx: JobRegistryContext, id: string, owner: string): J
   return job
 }
 
-/** Trim retained output bytes at a UTF-8 boundary and preserve earliest offset metadata. */
+const ESC_BYTE = 0x1b
+const BEL_BYTE = 0x07
+const BACKSLASH_BYTE = 0x5c
+const C1_LEAD = 0xc2
+const ST_C1 = 0x9c
+
+const isC1StarterByte = (byte: number | undefined): boolean => byte === 0x90 || byte === 0x98 || byte === 0x9b || byte === 0x9d || byte === 0x9e || byte === 0x9f
+
+/** Parser state for bytes dropped with their control sequence opener and still awaiting a terminator/final byte. */
+export type JobControlScan = { mode: 'esc' | 'intermediate' | 'csi' } | { mode: 'string'; allowBel: boolean; pendingEsc: boolean }
+
+const hiddenControlScans = new WeakMap<JobRecord, JobControlScan>()
+
+const scanCsiBytes = (buffer: Buffer, start: number): number => {
+  let index = start
+  while (index < buffer.length) {
+    const byte = buffer[index]!
+    if (byte >= 0x20 && byte <= 0x3f) {
+      index += 1
+      continue
+    }
+    if (byte >= 0x40 && byte <= 0x7e) return index + 1
+    return index
+  }
+  return buffer.length
+}
+
+const scanControlStringBytes = (buffer: Buffer, start: number, allowBel: boolean): number => {
+  let index = start
+  while (index < buffer.length) {
+    const byte = buffer[index]!
+    if (allowBel && byte === BEL_BYTE) return index + 1
+    if (byte === ESC_BYTE && buffer[index + 1] === BACKSLASH_BYTE) return index + 2
+    if (byte === C1_LEAD && buffer[index + 1] === ST_C1) return index + 2
+    index += 1
+  }
+  return buffer.length
+}
+
+/** Consume continuation bytes while a dropped control sequence remains open; returns the first byte safe to expose. */
+export const scanHiddenControl = (initial: JobControlScan, buffer: Buffer, start = 0): { state: JobControlScan | null; index: number } => {
+  let state: JobControlScan = initial
+  let index = start
+  while (index < buffer.length) {
+    const byte = buffer[index]!
+    if (state.mode === 'string') {
+      if (state.pendingEsc) {
+        state = { mode: 'string', allowBel: state.allowBel, pendingEsc: false }
+        if (byte === BACKSLASH_BYTE) return { state: null, index: index + 1 }
+      }
+      if (state.allowBel && byte === BEL_BYTE) return { state: null, index: index + 1 }
+      if (byte === C1_LEAD && buffer[index + 1] === ST_C1) return { state: null, index: index + 2 }
+      if (byte === ESC_BYTE) {
+        if (index + 1 >= buffer.length) return { state: { mode: 'string', allowBel: state.allowBel, pendingEsc: true }, index: buffer.length }
+        if (buffer[index + 1] === BACKSLASH_BYTE) return { state: null, index: index + 2 }
+      }
+      index += 1
+      continue
+    }
+    if (state.mode === 'csi') {
+      if (byte >= 0x20 && byte <= 0x3f) {
+        index += 1
+        continue
+      }
+      if (byte >= 0x40 && byte <= 0x7e) return { state: null, index: index + 1 }
+      return { state: null, index }
+    }
+    if (state.mode === 'esc') {
+      if (byte === 0x5b) {
+        state = { mode: 'csi' }
+        index += 1
+        continue
+      }
+      if (byte === 0x5d) {
+        state = { mode: 'string', allowBel: true, pendingEsc: false }
+        index += 1
+        continue
+      }
+      if (byte === 0x50 || byte === 0x58 || byte === 0x5e || byte === 0x5f) {
+        state = { mode: 'string', allowBel: false, pendingEsc: false }
+        index += 1
+        continue
+      }
+      if (byte >= 0x30 && byte <= 0x7e) return { state: null, index: index + 1 }
+      if (byte < 0x20 || byte > 0x2f) return { state: null, index }
+    }
+    if (byte >= 0x20 && byte <= 0x2f) {
+      state = { mode: 'intermediate' }
+      index += 1
+      continue
+    }
+    if (byte >= 0x30 && byte <= 0x7e) return { state: null, index: index + 1 }
+    return { state: null, index }
+  }
+  return { state, index: buffer.length }
+}
+
+const jobControlStateAtEnd = (buffer: Buffer): JobControlScan | null => {
+  let state: JobControlScan | null = null
+  let index = 0
+  while (index < buffer.length) {
+    if (state) {
+      const scanned = scanHiddenControl(state, buffer, index)
+      if (scanned.state) return scanned.state
+      state = null
+      index = scanned.index
+      continue
+    }
+    const byte = buffer[index]!
+    if (byte === ESC_BYTE) {
+      const next = buffer[index + 1]
+      if (next === undefined) return { mode: 'esc' }
+      if (next === 0x5b) {
+        state = { mode: 'csi' }
+        index += 2
+        continue
+      }
+      if (next === 0x5d) {
+        state = { mode: 'string', allowBel: true, pendingEsc: false }
+        index += 2
+        continue
+      }
+      if (next === 0x50 || next === 0x58 || next === 0x5e || next === 0x5f) {
+        state = { mode: 'string', allowBel: false, pendingEsc: false }
+        index += 2
+        continue
+      }
+      state = { mode: 'esc' }
+      index += 1
+      continue
+    }
+    if (byte === C1_LEAD && isC1StarterByte(buffer[index + 1])) {
+      state = buffer[index + 1] === 0x9b ? { mode: 'csi' } : { mode: 'string', allowBel: buffer[index + 1] === 0x9d, pendingEsc: false }
+      index += 2
+      continue
+    }
+    index += 1
+  }
+  return state
+}
+
+const scanEscapeBytes = (buffer: Buffer, start: number): number => {
+  let index = start + 1
+  while (index < buffer.length && buffer[index]! >= 0x20 && buffer[index]! <= 0x2f) index += 1
+  if (index < buffer.length && buffer[index]! >= 0x30 && buffer[index]! <= 0x7e) return index + 1
+  if (index >= buffer.length) return buffer.length
+  return index
+}
+
+const scanAnsiSequence = (buffer: Buffer, index: number): number => {
+  const first = buffer[index]!
+  if (first === ESC_BYTE) {
+    const next = buffer[index + 1]
+    if (next === undefined) return buffer.length
+    if (next === 0x5b) return scanCsiBytes(buffer, index + 2)
+    if (next === 0x5d) return scanControlStringBytes(buffer, index + 2, true)
+    if (next === 0x50 || next === 0x58 || next === 0x5e || next === 0x5f) return scanControlStringBytes(buffer, index + 2, false)
+    return scanEscapeBytes(buffer, index)
+  }
+  const c1 = buffer[index + 1]!
+  if (c1 === 0x9b) return scanCsiBytes(buffer, index + 2)
+  if (c1 === 0x9d) return scanControlStringBytes(buffer, index + 2, true)
+  if (c1 === 0x90 || c1 === 0x98 || c1 === 0x9e || c1 === 0x9f) return scanControlStringBytes(buffer, index + 2, false)
+  return index + 2
+}
+
+const isAnsiSequenceStart = (buffer: Buffer, index: number): boolean => {
+  const byte = buffer[index]
+  if (byte === ESC_BYTE) return true
+  return byte === C1_LEAD && isC1StarterByte(buffer[index + 1])
+}
+
+/** Find the next boundary at or after a requested offset that starts neither inside a control sequence nor a UTF-8 code point. */
+const safeOutputStart = (buffer: Buffer, target: number): number => {
+  if (target <= 0) return 0
+  if (target >= buffer.length) return buffer.length
+  let index = 0
+  while (index < target) {
+    if (buffer[index] === ESC_BYTE) {
+      const end = scanAnsiSequence(buffer, index)
+      if (end > target) return Math.min(end, buffer.length)
+      index = end
+      continue
+    }
+    if (buffer[index] === C1_LEAD) {
+      if (isC1StarterByte(buffer[index + 1])) {
+        const end = scanAnsiSequence(buffer, index)
+        if (end > target) return Math.min(end, buffer.length)
+        index = end
+        continue
+      }
+      index += 2
+      continue
+    }
+    index += 1
+  }
+  let start = target
+  while (start < buffer.length && (buffer[start]! & 0xc0) === 0x80) start += 1
+  return start
+}
+
+const utf8Width = (byte: number): number => (byte < 0x80 ? 1 : (byte & 0xe0) === 0xc0 ? 2 : (byte & 0xf0) === 0xe0 ? 3 : (byte & 0xf8) === 0xf0 ? 4 : 1)
+
+/** Choose a bounded page whose edges stay outside UTF-8 code points and ANSI control sequences. */
+const pageBounds = (buffer: Buffer, requestedStart: number, limit: number): { start: number; end: number } => {
+  let start = safeOutputStart(buffer, requestedStart)
+  while (start < buffer.length) {
+    const limitEnd = Math.min(buffer.length, start + limit)
+    let index = start
+    let skipped = false
+    while (index < limitEnd) {
+      if (isAnsiSequenceStart(buffer, index)) {
+        const sequenceEnd = scanAnsiSequence(buffer, index)
+        if (sequenceEnd <= limitEnd) {
+          index = sequenceEnd
+          continue
+        }
+        if (index === start) {
+          start = Math.min(sequenceEnd, buffer.length)
+          skipped = true
+          break
+        }
+        return { start, end: index }
+      }
+      const width = utf8Width(buffer[index]!)
+      if (index + width <= limitEnd) {
+        index += width
+        continue
+      }
+      if (index === start) return { start, end: Math.min(buffer.length, index + width) }
+      return { start, end: index }
+    }
+    if (skipped) continue
+    return { start, end: limitEnd }
+  }
+  return { start, end: start }
+}
+
+/** Trim retained output bytes at safe UTF-8/ANSI boundaries and preserve earliest offset metadata. */
 export const trimJob = (job: JobRecord, bytes: number): void => {
   if (job.buffer.length <= bytes) return
-  let start = job.buffer.length - bytes
-  while (start < job.buffer.length && (job.buffer[start]! & 0xc0) === 0x80) start++
+  const start = safeOutputStart(job.buffer, job.buffer.length - bytes)
+  if (start >= job.buffer.length) {
+    const state = jobControlStateAtEnd(job.buffer)
+    job.buffer = Buffer.alloc(0)
+    job.view.output.earliest = job.view.output.total
+    if (state) hiddenControlScans.set(job, state)
+    else hiddenControlScans.delete(job)
+    return
+  }
   job.buffer = Buffer.from(job.buffer.subarray(start))
   job.view.output.earliest = job.view.output.total - job.buffer.length
+}
+
+/** Append producer output while hiding continuation bytes of a control sequence whose opener was trimmed away. */
+export const appendJobOutput = (job: JobRecord, text: string): void => {
+  if (jobTerminal(job.view.status) || !text) return
+  const bytes = Buffer.from(text)
+  job.view.output.total += bytes.length
+  const hidden = hiddenControlScans.get(job)
+  if (hidden) {
+    const scanned = scanHiddenControl(hidden, bytes)
+    if (scanned.state) {
+      hiddenControlScans.set(job, scanned.state)
+      job.view.output.earliest = job.view.output.total
+      return
+    }
+    hiddenControlScans.delete(job)
+    job.buffer = Buffer.concat([job.buffer, bytes.subarray(scanned.index)])
+  } else {
+    job.buffer = Buffer.concat([job.buffer, bytes])
+  }
+  job.view.output.earliest = job.view.output.total - job.buffer.length
+  trimJob(job, 262144)
 }
 
 const pruneJobs = (ctx: JobRegistryContext): void => {
@@ -118,10 +385,8 @@ export const readJobAt = (ctx: JobRegistryContext, job: JobRecord, from: number,
   job.authorizeRead?.()
   job.touched = ++ctx.state.access
   if (!Number.isSafeInteger(from) || from < 0 || from > job.view.output.total || !Number.isSafeInteger(limit) || limit < 1 || limit > 262144) throw new Error('Invalid Job output offset or limit')
-  let start = Math.max(from, job.view.output.earliest) - job.view.output.earliest
-  while (start < job.buffer.length && (job.buffer[start]! & 0xc0) === 0x80) start++
-  let end = Math.min(job.buffer.length, start + limit)
-  while (end > start && end < job.buffer.length && (job.buffer[end]! & 0xc0) === 0x80) end--
+  const requestedStart = Math.max(from, job.view.output.earliest) - job.view.output.earliest
+  const { start, end } = pageBounds(job.buffer, requestedStart, limit)
   return {
     job: jobView(job),
     text: job.buffer.subarray(start, end).toString('utf8'),

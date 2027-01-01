@@ -10,24 +10,14 @@ import { Input } from '@workspace/ui/components/input'
 import { Textarea } from '@workspace/ui/components/textarea'
 import { Disclosure } from '@workspace/ui/composites/disclosure'
 import { SelectControl } from '@workspace/ui/composites/select-control'
-import { useState, type ReactElement } from 'react'
+import { useEffect, useState, type ReactElement } from 'react'
 import { toast } from 'sonner'
 import { desktopClient } from '../app/clients/automation.ts'
 import { settleAsync } from '../app/async-result.ts'
 import { useLocalView } from '../app/local-state.ts'
 import { CommandTargetFields, NewSessionFields, ScriptTargetFields } from './schedule-editor-fields.tsx'
-import {
-  availableModelSelection,
-  buildExecutionPolicy,
-  errorText,
-  modelSelectionAvailable,
-  parseEventPolicyDraft,
-  parseWorktreeDraft,
-  scheduleModelOptions,
-  targetLabels,
-  type ExecutionPolicyChoice,
-  type ScheduleDraft,
-} from './schedule-utils.ts'
+import { availableModelSelection } from './schedule-model-options.ts'
+import { buildExecutionPolicy, errorText, parseEventPolicyDraft, parseWorktreeDraft, targetLabels, type ExecutionPolicyChoice, type ScheduleDraft } from './schedule-utils.ts'
 
 type TriggerTargetKind = ScheduleDraft['targetKind']
 
@@ -139,8 +129,8 @@ export const ScheduleEventTriggerEditor = ({
 }): ReactElement => {
   const local = useLocalView((state) => state.snapshot)
   const models = local?.models
-  const modelOptions = scheduleModelOptions(models)
   const fallbackModel = availableModelSelection(models, models?.selection)
+  const preferredSelection = trigger?.target.kind === 'new-session' ? trigger.target.model : models?.selection
   const project = (local?.projects ?? []).find((entry) => entry.id === projectId)
   const [localZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
   const [nowMs] = useState(Date.now)
@@ -150,7 +140,7 @@ export const ScheduleEventTriggerEditor = ({
     return {
       targetKind,
       sessionId: target?.kind === 'session' ? target.sessionId : (sessions[0]?.id ?? ''),
-      model: target?.kind === 'new-session' ? (modelSelectionAvailable(modelOptions, target.model) ? target.model : undefined) : fallbackModel,
+      model: target?.kind === 'new-session' ? availableModelSelection(models, target.model) : fallbackModel,
       worktreeEnabled: target?.kind === 'new-session' && !!target.worktree,
       worktreeRepository: target?.kind === 'new-session' ? (target.worktree?.repository ?? '') : '',
       worktreeFrom: target?.kind === 'new-session' ? (target.worktree?.from ?? 'HEAD') : 'HEAD',
@@ -174,7 +164,26 @@ export const ScheduleEventTriggerEditor = ({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const update = (change: Partial<TriggerDraft>): void => setDraft((state) => ({ ...state, ...change }))
-  const model = modelSelectionAvailable(modelOptions, draft.model) ? draft.model : undefined
+  const model = availableModelSelection(models, draft.model)
+  useEffect((): (() => void) => {
+    let active = true
+    queueMicrotask((): void => {
+      if (!active) return
+      setDraft((state) => {
+        if (!state.model) {
+          const backfilled = availableModelSelection(models, preferredSelection)
+          return backfilled ? { ...state, model: backfilled } : state
+        }
+        const normalized = availableModelSelection(models, state.model)
+        if (!normalized) return state
+        if (normalized.provider === state.model.provider && normalized.model === state.model.model && normalized.reasoningEffort === state.model.reasoningEffort) return state
+        return { ...state, model: normalized }
+      })
+    })
+    return (): void => {
+      active = false
+    }
+  }, [models, preferredSelection])
   const pendingLaunch = !!trigger?.pendingLaunch
   const inputDisabled = busy || pendingLaunch
   const filterResult = parseFilterText(draft.filterText)
