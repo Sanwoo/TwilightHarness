@@ -8,7 +8,16 @@ import { basename, dirname, isAbsolute } from 'node:path'
 import { imageFacts, type ChatImageType } from '../attachments/chat-image.ts'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
 import { containsPath } from '../../storage/path-containment.ts'
-import { canonicalWorkspacePath, inspectWorkspaceFile, probeWorkspaceFile, readWorkspaceBytes, readWorkspaceWindow, resolveReadableWorkspaceTarget, resolveWorkspaceTarget } from './workspace-fs.ts'
+import {
+  canonicalWorkspacePath,
+  inspectWorkspaceFile,
+  probeWorkspaceFile,
+  readWorkspaceBytes,
+  readWorkspaceWindow,
+  resolveReadableWorkspaceTarget,
+  resolveWorkspaceTarget,
+  validateGrantRoot,
+} from './workspace-fs.ts'
 import type { WorkspaceHost, WorkspaceToolContext } from './workspace-tool-context.ts'
 
 const readableRootsFor = (host: WorkspaceHost): readonly { pluginId: string; root: string }[] => host.readableRoots?.() ?? []
@@ -31,6 +40,16 @@ export const authorizeSearchOutputSource = (host: WorkspaceHost, projectId: stri
 export const workspaceCwd = (host: WorkspaceHost, projectId: string, taskId: string, sessionId?: string): string | undefined => {
   const grants = sessionId ? host.grantIds?.(taskId, sessionId) : undefined
   return host.cwd(taskId, sessionId) ?? host.project(projectId).grants.find((grant) => grant.active && grant.kind === undefined && (!grants || grants.includes(grant.id)))?.root
+}
+
+/** Revalidate the project's active folder grant and return its canonical root for read-only project Git probes. */
+export const resolveProjectRoot = (host: WorkspaceHost, projectId: string): string | undefined => {
+  const project = host.project(projectId)
+  if (!project.permissions.fileAccess) return undefined
+  const grant = project.grants.find((grant) => grant.active && grant.kind === undefined)
+  if (!grant) return undefined
+  validateGrantRoot(grant)
+  return grant.root
 }
 
 /** Resolve a read-only Host image attachment path before falling back to workspace path resolution. */

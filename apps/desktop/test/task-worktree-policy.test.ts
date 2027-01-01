@@ -29,6 +29,8 @@ interface TestNodeHost extends ProcessHost {
   calls: NodeCall[]
 }
 
+const PROCESS_OUTPUT_BYTES = 131072
+
 const createNodeHost = (): TestNodeHost => {
   const calls: NodeCall[] = []
   return {
@@ -50,38 +52,91 @@ const createNodeHost = (): TestNodeHost => {
     startNode: async (program, options, signal, _rpc, guard) => {
       guard?.()
       calls.push({ program, cwd: options.cwd, policyMode: options.policy.mode })
+      const cancellationReason = (): string => (signal.reason instanceof Error ? signal.reason.message.slice(0, 300) : 'aborted')
+      if (signal.aborted) {
+        const result = Promise.resolve<ProcessResult>({
+          id: 'worktree-policy-node',
+          pid: null,
+          status: 'cancelled',
+          runner: 'unrestricted',
+          enforcement: 'none',
+          exitCode: null,
+          signal: null,
+          error: null,
+          cancellationReason: cancellationReason(),
+          stdout: '',
+          stderr: '',
+          truncated: false,
+        })
+        return {
+          id: 'worktree-policy-node',
+          result,
+          read: () => ({ cursor: 0, truncated: false, chunks: [] }),
+          input: (): void => {},
+          end: (): void => {},
+          cancel: async () => result,
+          revokeTools: async (): Promise<void> => {},
+          release: async (): Promise<void> => {},
+        }
+      }
       const child = spawn(process.execPath, ['--input-type=module', '--eval', program], { cwd: options.cwd, stdio: ['ignore', 'pipe', 'pipe'] })
-      let stdout = ''
-      let stderr = ''
+      const chunks: Array<{ stream: 'stdout' | 'stderr'; text: string }> = []
+      let truncated = false
+      const append = (stream: 'stdout' | 'stderr', text: string): void => {
+        if (!text) return
+        chunks.push({ stream, text })
+        let total = chunks.reduce((sum, chunk) => sum + Buffer.byteLength(chunk.text), 0)
+        while (total > PROCESS_OUTPUT_BYTES && chunks.length > 0) {
+          const first = chunks[0]!
+          const bytes = Buffer.byteLength(first.text)
+          const excess = total - PROCESS_OUTPUT_BYTES
+          if (bytes <= excess) {
+            chunks.shift()
+            total -= bytes
+          } else {
+            first.text = Buffer.from(first.text).subarray(excess).toString('utf8')
+            total -= excess
+          }
+          truncated = true
+        }
+      }
+      const output = (stream: 'stdout' | 'stderr'): string =>
+        chunks
+          .filter((chunk) => chunk.stream === stream)
+          .map((chunk) => chunk.text)
+          .join('')
       const result = new Promise<ProcessResult>((resolve) => {
         const abort = (): void => {
           child.kill()
         }
         const finish = (status: ProcessResult['status'], exitCode: number | null, exitSignal: string | null, error: ProcessResult['error'] = null): void => {
           signal.removeEventListener('abort', abort)
+          const effectiveStatus: ProcessResult['status'] = signal.aborted ? 'cancelled' : status
+          const failure =
+            effectiveStatus === 'failed' ? (error ?? { code: 'PROCESS_EXIT_FAILED', message: `Program exited with code ${exitCode ?? 'null'}` }) : effectiveStatus === 'cancelled' ? null : error
           resolve({
             id: 'worktree-policy-node',
             pid: child.pid ?? null,
-            status,
+            status: effectiveStatus,
             runner: 'unrestricted',
             enforcement: 'none',
             exitCode,
             signal: exitSignal,
-            error,
-            cancellationReason: null,
-            stdout,
-            stderr,
-            truncated: false,
+            error: failure,
+            cancellationReason: effectiveStatus === 'cancelled' ? cancellationReason() : null,
+            stdout: output('stdout'),
+            stderr: output('stderr'),
+            truncated,
           })
         }
         child.stdout?.on('data', (chunk: Buffer): void => {
-          stdout += chunk.toString('utf8')
+          append('stdout', chunk.toString('utf8'))
         })
         child.stderr?.on('data', (chunk: Buffer): void => {
-          stderr += chunk.toString('utf8')
+          append('stderr', chunk.toString('utf8'))
         })
-        child.once('error', (error): void => finish('failed', null, null, { code: 'PROCESS_HOST_FAILED', message: error.message }))
-        child.once('close', (code, exitSignal): void => finish(signal.aborted ? 'cancelled' : code === 0 ? 'completed' : 'failed', code, exitSignal))
+        child.once('error', (error): void => finish('runner-failed', null, null, { code: 'PROCESS_HOST_FAILED', message: error.message }))
+        child.once('close', (code, exitSignal): void => finish(code === 0 ? 'completed' : 'failed', code, exitSignal))
         if (signal.aborted) abort()
         else signal.addEventListener('abort', abort, { once: true })
       })

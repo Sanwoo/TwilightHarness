@@ -30,6 +30,7 @@ type TrustedConfirmationKind =
   | 'schedule-automation'
   | 'automation-api'
   | 'project-removal'
+  | 'worktree-removal'
 
 /** Main-owned native confirmation request displayed to the user. */
 export interface TrustedConfirmationRequest {

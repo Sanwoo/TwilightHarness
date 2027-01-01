@@ -24,13 +24,29 @@ export const WorktreeViewSchema = Type.Object(
   exact,
 )
 export type WorktreeView = Static<typeof WorktreeViewSchema>
-export const WorktreeInput = Type.Object({ ...ScopeInput.properties, projectId: LocalId, conversationId: LocalId, action: Type.Enum(['inspect', 'restore', 'leave', 'enter']) }, exact)
+export const WorktreeInput = Type.Object({ ...ScopeInput.properties, projectId: LocalId, conversationId: LocalId, action: Type.Enum(['inspect', 'restore', 'leave', 'enter', 'remove']) }, exact)
 export type WorktreeRequest = Static<typeof WorktreeInput>
+export const ProjectWorktreeOptionsInput = Type.Object({ ...ScopeInput.properties, projectId: LocalId }, exact)
+export type ProjectWorktreeOptionsRequest = Static<typeof ProjectWorktreeOptionsInput>
+export const ProjectWorktreeOptionsSchema = Type.Object(
+  {
+    available: Type.Boolean(),
+    reason: Type.String(),
+    repository: Type.Union([path, Type.Null()]),
+    currentBranch: Type.Union([Type.String({ minLength: 1, maxLength: 1024 }), Type.Null()]),
+    branches: Type.Array(Type.String({ minLength: 1, maxLength: 1024 }), { maxItems: 500 }),
+    worktrees: Type.Array(path, { maxItems: 100 }),
+  },
+  exact,
+)
+export type ProjectWorktreeOptions = Static<typeof ProjectWorktreeOptionsSchema>
 export const worktreeChannel = 'harness:session:worktree'
+export const worktreeOptionsChannel = 'harness:worktree:options'
 export type WorktreeBridge = IpcMethodsBridge<typeof worktreeMethods>
 export const worktreeToolSchemas = { create_worktree: CreateWorktreeSchema, restore_worktree: Type.Object({}, exact), enter_worktree: Type.Object({}, exact) }
 export type WorktreeToolName = keyof typeof worktreeToolSchemas
 
 export const worktreeMethods = {
   sessionWorktree: { channel: worktreeChannel, input: WorktreeInput, output: WorktreeViewSchema },
+  worktreeOptions: { channel: worktreeOptionsChannel, input: ProjectWorktreeOptionsInput, output: ProjectWorktreeOptionsSchema },
 } as const satisfies Record<string, IpcMethod>

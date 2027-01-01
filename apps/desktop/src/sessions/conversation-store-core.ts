@@ -8,7 +8,7 @@ import { createSerialQueue, parseDto } from '@workspace/shared/common'
 import type { DurableStore } from '../storage/durable-store.ts'
 import type { SessionJournal, SessionSeed } from './session-journal.ts'
 import type { ConversationState, SavedChatDraft, SavedChatInput } from './conversation-schema.ts'
-import type { ConversationIdentity, Intent } from './conversation-store-types.ts'
+import type { ConversationIdentity, ConversationWorktree, Intent } from './conversation-store-types.ts'
 import { validateConversation } from './conversation-validation.ts'
 
 type StoreHandle = Pick<DurableStore<ConversationState>, 'close' | 'drain' | 'recover'>
@@ -91,13 +91,19 @@ export const openConversationEntity = (ctx: ConversationStoreBase, id: string, i
       revision: value.revision,
       pending: value.turns.some((turn) => ['waiting', 'claimed', 'processing'].includes(turn.status)),
       lastFailed: value.turns.at(-1)?.status === 'failed',
+      worktree: value.worktree ? { path: value.worktree.path, repositoryRoot: value.worktree.repositoryRoot, branch: value.worktree.branch } : null,
     }),
     initial?.projectId,
     seed,
   )
 
-/** Project conversation identities from committed journal entry metadata. */
-export const conversationIdentities = (ctx: ConversationStoreBase): ConversationIdentity[] => ctx.journal.entries('conversation:').map((entry) => entry.metadata as ConversationIdentity)
+/** Project conversation identities from committed journal entry metadata without exposing internal worktree summaries. */
+export const conversationIdentities = (ctx: ConversationStoreBase): ConversationIdentity[] =>
+  ctx.journal.entries('conversation:').flatMap((entry) => {
+    if (!entry.metadata || typeof entry.metadata !== 'object' || Array.isArray(entry.metadata)) return []
+    const { worktree: _worktree, ...identity } = entry.metadata as ConversationIdentity & { worktree?: ConversationWorktree | null }
+    return [identity]
+  })
 /** Project saved chat drafts from committed journal entry metadata. */
 export const conversationDrafts = (ctx: ConversationStoreBase): SavedChatDraft[] => ctx.journal.entries('draft:').map((entry) => entry.metadata as SavedChatDraft)
 /** Project saved chat inputs from committed journal entry metadata. */

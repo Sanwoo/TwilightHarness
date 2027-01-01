@@ -12,6 +12,7 @@ import {
   imageWorkspaceToolTarget,
   readWorkspaceToolTarget,
   relatedWorkspaceTarget,
+  resolveProjectRoot,
   resolveWorkspaceToolTarget,
   workspaceCwd,
   workspaceProcessPolicy,
@@ -32,6 +33,7 @@ export interface WorkspaceFiles {
   clearObservations: () => void
   cancelSearches: (projectId?: string) => Promise<void>
   cwd: (projectId: string, taskId: string, sessionId?: string) => string | undefined
+  projectRoot: (projectId: string) => string | undefined
   file: (projectId: string, taskId: string, sessionId: string, path: string) => WorkspaceTarget
   bind: (input: {
     projectId: string
@@ -77,6 +79,7 @@ export const createWorkspaceFiles = (host: WorkspaceHost): WorkspaceFiles => {
     clearObservations: () => context.observations.clear(),
     cancelSearches: (projectId) => cancelWorkspaceSearches(context.searches, projectId),
     cwd: (projectId, taskId, sessionId) => workspaceCwd(host, projectId, taskId, sessionId),
+    projectRoot: (projectId) => resolveProjectRoot(host, projectId),
     file: (projectId, taskId, sessionId, path) => authorizeWorkspaceFile(context, projectId, taskId, sessionId, path),
     authorizePath: (projectId, taskId, sessionId, path) => resolveWorkspaceToolTarget(context, projectId, path, path, host.grantIds?.(taskId, sessionId)),
     processPolicy: (projectId, taskId, sessionId, directory) => workspaceProcessPolicy(context, projectId, taskId, sessionId, directory),
