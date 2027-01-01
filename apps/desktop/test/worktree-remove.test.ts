@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, realpathSync, rmSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { worktreeMethods } from '@workspace/shared/sessions'
 import type { ProcessPolicy, ProcessResult } from '@workspace/shared/capabilities'
@@ -768,7 +768,7 @@ test('project worktree options derive checkout, current branch, branches and exi
   const options = await f.worktrees.projectOptions!(f.projectId)
   assert.equal(options.available, true)
   assert.equal(options.reason, '')
-  const repo = realpathSync(f.repoDir)
+  const repo = realpathSync.native(f.repoDir)
   assert.equal(options.repository, repo)
   assert.ok(options.currentBranch)
   assert.ok(options.branches.includes(options.currentBranch!))
@@ -850,7 +850,7 @@ test('worktree creation validates branch names and walks numeric collision suffi
   const plan = await f.worktrees.prepare(task.taskId, { repository: f.repoDir, from: f.baseCommit, name: 'collision' }, new AbortController().signal)
   const created = await plan.execute()
   assert.equal(created.branch, 'collision-3')
-  assert.ok(created.path.endsWith('/collision-3'))
+  assert.equal(basename(created.path), 'collision-3')
 
   runGit(f.repoDir, ['branch', 'full', f.baseCommit])
   for (let suffix = 2; suffix <= 9; suffix++) runGit(f.repoDir, ['branch', `full-${suffix}`, f.baseCommit])
@@ -858,7 +858,7 @@ test('worktree creation validates branch names and walks numeric collision suffi
   const fullPlan = await f.worktrees.prepare(fullTask.taskId, { repository: f.repoDir, from: f.baseCommit, name: 'full' }, new AbortController().signal)
   const fullCreated = await fullPlan.execute()
   assert.equal(fullCreated.branch, 'full-10')
-  assert.ok(fullCreated.path.endsWith('/full-10'))
+  assert.equal(basename(fullCreated.path), 'full-10')
   runGit(f.repoDir, ['branch', 'exhaust', f.baseCommit])
   for (let suffix = 2; suffix <= 10; suffix++) runGit(f.repoDir, ['branch', `exhaust-${suffix}`, f.baseCommit])
   const exhaustedTask = await f.controller.create(f.projectId, { mode: 'fake', prompt: 'Exhausted collision suffix' })
@@ -870,7 +870,7 @@ test('worktree creation validates branch names and walks numeric collision suffi
   const directoryPlan = await f.worktrees.prepare(directoryTask.taskId, { repository: f.repoDir, from: f.baseCommit, name: 'dir-only' }, new AbortController().signal)
   const directoryCreated = await directoryPlan.execute()
   assert.equal(directoryCreated.branch, 'dir-only-2')
-  assert.ok(directoryCreated.path.endsWith('/dir-only-2'))
+  assert.equal(basename(directoryCreated.path), 'dir-only-2')
 })
 
 test('pending-only worktree removal stays blocked without touching files', async (context) => {
@@ -1429,16 +1429,12 @@ test('project worktree options paginate large branch lists under the process std
   const segment = (index: number): string => `segment-${String(index).padStart(2, '0')}-${'x'.repeat(30)}`
   const prefix = `feature/${Array.from({ length: 20 }, (_, index) => segment(index)).join('/')}`
   assert.ok(prefix.length > 800)
-  const script = join(f.directory, 'create-many-branches.sh')
-  const lines = [`#!/bin/sh`, `set -e`]
-  for (let index = 0; index < 160; index++) {
-    const name = `${prefix}-${String(index).padStart(3, '0')}`
-    branchNames.push(name)
-    lines.push(`git update-ref 'refs/heads/${name}' '${f.baseCommit}'`)
-  }
-  await writeFile(script, `${lines.join('\n')}\n`)
-  await chmod(script, 0o755)
-  const created = spawnSync('/bin/sh', [script], { cwd: f.repoDir, encoding: 'utf8' })
+  for (let index = 0; index < 160; index++) branchNames.push(`${prefix}-${String(index).padStart(3, '0')}`)
+  const created = spawnSync('git', ['update-ref', '--stdin'], {
+    cwd: f.repoDir,
+    encoding: 'utf8',
+    input: `${branchNames.map((name) => `create refs/heads/${name} ${f.baseCommit}`).join('\n')}\n`,
+  })
   assert.equal(created.status, 0, created.stderr)
   const options = await f.worktrees.projectOptions!(f.projectId)
   assert.equal(options.available, true, options.reason)
@@ -1654,7 +1650,7 @@ test('worktree removal IPC asks twice when forced and keeps files when either co
     assert.equal(
       requests[0]!.detail,
       [
-        `路径：${f.binding.path}`,
+        `路径：${f.binding.path.replaceAll('\\', '\\\\')}`,
         `分支：${f.binding.branch}`,
         '仅当任务已结束、Worktree 干净、HEAD 与记录的 baseCommit 一致且分支已合并时自动移除；否则保留现场并另行请求强制移除确认。会话会恢复到原工作目录。',
       ].join('\n'),
