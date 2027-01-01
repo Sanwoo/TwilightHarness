@@ -6,7 +6,7 @@ import type { RuntimeResources } from '@workspace/shared/capabilities'
 import { defaultPreferences, type DesktopBridge } from '@workspace/shared/shell'
 import { AppLayout } from '../../src/app/layout.tsx'
 import { useLocalView } from '../../src/app/local-state.ts'
-import { Toaster } from '@workspace/ui/components/sonner'
+import { AppToaster } from '../../src/app/app-toaster.tsx'
 import { RuntimeResourcesToast } from '../../src/workbench/resources/runtime-resources.tsx'
 import { clickButton, localSnapshot, mountBrowserTest, settleBrowserTest } from './fixture.tsx'
 import '../../src/styles/globals.css'
@@ -26,7 +26,7 @@ const resources = (overrides: Partial<RuntimeResources> = {}): RuntimeResources 
   ...overrides,
 })
 
-const failed = (message = '运行资源内容损坏：dependencies/node/bin/node', retryable = true, code: NonNullable<RuntimeResources['diagnostic']>['code'] = 'integrity'): RuntimeResources =>
+const failed = (message = 'node 资源已损坏。', retryable = true, code: NonNullable<RuntimeResources['diagnostic']>['code'] = 'integrity'): RuntimeResources =>
   resources({ phase: 'failed', diagnostic: { code, message, retryable } })
 
 const silentStatuses = [
@@ -65,7 +65,7 @@ const renderToast = (fixture: ReturnType<typeof mountBrowserTest>, duration?: nu
     fixture.root.render(
       <>
         <RuntimeResourcesToast />
-        <Toaster {...(duration === undefined ? {} : { duration })} />
+        <AppToaster {...(duration === undefined ? {} : { duration })} />
       </>,
     ),
   )
@@ -143,7 +143,7 @@ test('startup check that settles immediately leaves no toast', async () => {
   }
 })
 
-test('startup check shows a persistent failure alert with retry and dismiss actions without a detecting status toast', async () => {
+test('startup check shows a persistent failure alert with a single fix action without a detecting status toast', async () => {
   const pending = Promise.withResolvers<RuntimeResources>()
   const fixture = mountBrowserTest(
     baseBridge({
@@ -159,10 +159,10 @@ test('startup check shows a persistent failure alert with retry and dismiss acti
     expect(fixture.container.querySelector('.app-toast')).toBeNull()
     expect(fixture.container.querySelector('[role="status"]')).toBeNull()
     await settleBrowserTest(() => pending.resolve(failed()))
-    await waitFor(() => fixture.container.querySelector('[role="alert"].app-toast')?.textContent?.includes('运行资源内容损坏') === true, '检测失败显示错误 toast')
+    await waitFor(() => fixture.container.querySelector('[role="alert"].app-toast')?.textContent?.includes('node 资源已损坏') === true, '检测失败显示错误 toast')
     expect(fixture.container.querySelector('[role="status"]')).toBeNull()
     const buttons = [...fixture.container.querySelectorAll('button')].map((button) => button.textContent)
-    expect(buttons).toEqual(['重新准备运行环境', '稍后处理'])
+    expect(buttons).toEqual(['修复'])
   } finally {
     await fixture.dispose()
   }
@@ -260,7 +260,7 @@ test('pushed state is not overwritten by a late initial runtime read', async () 
     await act(async () => {
       await new Promise<void>((resolve) => setTimeout(resolve, 50))
     })
-    expect(fixture.container.querySelector('[role="alert"].app-toast')?.textContent).toContain('运行资源内容损坏')
+    expect(fixture.container.querySelector('[role="alert"].app-toast')?.textContent).toContain('node 资源已损坏')
   } finally {
     await fixture.dispose()
   }
@@ -284,25 +284,29 @@ test('failed runtime shows the reason, repairs with progress, and allows cancell
       },
       cancelRuntimeResources: async () => {
         cancelCalls.push(cancelCalls.length + 1)
-        return resources({ phase: 'cancelled', diagnostic: { code: 'cancelled', message: '准备已取消，未发布新的运行环境。可重新准备。', retryable: true } })
+        return resources({ phase: 'cancelled', diagnostic: { code: 'cancelled', message: '准备已取消。', retryable: true } })
       },
     }),
   )
   try {
     await renderToast(fixture)
     const alert = fixture.container.querySelector<HTMLElement>('[role="alert"].app-toast')
-    expect(alert?.textContent).toContain('运行资源内容损坏')
+    expect(alert?.textContent).toContain('node 资源已损坏')
     expect(alert?.textContent).not.toContain('应用 Runtime')
     expect(alert?.textContent).not.toContain('进程沙箱')
-    expect([...fixture.container.querySelectorAll('button')].some((button) => button.textContent === '重新准备运行环境')).toBe(true)
+    expect([...fixture.container.querySelectorAll('button')].some((button) => button.textContent === '修复')).toBe(true)
 
-    await clickButton('重新准备运行环境')
+    await clickButton('修复')
     expect(prepareCalls).toHaveLength(1)
-    expect(fixture.container.querySelector('[role="status"].app-toast')?.textContent).toContain('正在准备内置运行环境…')
-    await act(async () => emit!(resources({ phase: 'preparing', progress: '正在复制内置运行资源…' })))
+    const busyRepair = fixture.container.querySelector<HTMLButtonElement>('[role="alert"].app-toast button')
+    expect(busyRepair?.textContent).toBe('修复')
+    expect(busyRepair?.disabled).toBe(true)
+    expect(busyRepair?.getAttribute('aria-busy')).toBe('true')
+    expect(fixture.container.querySelector('[role="status"].app-toast')).toBeNull()
+    await act(async () => emit!(resources({ phase: 'preparing', progress: '正在复制运行资源…' })))
     const copying = fixture.container.querySelector('[role="status"].app-toast')?.textContent
-    expect(copying).toContain('正在复制内置运行资源…')
-    expect(copying).not.toContain('正在准备内置运行环境')
+    expect(copying).toContain('正在复制运行资源…')
+    expect(copying).not.toContain('正在准备运行环境')
     await clickButton('取消准备')
     expect(cancelCalls).toHaveLength(1)
     await waitFor(() => fixture.container.querySelector('.app-toast') === null, '取消后 toast 消失')
@@ -316,7 +320,264 @@ test('failed runtime shows the reason, repairs with progress, and allows cancell
   }
 })
 
-test('successful runtime repair silently clears the toast and the same failure is not repeated after dismissal', async () => {
+test('pushed failure during a repair request is not overwritten by the late repair response', async () => {
+  let emit: ((status: RuntimeResources) => void) | undefined
+  const pending = Promise.withResolvers<RuntimeResources>()
+  const fixture = mountBrowserTest(
+    baseBridge({
+      getRuntimeResources: async () => failed(),
+      onRuntimeResourcesChanged: (listener) => {
+        emit = listener
+        return () => {}
+      },
+      prepareRuntimeResources: () => pending.promise,
+      cancelRuntimeResources: async () => resources(),
+    }),
+  )
+  try {
+    await renderToast(fixture)
+    await waitFor(() => fixture.container.querySelector('[role="alert"].app-toast') !== null, '初始失败显示错误 toast')
+    await clickButton('修复')
+    expect(fixture.container.querySelector('[role="status"].app-toast')).toBeNull()
+    expect(fixture.container.querySelector<HTMLButtonElement>('[role="alert"].app-toast button')?.disabled).toBe(true)
+
+    await act(async () => emit!(failed('缺少运行资源根目录。请重装应用。', false, 'missing')))
+    const alert = fixture.container.querySelector<HTMLElement>('[role="alert"].app-toast')
+    expect(alert?.querySelector('.app-toast-message')?.textContent).toBe('缺少运行资源根目录。请重装应用。')
+    expect(fixture.container.querySelector('[role="status"].app-toast')).toBeNull()
+    expect([...fixture.container.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['稍后处理'])
+
+    await act(async () => emit!(failed('后续故障。', true)))
+    await waitFor(() => fixture.container.querySelector('.app-toast-message')?.textContent === '后续故障。', '推送故障显示')
+    const retryButton = fixture.container.querySelector<HTMLButtonElement>('[role="alert"].app-toast button')
+    expect(retryButton?.textContent).toBe('修复')
+    expect(retryButton?.disabled).toBe(false)
+
+    await settleBrowserTest(() => pending.resolve(failed('旧修复结果。')))
+    await act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 50))
+    })
+    expect(fixture.container.querySelector('.app-toast-message')?.textContent).toBe('后续故障。')
+    expect(fixture.container.querySelector<HTMLButtonElement>('[role="alert"].app-toast button')?.disabled).toBe(false)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('a late cancel response does not overwrite a pushed failure', async () => {
+  let emit: ((status: RuntimeResources) => void) | undefined
+  const cancelPending = Promise.withResolvers<RuntimeResources>()
+  const fixture = mountBrowserTest(
+    baseBridge({
+      getRuntimeResources: async () => resources({ phase: 'preparing', progress: '正在准备运行环境…' }),
+      onRuntimeResourcesChanged: (listener) => {
+        emit = listener
+        return () => {}
+      },
+      prepareRuntimeResources: async () => resources(),
+      cancelRuntimeResources: () => cancelPending.promise,
+    }),
+  )
+  try {
+    await renderToast(fixture)
+    await clickButton('取消准备')
+    expect(fixture.container.querySelector<HTMLButtonElement>('[role="status"].app-toast button')?.textContent).toBe('正在取消…')
+
+    await act(async () => emit!(failed('推送的新故障。')))
+    await waitFor(() => fixture.container.querySelector('[role="alert"].app-toast') !== null, '取消期间推送故障显示')
+    expect(fixture.container.querySelector('.app-toast-message')?.textContent).toBe('推送的新故障。')
+
+    await settleBrowserTest(() => cancelPending.resolve(resources({ phase: 'cancelled' })))
+    await act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 50))
+    })
+    expect(fixture.container.querySelector('[role="alert"].app-toast .app-toast-message')?.textContent).toBe('推送的新故障。')
+    expect(fixture.container.querySelector('[role="status"].app-toast')).toBeNull()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('a late prepare response does not overwrite a newer preparing push', async () => {
+  let emit: ((status: RuntimeResources) => void) | undefined
+  const pending = Promise.withResolvers<RuntimeResources>()
+  const fixture = mountBrowserTest(
+    baseBridge({
+      getRuntimeResources: async () => failed(),
+      onRuntimeResourcesChanged: (listener) => {
+        emit = listener
+        return () => {}
+      },
+      prepareRuntimeResources: () => pending.promise,
+      cancelRuntimeResources: async () => resources(),
+    }),
+  )
+  try {
+    await renderToast(fixture)
+    await waitFor(() => fixture.container.querySelector('[role="alert"].app-toast') !== null, '初始失败显示错误 toast')
+    await clickButton('修复')
+    await act(async () => emit!(resources({ phase: 'preparing', progress: '正在复制运行资源…' })))
+    expect(fixture.container.querySelector('[role="status"].app-toast')?.textContent).toContain('正在复制运行资源…')
+
+    await settleBrowserTest(() => pending.resolve(failed('迟到的旧修复结果。')))
+    await act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 50))
+    })
+    const status = fixture.container.querySelector<HTMLElement>('[role="status"].app-toast')
+    expect(status?.textContent).toContain('正在复制运行资源…')
+    expect(status?.textContent).not.toContain('迟到的旧修复结果')
+    expect(fixture.container.querySelector('[role="alert"].app-toast')).toBeNull()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('a late cancel response does not overwrite a newer preparing push', async () => {
+  let emit: ((status: RuntimeResources) => void) | undefined
+  const cancelPending = Promise.withResolvers<RuntimeResources>()
+  const fixture = mountBrowserTest(
+    baseBridge({
+      getRuntimeResources: async () => resources({ phase: 'preparing', progress: '正在准备运行环境…' }),
+      onRuntimeResourcesChanged: (listener) => {
+        emit = listener
+        return () => {}
+      },
+      prepareRuntimeResources: async () => resources(),
+      cancelRuntimeResources: () => cancelPending.promise,
+    }),
+  )
+  try {
+    await renderToast(fixture)
+    await clickButton('取消准备')
+    expect(fixture.container.querySelector<HTMLButtonElement>('[role="status"].app-toast button')?.textContent).toBe('正在取消…')
+    await act(async () => emit!(resources({ phase: 'preparing', progress: '正在复制运行资源…' })))
+    expect(fixture.container.querySelector('[role="status"].app-toast')?.textContent).toContain('正在复制运行资源…')
+
+    await settleBrowserTest(() => cancelPending.resolve(resources({ phase: 'cancelled', diagnostic: { code: 'cancelled', message: '准备已取消。', retryable: true } })))
+    await act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 50))
+    })
+    const status = fixture.container.querySelector<HTMLElement>('[role="status"].app-toast')
+    expect(status?.textContent).toContain('正在复制运行资源…')
+    expect(fixture.container.querySelector('[role="alert"].app-toast')).toBeNull()
+    expect(fixture.container.querySelector<HTMLButtonElement>('[role="status"].app-toast button')?.textContent).toBe('取消准备')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('stale rejected prepare and cancel responses do not write action errors', async () => {
+  let emit: ((status: RuntimeResources) => void) | undefined
+  const preparePending = Promise.withResolvers<RuntimeResources>()
+  const cancelPending = Promise.withResolvers<RuntimeResources>()
+  const fixture = mountBrowserTest(
+    baseBridge({
+      getRuntimeResources: async () => failed(),
+      onRuntimeResourcesChanged: (listener) => {
+        emit = listener
+        return () => {}
+      },
+      prepareRuntimeResources: () => preparePending.promise,
+      cancelRuntimeResources: () => cancelPending.promise,
+    }),
+  )
+  try {
+    await renderToast(fixture)
+    await waitFor(() => fixture.container.querySelector('[role="alert"].app-toast') !== null, '初始失败显示错误 toast')
+    await clickButton('修复')
+    await act(async () => emit!(resources({ phase: 'preparing', progress: '正在复制运行资源…' })))
+    await settleBrowserTest(() => preparePending.reject(new Error('offline')))
+    await act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 50))
+    })
+    const preparing = fixture.container.querySelector<HTMLElement>('[role="status"].app-toast')
+    expect(preparing?.textContent).toContain('正在复制运行资源…')
+    expect(preparing?.textContent).not.toContain('无法启动修复。')
+
+    await clickButton('取消准备')
+    await act(async () => emit!(resources({ phase: 'preparing', progress: '正在核对复制内容…' })))
+    await settleBrowserTest(() => cancelPending.reject(new Error('offline')))
+    await act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 50))
+    })
+    const next = fixture.container.querySelector<HTMLElement>('[role="status"].app-toast')
+    expect(next?.textContent).toContain('正在核对复制内容…')
+    expect(next?.textContent).not.toContain('取消失败。')
+    expect(next?.querySelector<HTMLButtonElement>('button')?.disabled).toBe(false)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('a pushed failure clears cancelling state before a later preparing push', async () => {
+  let emit: ((status: RuntimeResources) => void) | undefined
+  const cancelPending = Promise.withResolvers<RuntimeResources>()
+  const fixture = mountBrowserTest(
+    baseBridge({
+      getRuntimeResources: async () => resources({ phase: 'preparing', progress: '正在准备运行环境…' }),
+      onRuntimeResourcesChanged: (listener) => {
+        emit = listener
+        return () => {}
+      },
+      prepareRuntimeResources: async () => resources(),
+      cancelRuntimeResources: () => cancelPending.promise,
+    }),
+  )
+  try {
+    await renderToast(fixture)
+    await clickButton('取消准备')
+    const cancelling = fixture.container.querySelector<HTMLButtonElement>('[role="status"].app-toast button')
+    expect(cancelling?.textContent).toBe('正在取消…')
+    expect(cancelling?.disabled).toBe(true)
+
+    await act(async () => emit!(failed('推送失败。')))
+    await waitFor(() => fixture.container.querySelector('[role="alert"].app-toast')?.textContent?.includes('推送失败。') === true, '推送失败显示')
+    await act(async () => emit!(resources({ phase: 'preparing', progress: '重新准备中…' })))
+    const cancel = fixture.container.querySelector<HTMLButtonElement>('[role="status"].app-toast button')
+    expect(cancel?.textContent).toBe('取消准备')
+    expect(cancel?.disabled).toBe(false)
+
+    await settleBrowserTest(() => cancelPending.resolve(resources({ phase: 'cancelled' })))
+    await act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 50))
+    })
+    expect(fixture.container.querySelector('[role="status"].app-toast')?.textContent).toContain('重新准备中…')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('runtime toast rebuilt during the Sonner exit window shows fresh content without waiting for stale removal', async () => {
+  let emit: ((status: RuntimeResources) => void) | undefined
+  const fixture = mountBrowserTest(
+    baseBridge({
+      getRuntimeResources: async () => failed('第一次故障。'),
+      onRuntimeResourcesChanged: (listener) => {
+        emit = listener
+        return () => {}
+      },
+    }),
+  )
+  try {
+    await renderToast(fixture)
+    await waitFor(() => fixture.container.querySelector('[role="alert"].app-toast')?.textContent?.includes('第一次故障。') === true, '初始故障显示')
+    await act(async () => emit!(resources()))
+    expect(fixture.container.querySelector('.app-toast-message')?.textContent).toBe('第一次故障。')
+    await waitFor(() => fixture.container.querySelector('[data-sonner-toast][data-removed="true"] .app-toast-message')?.textContent === '第一次故障。', '退出动画保留内容')
+    await act(async () => emit!(failed('第二次故障。')))
+    await waitFor(() => [...fixture.container.querySelectorAll('[role="alert"].app-toast')].some((alert) => alert.textContent?.includes('第二次故障。') === true), '退出窗口内重建显示新故障')
+    await act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 700))
+    })
+    const alerts = [...fixture.container.querySelectorAll<HTMLElement>('[role="alert"].app-toast')]
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0]?.textContent).toContain('第二次故障。')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('successful runtime repair silently clears the toast and dismissed non-retryable failures are not repeated', async () => {
   let emit: ((status: RuntimeResources) => void) | undefined
   const pending = Promise.withResolvers<RuntimeResources>()
   const fixture = mountBrowserTest(
@@ -336,23 +597,24 @@ test('successful runtime repair silently clears the toast and the same failure i
   try {
     await renderToast(fixture)
     expect(fixture.container.querySelector('[role="alert"].app-toast')).not.toBeNull()
-    await clickButton('重新准备运行环境')
+    await clickButton('修复')
     const validating = fixture.container.querySelector('[role="status"].app-toast')?.textContent
     expect(validating).toContain('正在校验安装资源…')
-    expect(validating).not.toContain('正在准备内置运行环境')
+    expect(validating).not.toContain('正在准备运行环境')
     await settleBrowserTest(() => pending.resolve(resources({ phase: 'ready', progress: '运行环境已准备并校验' })))
     await waitFor(() => fixture.container.querySelector('.app-toast') === null, '修复成功 toast 消失')
     expect(fixture.container.textContent).not.toContain('修复成功')
     expect(fixture.container.querySelector('[role="status"]')).toBeNull()
 
-    await act(async () => emit!(failed()))
+    const nonRetryable = failed('缺少运行资源根目录。请重装应用。', false, 'missing')
+    await act(async () => emit!(nonRetryable))
     await waitFor(() => fixture.container.querySelector('[role="alert"].app-toast') !== null, '再次失败 toast 出现')
     await clickButton('稍后处理')
     await waitFor(() => fixture.container.querySelector('.app-toast') === null, '稍后处理后 toast 消失')
-    await act(async () => emit!(failed()))
+    await act(async () => emit!(nonRetryable))
     expect(fixture.container.querySelector('.app-toast')).toBeNull()
     await act(async () => emit!(resources()))
-    await act(async () => emit!(failed()))
+    await act(async () => emit!(nonRetryable))
     await waitFor(() => fixture.container.querySelector('[role="alert"].app-toast') !== null, '离开失败后再失败重新提示')
   } finally {
     await fixture.dispose()
@@ -362,7 +624,7 @@ test('successful runtime repair silently clears the toast and the same failure i
 test('non-retryable runtime failures show installation guidance without a retry action', async () => {
   const fixture = mountBrowserTest(
     baseBridge({
-      getRuntimeResources: async () => failed('运行资源根目录缺失。 请重新安装应用，或检查安装资源是否完整。', false, 'missing'),
+      getRuntimeResources: async () => failed('缺少运行资源根目录。请重装应用。', false, 'missing'),
       onRuntimeResourcesChanged: () => () => {},
       prepareRuntimeResources: async () => failed(),
       cancelRuntimeResources: async () => resources(),
@@ -371,10 +633,9 @@ test('non-retryable runtime failures show installation guidance without a retry 
   try {
     await renderToast(fixture)
     const alert = fixture.container.querySelector<HTMLElement>('[role="alert"].app-toast')
-    expect(alert?.textContent).toContain('运行资源根目录缺失。 请重新安装应用，或检查安装资源是否完整。')
-    expect(alert?.textContent?.match(/请重新安装应用/gu)).toHaveLength(1)
+    expect(alert?.querySelector('.app-toast-message')?.textContent).toBe('缺少运行资源根目录。请重装应用。')
     const buttons = [...fixture.container.querySelectorAll<HTMLButtonElement>('button')]
-    expect(buttons.some((button) => button.textContent === '重新准备运行环境')).toBe(false)
+    expect(buttons.some((button) => button.textContent === '修复')).toBe(false)
     expect(buttons.some((button) => button.textContent === '稍后处理')).toBe(true)
     await clickButton('稍后处理')
     await waitFor(() => fixture.container.querySelector('.app-toast') === null, '稍后处理后 toast 消失')
@@ -388,7 +649,7 @@ test('preparing runtime status shows quiet progress and cancellation', async () 
   let cancels = 0
   const fixture = mountBrowserTest(
     baseBridge({
-      getRuntimeResources: async () => resources({ phase: 'preparing', progress: '正在准备内置运行资源…' }),
+      getRuntimeResources: async () => resources({ phase: 'preparing', progress: '正在准备运行环境…' }),
       onRuntimeResourcesChanged: (listener) => {
         emit = listener
         return () => {}
@@ -403,7 +664,7 @@ test('preparing runtime status shows quiet progress and cancellation', async () 
   try {
     await renderToast(fixture)
     const status = fixture.container.querySelector<HTMLElement>('[role="status"].app-toast')
-    expect(status?.textContent).toContain('正在准备内置运行资源…')
+    expect(status?.textContent).toContain('正在准备运行环境…')
     expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
     await clickButton('取消准备')
     expect(cancels).toBe(1)
@@ -418,7 +679,7 @@ test('preparing runtime status shows quiet progress and cancellation', async () 
 test('cancel preparation failure stays visible inside the preparing status', async () => {
   const fixture = mountBrowserTest(
     baseBridge({
-      getRuntimeResources: async () => resources({ phase: 'preparing', progress: '正在准备内置运行资源…' }),
+      getRuntimeResources: async () => resources({ phase: 'preparing', progress: '正在准备运行环境…' }),
       onRuntimeResourcesChanged: () => () => {},
       prepareRuntimeResources: async () => resources(),
       cancelRuntimeResources: async () => {
@@ -430,8 +691,8 @@ test('cancel preparation failure stays visible inside the preparing status', asy
     await renderToast(fixture)
     await clickButton('取消准备')
     const status = fixture.container.querySelector<HTMLElement>('[role="status"].app-toast')
-    expect(status?.textContent).toContain('正在准备内置运行资源…')
-    expect(status?.textContent).toContain('取消结果未确认，请稍后重试。')
+    expect(status?.textContent).toContain('正在准备运行环境…')
+    expect(status?.textContent).toContain('取消失败。')
     expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
     expect([...fixture.container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === '取消准备')?.disabled).toBe(false)
   } finally {
@@ -456,35 +717,42 @@ test('previous action errors do not stick to a new failure or after dismissal', 
   )
   try {
     await renderToast(fixture)
-    await clickButton('重新准备运行环境')
-    expect(fixture.container.querySelector('[role="alert"].app-toast')?.textContent).toContain('无法启动运行环境准备，请稍后重试。')
+    await clickButton('修复')
+    expect(fixture.container.querySelector('[role="alert"].app-toast')?.textContent).toContain('无法启动修复。')
 
     await act(async () => emit!(failed('故障乙', true)))
     const nextAlert = fixture.container.querySelector<HTMLElement>('[role="alert"].app-toast')
     expect(nextAlert?.textContent).toContain('故障乙')
-    expect(nextAlert?.textContent).not.toContain('无法启动运行环境准备')
+    expect(nextAlert?.textContent).not.toContain('无法启动修复')
 
-    await clickButton('重新准备运行环境')
-    expect(fixture.container.querySelector('[role="alert"].app-toast')?.textContent).toContain('无法启动运行环境准备，请稍后重试。')
+    await clickButton('修复')
+    expect(fixture.container.querySelector('[role="alert"].app-toast')?.textContent).toContain('无法启动修复。')
+    const nonRetryable = failed('故障丙。请重装应用。', false, 'missing')
+    await act(async () => emit!(nonRetryable))
+    const dismissedAlert = fixture.container.querySelector<HTMLElement>('[role="alert"].app-toast')
+    expect(dismissedAlert?.textContent).toContain('故障丙')
+    expect(dismissedAlert?.textContent).not.toContain('无法启动修复')
     await clickButton('稍后处理')
     await waitFor(() => fixture.container.querySelector('.app-toast') === null, '稍后处理后 toast 消失')
+    await act(async () => emit!(nonRetryable))
+    expect(fixture.container.querySelector('.app-toast')).toBeNull()
 
     await act(async () => emit!(resources()))
-    await act(async () => emit!(failed('故障乙', true)))
+    await act(async () => emit!(nonRetryable))
     await waitFor(() => fixture.container.querySelector('[role="alert"].app-toast') !== null, '新故障 toast 出现')
     const reopened = fixture.container.querySelector<HTMLElement>('[role="alert"].app-toast')
-    expect(reopened?.textContent).toContain('故障乙')
-    expect(reopened?.textContent).not.toContain('无法启动运行环境准备')
+    expect(reopened?.textContent).toContain('故障丙')
+    expect(reopened?.textContent).not.toContain('无法启动修复')
   } finally {
     await fixture.dispose()
   }
 })
 
-test('retryable installed payload missing failures keep detail and show the retry action instead of reinstall guidance', async () => {
+test('retryable missing failures show what is missing and only the fix action', async () => {
   let emit: ((status: RuntimeResources) => void) | undefined
   const fixture = mountBrowserTest(
     baseBridge({
-      getRuntimeResources: async () => failed('运行资源清单缺失。 可重新准备运行环境。', true, 'missing'),
+      getRuntimeResources: async () => failed('缺少运行资源清单。', true, 'missing'),
       onRuntimeResourcesChanged: (listener) => {
         emit = listener
         return () => {}
@@ -495,15 +763,13 @@ test('retryable installed payload missing failures keep detail and show the retr
   )
   try {
     await renderToast(fixture)
-    for (const message of ['运行资源清单缺失。 可重新准备运行环境。', '运行资源文件或入口缺失。 可重新准备运行环境。']) {
+    for (const message of ['缺少运行资源清单。', '缺少 node 资源。']) {
       await act(async () => emit!(failed(message, true, 'missing')))
       const alert = fixture.container.querySelector<HTMLElement>('[role="alert"].app-toast')
-      expect(alert?.textContent).toContain(message)
-      expect(alert?.textContent).not.toContain('请重新安装应用')
-      expect([...fixture.container.querySelectorAll('button')].some((button) => button.textContent === '重新准备运行环境')).toBe(true)
+      expect(alert?.querySelector('.app-toast-message')?.textContent).toBe(message)
+      expect(alert?.textContent).not.toContain('重装应用')
+      expect([...fixture.container.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['修复'])
     }
-    await clickButton('稍后处理')
-    await waitFor(() => fixture.container.querySelector('.app-toast') === null, '稍后处理后 toast 消失')
   } finally {
     await fixture.dispose()
   }
@@ -521,16 +787,15 @@ test('prepare execution failures keep the retry action and disk guidance without
   try {
     await renderToast(fixture)
     const alert = fixture.container.querySelector<HTMLElement>('[role="alert"].app-toast')
-    expect(alert?.textContent).toContain('运行环境准备失败')
-    expect(alert?.textContent).toContain('请检查磁盘空间或权限后重试')
-    expect(alert?.textContent).not.toContain('请重新安装应用')
-    expect([...fixture.container.querySelectorAll('button')].some((button) => button.textContent === '重新准备运行环境')).toBe(true)
+    expect(alert?.querySelector('.app-toast-message')?.textContent).toBe('运行环境准备失败。请检查磁盘空间或权限后重试。')
+    expect(alert?.textContent).not.toContain('重装应用')
+    expect([...fixture.container.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['修复'])
   } finally {
     await fixture.dispose()
   }
 })
 
-test('runtime toast keeps leading icons, secondary/ghost actions, and wraps long copy with tooltips', async () => {
+test('runtime toast keeps leading icons, secondary/ghost actions, and concise copy', async () => {
   let emit: ((status: RuntimeResources) => void) | undefined
   const fixture = mountBrowserTest(
     baseBridge({
@@ -559,23 +824,48 @@ test('runtime toast keeps leading icons, secondary/ghost actions, and wraps long
     expect(cancel?.className).not.toContain('hover:underline')
     expect(cancel?.title).toBe('取消准备')
 
-    await act(async () => emit!(failed('运行资源内容损坏：dependencies/node/bin/node。请检查磁盘权限或重新安装应用。')))
+    await act(async () => emit!(failed('node 资源已损坏。')))
     await waitFor(() => fixture.container.querySelector('[role="alert"].app-toast') !== null, '失败提示显示')
     const alert = fixture.container.querySelector<HTMLElement>('[role="alert"].app-toast')!
     const alertMessage = alert.querySelector<HTMLElement>('.app-toast-message')!
-    expect(alert.getBoundingClientRect().height).toBeGreaterThan(singleLineHeight)
-    expect(getComputedStyle(alertMessage).whiteSpace).toBe('pre-line')
-    expect(getComputedStyle(alertMessage).textOverflow).not.toBe('ellipsis')
+    expect(alert.getBoundingClientRect().height).toBeLessThanOrEqual(singleLineHeight + 1)
     expect(alertMessage.scrollWidth).toBeLessThanOrEqual(alertMessage.clientWidth + 1)
-    expect(alertMessage.scrollHeight).toBeGreaterThanOrEqual(alertMessage.clientHeight)
-    expect(alertMessage.title).toContain('运行资源内容损坏')
+    expect(alertMessage.title).toBe('node 资源已损坏。')
     expect(alert.dataset.tone).toBe('error')
     expect(alert.querySelector('.app-toast-icon svg')).not.toBeNull()
     const buttons = [...fixture.container.querySelectorAll<HTMLButtonElement>('button')]
-    expect(buttons.map((button) => [button.textContent, button.dataset.variant, button.dataset.size, button.title])).toEqual([
-      ['重新准备运行环境', 'secondary', 'sm', '重新准备运行环境'],
-      ['稍后处理', 'ghost', 'sm', '稍后处理'],
-    ])
+    expect(buttons.map((button) => [button.textContent, button.dataset.variant, button.dataset.size, button.title])).toEqual([['修复', 'secondary', 'sm', '修复']])
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('persistent runtime toast updates in place and grows when wrapped copy changes', async () => {
+  let emit: ((status: RuntimeResources) => void) | undefined
+  const fixture = mountBrowserTest(
+    baseBridge({
+      getRuntimeResources: async () => failed('短提示。'),
+      onRuntimeResourcesChanged: (listener) => {
+        emit = listener
+        return () => {}
+      },
+    }),
+  )
+  try {
+    await renderToast(fixture)
+    await waitFor(() => fixture.container.querySelector('[role="alert"].app-toast') !== null, '短提示显示')
+    const shortHeight = fixture.container.querySelector<HTMLElement>('[role="alert"].app-toast')!.getBoundingClientRect().height
+    const longMessage = '运行环境准备失败。副本校验未通过，请检查磁盘空间或权限后重试；如果问题仍然存在，请重新安装应用以恢复完整的运行资源。'
+    await act(async () => emit!(failed(longMessage)))
+    await waitFor(() => fixture.container.querySelector('.app-toast-message')?.textContent === longMessage, '长提示原地更新')
+    expect(fixture.container.querySelectorAll('[role="alert"].app-toast')).toHaveLength(1)
+    const alert = fixture.container.querySelector<HTMLElement>('[role="alert"].app-toast')!
+    const message = alert.querySelector<HTMLElement>('.app-toast-message')!
+    expect(alert.getBoundingClientRect().height).toBeGreaterThan(shortHeight + 1)
+    expect(getComputedStyle(message).whiteSpace).toBe('pre-line')
+    expect(getComputedStyle(message).textOverflow).not.toBe('ellipsis')
+    expect(message.scrollWidth).toBeLessThanOrEqual(message.clientWidth + 1)
+    expect(message.title).toBe(longMessage)
   } finally {
     await fixture.dispose()
   }
@@ -591,7 +881,7 @@ test('unmounting runtime toast removes its Sonner record instead of leaving a st
   try {
     await renderToast(fixture)
     await waitFor(() => fixture.container.querySelector('[role="alert"].app-toast') !== null, '失败 toast 出现')
-    await settleBrowserTest(() => fixture.root.render(<Toaster />))
+    await settleBrowserTest(() => fixture.root.render(<AppToaster />))
     await waitFor(() => fixture.container.querySelector('.app-toast') === null && toast.getToasts().every((row) => row.id !== 'runtime-resources'), '卸载后 toast 清理')
   } finally {
     await fixture.dispose()
@@ -610,7 +900,7 @@ test('action-required runtime toast persists past the Toaster default duration',
     await act(async () => {
       await new Promise<void>((resolve) => setTimeout(resolve, 250))
     })
-    expect(fixture.container.querySelector('[role="alert"].app-toast')?.textContent).toContain('运行资源内容损坏')
+    expect(fixture.container.querySelector('[role="alert"].app-toast')?.textContent).toContain('node 资源已损坏')
   } finally {
     await fixture.dispose()
   }

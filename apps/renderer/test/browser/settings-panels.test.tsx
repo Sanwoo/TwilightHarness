@@ -6,7 +6,7 @@ import { page, userEvent } from 'vitest/browser'
 import { defaultPtcUserSettings, type McpSettings } from '@workspace/shared/capabilities'
 import type { DesktopBridge } from '@workspace/shared/shell'
 import { SidebarProvider } from '@workspace/ui/components/sidebar'
-import { Toaster } from '@workspace/ui/components/sonner'
+import { AppToaster } from '../../src/app/app-toaster.tsx'
 import { useLocalView } from '../../src/app/local-state.ts'
 import type { BuiltinPluginBridge, BuiltinSettingResults } from '../../src/plugins/builtin-plugin-types.ts'
 import { PtcSettingsPanel } from '../../src/settings/ptc-settings.tsx'
@@ -98,7 +98,7 @@ const renderPtc = (fixture: ReturnType<typeof mountBrowserTest>, bridge: Builtin
     fixture.root.render(
       <>
         <PtcSettingsPanel bridge={bridge} />
-        <Toaster />
+        <AppToaster />
       </>,
     )
   })
@@ -484,7 +484,7 @@ test('MCP add stdio dialog defaults enabled, suggests a name, builds env secret 
   const toaster = mountBrowserTest()
   try {
     await settleBrowserTest(() => fixture.root.render(<McpSettingsPanel {...scope} />))
-    await settleBrowserTest(() => toaster.root.render(<Toaster />))
+    await settleBrowserTest(() => toaster.root.render(<AppToaster />))
     expect(fixture.container.textContent).toContain('尚未配置 MCP 服务。')
     const addButton = page.getByRole('button', { name: '添加服务', exact: true })
     await clickButton('添加服务')
@@ -618,7 +618,7 @@ const renderMcp = async (fixture: ReturnType<typeof mountBrowserTest>): Promise<
     fixture.root.render(
       <>
         <McpSettingsPanel {...scope} />
-        <Toaster />
+        <AppToaster />
       </>,
     ),
   )

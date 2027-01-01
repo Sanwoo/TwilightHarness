@@ -5,7 +5,7 @@ import { page, userEvent } from 'vitest/browser'
 import type { SpeechStatus } from '@workspace/shared/capabilities'
 import { defaultPreferences, type DesktopBridge, type LocalSnapshot, type Preferences, type RuntimeStatus } from '@workspace/shared/shell'
 import { SidebarProvider } from '@workspace/ui/components/sidebar'
-import { Toaster } from '@workspace/ui/components/sonner'
+import { AppToaster } from '../../src/app/app-toaster.tsx'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { useSpeechView } from '../../src/workbench/conversation/speech/speech-state.ts'
 import { ExecutionRuntimeSettings } from '../../src/settings/execution-runtime-settings.tsx'
@@ -321,7 +321,7 @@ test('execution settings save and secondary pages report plugin failures without
           <PluginProvider>
             <ExecutionRuntimeSettings snapshot={base} busy={false} />
           </PluginProvider>
-          <Toaster />
+          <AppToaster />
         </>,
       )
     })
@@ -450,7 +450,7 @@ test('execution settings save stays available without changing permission or app
       fixture.root.render(
         <>
           <ExecutionSettings snapshot={current} busy={false} />
-          <Toaster />
+          <AppToaster />
         </>,
       )
     })
@@ -496,7 +496,7 @@ test('execution settings save failure retains draft and revision then reuses toa
       fixture.root.render(
         <>
           <ExecutionSettings snapshot={current} busy={false} />
-          <Toaster />
+          <AppToaster />
         </>,
       )
     })
@@ -548,7 +548,7 @@ test('missing approval policy falls back to preset default and switching sandbox
       fixture.root.render(
         <>
           <ExecutionSettings snapshot={snapshot} busy={false} />
-          <Toaster />
+          <AppToaster />
         </>,
       )
     })

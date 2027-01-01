@@ -1,73 +1,12 @@
 import type { RuntimeResources } from '@workspace/shared/capabilities'
-import { useEffect, useEffectEvent, useState, type ReactElement } from 'react'
-import type { AppToastAction, AppToastSpec } from '../../app/app-toast.tsx'
+import { useEffect, useEffectEvent, useRef, useState, type ReactElement } from 'react'
 import { useAppToasts } from '../../app/use-app-toasts.tsx'
 import { settleAsync } from '../../app/async-result.ts'
 import { desktopClient, getDesktopBridge } from '../../app/clients/resources.ts'
 
-type DiagnosticCode = NonNullable<RuntimeResources['diagnostic']>['code']
-type FailureNoticeOptions = {
-  requesting: boolean
-  actionError: string | null
-  onRepair: () => void
-  onLater: () => void
-}
-
 const runtimeToastId = 'runtime-resources'
 
-const failureGuidance: Record<DiagnosticCode, string> = {
-  not_prepared: '首次使用时会自动准备运行环境。',
-  missing: '请重新安装应用，或检查安装资源是否完整。',
-  integrity: '请检查磁盘权限或重新安装应用。',
-  incompatible: '请重新安装与当前平台匹配的应用版本。',
-  execution: '请检查磁盘空间或权限后重试。',
-  cancelled: '可稍后重新准备运行环境。',
-}
-
-const retryableGuidance: Record<DiagnosticCode, string | null> = {
-  not_prepared: null,
-  missing: '可重新准备运行环境。',
-  integrity: '若仍失败，请检查磁盘权限或重新安装应用。',
-  incompatible: null,
-  execution: '请检查磁盘空间或权限后重试。',
-  cancelled: null,
-}
-
 const failureKey = (status: RuntimeResources | null): string | null => (status?.phase === 'failed' ? `${status.diagnostic?.code ?? 'failed'}:${status.diagnostic?.message ?? ''}` : null)
-
-const failureNotice = (status: RuntimeResources, { requesting, actionError, onRepair, onLater }: FailureNoticeOptions): AppToastSpec => {
-  const diagnostic = status.diagnostic
-  const retryable = diagnostic?.retryable !== false
-  const reason = diagnostic?.message ?? '内置运行环境准备失败。'
-  const code = diagnostic?.code ?? 'execution'
-  const guidance = retryable ? retryableGuidance[code] : failureGuidance[code]
-  const actions: AppToastAction[] = [
-    ...(retryable ? [{ label: '重新准备运行环境', disabled: requesting, busy: requesting, onClick: onRepair }] : []),
-    { label: '稍后处理', variant: 'ghost' as const, onClick: onLater },
-  ]
-  return {
-    id: runtimeToastId,
-    role: 'alert',
-    message: `${reason}${guidance && !reason.includes(guidance) ? ` ${guidance}` : ''}${actionError ? ` ${actionError}` : ''}`,
-    actions,
-  }
-}
-
-const preparingNotice = (status: RuntimeResources, cancelling: boolean, actionError: string | null, onCancel: () => void): AppToastSpec => ({
-  id: runtimeToastId,
-  role: 'status',
-  tone: 'loading',
-  message: `${status.progress || '正在准备内置运行环境…'}${actionError ? ` ${actionError}` : ''}`,
-  actions: [
-    {
-      label: cancelling ? '正在取消…' : '取消准备',
-      variant: 'ghost',
-      disabled: cancelling,
-      busy: cancelling,
-      onClick: onCancel,
-    },
-  ],
-})
 
 interface RuntimeNoticeState {
   status: RuntimeResources | null
@@ -83,8 +22,16 @@ export const RuntimeResourcesToast = (): ReactElement | null => {
   const [noticeState, setNoticeState] = useState<RuntimeNoticeState>(initialNoticeState)
   const [requesting, setRequesting] = useState(false)
   const [cancelling, setCancelling] = useState(false)
+  const stateVersion = useRef(0)
+  const prepareRequest = useRef(0)
+  const cancelRequest = useRef(0)
   const { status, dismissed, actionError } = noticeState
   const applyStatus = (next: RuntimeResources | null): void => {
+    stateVersion.current++
+    if (next?.phase !== 'preparing') {
+      setRequesting(false)
+      setCancelling(false)
+    }
     const nextKey = failureKey(next)
     setNoticeState((previous) => {
       const keepFailure = next?.phase === 'failed' && nextKey === previous.failureKey
@@ -98,19 +45,41 @@ export const RuntimeResourcesToast = (): ReactElement | null => {
   }
   const applyPushedStatus = useEffectEvent(applyStatus)
   const prepare = async (): Promise<void> => {
+    const request = ++prepareRequest.current
+    let version = ++stateVersion.current
     setRequesting(true)
     setNoticeState((previous) => ({ ...previous, actionError: null }))
-    const outcome = await settleAsync(() => desktopClient.prepareRuntimeResources())
-    if (outcome.ok) applyStatus(outcome.value)
-    else setNoticeState((previous) => ({ ...previous, actionError: '无法启动运行环境准备，请稍后重试。' }))
+    const outcome = await settleAsync(() => {
+      const pending = desktopClient.prepareRuntimeResources()
+      // Pushes emitted synchronously while dispatching belong to this request and must not expire its own response.
+      version = stateVersion.current
+      return pending
+    })
+    if (request !== prepareRequest.current) return
+    if (outcome.ok) {
+      if (version === stateVersion.current) applyStatus(outcome.value)
+    } else if (version === stateVersion.current) {
+      setNoticeState((previous) => ({ ...previous, actionError: '无法启动修复。' }))
+    }
     setRequesting(false)
   }
   const cancel = async (): Promise<void> => {
+    const request = ++cancelRequest.current
+    let version = ++stateVersion.current
     setCancelling(true)
     setNoticeState((previous) => ({ ...previous, actionError: null }))
-    const outcome = await settleAsync(() => desktopClient.cancelRuntimeResources())
-    if (outcome.ok) applyStatus(outcome.value)
-    else setNoticeState((previous) => ({ ...previous, actionError: '取消结果未确认，请稍后重试。' }))
+    const outcome = await settleAsync(() => {
+      const pending = desktopClient.cancelRuntimeResources()
+      // Pushes emitted synchronously while dispatching belong to this request and must not expire its own response.
+      version = stateVersion.current
+      return pending
+    })
+    if (request !== cancelRequest.current) return
+    if (outcome.ok) {
+      if (version === stateVersion.current) applyStatus(outcome.value)
+    } else if (version === stateVersion.current) {
+      setNoticeState((previous) => ({ ...previous, actionError: '取消失败。' }))
+    }
     setCancelling(false)
   }
   useEffect((): (() => void) | undefined => {
@@ -137,21 +106,47 @@ export const RuntimeResourcesToast = (): ReactElement | null => {
     }
   }, [])
   const key = failureKey(status)
-  const preparing = status !== null && (status.phase === 'preparing' || (requesting && status.phase === 'failed'))
-  const failed = status !== null && !preparing && status.phase === 'failed' && key !== null && dismissed !== key ? status : null
-  const notice =
-    preparing && status
-      ? preparingNotice(status, cancelling, actionError, () => void cancel())
+  const failed = status !== null && status.phase === 'failed' && key !== null && dismissed !== key ? status : null
+  useAppToasts(
+    status !== null && status.phase === 'preparing'
+      ? [
+          {
+            id: runtimeToastId,
+            role: 'status',
+            tone: 'loading',
+            message: `${status.progress || '正在准备运行环境…'}${actionError ? ` ${actionError}` : ''}`,
+            actions: [
+              {
+                label: cancelling ? '正在取消…' : '取消准备',
+                variant: 'ghost',
+                disabled: cancelling,
+                busy: cancelling,
+                onClick: () => void cancel(),
+              },
+            ],
+          },
+        ]
       : failed
-        ? failureNotice(failed, {
-            requesting,
-            actionError,
-            onRepair: () => void prepare(),
-            onLater: () => {
-              setNoticeState((previous) => ({ ...previous, dismissed: key, actionError: null }))
+        ? [
+            {
+              id: runtimeToastId,
+              role: 'alert',
+              message: `${failed.diagnostic?.message ?? '运行环境准备失败。'}${actionError ? ` ${actionError}` : ''}`,
+              actions:
+                failed.diagnostic?.retryable !== false
+                  ? [{ label: '修复', disabled: requesting, busy: requesting, onClick: () => void prepare() }]
+                  : [
+                      {
+                        label: '稍后处理',
+                        variant: 'ghost' as const,
+                        onClick: () => {
+                          setNoticeState((previous) => ({ ...previous, dismissed: key, actionError: null }))
+                        },
+                      },
+                    ],
             },
-          })
-        : null
-  useAppToasts(notice ? [notice] : [])
+          ]
+        : [],
+  )
   return null
 }

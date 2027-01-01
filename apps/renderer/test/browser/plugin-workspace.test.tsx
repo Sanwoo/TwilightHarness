@@ -7,7 +7,7 @@ import { page } from 'vitest/browser'
 import type { BuiltinCatalog, PluginAction, PluginCatalog, PluginInspection, PluginManagerView, PluginReceipt, PluginRecord } from '@workspace/shared/capabilities'
 import { defaultPreferences } from '@workspace/shared/shell'
 import { SidebarProvider } from '@workspace/ui/components/sidebar'
-import { Toaster } from '@workspace/ui/components/sonner'
+import { AppToaster } from '../../src/app/app-toaster.tsx'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { PluginProvider } from '../../src/plugins/plugin-runtime.tsx'
 import { appRoutes } from '../../src/app/routes.tsx'
@@ -84,7 +84,7 @@ const renderPanel = (fixture: ReturnType<typeof mountBrowserTest>): Promise<void
             <PluginManagerPanel />
           </PluginProvider>
         </SettingsBreadcrumbProvider>
-        <Toaster />
+        <AppToaster />
       </>,
     )
   })
