@@ -34,10 +34,10 @@ Electron 本地 IPC 无网络语义，但通知、窗口重建与迟到响应可
 
 - **启动自检异步、非阻塞且全局提示。** `AppLayout` 挂载 `RuntimeResourcesToast`，首屏渲染后在 effect 中通过既有 `RuntimeResourcesBridge` 异步读取 `getRuntimeResources()` 并订阅 `onRuntimeResourcesChanged`；窗口创建与首屏不等待自检。
 - 启动自检不显示检测/加载 toast 或成功 toast，静默结果（`ready` 含应用 Runtime 已就绪、`unprepared`、`unsupported`、`cancelled` 与状态读取失败）不创建任何 toast；`failed`/`preparing` 由 `runtime-resources` 按统一状态与呈现规则显示持久 toast：`failed` 以全局非阻塞持久 `role="alert"` error toast 显示可理解原因，`preparing` 以非错误 `role="status"` 展示当前进度与“取消准备”。
-- `getRuntimeResources()` 初始读取与 `onRuntimeResourcesChanged` 推送更新同一组件状态并应用相同规则；保留推送已到达后忽略延迟初始读取结果的守卫，并在卸载时清理 toast。
-- 可重试失败（`diagnostic.retryable !== false`）提供主操作“重新准备运行环境”调用 `prepareRuntimeResources()`，准备中通过推送展示进度并允许 `cancelRuntimeResources()`；修复成功切到 `ready` 后 toast 静默消失、不弹成功提示。
-- 不可重试失败（如源资源缺失、完整性损坏或版本不兼容）不显示重试按钮，仅按诊断码补充重新安装/检查磁盘权限等说明。
-- toast 提供“稍后处理”，以诊断 `code + message` 记录已关闭故障，同一故障重复事件不再次弹出；离开失败态后重置关闭状态。用户稍后处理或关闭后，真正使用运行环境时仍走既有 `resolve()`/prepare 错误路径。
+- `getRuntimeResources()` 初始读取、`prepareRuntimeResources()`、`cancelRuntimeResources()` 与 `onRuntimeResourcesChanged` 推送共享状态代际：任何被采纳的推送/状态变化（含 `preparing` 进度）都会推进代际并使在途旧 `prepare`/`cancel` 响应过期，迟到的旧响应（含 rejected）不会覆盖更新的推送状态，也不会写入 `actionError`；请求派发时同步触发的推送属于该请求自身，不使其响应过期；状态离开 `preparing` 时清理 `requesting`/`cancelling` 忙碌标记（推送失败同样清理 `cancelling`），失败键变化或离开失败态时清理 `actionError`；组件卸载时清理 toast 并使在途响应失效。
+- 可重试失败（`diagnostic.retryable !== false`）仅提供单一主操作“修复”调用 `prepareRuntimeResources()`，诊断用精简文案直接说明缺少的资源类型（仅白名单 node/pnpm/python/office，未知来源回退通用说明）或清单/根目录缺失/损坏状态且不暴露文件路径，并仅提供“修复”；准备中通过推送展示进度并允许 `cancelRuntimeResources()`；修复成功切到 `ready` 后 toast 静默消失、不弹成功提示。
+- 不可重试失败（如源资源缺失、完整性损坏或版本不兼容）不显示修复按钮，并提供“稍后处理”关闭提示；引导文案由主进程诊断 `message` 提供（仅提示“请重装应用”），渲染器不再按诊断码追加“检查磁盘权限”等文案。
+- 不可重试失败的“稍后处理”以诊断 `code + message` 记录已关闭故障，同一故障重复事件不再次弹出；离开失败态后重置关闭状态。用户稍后处理或关闭后，真正使用运行环境时仍走既有 `resolve()`/prepare 错误路径。
 
 ### 轻量状态自检与完整校验分离
 
@@ -47,20 +47,20 @@ Electron 本地 IPC 无网络语义，但通知、窗口重建与迟到响应可
 
 ### 失败可重试性与诊断语义
 
-- 已安装运行资源损坏仍可由 `prepare()` 从应用内置源重新复制修复，诊断 `retryable=true`。
-- 内置源自身缺失（含源根目录或清单缺失）、完整性失败或平台/版本不兼容不可由重试修复，诊断 `retryable=false` 并引导重新安装应用或检查磁盘权限。
-- 轻量状态检查与完整 inspection（含指纹/清单读取）对确定性缺失的源根目录、清单、文件或入口统一转为受控 `missing` 文案，并按缺失来源决定可重试性。
-- 复制、磁盘、权限、烟测等执行阶段的原始系统错误（含 ENOENT）即使尚未确认安装或校验 pin 也保持 `execution` 与 `retryable=true`，并提示检查磁盘空间或权限；用户取消进入 `cancelled` 而非 `failed`。
-- 诊断文案仍经 shared DTO 与 preload schema 校验，不新增 IPC 通道或暴露路径/命令。
+- 已安装运行资源损坏，以及 `prepare()` 在确认内置源后发生的 profile 准备目录异常（含目录符号链接）、staging 复制后校验失败等本地失败，均可从应用内置源重新复制修复，诊断 `retryable=true`，不提示重装应用。
+- 内置源自身缺失（含源根目录或清单缺失）、完整性失败或平台/版本不兼容不可由重试修复，诊断 `retryable=false`，`message` 末尾追加“请重装应用”（不包含“检查磁盘权限”指引）。
+- 轻量状态检查与完整 inspection（含指纹/清单读取与 payload 遍历）对确定性缺失的源根目录、清单、文件、链接或入口统一转为受控 `missing` 文案；源根目录被普通文件替换等 `ENOTDIR` 场景、符号链接目标经过普通文件的嵌套 `ENOTDIR` 以及符号链接 manifest（含目标 `ENOTDIR`）统一转为受控 `integrity` 文案（manifest 问题为清单无效），悬空或循环符号链接分别转为受控 `missing`/`integrity` 文案，并按来源决定可重试性。
+- 复制、磁盘、权限、烟测等执行阶段以及 pin 读取的原始系统错误（含 status/inspection 的 pin 目录 EISDIR、prepare 执行阶段 ENOENT）即使尚未确认安装或校验 pin 也保持 `execution` 与 `retryable=true`，诊断文案提示检查磁盘空间或权限；用户取消进入 `cancelled` 而非 `failed`。
+- 诊断文案仍经 shared DTO 与 preload schema 校验，不新增 IPC 通道或暴露路径/命令；文件/链接缺失与损坏文案按白名单资源归属生成，未知归属使用通用回退，悬空/循环链接诊断同样不泄漏路径。
 
 ### 统一全局通知为 Sonner 持久 Toast
 
-- **移除全局顶部横幅，统一使用单一 Sonner `<Toaster>`。** 删除 `.workspace-alert` 与旧 `.plugin-operation-status`、`.session-delete-toast` 样式；`AppLayout` 只保留一个 `<Toaster theme={theme} position="bottom-right" containerAriaLabel="通知" />`，不设置全局 `duration`。上下文内联错误/提示保持原位，不迁移为 toast。
-- **持久化需要用户处理的通知。** 新增 Renderer 局部 `AppToast` 呈现组件与 `useAppToasts` 同步 Hook：每个通知使用稳定 id、`role="alert"` 或 `role="status"`、可选操作按钮；通过 `toast.custom` 下发 `duration: Infinity`，默认 `dismissible: false`，需要允许滑动/关闭时显式传入 `dismissible: true`。状态变化以同一 id 重新下发自定义 toast 以原地更新内容，避免叠加；状态移除或组件卸载时按所属 id 关闭，保持静默时不创建 toast。瞬时成功/信息反馈继续使用 Sonner 默认有限时长，不将全局 Toaster 默认时长设为无限。
+- **移除全局顶部横幅，经 `AppToaster` 以两套 Sonner `<Toaster>` 栈分离持久与瞬时通知。** 删除 `.workspace-alert` 与旧 `.plugin-operation-status`、`.session-delete-toast` 样式；`AppLayout` 只挂载一个 `<AppToaster theme={theme} position="bottom-right" containerAriaLabel="通知" />`，不设置全局 `duration`。持久栈使用独立 `toasterId='persistent-toasts'`、与瞬时栈相反的对角位置（默认右下时位于右上）和 `visibleToasts={Number.MAX_SAFE_INTEGER}`，`containerAriaLabel="重要通知"`，移除 Sonner 外层 `aria-live`/`aria-relevant`/`aria-atomic`，由 `MutationObserver` 将渲染出的 toast 设 `tabIndex=-1` 并把折叠项标为 `inert`/`aria-hidden`，从而不让瞬时 toast 将持久通知挤出可视区，也不产生嵌套 live region 或隐藏 toast 仍可聚焦；瞬时栈保持默认可见上限与右下位置。上下文内联错误/提示保持原位，不迁移为 toast。
+- **持久化需要用户处理的通知。** 新增 Renderer 局部 `AppToast` 呈现组件与 `useAppToasts` 同步 Hook：每个通知使用稳定 id、`role="alert"` 或 `role="status"`、可选操作按钮；通过 `toast.custom` 下发 `duration: Infinity`，默认 `dismissible: false`，需要允许滑动/关闭时显式传入 `dismissible: true`。状态变化以同一 id 重新下发自定义 toast 以原地更新内容，避免叠加；状态移除或组件卸载时延迟触发 Sonner 关闭并保留内容直到退出动画与卸载完成，同一 id 在 200ms 关闭延迟内重建时复用原 Sonner toast 与稳定外部 id，在 Sonner 已开始移除后的退出窗口内重建时改用内部 `id#n` 隔离旧 toast，避免 Sonner 2.0.8 同 id 更新保留旧 `delete: true` 而吞掉新内容或误触发新 `onDismiss`；内部状态、动作与 `onDismiss` 始终按稳定外部 id 映射，保持静默时不创建 toast。瞬时成功/信息反馈继续使用 Sonner 默认有限时长，不将全局 Toaster 默认时长设为无限。
 - **按语义划分通知归属。** Profile 读取失败、存储恢复、内置运行环境失败/准备中、退出前待处理输入、工作台页面/资源布局错误与插件操作状态经 `AppToast` 持久展示，并提供显式操作（重试、修复、取消、稍后处理、关闭提示、打开会话、管理标签等）；可重试或忙碌动作使用 disabled/`aria-busy` 反馈。内置运行环境启动轻量自检、静默结果与呈现规则遵循上文“内置运行环境启动自检与按需修复”：仅 `failed`/`preparing` 创建持久 toast。
 - 会话删除的 8 秒撤销与失败提示迁入共享 `AppToast` 呈现，同时保留既有延迟删除 store、稳定 `session-delete-*` id 与 `dismissible: true` 行为。
 - **清理无主与旧样式。** 不再使用的横幅 CSS 与 `.plugin-operation-status` 删除；保留 `plugin-spin` 与既有设计 token、角色与键盘可达按钮。`RuntimeResourcesBanner` 重命名为 `RuntimeResourcesToast`，相关测试文件名同步为 toast 语义；测试在用例间调用 `toast.dismiss()` 清理状态并验证持久 toast 不随默认时长自动消失。
-- **统一 toast 视觉契约。** `AppToast` 通过 `tone` 语义（`info`/`loading`/`success`/`warning`/`error`）渲染与 Sonner 一致的 16px 前置图标，默认由 `role` 推导（`alert` 映射错误、`status` 映射信息）；准备中与插件操作使用旋转加载图标，失败使用错误图标。卡片固定单行，图标、文案与操作按钮垂直居中；文案不换行，超出宽度以省略号截断并保留完整 `title` 提示。操作按钮只使用 shadcn `Button` 的 `secondary`（主操作，默认）或 `ghost`（次要/取消/关闭），尺寸 `sm`，不使用 `outline`/`link` 及 hover 下划线。卡片使用 `--card` 表面与 `--width` 共享宽度；Sonner 普通 toast 与卡片共用 `--card` 表面和宽度 token，`AppLayout` 提高可见 toast 数量，避免持久错误被折叠隐藏。
+- **统一 toast 视觉契约。** `AppToast` 通过 `tone` 语义（`info`/`loading`/`success`/`warning`/`error`）渲染与 Sonner 一致的 16px 前置图标，默认由 `role` 推导（`alert` 映射错误、`status` 映射信息）；准备中与插件操作使用旋转加载图标，失败使用错误图标。卡片图标、文案与操作按钮顶部/垂直居中对齐；文案保留换行并允许在任意位置折行（`white-space: pre-line`、`overflow-wrap: anywhere`），卡片随长文案动态增高而不做单行省略号截断。操作按钮只使用 shadcn `Button` 的 `secondary`（主操作，默认）或 `ghost`（次要/取消/关闭），尺寸 `sm`，不使用 `outline`/`link` 及 hover 下划线。卡片使用 `--card` 表面与 `--width` 共享宽度；Sonner 普通 toast 与卡片共用 `--card` 表面和宽度 token；持久错误由独立持久栈与无限可见数量保证不被瞬时通知折叠隐藏。
 
 ### 文档同步
 
@@ -70,8 +70,8 @@ Renderer/Platform/Resources/App 模块文档与开发手册按移除设置页、
 
 - **保留设置页运行环境页作为常驻诊断**：仍让用户误以为需要手动维护，且把应用 Runtime、进程沙箱与内置运行环境混在同一个修复入口；改为仅失败时全局提示，放弃常驻页。
 - **启动时直接调用完整 `status()` 全量哈希**：能发现任意字节损坏，但每次启动重复读取并哈希数百 MiB，违背非阻塞、低开销启动目标；改为轻量元数据自检，完整校验保留在真正使用前，放弃启动全量哈希。
-- **自检失败时弹模态对话框**：打断用户当前工作且重复弹出风险高；改为 `AppLayout` 非阻塞持久 toast 并提供“稍后处理”，放弃模态弹窗。
-- **把应用 Runtime 或进程沙箱失败合并到同一“重新准备运行环境”入口**：它们的修复动作不同甚至不在本功能范围内，合并会产生误导；保持独立，本次只处理内置运行环境资源失败。
+- **自检失败时弹模态对话框**：打断用户当前工作且重复弹出风险高；改为 `AppLayout` 非阻塞持久 toast，可重试失败提供“修复”，不可重试失败提供“稍后处理”，放弃模态弹窗。
+- **把应用 Runtime 或进程沙箱失败合并到同一“修复”入口**：它们的修复动作不同甚至不在本功能范围内，合并会产生误导；保持独立，本次只处理内置运行环境资源失败。
 - **每次收到相同失败事件都重新弹 toast**：主进程推送与操作反馈可能重复同一诊断；按 `code + message` 去重关闭，仅在离开失败态后重置，放弃重复弹窗。
 - **保留顶部横幅**：占用工作区布局且与右下角 Sonner 反馈割裂；改为统一 toast，放弃。
 - **把需要处理的通知也设为自动消失**：用户未处理时错误/恢复入口会意外丢失；改为持久 toast + 显式操作，放弃。
@@ -82,16 +82,16 @@ Renderer/Platform/Resources/App 模块文档与开发手册按移除设置页、
 ## 后果
 
 - 正向：数据刷新可预测，交互竞态集中到 controller 测试；设置页更短、执行与运行只承载配置；启动窗口先可用，自检过程与静默结果不打扰用户；真实失败时用户可在任意页面看到统一原因，并按需重新准备或取消；每次启动不再全量哈希运行资源；全局通知位置、视觉与交互一致，不再挤压工作区内容，需要用户处理的错误与恢复入口保持可见且带明确动作，旧横幅与重复样式收敛到单一 `AppToast`/`useAppToasts` 设施。
-- 成本与风险：新增查询必须声明 scope/generation key 与失效路径；启动轻量自检不校验每个文件字节，已安装 payload 的字节级损坏会在 `resolve()`/`prepare()` 首次使用时由完整校验发现并走既有错误路径，如需在启动时发现任意字节损坏，仍需在真正使用前或后续离线校验中承担全量哈希成本；自定义 toast 状态更新需依赖稳定 id 并在状态变化时重新下发，Sonner 自定义 toast 不参与默认卡片样式与自动关闭，样式由 Renderer 自行维护，测试需要等待 Sonner 退出动画后断言移除；Renderer 全局 toast 仅消费内置运行环境桥，不影响应用 Runtime 状态与进程沙箱能力。
-- 不变量：任何隐藏窗口/重建/错过通知后都能从 main 快照恢复；`RuntimeResolver.resolve()` 首次使用仍自动离线准备；`prepare()`/`resolve()` 发布或返回路径前仍完成全量哈希校验与必要烟测；轻量检查、完整检查与准备 job 单飞且取消/关闭安全；启动自检不显示检测/加载或成功 toast，仅 `failed`/`preparing` 创建持久 toast（`ready`/`unprepared`/`unsupported`/`cancelled` 与读取失败完全静默）；成功的修复不显示成功提示、同一故障关闭后不重复打扰；不新增/不暴露路径、命令或凭据；单一 Toaster 位于 `AppLayout` 且位置为右下角；持久通知 `duration: Infinity`、默认不可滑动关闭；瞬时反馈仍按默认时长关闭；内联上下文反馈保持不变；无 toast 时静默且卸载不残留；保留 `role="alert"`/`role="status"`、`aria-busy` 与可操作按钮；所有持久 toast 保留语义前置图标，卡片固定单行且图标/文案/按钮垂直居中、长文本省略号截断，操作按钮仅使用 `secondary`/`ghost` 且无链接下划线。
+- 成本与风险：新增查询必须声明 scope/generation key 与失效路径；启动轻量自检不校验每个文件字节，已安装 payload 的字节级损坏会在 `resolve()`/`prepare()` 首次使用时由完整校验发现并走既有错误路径，如需在启动时发现任意字节损坏，仍需在真正使用前或后续离线校验中承担全量哈希成本；自定义 toast 状态更新需依赖稳定 id 并在状态变化时重新下发，Sonner 自定义 toast 不参与默认卡片样式与自动关闭，样式由 Renderer 自行维护，测试需要等待 Sonner 退出动画后断言移除；Sonner 按全局 id 存储且没有同步移除或取消退出中 toast 的 API；同 id 在 200ms 关闭延迟内重建仍复用原 Sonner toast 与稳定外部 id，仅在延迟到期、旧 toast 进入 Sonner 移除/退出阶段后重建时才改用内部 `id#n` 隔离。因此外部代码仅在旧 toast 已进入 Sonner 退出窗口后重建的受限窗口内直接按稳定 id 调用 `toast.dismiss`/`toast.getToasts` 无法命中替代 toast（约 700ms 为 Sonner 退出动画时长，并非整个期间都替换 id；本应用内部状态、动作、`onDismiss` 与卸载清理始终按稳定外部 id 映射，不依赖外部直接查询）；Renderer 全局 toast 仅消费内置运行环境桥，不影响应用 Runtime 状态与进程沙箱能力。
+- 不变量：任何隐藏窗口/重建/错过通知后都能从 main 快照恢复；`RuntimeResolver.resolve()` 首次使用仍自动离线准备；`prepare()`/`resolve()` 发布或返回路径前仍完成全量哈希校验与必要烟测；轻量检查、完整检查与准备 job 单飞且取消/关闭安全；启动自检不显示检测/加载或成功 toast，仅 `failed`/`preparing` 创建持久 toast（`ready`/`unprepared`/`unsupported`/`cancelled` 与读取失败完全静默）；成功的修复不显示成功提示、同一故障关闭后不重复打扰；不新增/不暴露路径、命令或凭据；`AppLayout` 仅挂载一个双栈 `AppToaster`：持久栈与瞬时栈位置相对、持久栈无限可见并移除自身 live-region 属性、折叠项 `inert`/`aria-hidden` 且所有 toast 不进入键盘 tab 顺序；持久通知 `duration: Infinity`、默认不可滑动关闭；瞬时反馈仍按默认时长关闭且不挤占持久栈；内联上下文反馈保持不变；无 toast 时静默且卸载不残留；保留 `role="alert"`/`role="status"`、`aria-busy` 与可操作按钮；所有持久 toast 保留语义前置图标、长文本折行动态高度，操作按钮仅使用 `secondary`/`ghost` 且无链接下划线。
 
 ## 验证
 
-- `apps/renderer/test/browser/runtime-resources-toast.test.tsx`：AppLayout 异步启动自检不阻塞工作区且健康时无 toast，即使 `ready` 立即返回也保持静默；`failed` 显示持久错误 toast 的原因与“重新准备运行环境”/“稍后处理”且无检测状态 toast；`unprepared`/`unsupported`/`cancelled` 与读取失败及静默推送完全不显示 toast；推送状态不被延迟初始读取覆盖；`failed` 显示原因与重试按钮、准备进度与取消后静默；修复成功静默消失；同一失败关闭后不重复弹出；不可重试失败（含源根目录缺失）无重试按钮、显示一次安装指引且不重复拼接；可重试的已安装 manifest/入口缺失与准备执行失败保留详情、重试按钮且不显示重装指引；启动时 `preparing` 显示进度与取消；持久性与关闭去重。
+- `apps/renderer/test/browser/runtime-resources-toast.test.tsx`：AppLayout 异步启动自检不阻塞工作区且健康时无 toast，即使 `ready` 立即返回也保持静默；`failed` 显示持久错误 toast 的原因与单一“修复”且无检测状态 toast；`unprepared`/`unsupported`/`cancelled` 与读取失败及静默推送完全不显示 toast；推送状态不被延迟初始读取覆盖；`failed` 显示原因与修复按钮、点击修复尚未进入 `preparing` 时保持 `disabled`/`aria-busy`、推送 `preparing` 后才展示进度与取消且取消后静默；修复成功静默消失；不可重试失败关闭后同一故障不重复弹出；不可重试失败（含源根目录缺失）无修复按钮、保持主进程诊断原文与“稍后处理”；请求修复期间推送的非可重试失败不被迟到修复响应覆盖，推送新失败后 `requesting` 清理并保持修复可用，迟到的取消响应也不覆盖推送失败；在途 `prepare`/`cancel` 收到更新的 `preparing` 推送后迟到响应（含 rejected）不覆盖新进度且不写入 `actionError`，推送失败清理 `cancelling` 忙碌状态；可重试的已安装 manifest/入口缺失与准备执行失败保留精简缺失项/故障说明、仅显示“修复”按钮且不显示重装指引；长文案折行动态增高且不截断；启动时 `preparing` 显示进度与取消；移除时保留内容直到退出动画、退出窗口内同 id 重建显示新故障；持久性与关闭去重。
 - `apps/renderer/test/browser/storage-recovery-toast.test.tsx`：存储恢复 toast、失败重试、恢复成功清除与持久性。
-- `apps/renderer/test/browser/toast-notifications.test.tsx`：Profile 重试、退出前待处理输入、首页/资源错误动作、插件操作取消及卸载清理。
-- `apps/renderer/test/browser/session-delete.test.tsx`：删除撤销与失败 toast 的共享呈现与独立 id。
+- `apps/renderer/test/browser/toast-notifications.test.tsx`：Profile 重试、退出前待处理输入、首页/资源错误动作、插件操作取消及卸载清理；<200ms 关闭延迟内同 id 重建复用稳定 Sonner id 并显示新内容；StrictMode 下 `useAppToasts` 不产生重复 toast、可原地更新、重放后实际 Sonner 关闭触发替换后的新 `onDismiss` 且卸载不误触发 `onDismiss`；同一 id 持久 toast 在 Sonner 退出窗口内重建保留新内容、不误触发新 `onDismiss` 且保留相邻持久提示；持久/瞬时双栈隔离、持久 live region 与键盘/辅助技术隐藏。
+- `apps/renderer/test/browser/session-delete.test.tsx`：删除撤销与失败 toast 的共享呈现与独立 id；撤销 toast 在退出窗口内重建保留新 offer。
 - `apps/renderer/test/browser/settings-pages.test.tsx`、`settings-automation-api.test.tsx`、`schedules-trigger.test.tsx`：执行与运行首页不再渲染运行环境入口/运行状态页，且不读取运行资源/沙箱/应用 Runtime 状态；既有执行设置保存与插件错误反馈回归。
-- `apps/desktop/test/runtime-resolver.test.ts`：伪造内容哈希不匹配的内置负载时 `status()` 轻量元数据检查仍返回 `unprepared` 而不全量哈希；`prepare()` 完整校验失败后诊断 `integrity` 且 `retryable=false`、`status()` 保持失败态；清单损坏 JSON 与非法 schema 统一归为受控文案的 `integrity` 且 `retryable=false`；内置源缺失（含源根目录缺失）与已安装 manifest/入口缺失在轻量 `status()` 与 `resolve()` inspection 中按来源区分 `retryable`、文案一致且不含路径；文件系统/执行错误及准备阶段复制/烟测等原始 ENOENT 在 status、inspection 与 prepare 中保持 `execution` 与 `retryable=true`，诊断不含路径或子进程输出；`prepare()` 并发调用共享同一 job；已安装 payload 元数据 ready 后 `resolve()` 仍执行完整校验并在字节损坏时失败并触发自动准备；取消在途轻量检查后再次 `status()` 可重新自检；轻量 `status()` 不覆写已在同进程确定的失败状态。
+- `apps/desktop/test/runtime-resolver.test.ts`：伪造内容哈希不匹配的内置负载时 `status()` 轻量元数据检查仍返回 `unprepared` 而不全量哈希；`prepare()` 完整校验失败后诊断 `integrity` 且 `retryable=false`、`status()` 保持失败态；清单损坏 JSON 与非法 schema 统一归为受控文案的 `integrity` 且 `retryable=false`；pin 缺失或内容非法在 `status()`/`prepare()` 直接断言为不可重试的受控 `missing`/`integrity` 且不含路径；内置源缺失（含源根目录缺失）与已安装 manifest/入口缺失在轻量 `status()` 与 `resolve()` inspection 中按来源区分 `retryable`、文案一致且不含路径；源或已安装 payload 根目录被普通文件替换等 `ENOTDIR` 场景映射为受控 `integrity`（源侧不可重试并引导重装、已安装侧 `retryable=true`）且不泄漏路径；profile 准备目录符号链接与 staging 复制后校验/缺文件等本地准备失败为可重试 `integrity`/`missing` 且不提示重装，失败路径清理 `.preparing-*` staging 目录；悬空与循环 payload 符号链接转为受控 `missing`/`integrity` 文案，符号链接目标经过普通文件的嵌套 `ENOTDIR` 归为受控 `integrity`，符号链接 manifest（含目标 `ENOTDIR`）归为受控清单无效 `integrity`，源侧不可重试并引导重装、已安装侧保持 `retryable=true`，均不泄漏路径；pin 为目录（EISDIR）在 status、inspection 与 prepare 中保持 `execution` 与 `retryable=true`，prepare 执行阶段 ENOENT（缺失解释器或命令失败）保持 `execution` 与 `retryable=true`，诊断不含路径或子进程输出；在途 `prepare()` 取消返回 `cancelled` 并清理 staging；`prepare()` 并发调用共享同一 job；已安装 payload 元数据 ready 后 `resolve()` 仍执行完整校验并在字节损坏时失败并触发自动准备；取消在途轻量检查后再次 `status()` 可重新自检；轻量 `status()` 不覆写已在同进程确定的失败状态。
 - Renderer 浏览器测试（`test/browser/*.test.tsx`）、`pnpm check:comments`（禁止未登记桥访问/豁免）、`apps/renderer/test/conversation-history-controller.test.ts`。
 - 门禁：`pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build`、`pnpm check:docs`、`pnpm check:architecture`、`pnpm check:unused`、`git diff --check`。
