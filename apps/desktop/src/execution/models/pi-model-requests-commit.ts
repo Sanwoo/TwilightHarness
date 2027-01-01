@@ -235,12 +235,13 @@ export const credentials = async (ctx: ModelRequestContext): Promise<PiResponse>
     (ctx.resources.models && canonicalJson(ctx.resources.models.resolve(selection).model) !== canonicalJson(model))
   )
     throw new Error('Model selection changed while reading credentials')
+  const reasoningEffort = selection?.reasoningEffort ?? model?.reasoningCapability?.default
   return {
     kind: 'credentials',
     text: '',
     stop: false,
     isError: false,
     key,
-    ...(model ? { model, ...(selection?.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}) } : {}),
+    ...(model ? { model, ...(reasoningEffort ? { reasoningEffort } : {}) } : {}),
   }
 }

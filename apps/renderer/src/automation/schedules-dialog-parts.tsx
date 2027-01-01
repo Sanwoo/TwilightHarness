@@ -7,7 +7,9 @@ import { Badge } from '@workspace/ui/components/badge'
 import { Button } from '@workspace/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@workspace/ui/components/dialog'
 import type { ReactElement } from 'react'
+import { PlainCodeBlock } from '../workbench/markdown/code-block-view.tsx'
 import type { useDialogReturnFocus } from '../hooks/use-dialog-return-focus.ts'
+import { useLocalView } from '../app/local-state.ts'
 import { ConfirmAction } from '../app/confirm-action.tsx'
 import { ScheduleListSkeleton } from './schedule-skeleton.tsx'
 import { ScheduleDeliveries } from './schedule-deliveries.tsx'
@@ -118,6 +120,7 @@ const ScheduleTaskCard = ({
   onRemove?: (() => void) | undefined
   grouped?: boolean | undefined
 }): ReactElement => {
+  const models = useLocalView((state) => state.snapshot?.models)
   const grouped = groupedInput === undefined ? false : groupedInput
   const target = task.target
   const inactivated = task.status === 'inactive'
@@ -159,7 +162,7 @@ const ScheduleTaskCard = ({
           ` · ${session?.title ?? target.sessionId.slice(0, 8)}`
         ) : target.kind === 'new-session' ? (
           <>
-            {` · 项目 ${projectsById.get(task.projectId)?.name ?? task.projectId.slice(0, 8)} · 模型 ${modelSelectionLabel(target.model)} · 执行策略 ${executionPolicyLabel(target.executionPolicy)}`}
+            {` · 项目 ${projectsById.get(task.projectId)?.name ?? task.projectId.slice(0, 8)} · 模型 ${modelSelectionLabel(target.model, models)} · 执行策略 ${executionPolicyLabel(target.executionPolicy)}`}
             {target.worktree ? ` · Worktree ${worktreeText(target.worktree)}` : ''}
           </>
         ) : target.kind === 'command' ? (
@@ -178,7 +181,7 @@ const ScheduleTaskCard = ({
         </p>
       ) : null}
       {target.kind === 'command' || target.kind === 'script' ? (
-        <pre className="bg-muted/40 overflow-x-auto rounded-md p-2 font-mono text-xs whitespace-pre-wrap">{task.record.prompt}</pre>
+        <PlainCodeBlock text={task.record.prompt} className="text-xs" />
       ) : (
         <p className="break-words whitespace-pre-wrap">{task.record.prompt}</p>
       )}

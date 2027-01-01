@@ -2,21 +2,66 @@ import { randomUUID } from 'node:crypto'
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
 import type { AssistantMessage, AssistantMessageEventStream, JsonObject, ToolCall, TranscriptContext, SimpleStreamOptions, Model, Api } from '@earendil-works/pi-ai'
 
-import type { ModelRoute } from '@workspace/shared/capabilities'
+import type { ModelRoute, PiThinkingLevel } from '@workspace/shared/capabilities'
 import type { StreamFn } from '@earendil-works/pi-agent-core'
+import { builtinCompat, listingProvider } from './model-listing-catalogs.ts'
 
-export const runtimeModel = (route: ModelRoute): Model<Api> => ({
-  id: route.id,
-  name: route.name,
-  provider: route.provider,
-  api: route.api,
-  baseUrl: route.baseURL,
-  reasoning: route.reasoning,
-  input: route.input,
-  contextWindow: route.contextWindow,
-  maxTokens: route.maxTokens,
-  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-})
+export const runtimeModel = (route: ModelRoute): Model<Api> => {
+  const compat = builtinCompat(listingProvider({ id: route.provider, baseURL: route.baseURL }), route.id, route.api)
+  return {
+    id: route.id,
+    name: route.name,
+    provider: route.provider,
+    api: route.api,
+    baseUrl: route.baseURL,
+    reasoning: route.reasoning,
+    ...(route.reasoningCapability ? { thinkingLevelMap: route.reasoningCapability.map } : {}),
+    ...(compat ? { compat } : {}),
+    input: route.input,
+    contextWindow: route.contextWindow,
+    maxTokens: route.maxTokens,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  }
+}
+
+/** Formats whose Pi adapter can emit a disable field even when `thinkingLevelMap.off` is null. */
+const implicitOffThinkingFormats = new Set(['zai', 'together', 'qwen', 'qwen-chat-template', 'baseten', 'chat-template'])
+
+/** Mirror Pi's openai-completions URL/provider auto-detection for models without explicit compat. */
+const detectedThinkingFormat = (route: ModelRoute): string => {
+  const baseURL = route.baseURL
+  const isZai = route.provider === 'zai' || route.provider === 'zai-coding-cn' || baseURL.includes('api.z.ai') || baseURL.includes('open.bigmodel.cn')
+  const isTogether = route.provider === 'together' || baseURL.includes('api.together.ai') || baseURL.includes('api.together.xyz')
+  const isOpenRouter = route.provider === 'openrouter' || baseURL.includes('openrouter.ai')
+  const isDeepSeek = route.provider === 'deepseek' || baseURL.toLowerCase().includes('deepseek.com')
+  const isAntLing = route.provider === 'ant-ling' || baseURL.includes('api.ant-ling.com')
+  return isDeepSeek || isAntLing ? 'deepseek' : isZai ? 'zai' : isTogether ? 'together' : isOpenRouter ? 'openrouter' : 'openai'
+}
+
+const forcedOffThinkingFormat = (route: ModelRoute, model: Model<Api>): boolean => {
+  if (route.api !== 'openai-completions') return false
+  const compat = model.compat as { thinkingFormat?: unknown } | undefined
+  const explicit = typeof compat?.thinkingFormat === 'string' ? compat.thinkingFormat : undefined
+  const format = explicit === undefined ? detectedThinkingFormat(route) : explicit === 'ant-ling' ? 'deepseek' : explicit
+  return implicitOffThinkingFormats.has(format)
+}
+
+/**
+ * Pi adapters interpret an absent reasoning option as `off` and may emit a provider disable field.
+ * When Twilight leaves the choice to the provider default, suppress that implicit off semantics.
+ */
+export const runtimeStreamModel = (route: ModelRoute, reasoningEffort: PiThinkingLevel | undefined): Model<Api> => {
+  const model = runtimeModel(route)
+  if (reasoningEffort === 'off') {
+    if (route.api === 'openai-completions' && model.reasoning && model.thinkingLevelMap?.off === undefined) {
+      return { ...model, thinkingLevelMap: { ...(model.thinkingLevelMap ?? {}), off: 'none' } }
+    }
+    return model
+  }
+  if (reasoningEffort !== undefined) return model
+  if (forcedOffThinkingFormat(route, model)) return { ...model, reasoning: false }
+  return { ...model, thinkingLevelMap: { ...(model.thinkingLevelMap ?? {}), off: null } }
+}
 export const piModelRoute: ModelRoute = {
   id: 'fake',
   name: 'FakeModel',

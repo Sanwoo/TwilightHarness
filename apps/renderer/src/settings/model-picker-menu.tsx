@@ -5,12 +5,12 @@
  */
 import type { ReactElement } from 'react'
 import { useState } from 'react'
-import type { CatalogModel, ModelSelection } from '@workspace/shared/capabilities'
+import type { CatalogModel, ModelReasoningCapability, ModelSelection } from '@workspace/shared/capabilities'
 import { Badge } from '@workspace/ui/components/badge'
 import { Button } from '@workspace/ui/components/button'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@workspace/ui/components/command'
 import { Popover, PopoverContent, PopoverTrigger } from '@workspace/ui/components/popover'
-import { Bot, Check, ChevronDown } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 
 /** One selectable catalog model option with provider grouping, capability metadata and route selection. */
 export interface ModelPickerOption {
@@ -20,6 +20,7 @@ export interface ModelPickerOption {
   providerName: string
   modelName: string
   reasoning: boolean
+  reasoningCapability?: ModelReasoningCapability
   badge?: CatalogModel['badge']
   selection: ModelSelection
 }
@@ -83,7 +84,6 @@ const ModelPickerOptions = ({
                 {option.badge ? <Badge variant={option.badge.tone === 'danger' ? 'destructive' : 'secondary'}>{option.badge.text}</Badge> : null}
               </span>
               {option.reasoning ? <span className="model-picker-option-meta">推理</span> : null}
-              {selected ? <Check aria-hidden="true" className="model-picker-option-check" /> : null}
             </CommandItem>
           )
         })}
@@ -153,8 +153,17 @@ export const ModelPickerMenu = ({ value, available, options, disabled, onOpenCha
           aria-haspopup="listbox"
           aria-expanded={open}
         >
-          <Bot aria-hidden="true" className="model-picker-bot" />
-          <span className="model-picker-chip-label">{available ? `${available.providerName} · ${available.modelName}` : '选择模型'}</span>
+          <span className="model-picker-chip-label">
+            {available ? (
+              <>
+                <span className="model-picker-chip-provider">{available.providerName}</span>
+                <span aria-hidden="true"> / </span>
+                <span>{available.modelName}</span>
+              </>
+            ) : (
+              '选择模型'
+            )}
+          </span>
           <ChevronDown aria-hidden="true" className="model-picker-chevron" />
         </Button>
       </PopoverTrigger>

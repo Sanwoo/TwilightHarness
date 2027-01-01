@@ -1,46 +1,76 @@
 /**
  * Module: renderer/settings/model-picker-parts
- * Responsibility: compact model picker controls, reasoning effort chip and settings link.
+ * Responsibility: compact model picker controls and reasoning effort chip.
  * Boundary: controlled picker controls; searchable menu lives in model-picker-menu.
  */
 import type { ReactElement } from 'react'
 import { useId } from 'react'
 import type { ModelSelection } from '@workspace/shared/capabilities'
-import { Button } from '@workspace/ui/components/button'
 import { SelectControl } from '@workspace/ui/composites/select-control'
-import { Settings2 } from 'lucide-react'
-import { Link } from 'react-router'
 import { ModelPickerMenu, type ModelPickerOption } from './model-picker-menu.tsx'
-import { refreshProviderCatalogs } from './model-picker-state.ts'
+import { applyReasoningValue, reasoningOptions, selectedReasoningValue, type ReasoningModel } from './model-reasoning.ts'
 
 export type { ModelPickerOption } from './model-picker-menu.tsx'
 
-const reasoningEfforts = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+/** Inline unavailable-selection, normalization and catalog error notices for a composer picker. */
+export const ModelPickerNotices = ({
+  selected,
+  unavailable,
+  catalogError,
+  error,
+  normalizeError,
+  onRetryNormalization,
+}: {
+  selected: ModelSelection | null
+  unavailable: boolean
+  catalogError: string
+  error: string
+  normalizeError: string
+  onRetryNormalization: () => void
+}): ReactElement => (
+  <>
+    {selected && unavailable ? (
+      <p role="status" className="model-picker-notice">
+        原模型 {selected.provider} / {selected.model} 不可用，请重新选择。
+      </p>
+    ) : null}
+    {catalogError ? (
+      <p role="alert" className="model-picker-notice">
+        {catalogError}
+      </p>
+    ) : null}
+    {error ? (
+      <p role="alert" className="model-picker-notice">
+        {error}
+      </p>
+    ) : null}
+    {normalizeError ? (
+      <p role="alert" className="model-picker-notice">
+        {normalizeError}
+        <button type="button" className="model-picker-notice-action" onClick={onRetryNormalization}>
+          重试
+        </button>
+      </p>
+    ) : null}
+  </>
+)
 
-/** Model selection, reasoning override and settings link controls for the picker. */
+/** Model selection and compact reasoning effort controls for the picker. */
 export const ModelPickerControls = ({
-  pathname,
   value,
   available,
   options,
   selected,
   pending,
-  providerIds,
-  scopeId,
-  generation,
-  setError,
+  onOpenMenu,
   onChoose,
 }: {
-  pathname: string
   value: string
   available: ModelPickerOption | undefined
   options: ModelPickerOption[]
   selected: ModelSelection | null
   pending: boolean
-  providerIds: string
-  scopeId: string
-  generation: string
-  setError: (error: string) => void
+  onOpenMenu: () => void
   onChoose: (selection: ModelSelection) => void
 }): ReactElement => (
   <div className="model-picker-controls">
@@ -50,37 +80,41 @@ export const ModelPickerControls = ({
       options={options}
       disabled={pending || !options.length}
       onOpenChange={(open): void => {
-        if (!open || !providerIds) return
-        refreshProviderCatalogs(scopeId, generation, providerIds, (): void => setError('模型目录读取未完成，请重试刷新。'))
+        if (open) onOpenMenu()
       }}
       onSelect={onChoose}
     />
-    {available?.reasoning && selected ? <ModelPickerReasoningField selected={selected} pending={pending} onSelect={onChoose} /> : null}
-    <Button asChild variant="ghost" size="sm" className="model-picker-settings">
-      <Link viewTransition={pathname !== '/settings'} to="/settings?tab=models">
-        <Settings2 aria-hidden="true" />
-        配置模型
-      </Link>
-    </Button>
+    {available?.reasoning && selected ? <ModelPickerReasoningField selected={selected} model={available} pending={pending} onSelect={onChoose} /> : null}
   </div>
 )
 
-/** Reasoning effort chip for models that advertise reasoning support. */
-const ModelPickerReasoningField = ({ selected, pending, onSelect }: { selected: ModelSelection; pending: boolean; onSelect: (selection: ModelSelection) => void }): ReactElement => {
+/** Reasoning effort chip for the selected model's resolved Pi levels. */
+const ModelPickerReasoningField = ({
+  selected,
+  model,
+  pending,
+  onSelect,
+}: {
+  selected: ModelSelection
+  model: ReasoningModel
+  pending: boolean
+  onSelect: (selection: ModelSelection) => void
+}): ReactElement => {
   const id = useId()
+  const options = reasoningOptions(model, selected.reasoningEffort)
   return (
     <SelectControl
       id={`${id}-reasoning`}
       ariaLabel="推理强度"
       triggerSize="sm"
       triggerClassName="model-picker-reasoning-chip"
-      value={selected.reasoningEffort ?? 'off'}
+      value={selectedReasoningValue(selected, model)}
       disabled={pending}
       onValueChange={(value): void => {
-        const effort = reasoningEfforts.find((effort) => effort === value)
-        onSelect(effort && effort !== 'off' ? { ...selected, reasoningEffort: effort } : { provider: selected.provider, model: selected.model })
+        const next = applyReasoningValue(selected, value, model)
+        if (next !== selected) onSelect(next)
       }}
-      options={reasoningEfforts.map((effort) => ({ value: effort, label: effort === 'off' ? '推理：默认' : `推理：${effort}` }))}
+      options={options}
     />
   )
 }

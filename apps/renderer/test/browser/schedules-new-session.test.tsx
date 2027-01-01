@@ -2,9 +2,12 @@ import { act } from 'react'
 import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
 import { page } from 'vitest/browser'
-import type { ScheduleTask } from '@workspace/shared/schedules'
+import type { ModelReasoningCapability } from '@workspace/shared/capabilities'
+import type { ScheduleEventTrigger, ScheduleTask } from '@workspace/shared/schedules'
+import { ScheduleEventTriggerEditor } from '../../src/automation/schedule-event-trigger-editor.tsx'
 import { SchedulesContent } from '../../src/automation/schedules-dialog.tsx'
 import { useLocalView } from '../../src/app/local-state.ts'
+import type { DesktopBridge } from '@workspace/shared/shell'
 import type { SessionEntry } from '@workspace/shared/sessions'
 import { clearWorkbench, useWorkbench } from '../../src/workbench/workbench-state.ts'
 import { clickButton, localSnapshot, mountBrowserTest, settleBrowserTest, workbenchSnapshot } from './fixture.tsx'
@@ -273,6 +276,25 @@ const browserLocalSnapshot = (models: { id: string; name: string }[]) => {
 
 const setLocalBrowserSnapshot = (models: { id: string; name: string }[]): void =>
   useLocalView.setState({ snapshot: browserLocalSnapshot(models), projectAccess: {}, accessKey: '{}', busy: false, error: null })
+
+const reasoningCapability = (levels: ModelReasoningCapability['levels']): ModelReasoningCapability => ({
+  levels,
+  map: { off: 'none', minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: levels.includes('max') ? 'max' : null },
+  default: 'high',
+})
+
+const browserReasoningSnapshot = (levels: ModelReasoningCapability['levels']) => {
+  const base = browserLocalSnapshot([{ id: 'm1', name: 'M1' }])
+  const provider = base.models.providers[0]!
+  const model = { ...provider.catalog.models[0]!, reasoning: true, reasoningCapability: reasoningCapability(levels) }
+  return {
+    ...base,
+    models: { ...base.models, providers: [{ ...provider, models: [model], catalog: { ...provider.catalog, models: [model] } }] },
+  }
+}
+
+const setBrowserReasoningSnapshot = (levels: ModelReasoningCapability['levels']): void =>
+  useLocalView.setState({ snapshot: browserReasoningSnapshot(levels), projectAccess: {}, accessKey: '{}', busy: false, error: null })
 
 test('periodic new-session editor allows worktree cleanup while editing persists model and worktree changes', async () => {
   const periodicFixture = mountBrowserTest({
@@ -606,6 +628,688 @@ test('stale profile selection never becomes a saved new-session schedule model',
     expect(creates[0]).toMatchObject({ projectId: scope.projectId, target: { kind: 'new-session', model: { provider: 'local', model: 'm1' } } })
   } finally {
     await readyFixture.dispose()
+    clearWorkbench()
+  }
+})
+
+test('new-session schedule exposes the selected model Pi levels and saves explicit off distinctly from default', async () => {
+  const creates: unknown[] = []
+  const fixture = mountBrowserTest({
+    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    createSchedule: async (input) => {
+      creates.push(input)
+      return {
+        id: 'created-reasoning',
+        title: input.request.title,
+        prompt: input.request.prompt,
+        kind: 'after',
+        afterSeconds: input.request.after_seconds ?? 60,
+        scheduledAt: '2026-01-01T00:01:00.000Z',
+      } as never
+    },
+  })
+  try {
+    await settleBrowserTest(() => {
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      const ready = browserLocalSnapshot([{ id: 'm1', name: 'M1' }])
+      const provider = ready.models.providers[0]!
+      const capability = {
+        levels: ['off', 'low', 'high'] as ('off' | 'low' | 'high')[],
+        map: { off: 'none', minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: null },
+        default: 'high' as const,
+      }
+      const model = { ...provider.catalog.models[0]!, reasoning: true, reasoningCapability: capability }
+      useLocalView.setState({
+        snapshot: {
+          ...ready,
+          models: {
+            selection: { provider: 'local', model: 'm1', reasoningEffort: 'low' },
+            providers: [{ ...provider, catalog: { ...provider.catalog, models: [model] } }],
+          },
+        },
+        projectAccess: {},
+        accessKey: '{}',
+        busy: false,
+        error: null,
+      })
+      fixture.root.render(
+        <MemoryRouter>
+          <SchedulesContent scope={scope} projectId={scope.projectId} close={() => {}} />
+        </MemoryRouter>,
+      )
+    })
+    await clickButton('新建日程')
+    await act(async () => {
+      await page.getByRole('combobox', { name: '日程目标' }).click()
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    })
+    await act(async () => {
+      await page.getByRole('option', { name: '新建会话', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await expect.element(page.getByRole('combobox', { name: '推理强度' })).toHaveTextContent('低')
+    await act(async () => {
+      await page.getByRole('combobox', { name: '推理强度' }).click()
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    })
+    expect([...document.querySelectorAll('[role="option"]')].map((node) => node.textContent?.trim())).toEqual(['默认（高）', '关闭', '低', '高'])
+    await act(async () => {
+      await page.getByRole('option', { name: '关闭', exact: true }).click()
+    })
+    await expect.poll(() => document.querySelectorAll('[data-slot="select-content"]').length, { timeout: 2000 }).toBe(0)
+    await settleBrowserTest()
+    await act(async () => {
+      await page.getByLabelText('日程名称', { exact: true }).fill('Reasoning Schedule')
+      await page.getByLabelText('投递内容', { exact: true }).fill('Prompt')
+    })
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click()
+    })
+    await settleBrowserTest()
+    expect(creates).toHaveLength(1)
+    expect(creates[0]).toMatchObject({ projectId: scope.projectId, target: { kind: 'new-session', model: { provider: 'local', model: 'm1', reasoningEffort: 'off' } } })
+  } finally {
+    await fixture.dispose()
+    clearWorkbench()
+  }
+})
+
+test('new-session schedule draft drops stale reasoning effort and does not revive it after capability returns', async () => {
+  const updates: unknown[] = []
+  const staleTask = newSessionTask({
+    record: { id: 'stale-reasoning', title: 'Stale Reasoning', prompt: 'Prompt', kind: 'at', scheduledAt: '2026-01-01T00:00:00.000Z' },
+    target: { kind: 'new-session', model: { provider: 'local', model: 'm1', reasoningEffort: 'max' }, route },
+  })
+  const fixture = mountBrowserTest({
+    getSchedules: async () => ({ revision: 1, tasks: [staleTask] }),
+    updateSchedule: async (input) => {
+      updates.push(input)
+      return { ...staleTask.record, title: input.request.title ?? staleTask.record.title, prompt: input.request.prompt ?? staleTask.record.prompt }
+    },
+  })
+  try {
+    await settleBrowserTest(() => {
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      setBrowserReasoningSnapshot(['off', 'low', 'high', 'max'])
+      fixture.root.render(
+        <MemoryRouter>
+          <SchedulesContent scope={scope} projectId={scope.projectId} close={() => {}} />
+        </MemoryRouter>,
+      )
+    })
+    await clickButton(/^编辑日程 /)
+    await expect.element(page.getByRole('combobox', { name: '推理强度' })).toHaveTextContent('最高')
+    await settleBrowserTest(() => {
+      setBrowserReasoningSnapshot(['off', 'low', 'high'])
+    })
+    await expect.element(page.getByRole('combobox', { name: '推理强度' })).toHaveTextContent('默认（高）')
+    await settleBrowserTest(() => {
+      setBrowserReasoningSnapshot(['off', 'low', 'high', 'max'])
+    })
+    await expect.element(page.getByRole('combobox', { name: '推理强度' })).toHaveTextContent('默认（高）')
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click()
+    })
+    await settleBrowserTest()
+    expect(updates).toHaveLength(1)
+    expect(updates[0]).toMatchObject({ request: { target: { kind: 'new-session', model: { provider: 'local', model: 'm1' } } } })
+    const update = updates[0] as { request: { target: { model: Record<string, unknown> } } }
+    expect('reasoningEffort' in update.request.target.model).toBe(false)
+  } finally {
+    await fixture.dispose()
+    clearWorkbench()
+  }
+})
+
+test('new-session event trigger draft drops stale reasoning effort and does not revive it after capability returns', async () => {
+  const updates: unknown[] = []
+  const trigger: ScheduleEventTrigger = {
+    id: 'trigger-stale-reasoning',
+    title: 'Stale Trigger',
+    prompt: 'Prompt',
+    projectId: scope.projectId,
+    target: { kind: 'new-session', model: { provider: 'local', model: 'm1', reasoningEffort: 'max' }, route },
+    serverName: 'mcp-one',
+    method: 'notifications/message',
+    status: 'active',
+    runs: [],
+  }
+  const fixture = mountBrowserTest({
+    updateScheduleEventTrigger: async (input) => {
+      updates.push(input)
+      return trigger
+    },
+  })
+  try {
+    await settleBrowserTest(() => {
+      setBrowserReasoningSnapshot(['off', 'low', 'high', 'max'])
+      fixture.root.render(
+        <MemoryRouter>
+          <ScheduleEventTriggerEditor
+            scope={scope}
+            projectId={scope.projectId}
+            sessions={[session]}
+            trigger={trigger}
+            enabledServers={['mcp-one']}
+            serverCatalogReady
+            done={() => {}}
+            close={() => {}}
+          />
+        </MemoryRouter>,
+      )
+    })
+    await expect.element(page.getByRole('combobox', { name: '推理强度' })).toHaveTextContent('最高')
+    await settleBrowserTest(() => {
+      setBrowserReasoningSnapshot(['off', 'low', 'high'])
+    })
+    await expect.element(page.getByRole('combobox', { name: '推理强度' })).toHaveTextContent('默认（高）')
+    await settleBrowserTest(() => {
+      setBrowserReasoningSnapshot(['off', 'low', 'high', 'max'])
+    })
+    await expect.element(page.getByRole('combobox', { name: '推理强度' })).toHaveTextContent('默认（高）')
+    await act(async () => {
+      await page.getByRole('button', { name: '保存触发器', exact: true }).click()
+    })
+    await settleBrowserTest()
+    expect(updates).toHaveLength(1)
+    expect(updates[0]).toMatchObject({ id: trigger.id, target: { kind: 'new-session', model: { provider: 'local', model: 'm1' } } })
+    const update = updates[0] as { target: { model: Record<string, unknown> } }
+    expect('reasoningEffort' in update.target.model).toBe(false)
+  } finally {
+    await fixture.dispose()
+    clearWorkbench()
+  }
+})
+
+test('schedule editor backfills saved and default models once the catalog becomes ready without overwriting a user choice', async () => {
+  const base = browserLocalSnapshot([
+    { id: 'm1', name: 'M1' },
+    { id: 'm2', name: 'M2' },
+  ])
+  const provider = base.models.providers[0]!
+  const loading = {
+    ...base,
+    models: {
+      ...base.models,
+      selection: { provider: 'local', model: 'm2' },
+      providers: [{ ...provider, catalog: { ...provider.catalog, status: 'loading' as const } }],
+    },
+  }
+  const ready = { ...base, models: { ...base.models, selection: { provider: 'local', model: 'm2' } } }
+  const task = newSessionTask({
+    record: { id: 'catalog-backfill', title: 'Catalog Backfill', prompt: 'Prompt', kind: 'every', everySeconds: 60, scheduledAt: '2026-01-01T00:00:00.000Z' },
+    target: { kind: 'new-session', model: { provider: 'local', model: 'm1' }, route },
+  })
+  const updates: unknown[] = []
+  const fixture = mountBrowserTest({
+    getSchedules: async () => ({ revision: 1, tasks: [task] }),
+    updateSchedule: async (input) => {
+      updates.push(input)
+      return { ...task.record, title: input.request.title ?? task.record.title, prompt: input.request.prompt ?? task.record.prompt }
+    },
+  })
+  try {
+    await settleBrowserTest(() => {
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      useLocalView.setState({ snapshot: loading, projectAccess: {}, accessKey: '{}', busy: false, error: null })
+      fixture.root.render(
+        <MemoryRouter>
+          <SchedulesContent scope={scope} projectId={scope.projectId} close={() => {}} />
+        </MemoryRouter>,
+      )
+    })
+    await clickButton(/^编辑日程 /)
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toBeDisabled()
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: ready, projectAccess: {}, accessKey: '{}', busy: false, error: null })
+    })
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toBeEnabled()
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toHaveTextContent('Local / M1')
+    await act(async () => {
+      await page.getByRole('combobox', { name: '模型' }).click()
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    })
+    await act(async () => {
+      await page.getByRole('option', { name: 'Local / M2', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toHaveTextContent('Local / M2')
+    await settleBrowserTest(() => {
+      useLocalView.setState({
+        snapshot: {
+          ...ready,
+          models: { ...ready.models, providers: [{ ...provider, catalog: { ...provider.catalog, revision: 2 } }] },
+        },
+        projectAccess: {},
+        accessKey: '{}',
+        busy: false,
+        error: null,
+      })
+    })
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toHaveTextContent('Local / M2')
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click()
+    })
+    await settleBrowserTest()
+    expect(updates).toHaveLength(1)
+    expect(updates[0]).toMatchObject({ projectId: scope.projectId, request: { target: { kind: 'new-session', model: { provider: 'local', model: 'm2' } } } })
+  } finally {
+    await fixture.dispose()
+    clearWorkbench()
+  }
+
+  const defaultFixture = mountBrowserTest({ getSchedules: async () => ({ revision: 1, tasks: [] }) })
+  try {
+    await settleBrowserTest(() => {
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      useLocalView.setState({ snapshot: loading, projectAccess: {}, accessKey: '{}', busy: false, error: null })
+      defaultFixture.root.render(
+        <MemoryRouter>
+          <SchedulesContent scope={scope} projectId={scope.projectId} close={() => {}} />
+        </MemoryRouter>,
+      )
+    })
+    await clickButton('新建日程')
+    await act(async () => {
+      await page.getByRole('combobox', { name: '日程目标' }).click()
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    })
+    await act(async () => {
+      await page.getByRole('option', { name: '新建会话', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toBeDisabled()
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: ready, projectAccess: {}, accessKey: '{}', busy: false, error: null })
+    })
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toBeEnabled()
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toHaveTextContent('Local / M2')
+  } finally {
+    await defaultFixture.dispose()
+    clearWorkbench()
+  }
+})
+
+test('event trigger editor backfills saved and default models once the catalog becomes ready without overwriting a user choice', async () => {
+  const base = browserLocalSnapshot([
+    { id: 'm1', name: 'M1' },
+    { id: 'm2', name: 'M2' },
+  ])
+  const provider = base.models.providers[0]!
+  const loading = {
+    ...base,
+    models: {
+      ...base.models,
+      selection: { provider: 'local', model: 'm2' },
+      providers: [{ ...provider, catalog: { ...provider.catalog, status: 'loading' as const } }],
+    },
+  }
+  const ready = { ...base, models: { ...base.models, selection: { provider: 'local', model: 'm2' } } }
+  const trigger: ScheduleEventTrigger = {
+    id: 'trigger-catalog-backfill',
+    title: 'Trigger Catalog Backfill',
+    prompt: 'Prompt',
+    projectId: scope.projectId,
+    target: { kind: 'new-session', model: { provider: 'local', model: 'm1' }, route },
+    serverName: 'mcp-one',
+    method: 'notifications/message',
+    status: 'active',
+    runs: [],
+  }
+  const fixture = mountBrowserTest()
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: loading, projectAccess: {}, accessKey: '{}', busy: false, error: null })
+      fixture.root.render(
+        <MemoryRouter>
+          <ScheduleEventTriggerEditor
+            scope={scope}
+            projectId={scope.projectId}
+            sessions={[session]}
+            trigger={trigger}
+            enabledServers={['mcp-one']}
+            serverCatalogReady
+            done={() => {}}
+            close={() => {}}
+          />
+        </MemoryRouter>,
+      )
+    })
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toBeDisabled()
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: ready, projectAccess: {}, accessKey: '{}', busy: false, error: null })
+    })
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toBeEnabled()
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toHaveTextContent('Local / M1')
+    await act(async () => {
+      await page.getByRole('combobox', { name: '模型' }).click()
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    })
+    await act(async () => {
+      await page.getByRole('option', { name: 'Local / M2', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toHaveTextContent('Local / M2')
+    await settleBrowserTest(() => {
+      useLocalView.setState({
+        snapshot: {
+          ...ready,
+          models: { ...ready.models, providers: [{ ...provider, catalog: { ...provider.catalog, revision: 2 } }] },
+        },
+        projectAccess: {},
+        accessKey: '{}',
+        busy: false,
+        error: null,
+      })
+    })
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toHaveTextContent('Local / M2')
+  } finally {
+    await fixture.dispose()
+  }
+
+  const defaultFixture = mountBrowserTest()
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: loading, projectAccess: {}, accessKey: '{}', busy: false, error: null })
+      defaultFixture.root.render(
+        <MemoryRouter>
+          <ScheduleEventTriggerEditor scope={scope} projectId={scope.projectId} sessions={[]} enabledServers={['mcp-one']} serverCatalogReady done={() => {}} close={() => {}} />
+        </MemoryRouter>,
+      )
+    })
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toBeDisabled()
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: ready, projectAccess: {}, accessKey: '{}', busy: false, error: null })
+    })
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toBeEnabled()
+    await expect.element(page.getByRole('combobox', { name: '模型' })).toHaveTextContent('Local / M2')
+  } finally {
+    await defaultFixture.dispose()
+  }
+})
+
+test('event trigger editor saves default and explicit off reasoning effort with retained DTO semantics', async () => {
+  const snapshot = browserReasoningSnapshot(['off', 'low', 'high'])
+  const creates: Parameters<DesktopBridge['createScheduleEventTrigger']>[0][] = []
+  const updates: Parameters<DesktopBridge['updateScheduleEventTrigger']>[0][] = []
+  const makeTrigger = (id: string, model: { provider: string; model: string; reasoningEffort?: 'off' }): ScheduleEventTrigger => ({
+    id,
+    title: `Trigger ${id}`,
+    prompt: 'Prompt',
+    projectId: scope.projectId,
+    target: { kind: 'new-session', model, route },
+    serverName: 'mcp-one',
+    method: 'notifications/message',
+    status: 'active',
+    runs: [],
+  })
+  const fixture = mountBrowserTest({
+    createScheduleEventTrigger: async (input) => {
+      creates.push(input)
+      return undefined as never
+    },
+    updateScheduleEventTrigger: async (input) => {
+      updates.push(input)
+      return undefined as never
+    },
+  })
+  const fillTrigger = async (title: string): Promise<void> => {
+    await act(async () => {
+      await page.getByLabelText('触发器标题', { exact: true }).fill(title)
+      await page.getByLabelText('提示词', { exact: true }).fill('Prompt')
+      await page.getByLabelText('MCP 服务器名称', { exact: true }).fill('mcp-one')
+    })
+    await settleBrowserTest()
+  }
+  const submitTrigger = async (): Promise<void> => {
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('form button[type="submit"]')!.click()
+    })
+    await settleBrowserTest()
+  }
+  const renderEditor = async (key: string, trigger?: ScheduleEventTrigger): Promise<void> => {
+    await settleBrowserTest(() => {
+      fixture.root.render(
+        <MemoryRouter>
+          <ScheduleEventTriggerEditor
+            key={key}
+            scope={scope}
+            projectId={scope.projectId}
+            sessions={[]}
+            trigger={trigger}
+            enabledServers={['mcp-one']}
+            serverCatalogReady
+            done={() => {}}
+            close={() => {}}
+          />
+        </MemoryRouter>,
+      )
+    })
+  }
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot, projectAccess: {}, accessKey: '{}', busy: false, error: null })
+    })
+    await renderEditor('create')
+    await expect.element(page.getByRole('combobox', { name: '推理强度' })).toHaveTextContent('默认（高）')
+    await fillTrigger('Default Trigger')
+    await submitTrigger()
+    expect(creates).toHaveLength(1)
+    expect(creates[0]!.target).toEqual({ kind: 'new-session', model: { provider: 'local', model: 'm1' } })
+    await act(async () => {
+      await page.getByRole('combobox', { name: '推理强度' }).click()
+    })
+    await act(async () => {
+      await page.getByRole('option', { name: '关闭', exact: true }).click()
+    })
+    await expect.poll(() => document.querySelectorAll('[data-slot="select-content"]').length, { timeout: 2000 }).toBe(0)
+    await settleBrowserTest()
+    await fillTrigger('Off Trigger')
+    await submitTrigger()
+    expect(creates).toHaveLength(2)
+    expect(creates[1]!.target).toEqual({ kind: 'new-session', model: { provider: 'local', model: 'm1', reasoningEffort: 'off' } })
+
+    await renderEditor('edit-default', makeTrigger('edit-default', { provider: 'local', model: 'm1' }))
+    await submitTrigger()
+    expect(updates).toHaveLength(1)
+    expect(updates[0]!.target).toEqual({ kind: 'new-session', model: { provider: 'local', model: 'm1' } })
+
+    await renderEditor('edit-off', makeTrigger('edit-off', { provider: 'local', model: 'm1', reasoningEffort: 'off' }))
+    await expect.element(page.getByRole('combobox', { name: '推理强度' })).toHaveTextContent('关闭')
+    await submitTrigger()
+    expect(updates).toHaveLength(2)
+    expect(updates[1]!.target).toEqual({ kind: 'new-session', model: { provider: 'local', model: 'm1', reasoningEffort: 'off' } })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('event trigger editor edits and saves legacy reasoning effort without capability', async () => {
+  const base = browserLocalSnapshot([{ id: 'm1', name: 'M1' }])
+  const provider = base.models.providers[0]!
+  const legacyModel = { ...provider.catalog.models[0]!, reasoning: true }
+  const snapshot = {
+    ...base,
+    models: {
+      selection: { provider: 'local', model: 'm1', reasoningEffort: 'max' as const },
+      providers: [{ ...provider, models: [legacyModel], catalog: { ...provider.catalog, models: [legacyModel] } }],
+    },
+  }
+  const trigger: ScheduleEventTrigger = {
+    id: 'trigger-legacy-reasoning',
+    title: 'Legacy Trigger',
+    prompt: 'Prompt',
+    projectId: scope.projectId,
+    target: { kind: 'new-session', model: { provider: 'local', model: 'm1', reasoningEffort: 'max' }, route },
+    serverName: 'mcp-one',
+    method: 'notifications/message',
+    status: 'active',
+    runs: [],
+  }
+  const updates: Parameters<DesktopBridge['updateScheduleEventTrigger']>[0][] = []
+  const fixture = mountBrowserTest({
+    updateScheduleEventTrigger: async (input) => {
+      updates.push(input)
+      return trigger
+    },
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot, projectAccess: {}, accessKey: '{}', busy: false, error: null })
+      fixture.root.render(
+        <MemoryRouter>
+          <ScheduleEventTriggerEditor
+            scope={scope}
+            projectId={scope.projectId}
+            sessions={[session]}
+            trigger={trigger}
+            enabledServers={['mcp-one']}
+            serverCatalogReady
+            done={() => {}}
+            close={() => {}}
+          />
+        </MemoryRouter>,
+      )
+    })
+    const reasoning = page.getByRole('combobox', { name: '推理强度' })
+    await expect.element(reasoning).toHaveTextContent('最高')
+    await act(async () => {
+      await reasoning.click()
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    })
+    expect([...document.querySelectorAll('[role="option"]')].map((node) => node.textContent?.trim())).toEqual(['默认', '最高'])
+    await act(async () => {
+      await page.getByRole('option', { name: '最高', exact: true }).click()
+    })
+    await expect.poll(() => document.querySelectorAll('[data-slot="select-content"]').length, { timeout: 2000 }).toBe(0)
+    await settleBrowserTest()
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('form button[type="submit"]')!.click()
+    })
+    await settleBrowserTest()
+    expect(updates).toHaveLength(1)
+    expect(updates[0]!.target).toEqual({ kind: 'new-session', model: { provider: 'local', model: 'm1', reasoningEffort: 'max' } })
+    await act(async () => {
+      await reasoning.click()
+    })
+    await act(async () => {
+      await page.getByRole('option', { name: '默认', exact: true }).click()
+    })
+    await expect.poll(() => document.querySelectorAll('[data-slot="select-content"]').length, { timeout: 2000 }).toBe(0)
+    await settleBrowserTest()
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('form button[type="submit"]')!.click()
+    })
+    await settleBrowserTest()
+    expect(updates).toHaveLength(2)
+    expect(updates[1]!.target).toEqual({ kind: 'new-session', model: { provider: 'local', model: 'm1' } })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('schedule and event trigger lists normalize stale reasoning labels with the current catalog', async () => {
+  const capability = reasoningCapability(['low', 'high'])
+  const provider = (id: string, name: string, reasoning: boolean) => ({
+    id,
+    name,
+    baseURL: `https://${id}.invalid/v1`,
+    api: 'openai-completions' as const,
+    hasKey: true,
+    models: [],
+    catalog: {
+      revision: 1,
+      status: 'ready' as const,
+      updatedAt: 1,
+      error: null,
+      models: [{ id: 'm1', name: 'M1', contextWindow: 100000, maxTokens: 1024, input: ['text' as const], reasoning, reasoningCapability: capability }],
+    },
+  })
+  const base = browserLocalSnapshot([{ id: 'm1', name: 'M1' }])
+  const models = {
+    selection: { provider: 'local', model: 'm1' },
+    providers: [provider('local', 'Local', true), provider('plain', 'Plain', false)],
+  }
+  const snapshot = { ...base, models }
+  const routeFor = (providerId: string) => ({
+    provider: providerId,
+    model: 'm1',
+    baseURL: `https://${providerId}.invalid/v1`,
+    api: 'openai-completions' as const,
+    summary: { provider: providerId, model: 'm1', baseURL: `https://${providerId}.invalid/v1`, api: 'openai-completions' as const },
+  })
+  const task = (id: string, title: string, providerId: string, reasoningEffort: 'max' | 'low' | 'high') =>
+    newSessionTask({
+      record: { id, title, prompt: 'Prompt', kind: 'every', everySeconds: 60, scheduledAt: '2026-01-01T00:00:00.000Z' },
+      target: { kind: 'new-session', model: { provider: providerId, model: 'm1', reasoningEffort }, route: routeFor(providerId) },
+    })
+  const staleTask = task('stale-label', 'Stale Label', 'local', 'max')
+  const validTask = task('valid-label', 'Valid Label', 'local', 'low')
+  const flatTask = task('flat-label', 'Flat Label', 'plain', 'high')
+  const trigger = (id: string, title: string, providerId: string, reasoningEffort: 'max' | 'high'): ScheduleEventTrigger => ({
+    id,
+    title,
+    prompt: 'Prompt',
+    projectId: scope.projectId,
+    target: { kind: 'new-session', model: { provider: providerId, model: 'm1', reasoningEffort }, route: routeFor(providerId) },
+    serverName: 'mcp-one',
+    method: 'notifications/message',
+    status: 'active',
+    completedRuns: 0,
+    runs: [],
+  })
+  const fixture = mountBrowserTest({
+    getSchedules: async () => ({ revision: 1, tasks: [staleTask, validTask, flatTask] }),
+    getScheduleEventTriggers: async () => ({
+      revision: 1,
+      eventTriggers: [trigger('trigger-stale-label', 'Trigger Stale', 'local', 'max'), trigger('trigger-flat-label', 'Trigger Flat', 'plain', 'high')],
+    }),
+    getMcpSettings: async () => ({ revision: 1, servers: [], secretRefs: [], protectedStorage: false, connections: [] }),
+    listScheduleRuns: async () => ({ revision: 1, records: [], unreadCount: 0 }),
+  })
+  try {
+    await settleBrowserTest(() => {
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      useLocalView.setState({ snapshot, projectAccess: {}, accessKey: '{}', busy: false, error: null })
+      fixture.root.render(
+        <MemoryRouter>
+          <SchedulesContent scope={scope} projectId={scope.projectId} close={() => {}} />
+        </MemoryRouter>,
+      )
+    })
+    await expect.poll(() => document.querySelector('[data-schedule-id="stale-label"]') !== null, { timeout: 2000 }).toBe(true)
+    const staleCard = document.querySelector('[data-schedule-id="stale-label"]')!
+    expect(staleCard.textContent).toContain('模型 local/m1 · 执行策略')
+    expect(staleCard.textContent).not.toContain('local/m1 · max')
+    expect(document.querySelector('[data-schedule-id="valid-label"]')!.textContent).toContain('模型 local/m1 · low')
+    const flatCard = document.querySelector('[data-schedule-id="flat-label"]')!
+    expect(flatCard.textContent).toContain('模型 plain/m1 · 执行策略')
+    expect(flatCard.textContent).not.toContain('plain/m1 · high')
+    await act(async () => {
+      await page.getByRole('tab', { name: '事件触发器' }).click()
+    })
+    await settleBrowserTest()
+    await expect.poll(() => document.querySelector('[data-event-trigger-id="trigger-stale-label"]') !== null, { timeout: 2000 }).toBe(true)
+    const staleTrigger = document.querySelector('[data-event-trigger-id="trigger-stale-label"]')!
+    expect(staleTrigger.textContent).toContain('模型 local/m1 · 执行策略')
+    expect(staleTrigger.textContent).not.toContain('local/m1 · max')
+    const flatTrigger = document.querySelector('[data-event-trigger-id="trigger-flat-label"]')!
+    expect(flatTrigger.textContent).toContain('模型 plain/m1 · 执行策略')
+    expect(flatTrigger.textContent).not.toContain('plain/m1 · high')
+  } finally {
+    await fixture.dispose()
     clearWorkbench()
   }
 })

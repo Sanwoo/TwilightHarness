@@ -1295,8 +1295,8 @@ test('MCP event triggers list, edit, clear filters, validate enabled servers, cr
 })
 
 test('event trigger command and script cards show target policy limits completed runs output, disable pending actions and editors create/update/clear policy', async () => {
-  const commandExpiresAt = '2026-12-31T02:00:00.000Z'
-  const scriptExpiresAt = '2026-12-31T03:00:00.000Z'
+  const commandExpiresAt = '2099-12-31T02:00:00.000Z'
+  const scriptExpiresAt = '2099-12-31T03:00:00.000Z'
   const base = eventTrigger()
   const commandTrigger: ScheduleEventTrigger = {
     ...base,
@@ -1499,7 +1499,7 @@ test('event trigger command and script cards show target policy limits completed
       await expect.element(page.getByRole('button', { name: '保存触发器', exact: true })).toBeDisabled()
     })
     await fill('最大自动执行次数（1-1000000，可留空）', '7')
-    await fill('过期时间（本机时区，可留空）', '2026-12-31T10:00')
+    await fill('过期时间（本机时区，可留空）', '2099-12-31T10:00')
     await fill('MCP 服务器名称', 'mcp-one')
     await submitDialog()
     expect(creates).toHaveLength(1)
@@ -1508,7 +1508,7 @@ test('event trigger command and script cards show target policy limits completed
       title: 'Event Command',
       prompt: 'echo hi',
       target: { kind: 'command', cwd: 'logs', timeoutSeconds: 30, permissionPreset: 'read-only' },
-      policy: { expiresAt: new Date('2026-12-31T10:00').toISOString(), maxRuns: 7 },
+      policy: { expiresAt: new Date('2099-12-31T10:00').toISOString(), maxRuns: 7 },
       serverName: 'mcp-one',
       method: 'notifications/message',
     })
@@ -2405,7 +2405,7 @@ test('command editor creates supervised shell target with supported policy field
     expect(document.querySelector('#schedule-policy-overlap')).toBeNull()
     expect(document.querySelector('#schedule-policy-retry-max')).toBeNull()
     await fill('随机延迟秒数（0-3600，可留空）', '30')
-    await fill('过期时间（本机时区，可留空）', '2026-12-31T10:00')
+    await fill('过期时间（本机时区，可留空）', '2099-12-31T10:00')
     await fill('最大自动执行次数（1-1000000，可留空）', '5')
     await submitDialog()
     expect(groupCreates).toEqual([])
@@ -2417,7 +2417,7 @@ test('command editor creates supervised shell target with supported policy field
         title: 'Nightly Shell',
         prompt: 'echo hello',
         after_seconds: 60,
-        policy: { jitterSeconds: 30, expiresAt: new Date('2026-12-31T10:00').toISOString(), maxRuns: 5 },
+        policy: { jitterSeconds: 30, expiresAt: new Date('2099-12-31T10:00').toISOString(), maxRuns: 5 },
       },
     })
     const payload = creates[0] as { target: Record<string, unknown>; request: { policy: Record<string, unknown> } }
@@ -2447,7 +2447,7 @@ test('command editor creates supervised shell target with supported policy field
 })
 
 test('command schedule cards summarize policy, run now, pause, reconfirm and edit command target while clearing policy with an empty object', async () => {
-  const expiresAt = '2026-12-31T02:00:00.000Z'
+  const expiresAt = '2099-12-31T02:00:00.000Z'
   const activeCommand: ScheduleTask = {
     projectId: scope.projectId,
     target: { kind: 'command', cwd: '/tmp/work', timeoutSeconds: 90, permissionPreset: 'read-only' },
@@ -2643,7 +2643,7 @@ test('script editor creates supervised Node sandbox target with supported policy
     expect(document.querySelector('#schedule-policy-overlap')).toBeNull()
     expect(document.querySelector('#schedule-policy-retry-max')).toBeNull()
     await fill('随机延迟秒数（0-3600，可留空）', '30')
-    await fill('过期时间（本机时区，可留空）', '2026-12-31T10:00')
+    await fill('过期时间（本机时区，可留空）', '2099-12-31T10:00')
     await fill('最大自动执行次数（1-1000000，可留空）', '5')
     await submitDialog()
     expect(groupCreates).toEqual([])
@@ -2655,7 +2655,7 @@ test('script editor creates supervised Node sandbox target with supported policy
         title: 'Nightly Script',
         prompt: 'console.log("hi")',
         after_seconds: 60,
-        policy: { jitterSeconds: 30, expiresAt: new Date('2026-12-31T10:00').toISOString(), maxRuns: 5 },
+        policy: { jitterSeconds: 30, expiresAt: new Date('2099-12-31T10:00').toISOString(), maxRuns: 5 },
       },
     })
     const payload = creates[0] as { target: Record<string, unknown>; request: { policy: Record<string, unknown> } }
@@ -2685,7 +2685,7 @@ test('script editor creates supervised Node sandbox target with supported policy
 })
 
 test('script schedule cards summarize target and policy, disable pending actions, hide exhausted reconfirm and edit script target clearing policy', async () => {
-  const expiresAt = '2026-12-31T02:00:00.000Z'
+  const expiresAt = '2099-12-31T02:00:00.000Z'
   const activeScript: ScheduleTask = {
     projectId: scope.projectId,
     target: { kind: 'script', timeoutSeconds: 90, permissionPreset: 'read-only' },
@@ -2846,7 +2846,7 @@ test('script schedule cards summarize target and policy, disable pending actions
 })
 
 test('schedule policy editor echoes, updates, clears, preserves retry state summary and omits empty create policy', async () => {
-  const expiresAt = '2026-12-31T03:00:00.000Z'
+  const expiresAt = '2099-12-31T03:00:00.000Z'
   const policyTask: ScheduleTask = {
     projectId: scope.projectId,
     target: {
