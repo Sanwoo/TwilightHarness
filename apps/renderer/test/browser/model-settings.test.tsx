@@ -648,8 +648,8 @@ test('custom discovery waits for both Base URL and API Key and trims keys', asyn
     expect(fetchButton()?.disabled).toBe(true)
 
     await act(async () => {
-      await page.getByLabelText('API Key', { exact: true }).fill('  trimmed-key  ')
       await page.getByLabelText('接口名称', { exact: true }).fill('手动重命名')
+      await page.getByLabelText('API Key', { exact: true }).fill('  trimmed-key  ')
     })
     expect(dialog().textContent).not.toContain('即将自动获取模型列表')
     expect(dialog().textContent).not.toContain('正在获取模型列表')
