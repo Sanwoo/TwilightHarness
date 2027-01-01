@@ -19,5 +19,6 @@ export interface ChatInputProps {
   onReference?: ((reference: ChatReference) => void) | undefined
   onAttach?: (() => void) | undefined
   onStop?: (() => void) | undefined
+  onNotice?: ((message: string) => void) | undefined
   commands?: readonly ('plan' | 'plan-off' | 'compact')[] | undefined
 }

@@ -173,7 +173,9 @@ export const EditorBehavior = (props: ChatInputProps): ReactElement => {
   const composingUntil = useRef(0)
   const [trigger, setTrigger] = useState<Trigger | null>(null)
   const [result, setResult] = useState<CandidateResult>({ key: '', choices: [] })
-  const [notice, setNotice] = useState('')
+  const setNotice = (message: string): void => {
+    current.current.onNotice?.(message)
+  }
   const queryKey = JSON.stringify([trigger?.kind, trigger?.query, trigger?.key, props.scope, !!props.onAttach, !!props.onStop, props.commands])
   const choices = resolveChoices(props, trigger, result, queryKey)
   const querying = trigger?.kind === '@' && !!props.scope && result.key !== queryKey
@@ -215,11 +217,6 @@ export const EditorBehavior = (props: ChatInputProps): ReactElement => {
           />
         )}
       />
-      {notice ? (
-        <p role="status" className="composer-caption">
-          {notice}
-        </p>
-      ) : null}
     </>
   )
 }

@@ -5,8 +5,8 @@ import type { QuitPreparation, QuitPreparationResult } from '@workspace/shared/s
 import { useQuitPreparation } from '../../src/app/quit-preparation.ts'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { useSpeechView } from '../../src/workbench/conversation/speech/speech-state.ts'
-import { changeStructuredDraft, currentStructuredDraft, flushAllStructuredDrafts, loadStructuredDraft } from '../../src/workbench/conversation/editor/structured-drafts.ts'
-import { useChatAttachments } from '../../src/workbench/conversation/editor/chat-attachment-state.ts'
+import { changeStructuredDraft, clearStructuredDrafts, currentStructuredDraft, flushAllStructuredDrafts, loadStructuredDraft } from '../../src/workbench/conversation/editor/structured-drafts.ts'
+import { hasPendingNativeSelection, pendingChatAttachment, useChatAttachments } from '../../src/workbench/conversation/editor/chat-attachment-state.ts'
 import { mountBrowserTest, settleBrowserTest, localSnapshot } from './fixture.tsx'
 
 const scope = { scopeId: 'quit-test', generation: 'one', projectId: 'project', conversationId: 'session' }
@@ -185,6 +185,33 @@ test('failed draft save retains content and can be retried after cancelling quit
     await settleBrowserTest(() => request({ requestId: 'retry', phase: 'prepare' }))
     await expect.poll(() => replies[1]?.status).toBe('ready')
   } finally {
+    await fixture.dispose()
+  }
+})
+
+test('clearing drafts drops pending native selections without waiting for late results', async () => {
+  const selected = Promise.withResolvers<ChatAttachment[]>()
+  const fixture = mountBrowserTest({
+    loadChatDraft: async () => ({ document: chatDocument(), issues: [], revision: 0 }),
+    saveChatDraft: async ({ document, expectedRevision }) => ({ document, issues: [], revision: expectedRevision + 1 }),
+    chooseChatFiles: () => selected.promise,
+  })
+  try {
+    await loadStructuredDraft(scope)
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      fixture.root.render(<View />)
+    })
+    await settleBrowserTest(() => fixture.container.querySelector('button')!.click())
+    expect(hasPendingNativeSelection(scope)).toBe(true)
+    expect(pendingChatAttachment(scope)).toBe(scope)
+    await settleBrowserTest(() => clearStructuredDrafts())
+    expect(hasPendingNativeSelection(scope)).toBe(false)
+    expect(pendingChatAttachment(scope)).toBeUndefined()
+    await settleBrowserTest(() => selected.resolve([{ id: 'late', name: 'late', state: 'failed', error: 'example' }]))
+    expect(currentStructuredDraft(scope)).toBeUndefined()
+  } finally {
+    selected.resolve([])
     await fixture.dispose()
   }
 })

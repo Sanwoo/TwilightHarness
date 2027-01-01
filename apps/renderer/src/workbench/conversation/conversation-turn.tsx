@@ -4,7 +4,6 @@ import { HistoryRequestContext } from './conversation-history-context.ts'
 
 import type { ConversationTurnDisplay } from '@workspace/shared/resources'
 import type { LocalScopeInput } from '@workspace/shared/shell'
-import { Moon } from 'lucide-react'
 import { conversationExchanges, deliveryLabels, type ConversationDisplayTurn, type ConversationEntry } from '../execution/task-presentation.ts'
 import { TodoList } from '../execution/todo-list.tsx'
 import { useTaskStream } from '../execution/use-task-stream.ts'
@@ -127,7 +126,6 @@ export const ConversationTurn = ({
   const forkable = forkableInput === undefined ? false : forkableInput
   return (
     <section className="conversation-turn" data-turn-id={group.turn.id} data-turn-task={group.turn.taskId} aria-label={`第 ${group.turn.order + 1} 轮`}>
-      <p className="conversation-note turn-heading">{`第 ${group.turn.order + 1} 轮`}</p>
       {(sequential ? conversationExchanges(group.messages) : [group.messages]).map((messages, index, exchanges): ReactElement => {
         const isLast = index === exchanges.length - 1
         return (
@@ -144,9 +142,7 @@ export const ConversationTurn = ({
                 </article>
               ))}
             <article className="chat-message chat-message-assistant" aria-label="助手消息">
-              <Moon className="message-avatar" aria-hidden="true" />
               <div className="message-content">
-                <p className="message-author">Twilight</p>
                 {group.turn.taskId && isLast ? process : null}
                 {isLast && group.turn.todos ? <TodoList todos={group.turn.todos} /> : null}
                 <TurnReplies

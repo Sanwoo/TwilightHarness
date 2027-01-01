@@ -7,7 +7,7 @@ import { type ChatScope, chatText, parseChatDocument } from '@workspace/shared/s
 import type { SpeechStatus } from '@workspace/shared/capabilities'
 import { useLocalView } from '../../../app/local-state.ts'
 import { workbenchNavigation } from '../../workbench-state.ts'
-import { changeStructuredDraft, currentStructuredDraft } from '../editor/structured-drafts.ts'
+import { changeStructuredDraft, currentStructuredDraft, currentStructuredDraftIdentity } from '../editor/structured-drafts.ts'
 import { desktopClient } from '../../../app/clients/sessions.ts'
 import { beginSpeechCapture, currentSpeechCapture, releaseSpeechCapture, retainSpeechTranscript, useSpeechView } from './speech-state.ts'
 
@@ -58,30 +58,30 @@ const canInsertTranscript = ({
   current,
   navigation,
   scope,
-  version,
+  draftIdentity,
 }: {
   mounted: { current: boolean }
   origin: string
   current: { current: SpeechTargetSnapshot }
   navigation: ReturnType<typeof workbenchNavigation>
   scope: ChatScope
-  version: string | undefined
+  draftIdentity: string
 }): boolean =>
-  mounted.current && origin === JSON.stringify([current.current.scope, current.current.target]) && navigation === workbenchNavigation() && currentStructuredDraft(scope)?.submissionId === version
+  mounted.current && origin === JSON.stringify([current.current.scope, current.current.target]) && navigation === workbenchNavigation() && currentStructuredDraftIdentity(scope) === draftIdentity
 
 interface FinishSpeechCapture {
   entry: SpeechCaptureEntry
   scope: ChatScope
   origin: string
   navigation: ReturnType<typeof workbenchNavigation>
-  version: string | undefined
+  draftIdentity: string
   language: SpeechStatus['config']['language']
   maxLength: number
   mounted: { current: boolean }
   current: { current: SpeechTargetSnapshot }
 }
 
-const finishSpeechCapture = async ({ entry, scope, origin, navigation, version, language, maxLength, mounted, current }: FinishSpeechCapture): Promise<void> => {
+const finishSpeechCapture = async ({ entry, scope, origin, navigation, draftIdentity, language, maxLength, mounted, current }: FinishSpeechCapture): Promise<void> => {
   if (entry.cancelled || useSpeechView.getState().phase !== 'recording') return
   useSpeechView.setState({ phase: 'transcribing', message: '正在本机转写…可继续编辑草稿。' })
   try {
@@ -95,12 +95,12 @@ const finishSpeechCapture = async ({ entry, scope, origin, navigation, version, 
       useSpeechView.setState({ message: '没有识别到文字，请靠近麦克风重新录音。' })
       return
     }
-    const canInsert = canInsertTranscript({ mounted, origin, current, navigation, scope, version })
+    const canInsert = canInsertTranscript({ mounted, origin, current, navigation, scope, draftIdentity })
     if (canInsert && insertSpeechTranscript({ scope: current.current.scope, disabled: current.current.disabled, maxLength, text: result.text })) return
     retainSpeechTranscript({ id: entry.taskId, scope, text: result.text })
     useSpeechView.setState({ message: '草稿或会话已变化，转写结果已保留。可显式插入当前草稿。' })
   } catch (error: unknown) {
-    if (!entry.cancelled) useSpeechView.setState({ message: error instanceof Error ? error.message : '本地模型转写失败，请在语音设置中重试准备。' })
+    if (!entry.cancelled) useSpeechView.setState({ status: null, message: error instanceof Error ? error.message : '本地模型转写失败，请在语音设置中重试准备。' })
   } finally {
     releaseSpeechCapture(entry)
     if (!entry.cancelled) useSpeechView.setState({ phase: 'idle' })
@@ -131,9 +131,8 @@ interface SpeechStartFlow {
 export const startSpeechFlow = async (flow: SpeechStartFlow): Promise<void> => {
   const { scope, target, disabled, pendingCount, owner, maxLength, stopAction, mounted, current, setSettings } = flow
   if (currentSpeechCapture() || disabled || pendingCount >= 4) return
-  const original = currentStructuredDraft(scope)
-  if (!original) return
-  const version = original.submissionId
+  const draftIdentity = currentStructuredDraftIdentity(scope)
+  if (!draftIdentity) return
   const navigation = workbenchNavigation()
   const origin = JSON.stringify([scope, target])
   const entry = beginSpeechCapture(scope, owner)
@@ -141,7 +140,7 @@ export const startSpeechFlow = async (flow: SpeechStartFlow): Promise<void> => {
   try {
     const status = flow.status?.phase === 'standby' ? flow.status : await prepareSpeechStatus(entry, setSettings)
     if (!status) return
-    const stop = async (): Promise<void> => finishSpeechCapture({ entry, scope, origin, navigation, version, language: status.config.language, maxLength, mounted, current })
+    const stop = async (): Promise<void> => finishSpeechCapture({ entry, scope, origin, navigation, draftIdentity, language: status.config.language, maxLength, mounted, current })
     stopAction.current = stop
     await entry.recording.start((): void => {
       void stop()
@@ -151,11 +150,11 @@ export const startSpeechFlow = async (flow: SpeechStartFlow): Promise<void> => {
     entry.wake = desktopClient.wakeSpeech({ ...scope, id: entry.wakeId })
     // Attach immediately; permission and native startup are independent of the eventual Stop click.
     void entry.wake.catch((error: unknown): void => {
-      if (!entry.cancelled) useSpeechView.setState({ message: `模型加载失败：${error instanceof Error ? error.message : '请重试准备'}` })
+      if (!entry.cancelled) useSpeechView.setState({ status: null, message: `模型加载失败：${error instanceof Error ? error.message : '请在语音设置中重试准备。'}` })
     })
   } catch (error: unknown) {
     await entry.recording.dispose()
     releaseSpeechCapture(entry)
-    if (!entry.cancelled) useSpeechView.setState({ phase: 'idle', message: speechStartErrorMessage(error) })
+    if (!entry.cancelled) useSpeechView.setState({ phase: 'idle', status: null, message: speechStartErrorMessage(error) })
   }
 }

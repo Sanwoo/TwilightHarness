@@ -34,10 +34,6 @@
   gap: 16px;
   margin-bottom: 24px;
 }
-.conversation-note.turn-heading {
-  margin: 0;
-  padding-top: 8px;
-}
 .tool-trigger {
   justify-content: flex-start;
   flex-wrap: wrap;
@@ -49,7 +45,7 @@
 .chat-message {
   display: flex;
   align-items: flex-start;
-  gap: 16px;
+  gap: 12px;
   margin: 0;
   min-width: 0;
 }
@@ -59,13 +55,18 @@
 }
 .chat-message-user .message-content {
   flex: 0 1 auto;
-  max-width: 82%;
+  max-width: min(82%, 640px);
+}
+.chat-message-user .markdown-preview,
+.chat-message-user .message-actions {
+  font-size: 14px;
+  line-height: 22px;
 }
 .user-bubble {
-  padding: 12px 16px;
+  padding: 8px 12px;
   background: var(--secondary);
   border: 1px solid transparent;
-  border-radius: 16px;
+  border-radius: 12px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -77,19 +78,6 @@
 .message-content .markdown-preview {
   margin: 0 0 8px;
 }
-.message-avatar {
-  width: 24px;
-  height: 24px;
-  flex: 0 0 24px;
-  fill: var(--brand);
-  stroke: var(--brand);
-  margin-top: 2px;
-}
-.message-author {
-  font-weight: 500;
-  font-size: 14px;
-  margin-bottom: 12px;
-}
 .message-delivery {
   display: block;
   text-align: right;
@@ -98,9 +86,8 @@
   font-size: 12px;
 }
 .execution-activity {
-  border-bottom: 1px solid var(--border);
-  padding: 0 0 8px;
-  margin-bottom: 16px;
+  padding: 0;
+  margin-bottom: 12px;
 }
 .execution-trigger {
   justify-content: flex-start;
@@ -111,13 +98,9 @@
   font-weight: 400;
   color: var(--foreground-secondary);
 }
-.execution-trigger > svg:first-child {
-  width: 16px;
-  height: 16px;
-}
-.execution-trigger > svg:last-child {
+.execution-trigger > .execution-chevron {
   margin-left: auto;
-  transition: transform 160ms var(--ease-out);
+  transition: rotate 160ms var(--ease-out);
 }
 .execution-duration {
   font-weight: 400;
@@ -148,14 +131,13 @@
   position: relative;
   min-width: 0;
 }
-.execution-steps > li > svg {
+.execution-steps > li > [data-slot='trace-icon'] {
   width: 16px;
   height: 16px;
   margin-left: -28px;
-  background: var(--background);
-  color: var(--muted-foreground);
-  flex-shrink: 0;
   margin-top: 4px;
+  background: var(--background);
+  flex-shrink: 0;
 }
 .execution-step-body {
   flex: 1;
@@ -246,20 +228,40 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.conversation-actions {
+.conversation-toolbar {
   align-items: center;
   display: flex;
   flex-shrink: 0;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 24px;
+  gap: 4px;
+  padding: 6px 24px;
   border-bottom: 1px solid var(--border);
 }
-
-.conversation-actions .conversation-navigation {
+.conversation-toolbar > [data-slot='button'],
+.conversation-toolbar > * > [data-slot='button'] {
+  color: var(--foreground-secondary);
+  font-weight: 400;
+}
+.conversation-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 6px 24px;
+  border-bottom: 1px solid var(--border);
+}
+.conversation-notices:empty {
+  display: none;
+}
+.conversation-notices > [data-jobs-panel],
+.conversation-notices > [data-workflows-panel] {
   margin: 0;
   padding: 0;
   border: 0;
+  border-radius: 0;
+}
+.conversation-notices .conversation-note {
+  margin: 0;
 }
 
 .completed-question {
@@ -272,21 +274,9 @@
   cursor: pointer;
   padding-block: 8px;
 }
-.task-chat > :is([data-jobs-panel], [data-workflows-panel]) {
-  margin: 0;
-  padding: 8px 24px;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-}
-.conversation-model {
-  padding: 12px 24px;
-  border-bottom: 1px solid var(--border);
-  overflow-wrap: anywhere;
-}
-.conversation-model .model-catalog-alerts {
-  margin: 8px 0 0;
-  padding: 8px 10px;
+.conversation-notices .conversation-note {
+  color: var(--muted-foreground);
+  font-size: 12px;
 }
 .command-feedback {
   font-size: 12px;
@@ -351,21 +341,12 @@
   .chat-message {
     gap: 8px;
   }
-  .message-avatar {
-    width: 24px;
-    height: 24px;
-    flex-basis: 24px;
-  }
   .chat-message-user {
     padding-left: 20px;
   }
   .chat-message-user .message-content {
     max-width: 95%;
   }
-  .execution-activity {
-    padding: 0 0 8px;
-  }
-
   .pane-heading {
     padding-inline: 16px;
   }
@@ -375,7 +356,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .execution-trigger > svg:last-child {
+  .execution-trigger > .execution-chevron {
     transition: none;
   }
 }
@@ -451,6 +432,15 @@
 .parameter-form textarea {
   min-height: 96px;
 }
+.plan-review-raw {
+  margin-top: 12px;
+}
+.plan-review-raw [data-slot='code-block-content'] {
+  max-height: 20rem;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 .message-actions {
   display: flex;
@@ -479,17 +469,13 @@
 }
 
 .conversation-navigation {
-  flex: none;
-  border-bottom: 1px solid var(--border);
-  padding: 8px 24px;
+  padding: 0;
   font-size: 0.8rem;
   color: var(--muted-foreground);
 }
 @media (max-width: 600px) {
-  .conversation-actions,
-  .conversation-navigation,
-  .conversation-model,
-  .task-chat > :is([data-jobs-panel], [data-workflows-panel]) {
+  .conversation-toolbar,
+  .conversation-notices {
     padding-inline: 16px;
   }
 }

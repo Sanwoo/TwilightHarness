@@ -7,16 +7,16 @@ import type { ChildAddress } from '@workspace/shared/tasks'
 import { useEffect, useState, type ReactElement } from 'react'
 import { Button } from '@workspace/ui/components/button'
 import { Alert, AlertDescription } from '@workspace/ui/components/alert'
-import { Badge } from '@workspace/ui/components/badge'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@workspace/ui/components/collapsible'
 import { Skeleton } from '@workspace/ui/components/skeleton'
+import { Trace, TraceIcon, TraceLine, TraceStatus, TraceTitle, type TraceStatusKind } from '@workspace/ui/components/trace'
 import { ToolResultCard } from '../../plugins/plugin-runtime.tsx'
 import { ProcessOutputView } from '../resources/process-output.tsx'
 import { useResourceAccess } from '../resources/resource-catalog.ts'
 import { ResourcePreview } from '../resources/resource-preview.tsx'
 import { ResourceOpenButton } from '../resources/resource-open-button.tsx'
+import { PlainCodeBlock } from '../markdown/code-block-view.tsx'
 import { elapsedLabel } from './task-presentation.ts'
-import { StatusIcon } from './execution-status-icon.tsx'
 import { toolCancelled, toolLabels, toolStates } from './execution-status.ts'
 
 interface ToolOutcomesProps {
@@ -27,6 +27,15 @@ interface ToolOutcomesProps {
   conversationId?: string | undefined
   revision: number | undefined
   child?: ChildAddress | undefined
+}
+
+const toolTraceStatus = (tool: TaskTools[number]): TraceStatusKind => {
+  const cancelled = toolCancelled(tool)
+  if (cancelled) return 'cancelled'
+  if (tool.status === 'completed') return 'success'
+  if (tool.status === 'running' || tool.status === 'preparing') return 'running'
+  if (tool.status === 'error') return 'error'
+  return 'pending'
 }
 
 const useTaskTools = ({ scope, projectId, taskId, taskVersion, conversationId, revision, child }: ToolOutcomesProps) => {
@@ -93,7 +102,7 @@ const ToolOutcomeResult = ({
   ) : tool.structured && loadedAccess === access ? (
     <ToolResultCard result={tool.structured} />
   ) : (
-    <p>{tool.result}</p>
+    <PlainCodeBlock ariaLabel="工具输出文本" text={tool.result ?? ''} />
   )
 
 const ToolOutcomePreviews = ({
@@ -136,22 +145,23 @@ const ToolOutcomeDetails = (props: ToolItemProps): ReactElement => (
 const ToolOutcomeItem = (props: ToolItemProps): ReactElement => {
   const { tool } = props
   const cancelled = toolCancelled(tool)
+  const status = toolTraceStatus(tool)
   return (
-    <li data-tool-id={tool.id}>
-      <StatusIcon status={cancelled ? 'cancelled' : tool.status} />
-      <Collapsible className="execution-step-body">
-        <CollapsibleTrigger asChild>
-          <Button variant="ghost" size="sm" className="tool-trigger">
-            <span>{toolLabels[tool.name] ?? tool.name}</span>
-            <Badge variant={tool.status === 'error' && !cancelled ? 'destructive' : 'secondary'}>
-              {cancelled ? (tool.structured?.error?.code === 'ABORTED_BEFORE_DISPATCH' ? '派发前取消' : '已取消') : toolStates[tool.status]}
-            </Badge>
-            {tool.elapsedMs !== null ? <small>{elapsedLabel(tool.elapsedMs)}</small> : null}
-          </Button>
-        </CollapsibleTrigger>
-        <ToolOutcomeDetails {...props} />
-      </Collapsible>
-    </li>
+    <TraceLine data-tool-id={tool.id} status={status}>
+      <TraceIcon status={status} />
+      <div className="execution-step-body min-w-0 flex-1">
+        <Collapsible>
+          <CollapsibleTrigger asChild>
+            <Button variant="ghost" size="sm" className="tool-trigger">
+              <TraceTitle className="font-normal">{toolLabels[tool.name] ?? tool.name}</TraceTitle>
+              <TraceStatus status={status}>{cancelled ? (tool.structured?.error?.code === 'ABORTED_BEFORE_DISPATCH' ? '派发前取消' : '已取消') : toolStates[tool.status]}</TraceStatus>
+              {tool.elapsedMs !== null ? <small>{elapsedLabel(tool.elapsedMs)}</small> : null}
+            </Button>
+          </CollapsibleTrigger>
+          <ToolOutcomeDetails {...props} />
+        </Collapsible>
+      </div>
+    </TraceLine>
   )
 }
 
@@ -177,7 +187,7 @@ export const ToolOutcomes = ({ scope, projectId, taskId, taskVersion, conversati
         </div>
       ) : null}
       {tools?.length === 0 ? <p className="execution-note">尚无已保存的工具调用。</p> : null}
-      <ol className="execution-steps" aria-label="工具调用记录">
+      <Trace className="execution-steps" aria-label="工具调用记录">
         {(showAll ? tools : tools?.slice(-5))?.map((tool): ReactElement => (
           <ToolOutcomeItem
             key={tool.id}
@@ -193,7 +203,7 @@ export const ToolOutcomes = ({ scope, projectId, taskId, taskVersion, conversati
             access={access}
           />
         ))}
-      </ol>
+      </Trace>
       {tools && tools.length > 5 ? (
         <Button variant="ghost" size="sm" onClick={(): void => setShowAll((value): boolean => !value)}>
           {showAll ? '只显示最近 5 次' : `显示全部 ${tools.length} 次调用`}
