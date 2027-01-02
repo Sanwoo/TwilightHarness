@@ -82,7 +82,7 @@ export const useWebSettingsController = ({ scopeId, generation }: LocalScopeInpu
     })
     setBusy(false)
     if (!outcome.ok) {
-      toast.error(ipcErrorMessage(outcome.error, '配置未保存，请重试。'), { id: 'web-settings-save' })
+      toast.error(`网页检索配置未保存：${ipcErrorMessage(outcome.error, '请重试。')}`, { id: 'web-settings-save' })
       return false
     }
     toast.success(clearKey ? '搜索凭据已撤销。' : '网页检索配置已保存。', { id: 'web-settings-save' })

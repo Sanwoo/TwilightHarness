@@ -29,33 +29,22 @@ const providerEndpointLines = (
       ? [`Base URL：${escapedText(previous.baseURL)} → ${escapedText(next.baseURL)}`, `API：${escapedText(previous.api)} → ${escapedText(next.api)}`]
       : [`Base URL：${escapedText(next.baseURL)}`, `API：${escapedText(next.api)}`]),
     ...(previousSummaries.length || nextSummaries.length
-      ? [
-          '',
-          '摘要模型路由：',
-          ...(previous
-            ? ['旧：', ...(previousSummaries.length ? previousSummaries : ['- 无自定义摘要路由']), '新：', ...(nextSummaries.length ? nextSummaries : ['- 无自定义摘要路由'])]
-            : nextSummaries),
-        ]
+      ? ['摘要路由：', ...(previous ? ['旧：', ...(previousSummaries.length ? previousSummaries : ['- 无']), '新：', ...(nextSummaries.length ? nextSummaries : ['- 无'])] : nextSummaries)]
       : []),
   ]
 }
 
 const providerCredentialLines = (previous: PreviousProvider, replacesKey: boolean): string[] => [
   ...(previous?.hasKey && !replacesKey
-    ? ['现有本机 API Key 会保留（明文保存），并可能发送到新的 Base URL。']
+    ? ['现有 API Key 保留，可能发送到新端点。']
     : replacesKey
-      ? [previous?.hasKey ? '将替换该接口已保存的 Key；新的 API Key 会以明文保存在本机配置文件中。' : '保存时会将该 API Key 以明文保存在本机配置文件中。']
-      : previous
-        ? ['该接口当前没有保存 API Key；本次不会新增。']
-        : ['保存时不会自动新增本机 API Key；可稍后在模型服务设置中填写。']),
+      ? [previous?.hasKey ? '将替换已保存的 API Key（明文保存）。' : 'API Key 将明文保存。']
+      : [previous ? '未保存 API Key。' : '不会新增 API Key。']),
 ]
 
 const summaryReferenceLines = (summaryReferences: readonly SummaryRouteReference[]): string[] =>
   summaryReferences.length
-    ? [
-        `此接口是 ${summaryReferences.length} 个摘要路由的目标；保存后摘要请求将改发到新端点：`,
-        ...summaryReferences.map((reference) => `- ${escapedText(reference.provider)}/${escapedText(reference.model)} 的摘要目标 ${escapedText(reference.targetModel)}`),
-      ]
+    ? [`摘要路由引用：${summaryReferences.map((reference) => `${escapedText(reference.provider)}/${escapedText(reference.model)} → ${escapedText(reference.targetModel)}`).join('；')}`]
     : []
 
 /** Confirmation listing model provider endpoint and catalog changes. */
@@ -82,10 +71,9 @@ export const modelProviderConfirmation = (
     detail: [
       ...providerEndpointLines(previous, next, summaryProviders, previousSummaryProviders),
       ...providerCredentialLines(previous, replacesKey),
-      ...(references > 0 ? [`该 Provider ID 被 ${references} 个已有任务或默认模型选择引用；保存或重新添加后会解析到新端点。`] : []),
+      ...(references > 0 ? [`被 ${references} 个已有任务或默认模型引用。`] : []),
       ...summaryReferenceLines(summaryReferences),
-      '',
-      '端点、摘要模型路由或 API Key 变化可能把提示词、上下文或本机 API Key 发送到其他服务；删除后重新添加同名 ID 也属于端点变更。请核对完整 URL、协议与摘要路由。',
+      '端点、摘要路由或 API Key 变化会改变数据去向；请核对。',
     ].join('\n'),
     confirmLabel: !previous ? '确认添加接口' : credentialOnly ? '确认更新 API Key' : '确认修改端点',
     cancelLabel: '取消',
@@ -104,15 +92,9 @@ export const modelRemoveConfirmation = (
   detail: [
     `接口：${escapedText(provider.name)}（${escapedText(provider.id)}）`,
     `Base URL：${escapedText(provider.baseURL)}（${escapedText(provider.api)}）`,
-    ...(references > 0 ? [`该 Provider ID 被 ${references} 个已有任务或默认模型选择引用；删除后这些任务将无法请求模型。`] : []),
-    ...(summaryReferences.length
-      ? [
-          `此接口是 ${summaryReferences.length} 个摘要路由的目标；删除后摘要请求将失败：`,
-          ...summaryReferences.map((reference) => `- ${escapedText(reference.provider)}/${escapedText(reference.model)} 的摘要目标 ${escapedText(reference.targetModel)}`),
-        ]
-      : []),
-    '',
-    '将删除接口配置及明文保存的 API Key。',
+    ...(references > 0 ? [`被 ${references} 个已有任务或默认模型引用。`] : []),
+    ...summaryReferenceLines(summaryReferences),
+    '将删除接口与明文 API Key。',
   ].join('\n'),
   confirmLabel: '确认删除接口',
   cancelLabel: '取消',
@@ -137,14 +119,12 @@ export const modelSwitchConfirmation = (input: {
   title: '切换会话模型端点',
   message: '将会话切换到其他模型端点？',
   detail: [
-    `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-    `任务：${escapedText(input.taskId)} · 会话：${escapedText(input.conversationId)}`,
-    `原模型：${input.previous ? `${escapedText(input.previous.provider)}/${escapedText(input.previous.model)} · ${escapedText(input.previous.baseURL ?? '（未知端点）')}（${escapedText(input.previous.api ?? '未知协议')}）` : '（未记录模型）'}`,
+    `项目：${escapedText(input.project.name)} · 任务：${escapedText(input.taskId)}`,
+    `原模型：${input.previous ? `${escapedText(input.previous.provider)}/${escapedText(input.previous.model)} · ${escapedText(input.previous.baseURL ?? '未知端点')}` : '无'}`,
     ...(input.previous?.summary ? [`原摘要模型：${modelSummaryRouteText(input.previous.summary)}`] : []),
-    `新模型：${escapedText(input.next.provider)}/${escapedText(input.next.model)} · ${escapedText(input.next.baseURL ?? '（未知端点）')}（${escapedText(input.next.api ?? '未知协议')}）`,
+    `新模型：${escapedText(input.next.provider)}/${escapedText(input.next.model)} · ${escapedText(input.next.baseURL ?? '未知端点')}`,
     ...(input.next.summary ? [`新摘要模型：${modelSummaryRouteText(input.next.summary)}`] : []),
-    '',
-    '切换后该会话的请求将发送到新端点，摘要请求将发送到新摘要模型端点。',
+    '切换后请求将发送到新端点。',
   ].join('\n'),
   confirmLabel: '确认切换模型端点',
   cancelLabel: '取消',

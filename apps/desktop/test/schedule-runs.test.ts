@@ -18,7 +18,7 @@ const route = {
   api: 'openai-completions' as const,
   summary: { provider: 'p', model: 'm', baseURL: 'https://example.invalid/v1', api: 'openai-completions' as const },
 }
-const newSessionTarget = { kind: 'new-session' as const, model, route }
+const newSessionTarget = { kind: 'new-session' as const, model, route, networkAllowlist: [] as string[] }
 const sessionTarget = { kind: 'session' as const, sessionId: 'session-1' }
 
 interface RuntimeDoubles {

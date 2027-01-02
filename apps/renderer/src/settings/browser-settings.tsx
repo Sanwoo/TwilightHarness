@@ -2,6 +2,7 @@ import { useId, useState, type ReactElement } from 'react'
 import { toast } from 'sonner'
 import type { BuiltinPluginBridge } from '../plugins/builtin-plugin-types.ts'
 import { settleAsync } from '../app/async-result.ts'
+import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { useSetting } from './use-setting.ts'
 import { SettingsStatusLine, SettingsSwitchRow, SettingsTextButton } from './settings-feedback.tsx'
 
@@ -9,7 +10,7 @@ export const BrowserSettings = ({ bridge }: { bridge: BuiltinPluginBridge }): Re
   const id = useId()
   const [setting, setSetting] = useState<{ revision: number; value: boolean } | null>(null)
   const [saving, setSaving] = useState(false)
-  const reading = useSetting(bridge, 'browser', setSetting, '浏览器设置读取失败。')
+  const reading = useSetting(bridge, 'browser', setSetting, '浏览器设置读取失败')
   const save = async (value: boolean): Promise<void> => {
     if (!setting || saving) return
     setSaving(true)
@@ -19,9 +20,9 @@ export const BrowserSettings = ({ bridge }: { bridge: BuiltinPluginBridge }): Re
     })
     if (outcome.ok) {
       setSetting(outcome.value)
-      toast.success(value ? '已开启；还需在项目中授权浏览器和文件访问。' : '已关闭并清理本机浏览器。', { id: 'browser-settings-save' })
+      toast.success(value ? '已开启；项目会话可使用浏览器。' : '已关闭并清理本机浏览器。', { id: 'browser-settings-save' })
     } else {
-      toast.error('保存未确认，请刷新后重试。', { id: 'browser-settings-save' })
+      toast.error(`浏览器设置未保存：${ipcErrorMessage(outcome.error, '请刷新后重试。')}`, { id: 'browser-settings-save' })
     }
     setSaving(false)
   }

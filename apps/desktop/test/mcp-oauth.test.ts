@@ -427,10 +427,10 @@ test('OAuth confirmation displays resolved discovery, registration, resource and
     clientId: 'https://client.example.com/metadata.json',
     clearing: false,
   })
-  assert.match(confirmation.detail, /资源端点：https:\/\/mcp\.example\.com/)
-  assert.match(confirmation.detail, /注册端点：https:\/\/auth\.example\.com/)
-  assert.match(confirmation.detail, /端点发现：通过 OAuth protected-resource/)
-  assert.match(confirmation.detail, /客户端：cimd（客户端元数据文档来源：https:\/\/client\.example\.com）/)
+  assert.match(confirmation.detail, /资源：https:\/\/mcp\.example\.com/)
+  assert.match(confirmation.detail, /注册：https:\/\/auth\.example\.com/)
+  assert.match(confirmation.detail, /端点：自动发现/)
+  assert.match(confirmation.detail, /客户端：cimd（https:\/\/client\.example\.com）/)
 })
 
 test('manual MCP OAuth confirmation uses mcp-oauth kind and displays endpoint origins without a secret', (): void => {
@@ -450,15 +450,15 @@ test('manual MCP OAuth confirmation uses mcp-oauth kind and displays endpoint or
   assert.equal(confirmation.title, '授权 MCP 服务 OAuth')
   assert.match(confirmation.detail, /MCP 服务：manual\\nserver/)
   assert.match(confirmation.detail, /服务 URL：https:\/\/mcp\.example\.com\/mcp/)
-  assert.match(confirmation.detail, /授权端点：https:\/\/auth\.example\.com/)
+  assert.match(confirmation.detail, /授权：https:\/\/auth\.example\.com/)
   assert.equal(confirmation.detail.includes('x=1'), false)
-  assert.match(confirmation.detail, /资源端点：https:\/\/mcp\.example\.com/)
-  assert.match(confirmation.detail, /端点发现：通过 OAuth protected-resource/)
-  assert.match(confirmation.detail, /客户端：cimd（客户端元数据文档来源：https:\/\/client\.example\.com）/)
+  assert.match(confirmation.detail, /资源：https:\/\/mcp\.example\.com/)
+  assert.match(confirmation.detail, /端点：自动发现/)
+  assert.match(confirmation.detail, /客户端：cimd（https:\/\/client\.example\.com）/)
   const cleared = mcpOAuthConfirmation({ serverName: 'manual', clearing: true })
   assert.equal(cleared.kind, 'mcp-oauth')
   assert.match(cleared.message, /清除/)
-  assert.match(cleared.detail, /删除已保存的访问\/刷新令牌/)
+  assert.match(cleared.detail, /删除令牌与动态客户端注册/)
 })
 
 test('authorization reuses preview-resolved endpoints and does not re-run discovery after confirmation', async (context): Promise<void> => {

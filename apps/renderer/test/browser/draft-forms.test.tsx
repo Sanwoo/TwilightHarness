@@ -14,8 +14,6 @@ import { createSessionDraft, clearSessionDrafts } from '../../src/app/session-dr
 import { useLocalView } from '../../src/app/local-state.ts'
 import { ModelSettings } from '../../src/settings/model-settings.tsx'
 import { SkillSettingsPanel } from '../../src/settings/skill-settings.tsx'
-import { WorkspaceSidebar } from '../../src/workbench/workspace-sidebar.tsx'
-import { SidebarProvider } from '@workspace/ui/components/sidebar'
 import { AppToaster } from '../../src/app/app-toaster.tsx'
 import type { BuiltinPluginBridge, BuiltinSettingResults } from '../../src/plugins/builtin-plugin-types.ts'
 import { ParameterAnswer } from '../../src/workbench/execution/task-forms.tsx'
@@ -132,6 +130,72 @@ test('recovering a failed submission lets the user keep or replace the current d
     await clickButton('替换当前草稿')
     await expect.element(editor).toHaveTextContent('待恢复文本')
   } finally {
+    await fixture.dispose()
+  }
+})
+
+test('follow-up submission failure uses a toast instead of an inline error under the composer', async () => {
+  const scope = { scopeId: local.scopeId, generation: local.generation, projectId: 'project', conversationId: 'task', taskId: 'task' }
+  const row: TaskViewRow = {
+    task: { task_id: scope.taskId, project_id: scope.projectId, task_version: 1, revision: 1, attempt: 1, phase: 'completed', owner_device_id: 'owner', question_id: null, project_version: 1 },
+    current_project_version: 1,
+  }
+  let sends = 0
+  const modelLocal: LocalSnapshot = {
+    ...local,
+    models: {
+      selection: { provider: 'local', model: 'm1' },
+      providers: [
+        {
+          id: 'local',
+          name: 'Local',
+          baseURL: 'https://local.invalid/v1',
+          api: 'openai-completions',
+          hasKey: true,
+          models: [],
+          catalog: {
+            revision: 1,
+            status: 'ready',
+            updatedAt: 1,
+            error: null,
+            models: [{ id: 'm1', name: 'M1', contextWindow: 4096, maxTokens: 256, input: ['text'], reasoning: true }],
+          },
+        },
+      ],
+    },
+  }
+  const fixture = mountBrowserTest({
+    ...conversationBridge(chatDocument('会失败的输入')),
+    getLocalSnapshot: async () => modelLocal,
+    prepareChatInput: async ({ id, document }) => ({ id, text: document.parts.map((part) => (part.kind === 'text' ? part.text : `@${part.label}`)).join('') }),
+    sendTaskCommand: async () => {
+      sends++
+      throw new Error('任务控制未确认，请刷新状态并检查本机许可或磁盘。')
+    },
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: modelLocal })
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), control: { tasks: [row], commands: [] } } })
+      fixture.root.render(
+        <>
+          <MemoryRouter>
+            <TaskConversation scope={scope} row={row} visible detailsOpen={false} onDetailsOpenChange={() => {}} />
+          </MemoryRouter>
+          <AppToaster />
+        </>,
+      )
+    })
+    await expect.element(page.getByRole('textbox', { name: '后续要求', exact: true })).toHaveTextContent('会失败的输入')
+    await act(async () => {
+      await page.getByRole('button', { name: '发送后续要求', exact: true }).click()
+    })
+    await expect.poll(() => sends).toBe(1)
+    await expect.poll(() => document.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('任务控制未确认，请刷新状态并检查本机许可或磁盘。输入已保留。')
+    expect(fixture.container.querySelector('.command-feedback[role="alert"]')).toBeNull()
+    expect(fixture.container.querySelector('.command-feedback')?.textContent ?? '').not.toContain('任务控制未确认')
+  } finally {
+    toast.dismiss()
     await fixture.dispose()
   }
 })
@@ -429,77 +493,6 @@ test('provider form identifies required and integer fields and keeps a failed ke
   }
 })
 
-test('project drafts load before editing and allow explicit empty saves without losing failed input', async () => {
-  let saved = {
-    ...local,
-    projects: [
-      {
-        id: 'project',
-        name: '项目',
-        folder: null,
-        permissions: { fileAccess: false, modelSend: false, browserAccess: false },
-        grants: [],
-        files: [],
-        draftId: 'original',
-      },
-    ],
-  }
-  const loaded = Promise.withResolvers<{ revision: number; draftId: string | null; text: string }>()
-  let text = '磁盘草稿'
-  let accepted = false
-  const fixture = mountBrowserTest({
-    loadDraft: () => (saved.projects[0]!.draftId === 'original' ? loaded.promise : Promise.resolve({ revision: saved.revision, draftId: saved.projects[0]!.draftId, text })),
-    saveDraft: async (input) => {
-      if (!accepted) throw new Error('写入失败')
-      text = input.text
-      saved = { ...saved, revision: 2, projects: [{ ...saved.projects[0]!, draftId: 'saved' }] }
-      return saved
-    },
-    loadUiPreferences: async () => ({ ...local, preferences: defaultPreferences() }),
-  })
-  try {
-    await page.viewport(1280, 900)
-    await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot: saved })
-      fixture.root.render(
-        <MemoryRouter>
-          <SidebarProvider>
-            <WorkspaceSidebar />
-          </SidebarProvider>
-        </MemoryRouter>,
-      )
-    })
-    expect(document.querySelector('textarea')).toBeNull()
-    await act(async () => {
-      await page.getByRole('button', { name: '项目', exact: true }).hover()
-      await page.getByRole('button', { name: '项目设置 项目', exact: true }).click()
-    })
-    await settleBrowserTest()
-    await expect.poll(() => document.querySelector('textarea')?.disabled).toBe(true)
-    await settleBrowserTest(() => loaded.resolve({ revision: 1, draftId: 'original', text }))
-    expect(document.querySelector('textarea')!.value).toBe('磁盘草稿')
-    expect([...document.querySelectorAll('button')].find((button) => button.textContent === '保存草稿')!.disabled).toBe(true)
-    await act(async () => {
-      await page.getByText('项目草稿', { exact: true }).click()
-    })
-    await act(async () => {
-      await page.getByRole('textbox', { name: '项目草稿', exact: true }).fill('')
-    })
-    await act(async () => {
-      await page.getByRole('button', { name: '保存草稿', exact: true }).click()
-    })
-    expect(document.querySelector('textarea')!.value).toBe('')
-    expect(text).toBe('磁盘草稿')
-    accepted = true
-    await act(async () => {
-      await page.getByRole('button', { name: '保存草稿', exact: true }).click()
-    })
-    expect(text).toBe('')
-  } finally {
-    await fixture.dispose()
-  }
-})
-
 test('skill root edits stay with each entity and survive fresh server revisions', async () => {
   const settings: BuiltinSettingResults = {
     browser: { revision: 1, value: false },
@@ -547,6 +540,80 @@ test('skill root edits stay with each entity and survive fresh server revisions'
     expect(fixture.container.querySelector<HTMLInputElement>('#skill-root-path')!.value).toBe('/未保存/目录')
     expect([...fixture.container.querySelectorAll('button')].find((button) => button.textContent === '保存根路径')!.disabled).toBe(false)
   } finally {
+    await fixture.dispose()
+  }
+})
+
+test('skill root write failures use toast while root and preview read errors stay inline', async () => {
+  const settings: BuiltinSettingResults = {
+    browser: { revision: 1, value: false },
+    ptc: { revision: 1, value: defaultPtcUserSettings() },
+    skills: { revision: 1, roots: [] },
+  }
+  const unavailable = async (): Promise<never> => {
+    throw new Error('not used')
+  }
+  let failRead = false
+  const bridge: BuiltinPluginBridge = {
+    readSetting: async (id) => {
+      if (id === 'skills' && failRead) throw new Error('read failed')
+      return settings[id]
+    },
+    readResource: unavailable,
+    writeSetting: async () => {
+      throw new Error('write failed')
+    },
+  }
+  const fixture = mountBrowserTest({
+    getSkillCatalog: async () => ({
+      skills: [{ name: 'demo', version: '1.0.0', hash: 'a'.repeat(64), description: 'demo', available: true, reason: '', invocation: { modelInvocable: true, userInvocable: true } }],
+      diagnostics: [],
+      complete: true,
+    }),
+    onSkillsChanged: () => () => {},
+    readSkill: async () => {
+      throw new Error('preview failed')
+    },
+  })
+  try {
+    toast.dismiss()
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      fixture.root.render(
+        <>
+          <SkillSettingsPanel bridge={bridge} />
+          <AppToaster />
+        </>,
+      )
+    })
+    await act(async () => {
+      await page.getByRole('textbox', { name: 'Skill 根绝对路径' }).fill('/missing/root')
+    })
+    await act(async () => {
+      await page.getByRole('button', { name: '添加 Skill 根', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await expect.poll(() => fixture.container.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('根设置未保存')
+    expect(fixture.container.querySelector('.settings-status-line.is-error')?.textContent ?? '').not.toContain('根设置未保存')
+    failRead = true
+    await act(async () => {
+      await page.getByRole('button', { name: '刷新 Skills', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await expect.poll(() => fixture.container.querySelector('.settings-status-line.is-error')?.textContent ?? '').toContain('Skills 刷新失败')
+    failRead = false
+    await act(async () => {
+      await page.getByRole('button', { name: '刷新 Skills', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await expect.poll(() => fixture.container.querySelector('.settings-status-line.is-error')).toBeNull()
+    await act(async () => {
+      await page.getByRole('button', { name: '加载正文', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await expect.poll(() => fixture.container.querySelector('.settings-status-line.is-error')?.textContent ?? '').toContain('Skill 读取失败：preview failed')
+  } finally {
+    toast.dismiss()
     await fixture.dispose()
   }
 })

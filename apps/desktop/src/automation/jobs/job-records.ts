@@ -329,7 +329,7 @@ export const recordJobLifecycle = async (ctx: JobRegistryContext, job: JobRecord
     await ctx.options.record(jobView(job), job.cause, producerReported)
     if (jobTerminal(job.view.status)) job.saved = true
   } catch (error: unknown) {
-    job.view.detail = `${job.view.detail ?? ''}; lifecycle was not saved: ${String(error)}`.slice(-2000)
+    job.view.detail = `${job.view.detail ?? ''}；生命周期记录未保存：${String(error)}`.slice(-2000)
     console.error('Job lifecycle save failed:', error)
   }
 }
@@ -346,7 +346,7 @@ export const notifyJob = (ctx: JobRegistryContext, job: JobRecord): void => {
       try {
         await ctx.options.notify(jobView(job))
       } catch (error: unknown) {
-        job.view.detail = `${job.view.detail ?? ''}; completion delivery failed: ${String(error)}`.slice(-2000)
+        job.view.detail = `${job.view.detail ?? ''}；完成通知发送失败：${String(error)}`.slice(-2000)
         console.error('Job completion delivery failed:', error)
       }
     })
@@ -455,10 +455,10 @@ export const cancelJobRecord = async (ctx: JobRegistryContext, job: JobRecord, r
       const cancelled = job.producer.cancel(reason)
       job.abort.abort(new Error(reason))
       job.cancelWork = Promise.resolve(cancelled).catch(async (error: unknown): Promise<void> => {
-        await settleJob(ctx, job, { status: 'failed', detail: `cancel failed; resources may remain: ${String(error)}`, resourcesMayRemain: true }, false)
+        await settleJob(ctx, job, { status: 'failed', detail: `取消后台任务失败，进程资源可能仍有残留：${String(error)}`, resourcesMayRemain: true }, false)
       })
     } catch (error: unknown) {
-      await settleJob(ctx, job, { status: 'failed', detail: `cancel threw; resources may remain: ${String(error)}`, resourcesMayRemain: true }, false)
+      await settleJob(ctx, job, { status: 'failed', detail: `取消后台任务时出错，进程资源可能仍有残留：${String(error)}`, resourcesMayRemain: true }, false)
     }
   }
   return 'requested'
@@ -471,7 +471,7 @@ export const disposeJobs = async (ctx: JobRegistryContext, owner?: string): Prom
   const jobs = [...ctx.records.values()].filter((job) => !owner || job.view.owner === owner)
   await Promise.all(
     jobs.map(async (job): Promise<void> => {
-      await cancelJobRecord(ctx, job, 'owner teardown', 'teardown')
+      await cancelJobRecord(ctx, job, '所属会话已关闭，正在清理', 'teardown')
       await job.cancelWork
       await job.settled
       await job.notice

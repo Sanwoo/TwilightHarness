@@ -18,7 +18,7 @@ export const registerSpeechIpc = (speech: SpeechService, controller: ProfileCont
   registration.method(speechMethods.prepareSpeech, speech.prepare)
   registration.method(speechMethods.cancelSpeechPreparation, speech.cancelPreparation)
   registration.method(speechMethods.chooseSpeechDirectory, async (): Promise<string | null> => {
-    const result = await dialog.showOpenDialog(window, { title: '选择 SenseVoice 离线资源目录', properties: ['openDirectory'] })
+    const result = await dialog.showOpenDialog(window, { title: '选择语音资源目录', properties: ['openDirectory'] })
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
   registration.input(speechChannels.wake, SpeechTaskInput, async (input): Promise<void> => {

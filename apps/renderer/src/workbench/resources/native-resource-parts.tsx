@@ -11,6 +11,7 @@ import { Field, FieldGroup, FieldLabel } from '@workspace/ui/components/field'
 import { SelectControl } from '@workspace/ui/composites/select-control'
 import { Alert, AlertDescription } from '@workspace/ui/components/alert'
 import { desktopClient } from '../../app/clients/resources.ts'
+import { ipcErrorMessage } from '../../app/ipc-error.ts'
 import { nativeActions, type NativeAction, type NativeResourceController } from './native-resource-state.ts'
 
 /** Native panel heading with permission-page shortcut. */
@@ -65,7 +66,7 @@ export const NativeSessionButtons = ({ controller }: { controller: NativeResourc
         variant="outline"
         disabled={!appHandle && !busy}
         onClick={() => {
-          void desktopClient.cancelNative(scope).catch((error: unknown) => setError(String(error)))
+          void desktopClient.cancelNative(scope).catch((error: unknown) => setError(ipcErrorMessage(error, '取消原生操作失败，请刷新后重试。')))
         }}
       >
         停止并释放

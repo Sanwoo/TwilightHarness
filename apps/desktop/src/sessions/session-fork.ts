@@ -1,8 +1,7 @@
-import { type BlobRef, parseDto } from '@workspace/shared/common'
+import type { BlobRef } from '@workspace/shared/common'
 import type { ForkSessionRequest, SessionEvent } from '@workspace/shared/sessions'
 import { type HistoryPin, type PiCreate, type TaskState, projectTurnExecution } from '@workspace/shared/tasks'
 import { randomUUID } from 'node:crypto'
-import type { Static } from 'typebox'
 import type { ConversationResources, ModelChatResources, PluginRuntime, ProfileScopeResources, TaskApi, WorkspaceResources } from '../kernel/contracts/profile.ts'
 import { captureInputs } from '../execution/agent/input-dependencies.ts'
 import { projectPiActor } from '../execution/agent/pi-actor.ts'
@@ -13,7 +12,7 @@ import { verifyPiInputs } from '../execution/agent/pi-verifier.ts'
 import { verifyConversationHistory } from '../execution/control/conversation-execution.ts'
 import { transcriptHasImages } from '../execution/agent/context-compaction.ts'
 import { LocalOperationError } from '../storage/local-error.ts'
-import { ForkSeedSchema, readHistoryPin } from './history-pin.ts'
+import { parseForkSeed, readHistoryPin } from './history-pin.ts'
 import { readForkPrefix, type ForkPrefixResources } from './session-fork-prefix.ts'
 
 export type CreateForkTaskResources = Pick<ProfileScopeResources, 'scope' | 'projectSnapshot'> &
@@ -32,16 +31,17 @@ export type BuildForkSeedResources = ForkPrefixResources &
 type ConversationEntry = ReturnType<CreateForkTaskResources['conversations']['catalog']>['entries'][number]
 type ConversationRecord = NonNullable<ReturnType<CreateForkTaskResources['conversations']['findById']>>
 type ForkProject = NonNullable<ReturnType<CreateForkTaskResources['projectSnapshot']>>
-type ForkSeed = Static<typeof ForkSeedSchema>
+type ForkSeed = ReturnType<typeof parseForkSeed>
 type ForkChat = ReturnType<ModelChatResources['buildChatContext']> | undefined
 
 /** Load the branch seed and verify its persisted source identity before creating or reusing a task. */
 const resolveForkTarget = (resources: CreateForkTaskResources, projectId: string, id: string) => {
   const entry = resources.conversations.catalog().entries.find((row): boolean => row.id === id && row.projectId === projectId)
   const conversation = entry && resources.conversations.findById(entry.id)
-  if (!entry?.source || !conversation || entry.archived) throw new Error('分支不可用，请先取消归档。')
-  if (!entry.source.seed) throw new Error('分支缺少已确认的持久种子，请重新创建分支。')
-  const seed = parseDto(ForkSeedSchema, JSON.parse(resources.readArtifact(projectId, entry.source.seed)) as unknown)
+  if (!entry?.source || !conversation) throw new LocalOperationError('分支来源不可用或已删除，请重新创建分支。')
+  if (entry.archived) throw new LocalOperationError('分支已归档，请先取消归档后再继续。')
+  if (!entry.source.seed) throw new LocalOperationError('分支缺少已确认的持久种子，请重新创建分支。')
+  const seed = parseForkSeed(JSON.parse(resources.readArtifact(projectId, entry.source.seed)) as unknown)
   const source = seed.task
   if (
     source.taskId !== entry.source.taskId ||
@@ -50,7 +50,7 @@ const resolveForkTarget = (resources: CreateForkTaskResources, projectId: string
     source.revision !== entry.source.revision ||
     seed.boundary !== entry.source.boundary
   )
-    throw new Error('分支来源身份无法核验。')
+    throw new LocalOperationError('分支来源身份无法核验，请重新创建分支。')
   return { entry, conversation, seed, source }
 }
 
@@ -65,7 +65,7 @@ const reuseSubmittedFork = async (
   const previous = resources.findTask(entry.rootTaskId)
   if (!previous) return undefined
   if (previous.agent?.mode !== agent.mode || previous.agent.chatInputId !== agent.chatInputId || resources.readArtifact(projectId, previous.agent.prompt) !== agent.prompt)
-    throw new Error('分支已提交，请打开现有会话。')
+    throw new LocalOperationError('分支已提交，请打开现有会话。')
   if (previous.phase === 'ready' && conversation.held && !conversation.turns.length) await resources.conversations.update(conversation.id, (saved) => ({ ...saved, held: false }))
   return previous
 }
@@ -79,7 +79,6 @@ const buildForkBase = (
   project: ForkProject,
   source: TaskState,
   seed: ForkSeed,
-  agent: PiCreate,
   projectVersion: number,
 ): TaskState => ({
   taskId: entry.rootTaskId,
@@ -102,8 +101,7 @@ const buildForkBase = (
   children: [],
   tools: [],
   messages: [],
-  // Main-owned confirmation authorizes real-model sends before creation; keep the captured authority least-privileged.
-  authorization: { ...project.permissions, modelSend: agent.mode === 'real' && project.permissions.modelSend },
+  authorization: { ...project.permissions },
   usage: { requests: 0, outputTokens: 0 },
   control: { project_version: projectVersion, question_id: null, in_flight: false, receipts: [] },
 })
@@ -112,14 +110,14 @@ const buildForkBase = (
 const buildForkContext = (resources: CreateForkTaskResources, source: TaskState, project: ForkProject, agent: PiCreate): BlobRef[] => {
   verifyPiInputs(resources.registry, source, source.agent!, project)
   const messages = committedPiTranscript(restorePiTranscript(source.agent!, source.messages, (ref) => resources.readArtifact(source.projectId, ref))).filter((message) => message.role !== 'system')
-  if (pendingPiCalls(messages).length) throw new Error('分支工具历史尚未闭合。')
+  if (pendingPiCalls(messages).length) throw new LocalOperationError('分支工具历史尚未闭合，无法创建分支。')
   if (agent.mode === 'real') {
     const selection = agent.model ?? resources.models.view().selection
     if (selection && !resources.models.resolve(selection).model.input.includes('image') && transcriptHasImages(resources, projectPiActor(source, { kind: 'main' })))
       throw new LocalOperationError('MODEL_IMAGE_UNSUPPORTED: 当前上下文包含图片，请选择支持图片的模型。')
   }
   const contextText = JSON.stringify(messages)
-  if (Buffer.byteLength(contextText) > 128000) throw new Error('分支历史超过上下文额度。')
+  if (Buffer.byteLength(contextText) > 128000) throw new LocalOperationError('分支历史超过上下文额度，请选择更早的截点或开启新会话。')
   return piTranscriptSegments(contextText, (text) => resources.writeArtifact({ ...resources.scope, projectId: source.projectId }, Buffer.from(text)))
 }
 
@@ -148,7 +146,7 @@ const buildForkCandidate = (
     inputs: captureInputs(base, project, inputIds),
     inputIds,
     status: 'idle',
-    capabilities: initialCapabilities('main', project.permissions.fileAccess, resources.trustedSkills, project.permissions.browserAccess, resources.registry),
+    capabilities: initialCapabilities('main', project.permissions.fileAccess, resources.trustedSkills, resources.registry),
     prompt,
     context: chat?.context.length
       ? [
@@ -190,8 +188,8 @@ export const createForkTask = async (
   const previous = await reuseSubmittedFork(resources, entry, conversation, agent, projectId)
   if (previous) return previous
   const project = resources.projectSnapshot(projectId)
-  if (!project) throw new Error('本地项目不可用。')
-  const base = buildForkBase(resources, entry, conversation, projectId, project, source, seed, agent, projectVersion)
+  if (!project) throw new LocalOperationError('项目不存在或不可访问，请刷新工作区后重试。')
+  const base = buildForkBase(resources, entry, conversation, projectId, project, source, seed, projectVersion)
   verifyConversationHistory(resources, base)
   const context = buildForkContext(resources, source, project, agent)
   const prompt = resources.writeArtifact({ ...resources.scope, projectId }, Buffer.from(agent.prompt))
@@ -215,7 +213,7 @@ export const buildForkSeed = (
   const pins: HistoryPin[] = []
   for (const pin of source.conversation?.history ?? []) {
     const old = pin.snapshot ? readHistoryPin(resources, source.projectId, pin) : prefix.history.get(`task:${pin.taskId}/${pin.version}`)
-    if (!old) throw new Error('分支历史轮次不可用。')
+    if (!old) throw new LocalOperationError('分支来源轮次不可用，请刷新后重试。')
     const frozen = { ...old, ...(old.conversation ? { conversation: { ...old.conversation, history: [...pins] } } : {}) }
     const boundary = pin.boundary ?? prefix.events.findLast((event) => event.key === `task:${pin.taskId}/${pin.version}`)?.seq
     pins.push({ taskId: pin.taskId, version: pin.version, ...(boundary === undefined ? {} : { boundary }), snapshot: write(JSON.stringify(frozen)) })
@@ -229,11 +227,11 @@ export const buildForkSeed = (
   for (const event of plan.events)
     task = { ...task, phase: 'requires_review', agent: { ...task.agent, status: 'idle', lifecycle: event, execution: projectTurnExecution(task.agent.execution, event) } }
   const context = committedPiTranscript(restorePiTranscript(task.agent, task.messages, (ref) => resources.readArtifact(source.projectId, ref)))
-  if (Buffer.byteLength(JSON.stringify(context.filter((message) => message.role !== 'system'))) > 128000) throw new Error('分支历史超过上下文额度。')
+  if (Buffer.byteLength(JSON.stringify(context.filter((message) => message.role !== 'system'))) > 128000) throw new LocalOperationError('分支历史超过上下文额度，请选择更早的截点或开启新会话。')
   const snapshot = { ...task }
   // Actor projections expose browser at the top level; durable TaskState keeps it inside agent.
   delete snapshot.browser
-  const data = parseDto(ForkSeedSchema, { boundary: prefix.boundary, inheritedEventCount: prefix.boundary + 1, task: snapshot, events: plan.events })
+  const data = parseForkSeed({ boundary: prefix.boundary, inheritedEventCount: prefix.boundary + 1, task: snapshot, events: plan.events })
   const seed = write(JSON.stringify(data))
   const marker: SessionEvent = {
     type: 'session/commit',

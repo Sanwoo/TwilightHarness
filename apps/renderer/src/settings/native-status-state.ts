@@ -28,7 +28,7 @@ const readStatus = (bridge: SettingsClient, ownedEpoch: number): void => {
     },
     (error: unknown): void => {
       if (ownedEpoch !== epoch || id !== sequence) return
-      useNativeStatusView.setState({ error: ipcErrorMessage(error, '原生权限读取失败。'), refreshing: false })
+      useNativeStatusView.setState({ error: ipcErrorMessage(error, '原生权限状态读取失败，请刷新后重试。'), refreshing: false })
     },
   )
 }

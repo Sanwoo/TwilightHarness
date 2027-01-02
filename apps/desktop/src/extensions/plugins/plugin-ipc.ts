@@ -10,7 +10,7 @@ import { registerPluginOperations, type PluginOperationEntry } from './plugin-ip
 export const registerPluginIpc = (controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation): (() => void) => {
   const builtin = controller.builtin
   const registration = createIpcRegistration(ipcMain, window, url, {
-    fallback: '插件操作未确认，请刷新后重试。',
+    fallback: '插件操作失败，请刷新插件目录后重试。',
     // Plugin operations wrap backend failures into explicit public guidance before crossing IPC.
     message: (error) => {
       if (error instanceof Error && error.message) return error.message

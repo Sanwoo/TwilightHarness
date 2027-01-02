@@ -22,10 +22,10 @@ const local = localSnapshot(scope, {
       id: scope.projectId,
       name: '示例项目',
       folder: { grantId: 'grant', name: '示例项目', path: '/workspace/示例项目' },
-      permissions: { fileAccess: true, modelSend: false, browserAccess: false },
+      permissions: { fileAccess: true },
+      networkAllowlist: [],
       files: [],
       grants: [{ id: 'grant', name: '示例项目', active: true }],
-      draftId: null,
     },
   ],
 })
@@ -195,6 +195,43 @@ test('a rejected session delete restores the row and exposes the failure', async
     expect(fixture.container.querySelector('[data-session-id="session-one"]')).not.toBeNull()
   } finally {
     resetPendingDeletes()
+    await fixture.dispose()
+  }
+})
+
+test('session action dialog failures use toast while keeping the dialog and input', async (): Promise<void> => {
+  const fixture = mountBrowserTest({
+    manageSession: async () => {
+      throw new Error('会话名称已存在。')
+    },
+    searchSessions,
+    getWorkbenchSnapshot: async () => snapshot(),
+    loadUiPreferences: async () => ({ ...local, preferences: defaultPreferences() }),
+  })
+  try {
+    await page.viewport(1280, 900)
+    await renderSidebar(fixture)
+    await act(async () => {
+      await page.getByRole('button', { name: '管理会话 第一个会话', exact: true }).click()
+    })
+    await act(async () => {
+      await page.getByRole('menuitem', { name: '重命名', exact: true }).click()
+    })
+    await expect.element(page.getByRole('dialog', { name: '重命名会话', exact: true })).toBeVisible()
+    const titleInput = page.getByRole('textbox', { name: '会话名称', exact: true })
+    await act(async () => {
+      await titleInput.fill('新的名称')
+    })
+    await act(async () => {
+      await page.getByRole('button', { name: '保存名称', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await expect.poll(() => fixture.container.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('会话名称已存在。')
+    await expect.element(page.getByRole('dialog', { name: '重命名会话', exact: true })).toBeVisible()
+    expect(document.querySelector<HTMLInputElement>('#rename-session-one')?.value).toBe('新的名称')
+    expect(document.querySelector('[role="dialog"] [role="alert"]')).toBeNull()
+  } finally {
+    toast.dismiss()
     await fixture.dispose()
   }
 })

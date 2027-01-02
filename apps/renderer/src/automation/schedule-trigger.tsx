@@ -5,7 +5,8 @@ import { Button } from '@workspace/ui/components/button'
 import { Skeleton } from '@workspace/ui/components/skeleton'
 import { Disclosure } from '@workspace/ui/composites/disclosure'
 import { PlainCodeBlock } from '../workbench/markdown/code-block-view.tsx'
-import { useState, type ReactElement } from 'react'
+import type { ReactElement } from 'react'
+import { toast } from 'sonner'
 
 const scheduleTriggerCommand = ({ endpoint, projectId, scheduleId, acceptsInput }: { endpoint: string; projectId: string; scheduleId: string; acceptsInput: boolean }): string =>
   [
@@ -17,8 +18,6 @@ const scheduleTriggerCommand = ({ endpoint, projectId, scheduleId, acceptsInput 
 
 /** Collapsible copyable trigger example; unavailable states collapse to a short status hint. */
 export const ScheduleTriggerSection = ({ task, view, loaded, loadError }: { task: ScheduleTask; view: AutomationApiView | null; loaded: boolean; loadError: boolean }): ReactElement => {
-  const [copyMessage, setCopyMessage] = useState('')
-  const [copyError, setCopyError] = useState('')
   const acceptsInput = task.target.kind === 'session' || task.target.kind === 'new-session'
   const endpoint = view?.enabled && view.running && view.boundPort !== null ? `http://127.0.0.1:${view.boundPort}` : null
   const active = task.status === 'active' && !task.pendingLaunch
@@ -39,13 +38,11 @@ export const ScheduleTriggerSection = ({ task, view, loaded, loadError }: { task
   const command = endpoint && !unavailable ? scheduleTriggerCommand({ endpoint, projectId: task.projectId, scheduleId: task.record.id, acceptsInput }) : null
   const copy = async (): Promise<void> => {
     if (!command) return
-    setCopyMessage('')
-    setCopyError('')
     try {
       await navigator.clipboard.writeText(command)
-      setCopyMessage('已复制触发命令。')
+      toast.success('已复制触发命令。', { id: 'schedule-trigger-copy' })
     } catch {
-      setCopyError('复制失败，请手动选择命令并复制。')
+      toast.error('复制失败，请手动选择命令并复制。', { id: 'schedule-trigger-copy' })
     }
   }
   return (
@@ -65,12 +62,6 @@ export const ScheduleTriggerSection = ({ task, view, loaded, loadError }: { task
                   复制触发命令
                 </Button>
               </div>
-              {copyMessage ? <p role="status">{copyMessage}</p> : null}
-              {copyError ? (
-                <p role="alert" className="text-destructive">
-                  {copyError}
-                </p>
-              ) : null}
             </>
           ) : loading ? (
             <div role="status" aria-label="正在读取本机触发接口状态…" aria-busy="true" className="flex flex-col gap-2">

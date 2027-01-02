@@ -135,7 +135,7 @@ export const runLocal = (operation: () => Promise<LocalSnapshot>): Promise<boole
       await hydratePreferences({ scopeId: next.scopeId, generation: next.generation })
       return ownedEpoch === epoch
     } catch (error: unknown) {
-      if (ownedEpoch === epoch) useLocalView.setState({ error: ipcErrorMessage(error, '本地操作失败。') })
+      if (ownedEpoch === epoch) useLocalView.setState({ error: ipcErrorMessage(error, '本机操作失败，请检查权限与存储后重试。') })
       return false
     } finally {
       if (ownedEpoch === epoch) useLocalView.setState({ busy: false })

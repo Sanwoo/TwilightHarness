@@ -34,7 +34,7 @@ test('session schedule pause and reconfirm use guarded confirmation, reject fake
   const detail = requests.at(-1)?.detail ?? ''
   assert.match(detail, /Check session/)
   assert.match(detail, /恢复为 active/)
-  assert.match(detail, /下一次计划时间/)
+  assert.match(detail, / · 下次 /)
   assert.equal(renewed.scheduledAt, '2026-01-01T00:01:30.000Z')
   assert.equal(f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!.status, 'active')
 
@@ -110,11 +110,8 @@ test('unattended executionPolicy is confirmed, persisted and applied to launched
     { allowFakeModel: true },
   )
   const detail = requests.at(-1)?.detail ?? ''
-  assert.match(detail, /权限预设 workspace-write/)
-  assert.match(detail, /审批策略 never/)
-  assert.match(detail, /不等待审批/)
-  assert.match(detail, /不会自动批准工具/)
-  assert.match(detail, /工作区可写/)
+  assert.match(detail, /执行策略：workspace-write（工作区可写）· never（不等待审批/)
+  assert.match(detail, /不自动批准工具或创建子 Agent/)
   const stored = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === workspace.id)!
   assert.equal(stored.target.kind === 'new-session' ? stored.target.executionPolicy?.permissionPreset : undefined, 'workspace-write')
 
@@ -165,7 +162,11 @@ test('unattended executionPolicy is confirmed, persisted and applied to launched
   assert.equal(readOnlyPolicy.policy, 'never')
   const defaultTask = readTask(defaultSchedule.id)
   const defaultConversation = f.resources.conversations.find(defaultTask.taskId)!
-  assert.equal(defaultConversation.approvalPolicies, undefined, 'without executionPolicy no early override fact is written')
+  const defaultPolicy = defaultConversation.approvalPolicies?.findLast((row) => row.sessionId === defaultConversation.id)
+  assert.ok(defaultPolicy, 'schedule snapshots an explicit empty network allowlist even without executionPolicy')
+  assert.equal(defaultPolicy.preset, 'workspace-write')
+  assert.equal(defaultPolicy.policy, 'ask')
+  assert.deepEqual(defaultPolicy.networkAllowlist, [])
   operationApprovals(f.resources)
 
   // Confirming an execution policy change with a provider drift rejects.
@@ -220,9 +221,8 @@ test('rrule schedules validate, preview, advance and reconfirm through desktop s
     { allowFakeModel: true },
   )
   const detail = requests.at(-1)?.detail ?? ''
-  assert.match(detail, /RRULE 表达式：FREQ=DAILY/)
-  assert.match(detail, /RRULE 时区：UTC/)
-  assert.match(detail, /下一次计划时间（预览）/)
+  assert.match(detail, /RRULE FREQ=DAILY（UTC）/)
+  assert.match(detail, / · 下次 /)
   assert.equal(created.kind, 'rrule')
   if (created.kind === 'rrule') {
     assert.equal(created.expression, 'FREQ=DAILY')
@@ -254,7 +254,7 @@ test('rrule schedules validate, preview, advance and reconfirm through desktop s
   )
   assert.equal(updated.kind, 'rrule')
   if (updated.kind === 'rrule') assert.equal(updated.expression, 'FREQ=WEEKLY;BYDAY=MO')
-  assert.match(requests.at(-1)?.detail ?? '', /RRULE 表达式：FREQ=WEEKLY;BYDAY=MO/)
+  assert.match(requests.at(-1)?.detail ?? '', /RRULE FREQ=WEEKLY;BYDAY=MO（UTC）/)
   assert.ok(Date.parse(updated.scheduledAt) > f.now())
 
   await f.schedules.pause({ projectId: f.project.id }, created.id)

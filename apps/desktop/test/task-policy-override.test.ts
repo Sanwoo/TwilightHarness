@@ -6,7 +6,9 @@ import { test, type TestContext } from 'node:test'
 import type { TaskSessionPolicy } from '../src/execution/control/task-controller-create-options.ts'
 import type { ConfirmedModelSelection } from '../src/execution/control/task-controller-types.ts'
 import { operationApprovals } from '../src/execution/approvals/operation-approvals.ts'
+import { setProjectNetworkAllowlistGuarded } from '../src/app/privileged-actions/index.ts'
 import { modelRouteState } from '../src/kernel/policy/index.ts'
+import { createTrustedRecorder } from './fixtures/authorization.ts'
 import { openInboxProfile, type InboxProfile } from './fixtures/inbox.ts'
 import { createTestProject } from './fixtures/projects.ts'
 
@@ -31,7 +33,7 @@ const fixture = async (context: TestContext): Promise<PolicyFixture> => {
     ...resources.scope,
     projectId: project.id,
     expectedRevision: resources.revision(),
-    permissions: { fileAccess: true, modelSend: true, browserAccess: false },
+    permissions: { fileAccess: true },
   })
   const model = { provider: 'local', model: 'm1' }
   const provider = {
@@ -167,6 +169,148 @@ test('new-session sessionPolicy applies workspace-write and never before the fir
   await approvals.initialize(f.resources.findTask(taskId)!, conversation.id, false, { permissionPreset: 'read-only', approvalPolicy: 'never' })
   assert.equal(f.resources.conversations.find(taskId)?.approvalPolicies?.length, 1, 'existing policy facts are never overwritten or duplicated')
   assert.equal(approvals.policy(taskId, conversation.id)?.preset, 'workspace-write')
+})
+
+test('delegated child facts inherit parent allowlist and cascade tighten, empty and clear updates through nested descendants', async (context): Promise<void> => {
+  const f = await fixture(context)
+  const projectAllowlist = ['project.example.com']
+  const { trusted } = createTrustedRecorder(() => true)
+  const controller = { use: async <T>(operation: (value: typeof f.resources) => T | Promise<T>): Promise<T> => operation(f.resources) } as never
+  await setProjectNetworkAllowlistGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.projectId,
+    expectedRevision: f.resources.revision(),
+    allowlist: projectAllowlist,
+  })
+  const { taskId } = await createTask(f, {
+    prompt: 'Delegation allowlist',
+    sessionPolicy: { networkAllowlist: ['parent.example.com'] },
+  })
+  const task = f.resources.findTask(taskId)!
+  const conversation = f.resources.conversations.find(taskId)!
+  const approvals = operationApprovals(f.resources)
+  const parentSessionId = conversation.id
+  const parent = approvals.policy(taskId, parentSessionId)!
+  assert.deepEqual(parent.networkAllowlist, ['parent.example.com'])
+  const taskWithChildren = {
+    ...task,
+    children: [
+      { id: 'child-1', work: { agent: { sessionId: 'child-session-1' }, subagent: { parentSessionId } } },
+      { id: 'child-2', work: { agent: { sessionId: 'child-session-2' }, subagent: { parentSessionId: 'child-session-1' } } },
+    ],
+  } as never
+  await approvals.initialize(taskWithChildren, 'child-session-1', true)
+  await approvals.initialize(taskWithChildren, 'child-session-2', true)
+  const child1 = approvals.policy(taskId, 'child-session-1')!
+  const child2 = approvals.policy(taskId, 'child-session-2')!
+  assert.equal(child1.source, 'delegation')
+  assert.equal(child1.parentSessionId, parentSessionId)
+  assert.deepEqual(child1.networkAllowlist, ['parent.example.com'])
+  assert.equal(child2.source, 'delegation')
+  assert.equal(child2.parentSessionId, 'child-session-1')
+  assert.deepEqual(child2.networkAllowlist, ['parent.example.com'])
+  assert.deepEqual(f.resources.workspace.processPolicy(f.projectId, taskId, 'child-session-2').policy.networkAllowlist, ['parent.example.com'])
+
+  const childOverride = await approvals.setPolicy({
+    ...f.resources.scope,
+    projectId: f.projectId,
+    conversationId: conversation.id,
+    sessionId: 'child-session-1',
+    expectedPolicyId: child1.id,
+    policy: child1.policy,
+    networkAllowlist: ['child-user.example.com'],
+  })
+  assert.equal(childOverride.source, 'user')
+  assert.equal(childOverride.parentSessionId, parentSessionId)
+  assert.deepEqual(childOverride.networkAllowlist, ['child-user.example.com'])
+  assert.deepEqual(approvals.policy(taskId, 'child-session-2')?.networkAllowlist, ['child-user.example.com'])
+
+  const invalidated: string[] = []
+  const cancelledWorkflows: { projectId?: string; sessionId?: string }[] = []
+  f.resources.ptc = {
+    invalidate: async (filter: { sessionId?: string }) => {
+      if (filter.sessionId) invalidated.push(filter.sessionId)
+    },
+    close: async (): Promise<void> => {},
+  } as never
+  f.resources.workflow = {
+    execute: async () => {
+      throw new Error('unused')
+    },
+    cancel: (filter: { projectId?: string; sessionId?: string }) => {
+      cancelledWorkflows.push(filter)
+    },
+  } as never
+
+  const tightened = await approvals.setPolicy({
+    ...f.resources.scope,
+    projectId: f.projectId,
+    conversationId: conversation.id,
+    sessionId: parentSessionId,
+    expectedPolicyId: parent.id,
+    policy: parent.policy,
+    networkAllowlist: ['tight.example.com'],
+  })
+  assert.deepEqual(tightened.networkAllowlist, ['tight.example.com'])
+  assert.deepEqual(approvals.policy(taskId, 'child-session-1')?.networkAllowlist, ['tight.example.com'])
+  assert.deepEqual(approvals.policy(taskId, 'child-session-2')?.networkAllowlist, ['tight.example.com'])
+  assert.equal(approvals.policy(taskId, 'child-session-1')?.source, 'user')
+  assert.equal(approvals.policy(taskId, 'child-session-1')?.parentSessionId, parentSessionId)
+  assert.equal(approvals.policy(taskId, 'child-session-2')?.source, 'delegation')
+  assert.notEqual(approvals.policy(taskId, 'child-session-1')?.id, child1.id)
+  assert.deepEqual(f.resources.workspace.processPolicy(f.projectId, taskId, 'child-session-1').policy.networkAllowlist, ['tight.example.com'])
+  assert.deepEqual(f.resources.workspace.processPolicy(f.projectId, taskId, 'child-session-2').policy.networkAllowlist, ['tight.example.com'])
+  for (const sessionId of [parentSessionId, 'child-session-1', 'child-session-2']) {
+    assert.ok(invalidated.includes(sessionId), `ptc invalidated for ${sessionId}`)
+    assert.ok(
+      cancelledWorkflows.some((filter) => filter.projectId === f.projectId && filter.sessionId === sessionId),
+      `workflow cancelled for ${sessionId}`,
+    )
+  }
+
+  const emptied = await approvals.setPolicy({
+    ...f.resources.scope,
+    projectId: f.projectId,
+    conversationId: conversation.id,
+    sessionId: parentSessionId,
+    expectedPolicyId: tightened.id,
+    policy: parent.policy,
+    networkAllowlist: [],
+  })
+  assert.deepEqual(approvals.policy(taskId, 'child-session-1')?.networkAllowlist, [])
+  assert.deepEqual(approvals.policy(taskId, 'child-session-2')?.networkAllowlist, [])
+  assert.deepEqual(f.resources.workspace.processPolicy(f.projectId, taskId, 'child-session-2').policy.networkAllowlist, [])
+
+  const cleared = await approvals.setPolicy({
+    ...f.resources.scope,
+    projectId: f.projectId,
+    conversationId: conversation.id,
+    sessionId: parentSessionId,
+    expectedPolicyId: emptied.id,
+    policy: parent.policy,
+    clearNetworkAllowlist: true,
+  })
+  assert.equal(cleared.networkAllowlist, undefined)
+  assert.equal(approvals.policy(taskId, 'child-session-1')?.networkAllowlist, undefined)
+  assert.equal(approvals.policy(taskId, 'child-session-2')?.networkAllowlist, undefined)
+  assert.equal(approvals.policy(taskId, 'child-session-1')?.source, 'user')
+  assert.equal(approvals.policy(taskId, 'child-session-2')?.source, 'delegation')
+  assert.deepEqual(f.resources.workspace.processPolicy(f.projectId, taskId, 'child-session-1').policy.networkAllowlist, projectAllowlist)
+  assert.deepEqual(f.resources.workspace.processPolicy(f.projectId, taskId, 'child-session-2').policy.networkAllowlist, projectAllowlist)
+
+  const inherited = await createTask(f, { prompt: 'Inherited project allowlist' })
+  const inheritedTask = f.resources.findTask(inherited.taskId)!
+  const inheritedConversation = f.resources.conversations.find(inherited.taskId)!
+  await approvals.initialize(inheritedTask, inheritedConversation.id, false)
+  const inheritedParent = approvals.policy(inherited.taskId, inheritedConversation.id)!
+  assert.equal(inheritedParent.networkAllowlist, undefined)
+  const inheritedChildren = {
+    ...inheritedTask,
+    children: [{ id: 'inherited-child', work: { agent: { sessionId: 'inherited-child-session' }, subagent: { parentSessionId: inheritedConversation.id } } }],
+  } as never
+  await approvals.initialize(inheritedChildren, 'inherited-child-session', true)
+  assert.equal(approvals.policy(inherited.taskId, 'inherited-child-session')?.networkAllowlist, undefined)
+  assert.deepEqual(f.resources.workspace.processPolicy(f.projectId, inherited.taskId, 'inherited-child-session').policy.networkAllowlist, projectAllowlist)
 })
 
 test('new-session read-only and never override applies the read-only preset', async (context): Promise<void> => {

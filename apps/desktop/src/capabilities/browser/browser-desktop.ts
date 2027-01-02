@@ -38,7 +38,7 @@ export const desktopBrowserMenu = (): MenuItemConstructorOptions[] =>
     ],
   }))
 const showFailure = (error: unknown): void => {
-  void import('electron').then(({ dialog }) => dialog.showErrorBox('浏览器保持暂停', error instanceof BrowserError ? error.message : '交接或权限核验失败，请检查本机会话。'))
+  void import('electron').then(({ dialog }) => dialog.showErrorBox('浏览器保持暂停', error instanceof BrowserError ? error.message : '浏览器交接失败，请检查本机会话。'))
 }
 
 /** Account changes, disabling the setting and exit drain both opening and retained contexts. */

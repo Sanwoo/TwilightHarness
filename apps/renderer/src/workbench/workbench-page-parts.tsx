@@ -23,33 +23,22 @@ const TaskConversation = lazyContent(async () => ({ default: (await import('./co
 /** Open a local folder as a project without asking for a separate project name. */
 const ProjectStart = (): ReactElement => {
   const busy = useLocalView((state) => state.busy)
-  const error = useLocalView((state) => state.error)
   return (
-    <div className="welcome-start">
-      <div className="project-folder-card">
-        <div className="project-folder-icon" aria-hidden="true">
-          <FolderOpen />
-        </div>
-        <div className="project-folder-copy">
-          <h2>打开本地项目</h2>
-          <p>选择一个文件夹作为项目；项目名称取自文件夹名，文件与会话归属于该项目。</p>
-        </div>
-        <Button
-          disabled={busy}
-          aria-busy={busy}
-          onClick={(): void => {
-            void openProjectFolder()
-          }}
-        >
-          <FolderOpen data-icon="inline-start" />
-          打开文件夹
-        </Button>
-      </div>
-      {error ? (
-        <p role="alert" className="project-folder-notice">
-          {error}
-        </p>
-      ) : null}
+    <div className="project-start">
+      <img className="project-start-mark project-start-mark-light" src="./icon.png" width={72} height={72} alt="" />
+      <img className="project-start-mark project-start-mark-dark" src="./icon-dark.png" width={72} height={72} alt="" />
+      <h1>打开一个文件夹</h1>
+      <Button
+        className="project-start-action"
+        disabled={busy}
+        aria-busy={busy}
+        onClick={(): void => {
+          void openProjectFolder()
+        }}
+      >
+        {busy ? <span className="project-start-spinner" aria-hidden="true" /> : <FolderOpen aria-hidden="true" />}
+        <span>{busy ? '正在打开…' : '选择文件夹…'}</span>
+      </Button>
     </div>
   )
 }
@@ -79,11 +68,22 @@ const RefreshWorkbenchButton = ({ scope }: { scope: HomePageController['scope'] 
 export const HomePageToolbar = ({ controller }: { controller: HomePageController }): ReactElement => {
   const { local, view, row, session, newTask, scope, sessionKey, setDetailsSession, resultsOpen, closeResults, resourcesReady, changeResourceLayout } = controller
   const project = local?.project
+  if (!project) {
+    return (
+      <header className="workspace-toolbar">
+        <SidebarTrigger />
+        <span className="workspace-toolbar-title">Twilight Harness</span>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <RefreshWorkbenchButton scope={scope} />
+        </div>
+      </header>
+    )
+  }
   return (
     <header className="workspace-toolbar">
       <SidebarTrigger />
       <div className="workspace-breadcrumb">
-        <span>{project?.name ?? 'Twilight Harness'}</span>
+        <span>{project.name}</span>
         <span aria-hidden="true">/</span>
         <h1>{newTask ? (session?.title ?? '新会话') : (view.title ?? `任务 ${row!.task.task_id.slice(0, 8)}`)}</h1>
       </div>
@@ -119,8 +119,9 @@ export const HomePageToolbar = ({ controller }: { controller: HomePageController
 
 /** Workspace-level errors and retryable resource layout failures. */
 export const HomePageAlerts = ({ controller }: { controller: HomePageController }): null => {
-  const { error, view, sessionError, resourceError, resourceScope, resourcesReady, sessionKey, loadResourceSession, changeResourceLayout } = controller
-  const pageError = sessionError || error || view.error
+  const { local, ready, error, view, sessionError, resourceError, resourceScope, resourcesReady, sessionKey, loadResourceSession, changeResourceLayout } = controller
+  const loadingFallback = !!getDesktopBridge() && (!local || !ready)
+  const pageError = sessionError || view.error || (loadingFallback ? '' : error)
   const toasts: AppToastSpec[] = [
     ...(pageError ? [{ id: 'home-page-error', role: 'alert' as const, message: pageError }] : []),
     ...(resourceError
@@ -166,7 +167,7 @@ const WorkspaceLoadingNotice = ({ error }: { error: string | null }): ReactEleme
   error ? (
     <div role="alert" className="welcome-start">
       <div className="flex flex-col gap-4">
-        <p className="text-muted-foreground text-sm">工作区读取未完成。</p>
+        <p className="text-sm">工作区读取失败：{error}</p>
         <Button
           variant="outline"
           onClick={(): void => {
@@ -184,11 +185,14 @@ const WorkspaceLoadingNotice = ({ error }: { error: string | null }): ReactEleme
   )
 
 const SessionOpeningNotice = ({ sessionError, projectId }: { sessionError: string | null | undefined; projectId: string }): ReactElement => (
-  <div role="status" aria-busy={!sessionError} aria-label={sessionError ? undefined : '正在打开会话…'} className="welcome-start">
+  <div role={sessionError ? 'alert' : 'status'} aria-busy={!sessionError} aria-label={sessionError ? undefined : '正在打开会话…'} className="welcome-start">
     {sessionError ? (
-      <Button variant="outline" onClick={() => void newConversation(projectId)}>
-        重试打开会话
-      </Button>
+      <>
+        <p className="text-sm">无法打开会话：{sessionError}</p>
+        <Button variant="outline" onClick={() => void newConversation(projectId)}>
+          重试打开会话
+        </Button>
+      </>
     ) : (
       <HomeComposerSkeleton />
     )}
@@ -199,9 +203,10 @@ const SessionOpeningNotice = ({ sessionError, projectId }: { sessionError: strin
 const WelcomeView = ({ controller }: { controller: HomePageController }): ReactElement => {
   const { local, error, ready, scope, sessionId, sessionError, session } = controller
   const project = local?.project
+  const empty = Boolean(local && !project)
   return (
-    <div className="welcome-view">
-      {local && !project ? (
+    <div className={empty ? 'welcome-view welcome-view-start' : 'welcome-view'}>
+      {empty ? (
         <ProjectStart />
       ) : (
         <>
@@ -230,7 +235,7 @@ const WorkspaceStatusFooter = ({ controller }: { controller: HomePageController 
   return (
     <footer className="workspace-status">
       <Monitor aria-hidden="true" />
-      <span>{!getDesktopBridge() ? '界面预览 · 在桌面应用中开始任务' : !controller.local ? '任务在此电脑执行' : '连接未确认 · 已保留本机内容'}</span>
+      <span>{!getDesktopBridge() ? '界面预览 · 在桌面应用中开始任务' : !controller.local ? '任务在此电脑执行' : '本机连接异常 · 已保留本机内容'}</span>
     </footer>
   )
 }

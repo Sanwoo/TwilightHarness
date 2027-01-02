@@ -6,6 +6,7 @@ import type { TrustedConfirmation } from '../../kernel/policy/index.ts'
 import type { ProfileController } from '../../kernel/contracts/controller.ts'
 import type { ConversationResources, ProfileScopeResources } from '../../kernel/contracts/profile.ts'
 import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
+import { LocalOperationError } from '../../storage/local-error.ts'
 import {
   cleanupScheduleWorktreeGuarded,
   createScheduleEventTriggerGuarded,
@@ -25,8 +26,9 @@ type ScheduleIpcResources = Pick<ProfileScopeResources, 'assertScope' | 'project
 
 const authorize = (resources: ScheduleIpcResources, input: LocalScopeInput & { projectId?: string; sessionId?: string }): void => {
   resources.assertScope(input)
-  if (input.projectId && !resources.projectSnapshot(input.projectId)) throw new Error('项目不可用。')
-  if (input.sessionId && !resources.conversations.identities().some((row) => row.id === input.sessionId && (!input.projectId || row.projectId === input.projectId))) throw new Error('会话不可用。')
+  if (input.projectId && !resources.projectSnapshot(input.projectId)) throw new LocalOperationError('项目不存在或不可访问，请刷新工作区后重试。')
+  if (input.sessionId && !resources.conversations.identities().some((row) => row.id === input.sessionId && (!input.projectId || row.projectId === input.projectId)))
+    throw new LocalOperationError('会话不存在或不属于当前项目，请刷新工作区后重试。')
 }
 
 export const registerScheduleIpc = (controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation, options: { allowFakeModel?: boolean } = {}): (() => void) => {

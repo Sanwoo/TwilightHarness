@@ -3,6 +3,7 @@
 import { useLayoutEffect, useState, type RefObject } from 'react'
 import { toast } from 'sonner'
 import { settleAsync } from '../app/async-result.ts'
+import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { savePreferences, type PreferencesUpdater } from './preferences.ts'
 
 /** Keep the active settings category visible in the navigation rail. */
@@ -24,7 +25,7 @@ export const useSettingsPageState = () => {
   const updatePreferences = async (update: PreferencesUpdater): Promise<void> => {
     setPending((count) => count + 1)
     const outcome = await settleAsync(() => savePreferences(update))
-    if (!outcome.ok) toast.error('偏好保存未确认。请检查磁盘空间或权限后重试。', { id: 'preferences-save' })
+    if (!outcome.ok) toast.error(`偏好设置未保存：${ipcErrorMessage(outcome.error, '请检查磁盘空间或权限后重试。')}`, { id: 'preferences-save' })
     setPending((count) => count - 1)
   }
   return { saving: pending > 0, updatePreferences }

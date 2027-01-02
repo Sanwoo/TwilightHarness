@@ -12,6 +12,7 @@ import { SelectControl } from '@workspace/ui/composites/select-control'
 import { Textarea } from '@workspace/ui/components/textarea'
 import type { ReactElement } from 'react'
 import type { Draft } from '../app/session-draft.ts'
+import { networkAllowlistModeLabels, type NetworkAllowlistMode } from '../app/network-allowlist.ts'
 import { applyReasoningValue, reasoningOptions, selectedReasoningValue } from '../settings/model-reasoning.ts'
 import { availableModelSelection, modelSelectionAvailable, scheduleModelOptions } from './schedule-model-options.ts'
 import {
@@ -32,7 +33,95 @@ type LocalProject = LocalSnapshot['projects'][number]
 
 const projectFolderPath = (projects: LocalProject[], projectId: string): string => projects.find((project) => project.id === projectId)?.folder?.path ?? ''
 
-export interface NewSessionFieldValue {
+export interface NetworkAllowlistFieldValue {
+  networkAllowlistMode: NetworkAllowlistMode
+  networkAllowlist: string
+  networkAllowlistError: string
+}
+
+export type NetworkAllowlistContext = 'project' | 'group-create' | 'group-edit' | 'event-trigger'
+
+const networkAllowlistHints: Record<NetworkAllowlistContext, Record<NetworkAllowlistMode, string>> = {
+  project: {
+    inherit: '保存时快照当前项目白名单；之后项目白名单变化不会自动扩大此日程。',
+    custom: '每行一个域名，支持 *.example.com 和 host:port；留空表示拒绝全部网络。',
+  },
+  'group-create': {
+    inherit: '保存时按各项目当前白名单快照；之后项目白名单变化不会自动扩大此日程。',
+    custom: '每行一个域名，支持 *.example.com 和 host:port；留空表示拒绝全部网络。保存时会提交此列表覆盖全部副本。',
+  },
+  'group-edit': {
+    inherit: '保存时不提交新的白名单（不传新列表），保留各副本现有快照（不会按当前项目白名单重算）。',
+    custom: '每行一个域名，支持 *.example.com 和 host:port；留空表示拒绝全部网络。保存时会显式提交此列表覆盖组内全部副本。',
+  },
+  'event-trigger': {
+    inherit: '保存新目标时按当前项目白名单快照；之后项目白名单变化不会自动扩大此触发器。',
+    custom: '每行一个域名，支持 *.example.com 和 host:port；留空表示拒绝全部网络。保存时会以此列表作为触发器网络白名单快照。',
+  },
+}
+
+const NetworkAllowlistFields = ({
+  networkAllowlistMode,
+  networkAllowlist,
+  networkAllowlistError,
+  context: contextInput,
+  busy,
+  onChange,
+}: NetworkAllowlistFieldValue & { context?: NetworkAllowlistContext | undefined; busy: boolean; onChange: (update: Partial<NetworkAllowlistFieldValue>) => void }): ReactElement => {
+  const context = contextInput ?? 'project'
+  const hintId = 'schedule-network-allowlist-hint'
+  const errorId = 'schedule-network-allowlist-error'
+  const inheritLabel = context === 'group-edit' ? '保留各副本现有快照' : context === 'group-create' ? '按各项目当前白名单快照' : networkAllowlistModeLabels.inherit
+  const options = (Object.keys(networkAllowlistModeLabels) as NetworkAllowlistMode[]).map((value) => ({
+    value,
+    label: value === 'inherit' ? inheritLabel : networkAllowlistModeLabels[value],
+  }))
+  return (
+    <>
+      <Field>
+        <FieldLabel htmlFor="schedule-network-allowlist-mode">网络白名单</FieldLabel>
+        <SelectControl
+          id="schedule-network-allowlist-mode"
+          triggerClassName="w-full"
+          value={networkAllowlistMode}
+          disabled={busy}
+          onValueChange={(value): void => onChange({ networkAllowlistMode: value === 'custom' ? 'custom' : 'inherit' })}
+          options={options}
+        />
+        {networkAllowlistMode === 'inherit' ? (
+          <p id={hintId} className="text-muted-foreground text-xs">
+            {networkAllowlistHints[context].inherit}
+          </p>
+        ) : null}
+      </Field>
+      {networkAllowlistMode === 'custom' ? (
+        <Field>
+          <FieldLabel htmlFor="schedule-network-allowlist">自定义网络白名单</FieldLabel>
+          <Textarea
+            id="schedule-network-allowlist"
+            rows={2}
+            value={networkAllowlist}
+            disabled={busy}
+            aria-invalid={networkAllowlistError ? true : undefined}
+            aria-describedby={networkAllowlistError ? `${hintId} ${errorId}` : hintId}
+            placeholder="每行一个域名，支持 *.example.com 和 host:port"
+            onChange={(event): void => onChange({ networkAllowlist: event.target.value })}
+          />
+          <p id={hintId} className="text-muted-foreground text-xs">
+            {networkAllowlistHints[context].custom}
+          </p>
+          {networkAllowlistError ? (
+            <p id={errorId} role="alert" className="text-destructive text-sm">
+              {networkAllowlistError}
+            </p>
+          ) : null}
+        </Field>
+      ) : null}
+    </>
+  )
+}
+
+export interface NewSessionFieldValue extends NetworkAllowlistFieldValue {
   model: ModelSelection | undefined
   worktreeEnabled: boolean
   worktreeRepository: string
@@ -50,11 +139,16 @@ export const NewSessionFields = ({
   worktreeFrom,
   worktreeCleanupAfterDays,
   executionPolicy,
+  networkAllowlistMode,
+  networkAllowlist,
+  networkAllowlistError,
+  networkAllowlistContext,
   grouped,
   defaultWorktreeRepository,
   busy,
   onChange,
 }: NewSessionFieldValue & {
+  networkAllowlistContext?: NetworkAllowlistContext | undefined
   models: LocalSnapshot['models'] | undefined
   grouped: boolean
   defaultWorktreeRepository: string
@@ -129,6 +223,14 @@ export const NewSessionFields = ({
         />
         <p className="text-muted-foreground text-xs">无人值守仅用于新建会话：需要逐次确认的操作会被拒绝而不是挂起，不会自动批准高风险操作。</p>
       </Field>
+      <NetworkAllowlistFields
+        networkAllowlistMode={networkAllowlistMode}
+        networkAllowlist={networkAllowlist}
+        networkAllowlistError={networkAllowlistError}
+        context={networkAllowlistContext}
+        busy={busy}
+        onChange={onChange}
+      />
       <label className="flex items-center gap-2 text-sm">
         <Checkbox
           id="schedule-worktree-enabled"
@@ -241,6 +343,10 @@ const ScheduleNewSessionFields = ({
   worktreeFrom,
   worktreeCleanupAfterDays,
   executionPolicy,
+  networkAllowlistMode,
+  networkAllowlist,
+  networkAllowlistError,
+  networkAllowlistContext,
   busy,
   updateDraft,
 }: {
@@ -255,6 +361,10 @@ const ScheduleNewSessionFields = ({
   worktreeFrom: string
   worktreeCleanupAfterDays: string
   executionPolicy: ExecutionPolicyChoice
+  networkAllowlistMode: ScheduleDraft['networkAllowlistMode']
+  networkAllowlist: string
+  networkAllowlistError: string
+  networkAllowlistContext: NetworkAllowlistContext
   busy: boolean
   updateDraft: DraftChange
 }): ReactElement => (
@@ -279,6 +389,10 @@ const ScheduleNewSessionFields = ({
       worktreeFrom={worktreeFrom}
       worktreeCleanupAfterDays={worktreeCleanupAfterDays}
       executionPolicy={executionPolicy}
+      networkAllowlistMode={networkAllowlistMode}
+      networkAllowlist={networkAllowlist}
+      networkAllowlistError={networkAllowlistError}
+      networkAllowlistContext={networkAllowlistContext}
       grouped={grouped}
       defaultWorktreeRepository={projectFolderPath(projects, projectIds[0] ?? '')}
       busy={busy}
@@ -287,7 +401,7 @@ const ScheduleNewSessionFields = ({
   </>
 )
 
-export interface CommandFieldValue {
+export interface CommandFieldValue extends NetworkAllowlistFieldValue {
   commandCwd: string
   commandTimeoutSeconds: string
   commandPermissionPreset: ScheduleDraft['commandPermissionPreset']
@@ -298,9 +412,13 @@ export const CommandTargetFields = ({
   commandCwd,
   commandTimeoutSeconds,
   commandPermissionPreset,
+  networkAllowlistMode,
+  networkAllowlist,
+  networkAllowlistError,
+  networkAllowlistContext,
   busy,
   onChange,
-}: CommandFieldValue & { busy: boolean; onChange: (update: Partial<CommandFieldValue>) => void }): ReactElement => (
+}: CommandFieldValue & { networkAllowlistContext?: NetworkAllowlistContext | undefined; busy: boolean; onChange: (update: Partial<CommandFieldValue>) => void }): ReactElement => (
   <>
     <Field>
       <FieldLabel htmlFor="schedule-command-cwd">工作目录（可选）</FieldLabel>
@@ -340,10 +458,18 @@ export const CommandTargetFields = ({
       />
       <p className="text-muted-foreground text-xs">命令在受监督沙箱 Shell 中执行；仅支持只读或工作区写入，不允许 danger-full-access。</p>
     </Field>
+    <NetworkAllowlistFields
+      networkAllowlistMode={networkAllowlistMode}
+      networkAllowlist={networkAllowlist}
+      networkAllowlistError={networkAllowlistError}
+      context={networkAllowlistContext}
+      busy={busy}
+      onChange={onChange}
+    />
   </>
 )
 
-export interface ScriptFieldValue {
+export interface ScriptFieldValue extends NetworkAllowlistFieldValue {
   scriptTimeoutSeconds: string
   scriptPermissionPreset: ScheduleDraft['scriptPermissionPreset']
 }
@@ -352,9 +478,13 @@ export interface ScriptFieldValue {
 export const ScriptTargetFields = ({
   scriptTimeoutSeconds,
   scriptPermissionPreset,
+  networkAllowlistMode,
+  networkAllowlist,
+  networkAllowlistError,
+  networkAllowlistContext,
   busy,
   onChange,
-}: ScriptFieldValue & { busy: boolean; onChange: (update: Partial<ScriptFieldValue>) => void }): ReactElement => (
+}: ScriptFieldValue & { networkAllowlistContext?: NetworkAllowlistContext | undefined; busy: boolean; onChange: (update: Partial<ScriptFieldValue>) => void }): ReactElement => (
   <>
     <Field>
       <FieldLabel htmlFor="schedule-script-timeout">超时秒数（1-300）</FieldLabel>
@@ -382,6 +512,14 @@ export const ScriptTargetFields = ({
       />
       <p className="text-muted-foreground text-xs">脚本在受监督 Node 沙箱中执行，不经过 shell；仅支持只读或工作区写入，不允许 danger-full-access。</p>
     </Field>
+    <NetworkAllowlistFields
+      networkAllowlistMode={networkAllowlistMode}
+      networkAllowlist={networkAllowlist}
+      networkAllowlistError={networkAllowlistError}
+      context={networkAllowlistContext}
+      busy={busy}
+      onChange={onChange}
+    />
   </>
 )
 
@@ -400,6 +538,10 @@ export const ScheduleDeliveryFields = ({
   worktreeFrom,
   worktreeCleanupAfterDays,
   executionPolicy,
+  networkAllowlistMode,
+  networkAllowlist,
+  networkAllowlistError,
+  networkAllowlistContext,
   commandCwd,
   commandTimeoutSeconds,
   commandPermissionPreset,
@@ -425,6 +567,10 @@ export const ScheduleDeliveryFields = ({
   worktreeFrom: string
   worktreeCleanupAfterDays: string
   executionPolicy: ExecutionPolicyChoice
+  networkAllowlistMode: ScheduleDraft['networkAllowlistMode']
+  networkAllowlist: string
+  networkAllowlistError: string
+  networkAllowlistContext?: NetworkAllowlistContext | undefined
   commandCwd: string
   commandTimeoutSeconds: string
   commandPermissionPreset: ScheduleDraft['commandPermissionPreset']
@@ -524,11 +670,22 @@ export const ScheduleDeliveryFields = ({
               commandCwd={commandCwd}
               commandTimeoutSeconds={commandTimeoutSeconds}
               commandPermissionPreset={commandPermissionPreset}
+              networkAllowlistMode={networkAllowlistMode}
+              networkAllowlist={networkAllowlist}
+              networkAllowlistError={networkAllowlistError}
               busy={busy}
               onChange={(update): void => updateDraft(update)}
             />
           ) : (
-            <ScriptTargetFields scriptTimeoutSeconds={scriptTimeoutSeconds} scriptPermissionPreset={scriptPermissionPreset} busy={busy} onChange={(update): void => updateDraft(update)} />
+            <ScriptTargetFields
+              scriptTimeoutSeconds={scriptTimeoutSeconds}
+              scriptPermissionPreset={scriptPermissionPreset}
+              networkAllowlistMode={networkAllowlistMode}
+              networkAllowlist={networkAllowlist}
+              networkAllowlistError={networkAllowlistError}
+              busy={busy}
+              onChange={(update): void => updateDraft(update)}
+            />
           )}
         </>
       ) : (
@@ -544,6 +701,10 @@ export const ScheduleDeliveryFields = ({
           worktreeFrom={worktreeFrom}
           worktreeCleanupAfterDays={worktreeCleanupAfterDays}
           executionPolicy={executionPolicy}
+          networkAllowlistMode={networkAllowlistMode}
+          networkAllowlist={networkAllowlist}
+          networkAllowlistError={networkAllowlistError}
+          networkAllowlistContext={networkAllowlistContext ?? 'project'}
           busy={busy}
           updateDraft={updateDraft}
         />

@@ -42,12 +42,12 @@ const createManagementGuard =
   (context: PluginIpcContext, scope: { scopeId: string; generation: string }, lifecycle: AbortController): (() => Promise<void>) =>
   (): Promise<void> =>
     context.controller.readTransient(scope, () => {
-      if (!context.available()) throw new Error('Management window closed')
+      if (!context.available()) throw new Error('管理窗口已关闭，插件操作已取消。')
       if (lifecycle.signal.aborted) throw new OperationCancelledError()
     })
 
 const assertPluginWindowOpen = (context: PluginIpcContext, lifecycle: AbortController): void => {
-  if (!context.available()) throw new Error('Management window closed')
+  if (!context.available()) throw new Error('管理窗口已关闭，插件操作已取消。')
   if (lifecycle.signal.aborted) throw new OperationCancelledError()
 }
 
@@ -55,7 +55,7 @@ const registerManagerQuery = (context: PluginIpcContext): void => {
   context.registration.method(pluginMethods.getPluginManager, (input) =>
     context.controller.use((resources) => {
       context.check(resources, input)
-      if (!resources.plugins) throw new Error('Plugin manager unavailable')
+      if (!resources.plugins) throw new Error('插件管理服务尚未就绪，请稍后重试。')
       return resources.plugins.view()
     }),
   )
@@ -71,7 +71,7 @@ const findPluginRecord = (plugins: PluginManager, pluginId: string | undefined):
 }
 
 const assertUpdateIdentity = (request: PluginAction, inspection: PluginInspection, record: PluginRecord | null | undefined): void => {
-  if (request.action === 'update' && (inspection.manifest.name ?? inspection.manifest.id) !== (record!.manifest.name ?? record!.manifest.id)) throw new Error('Update must retain plugin identity')
+  if (request.action === 'update' && (inspection.manifest.name ?? inspection.manifest.id) !== (record!.manifest.name ?? record!.manifest.id)) throw new Error('更新插件时必须保留原插件名称和标识。')
 }
 
 const resolveManagedPluginRequest = async (
@@ -83,18 +83,18 @@ const resolveManagedPluginRequest = async (
 ): Promise<{ record?: PluginRecord; managedRequest: PluginAction; inspection?: PluginInspection }> => {
   // Install identity is never taken from renderer-supplied pluginId or old record metadata.
   const record = request.action === 'install' ? undefined : findPluginRecord(plugins, request.pluginId)
-  if (requiresInstalledPlugin(request.action) && !record) throw new Error('Installed plugin required')
+  if (requiresInstalledPlugin(request.action) && !record) throw new Error('未找到要操作的已安装插件，请刷新后重试。')
   if (request.action === 'clear-retained-credentials') {
-    if (!request.pluginId) throw new Error('pluginId required')
+    if (!request.pluginId) throw new Error('缺少插件标识，请刷新后重试。')
     if (record) throw new Error('插件仍在安装列表中；请先卸载插件或通过移除流程清理凭据。')
   }
   let managedRequest: PluginAction = request
   let inspection: PluginInspection | undefined
   if (request.action === 'install' || request.action === 'update') {
-    if (!request.source) throw new Error('Installation source required')
+    if (!request.source) throw new Error('请填写插件来源后再安装。')
     inspection = await plugins.inspectSource(operationId, request.source, { signal: lifecycle.signal, guard })
     if (lifecycle.signal.aborted) throw new OperationCancelledError()
-    if (!inspection.compatible) throw new Error(inspection.reason ?? 'Incompatible plugin')
+    if (!inspection.compatible) throw new Error(inspection.reason ?? '当前环境与插件不兼容。')
     assertUpdateIdentity(request, inspection, record)
     managedRequest = { ...request, source: inspection.source }
     if (request.action === 'install') delete managedRequest.pluginId
@@ -112,7 +112,7 @@ const executeManagedPluginOperation = async (
 ): Promise<PluginReceipt> => {
   const plugins = await context.controller.use((resources) => {
     context.check(resources, scope)
-    if (!resources.plugins) throw new Error('Plugin manager unavailable')
+    if (!resources.plugins) throw new Error('插件管理服务尚未就绪，请稍后重试。')
     return resources.plugins
   })
   if (lifecycle.signal.aborted) throw new OperationCancelledError()
@@ -175,11 +175,11 @@ const registerMcpSecretOperation = (context: PluginIpcContext): void => {
     try {
       const plugins = await context.controller.use((resources) => {
         context.check(resources, scope)
-        if (!resources.plugins) throw new Error('Plugin manager unavailable')
+        if (!resources.plugins) throw new Error('插件管理服务尚未就绪，请稍后重试。')
         return resources.plugins
       })
       const record = findPluginRecord(plugins, input.pluginId)
-      if (!record) throw new Error('Installed plugin required')
+      if (!record) throw new Error('未找到要操作的已安装插件，请刷新后重试。')
       if (!record.enabled || !record.compatible) throw new Error('启用插件后才能配置 MCP 秘密')
       const protectedStorage = await context.controller.use((resources) => {
         context.check(resources, scope)
@@ -203,7 +203,7 @@ const registerMcpSecretOperation = (context: PluginIpcContext): void => {
       await guard()
       return await context.controller.use((resources) => {
         context.check(resources, scope)
-        if (!resources.mcp) throw new Error('MCP service unavailable')
+        if (!resources.mcp) throw new Error('MCP 服务尚未就绪，请刷新后重试。')
         return resources.mcp.view()
       })
     } catch (error: unknown) {
@@ -218,10 +218,10 @@ const registerMcpSecretOperation = (context: PluginIpcContext): void => {
 
 const oauthRecordServer = (plugins: PluginManager, pluginId: string, serverName: string) => {
   const record = findPluginRecord(plugins, pluginId)
-  if (!record) throw new Error('Installed plugin required')
+  if (!record) throw new Error('未找到要操作的已安装插件，请刷新后重试。')
   if (!record.enabled || !record.compatible) throw new Error('启用插件后才能授权 MCP 服务')
   const server = (record.manifest.mcpServers ?? []).find((row) => row.serverName === serverName)
-  if (!server || server.transport !== 'streamable-http' || !server.oauth) throw new Error('插件未声明需要 OAuth 的 MCP server')
+  if (!server || server.transport !== 'streamable-http' || !server.oauth) throw new Error('插件未声明需要 OAuth 的 MCP 服务器。')
   return { record, server }
 }
 
@@ -238,7 +238,7 @@ const registerOAuthOperations = (context: PluginIpcContext): void => {
     try {
       const plugins = await context.controller.use((resources) => {
         context.check(resources, scope)
-        if (!resources.plugins) throw new Error('Plugin manager unavailable')
+        if (!resources.plugins) throw new Error('插件管理服务尚未就绪，请稍后重试。')
         return resources.plugins
       })
       const { record, server } = oauthRecordServer(plugins, input.pluginId, input.serverName)
@@ -280,7 +280,7 @@ const registerOAuthOperations = (context: PluginIpcContext): void => {
       await guard()
       return await context.controller.use((resources) => {
         context.check(resources, scope)
-        if (!resources.mcp) throw new Error('MCP service unavailable')
+        if (!resources.mcp) throw new Error('MCP 服务尚未就绪，请刷新后重试。')
         return resources.mcp.view()
       })
     } catch (error: unknown) {
@@ -299,7 +299,7 @@ const registerOAuthOperations = (context: PluginIpcContext): void => {
     try {
       const plugins = await context.controller.use((resources) => {
         context.check(resources, scope)
-        if (!resources.plugins) throw new Error('Plugin manager unavailable')
+        if (!resources.plugins) throw new Error('插件管理服务尚未就绪，请稍后重试。')
         return resources.plugins
       })
       const { record, server } = oauthRecordServer(plugins, input.pluginId, input.serverName)
@@ -314,7 +314,7 @@ const registerOAuthOperations = (context: PluginIpcContext): void => {
       await guard()
       return await context.controller.use((resources) => {
         context.check(resources, scope)
-        if (!resources.mcp) throw new Error('MCP service unavailable')
+        if (!resources.mcp) throw new Error('MCP 服务尚未就绪，请刷新后重试。')
         return resources.mcp.view()
       })
     } catch (error: unknown) {

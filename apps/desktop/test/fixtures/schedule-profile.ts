@@ -23,7 +23,7 @@ export const openScheduleProfileFixture = async (context: TestContext, options: 
     ...resources.scope,
     projectId: project.id,
     expectedRevision: resources.revision(),
-    permissions: { fileAccess: true, modelSend: true, browserAccess: false },
+    permissions: { fileAccess: true },
   })
   const model = { provider: 'local', model: 'm1' }
   const provider = (baseURL = 'https://local.invalid/v1') => ({

@@ -35,7 +35,7 @@ Twilight 原有外部插件契约以 Twilight ABI 1 为中心：插件可以在 
   - 不联网获取 schema；仅识别 `agent-plugins.org/schemas/1.0.0/{plugin,mcp}.schema.json`，其他版本明确拒绝；
   - 根 `plugin.json` 与 `.codex-plugin/plugin.json` 不合并 manifest 字段；portable 顶层 `skills`/`mcpServers`/`hooks` 字段不覆盖固定组件。
 - **不支持运行第三方 JavaScript 或 UI**：不加载 `hostEntry`、`clientEntry`，不提供插件 `tools`/`settings`/`resources` 槽位；拒绝旧版 Twilight `package.json#twilight` 插件安装，并给出迁移提示。
-- **组件范围**：Phase 1 支持 `skills/`（直接子目录 `SKILL.md` 及其安全文本附带文件）与根 `mcp.json` 的 `stdio` / `streamable-http` server；`sse`、apps、browser extensions 不执行，写入结构化兼容性报告。插件进程仍是用户权限下的外部进程，不受工作区沙箱隔离；安装确认展示格式、组件、来源、摘要与运行边界。
+- **组件范围**：Phase 1 支持 `skills/`（直接子目录 `SKILL.md` 及其安全文本附带文件）与根 `mcp.json` 的 `stdio` / `streamable-http` server；`sse`、apps、browser extensions 不执行，写入结构化兼容性报告。插件进程仍是用户权限下的外部进程；其 hooks 子进程与 MCP stdio 进程不在 shell/Node `ProcessHost` 的 `sandbox-runtime` 沙箱内（见 [ADR-0043](0043-sandbox-runtime-full-migration.md)），安装确认展示格式、组件、来源、摘要与运行边界。
 
 ### 插件 Skills 与只读包根
 
@@ -107,7 +107,7 @@ Twilight 原有外部插件契约以 Twilight ABI 1 为中心：插件可以在 
 - `apps/desktop/test/plugin-hooks.test.ts`：hooks 信任门禁与更新失效、command deny、updatedInput schema 校验与重新授权、Stop block 继续与 UserPromptSubmit deny/多模态 prompt、command 路径/进程树、mcp_tool 已连接调用/模板展开、fail-open 诊断与持久化/64 条上限、Manager 作用域隔离、Phase 3B PermissionRequest/Stop/Interrupt、Phase 3C 生命周期事件、Phase 3D commandWindows/async/spill 与 parser 拒绝。
 - `apps/desktop/test/plugin-skill-root.test.ts`：插件缓存根只读文件/搜索/图片访问、写入拒绝、symlink/硬链逃逸拒绝、Shell cwd 只读策略与禁用撤回。
 - `apps/desktop/test/subagent-settlement-hooks.test.ts`：SubagentStop 在结算持久化成功后执行且重试不重复投递/hook；既有桌面与 Renderer 插件、MCP、技能测试。
-- `apps/renderer/test/plugin-manager-model.test.ts` 与 `apps/renderer/test/browser/{plugin-workspace,plugin-runtime-regressions,workspace-sidebar,settings-panels}.test.tsx`：未解决错误的跨动作消解与跨目标隔离、进行中/未确认生命周期操作不消解旧失败、目录筛选/排序/搜索/展开、添加菜单与检查安装、安装等待期间离开不强制跳转、详情来源隔离与更新/移除、插件详情错误作用域、scope 变化重置、内置能力宿主、错误与日志重试清理、`SettingsPage` 面包屑同步以及自动化 WCAG A/AA 检查。
+- `apps/renderer/test/plugin-manager-model.test.ts` 与 `apps/renderer/test/browser/{plugin-workspace,plugin-runtime-regressions,workspace-sidebar,settings-panels}.test.tsx`：未解决错误的跨动作消解与跨目标隔离、进行中/未确认生命周期操作不消解旧失败、目录筛选/排序/搜索/展开、添加菜单与检查安装、安装等待期间离开不强制跳转、详情来源隔离与更新/移除、插件操作失败 toast 与读取/回执 inline 边界、scope 变化重置、内置能力宿主、错误与日志重试清理、`SettingsPage` 面包屑同步以及自动化 WCAG A/AA 检查。
 - `apps/renderer/test/browser/plugin-workspace.test.tsx`：实际 `appRoutes` 的 `/plugins` 路由注册与懒加载页面、页面工具栏/各子视图 Breadcrumb、旧 `/settings?tab=plugins` 重定向（保留其他查询参数且使用 `replace`）与 scopeId/generation 变化重置；目录仅显示已安装/内置/需要处理、无“最近操作”与“记录”筛选、详情不含操作历史、问题诊断页默认折叠全部收据并支持重试/清空、卸载失败收据在问题诊断可达且不泄漏到插件详情；`workspace-sidebar.test.tsx` 覆盖侧栏链接与匹配路径变体激活态；`settings-pages.test.tsx` 断言设置分类不再包含插件。
 - 文档同步：`docs/modules/workbench.md`、`docs/modules/automation-extensions.md`。
 - 门禁：`pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build`、`pnpm check:docs`、`pnpm check:architecture`、`pnpm check:comments`、`pnpm check:unused`、`pnpm check:maintainability`、`pnpm check:duplication`。

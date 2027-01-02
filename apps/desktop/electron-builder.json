@@ -11,15 +11,18 @@
   "asarUnpack": [
     "node_modules/@koromix/koffi-*/**",
     "node_modules/koffi/**",
-    "node_modules/@deepseek-ai/node-addon-system-*/**",
     "node_modules/@vscode/ripgrep-*/**",
     "node_modules/sharp/**",
     "node_modules/@img/sharp-*/**",
     "node_modules/sherpa-onnx-node/**",
     "node_modules/sherpa-onnx-*/**",
     "node_modules/agent-desktop/**",
-    "node_modules/@deepseek-ai/dsh-sandbox-windows-acl/**",
-    "node_modules/@crowecawcaw/**"
+    "node_modules/@crowecawcaw/**",
+    "node_modules/@anthropic-ai/sandbox-runtime/**",
+    "node_modules/@pondwader/**",
+    "node_modules/commander/**",
+    "node_modules/node-forge/**",
+    "node_modules/zod/**"
   ],
   "npmRebuild": false,
   "extraResources": [
@@ -34,6 +37,10 @@
     {
       "from": ".desktop-stage/primary-runtime",
       "to": "primary-runtime"
+    },
+    {
+      "from": ".desktop-stage/node_modules/@anthropic-ai/sandbox-runtime/package.json",
+      "to": "app.asar.unpacked/node_modules/@anthropic-ai/sandbox-runtime/package.json"
     }
   ],
   "publish": null,

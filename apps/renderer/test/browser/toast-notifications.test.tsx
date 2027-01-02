@@ -1,6 +1,7 @@
 import { act, StrictMode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, expect, test } from 'vitest'
+import { page } from 'vitest/browser'
 import { toast } from 'sonner'
 import type { ResourceLayout, ResourceScope } from '@workspace/shared/resources'
 import type { SessionEntry } from '@workspace/shared/sessions'
@@ -96,7 +97,7 @@ test('profile read failure appears as a persistent alert toast and retries from 
     await renderLayout(fixture)
     await waitFor(() => fixture.container.querySelector('[role="alert"].app-toast') !== null, 'Profile 错误 toast 出现')
     const alert = fixture.container.querySelector<HTMLElement>('[role="alert"].app-toast')
-    expect(alert?.textContent).toContain('本机 Profile 读取失败。')
+    expect(alert?.textContent).toContain('读取本机 Profile 失败：offline')
     expect(toast.getToasts().find((row) => row.id === 'profile-error')).toMatchObject({ duration: Infinity, dismissible: false })
     fail = false
     await clickButton('重试读取 Profile')
@@ -128,7 +129,7 @@ test('pending quit input appears as a status toast with explicit open and close 
     await renderLayout(fixture)
     await waitFor(() => fixture.container.querySelector('[role="status"].app-toast') !== null, '待处理输入 toast 出现')
     const status = fixture.container.querySelector<HTMLElement>('[role="status"].app-toast')
-    expect(status?.textContent).toContain('退出前请处理附件或语音输入。')
+    expect(status?.textContent).toContain('退出前请先完成附件导入或处理待插入的语音输入。')
     expect([...status!.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['打开会话 · 待处理会话', '关闭提示'])
     expect(toast.getToasts().find((row) => row.id === 'pending-input')).toMatchObject({ duration: Infinity, dismissible: false })
 
@@ -234,6 +235,53 @@ test('home page errors sync to persistent toasts with retry and manage actions',
     )
     await waitFor(() => fixture.container.querySelector('.app-toast') === null, '错误清除后 toast 消失')
   } finally {
+    await fixture.dispose()
+  }
+})
+
+test('home page suppresses the duplicate local error toast while the loading fallback is visible', async () => {
+  const resourceScope = { scopeId: 'home', generation: 'one', projectId: 'project', conversationId: 'session', taskId: 'task' }
+  const controller = (overrides: { local: typeof local | null; ready: boolean; error: string }): HomePageController =>
+    ({
+      local: overrides.local,
+      ready: overrides.ready,
+      error: overrides.error,
+      view: { error: '' },
+      sessionError: null,
+      resourceError: '',
+      resourceScope,
+      resourcesReady: false,
+      sessionKey: 'home:one:project:session',
+      loadResourceSession: async () => {},
+      changeResourceLayout: () => {},
+    }) as unknown as HomePageController
+  const fixture = mountBrowserTest(baseBridge())
+  try {
+    await settleBrowserTest(() =>
+      fixture.root.render(
+        <>
+          <HomePageAlerts controller={controller({ local: null, ready: false, error: '工作区读取失败。' })} />
+          <AppToaster />
+        </>,
+      ),
+    )
+    await act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 30))
+    })
+    expect(fixture.container.querySelector('.app-toast')).toBeNull()
+
+    await settleBrowserTest(() =>
+      fixture.root.render(
+        <>
+          <HomePageAlerts controller={controller({ local, ready: true, error: '工作区读取失败。' })} />
+          <AppToaster />
+        </>,
+      ),
+    )
+    await waitFor(() => fixture.container.querySelector('[role="alert"].app-toast') !== null, '内容可用后显示错误 toast')
+    expect(fixture.container.querySelector('[role="alert"].app-toast')?.textContent).toContain('工作区读取失败。')
+  } finally {
+    toast.dismiss()
     await fixture.dispose()
   }
 })
@@ -526,7 +574,20 @@ test('persistent toasts beyond the default visible limit all remain rendered', a
   }
 })
 
-test('persistent alerts stay visible and accessible in an isolated stack when transient toasts fill the default stack', async () => {
+const toastOverlap = (left: DOMRect, right: DOMRect): boolean => {
+  const overlapX = Math.min(left.right, right.right) - Math.max(left.left, right.left)
+  const overlapY = Math.min(left.bottom, right.bottom) - Math.max(left.top, right.top)
+  return overlapX > 0.5 && overlapY > 0.5
+}
+
+const isUnscaled = (element: HTMLElement): boolean => {
+  const transform = getComputedStyle(element).transform
+  if (transform === 'none') return true
+  const matrix = new DOMMatrixReadOnly(transform)
+  return Math.abs(matrix.a - 1) < 0.01 && Math.abs(matrix.d - 1) < 0.01
+}
+
+test('persistent alerts and transient toasts share one expanded top-right stack without overlap or scaling', async () => {
   const fixture = mountBrowserTest(
     baseBridge({
       getProfile: async () => {
@@ -535,45 +596,221 @@ test('persistent alerts stay visible and accessible in an isolated stack when tr
     }),
   )
   try {
+    await page.viewport(1280, 900)
     await renderLayout(fixture)
     await waitFor(() => fixture.container.querySelector('[role="alert"].app-toast') !== null, 'Profile 错误 toast 出现')
     await act(async () => {
-      for (let index = 0; index < 6; index++) toast.error(`临时提示 ${index}`)
+      for (let index = 0; index < 6; index++) toast.error(`临时提示 ${index}`, { duration: Infinity })
     })
-    await waitFor(() => fixture.container.querySelectorAll('[data-sonner-toast]').length >= 7, '临时提示与持久提示共存')
+    await waitFor(() => fixture.container.querySelectorAll('[data-sonner-toast]').length === 7, '临时提示与持久提示共存')
+    const allToasts = (): HTMLElement[] => [...fixture.container.querySelectorAll<HTMLElement>('[data-sonner-toast]')]
+    await waitFor(() => {
+      const nodes = allToasts()
+      if (nodes.length !== 7) return false
+      if (!nodes.every((node) => node.dataset.mounted === 'true' && node.dataset.expanded === 'true' && node.dataset.visible === 'true')) return false
+      if (!nodes.every(isUnscaled)) return false
+      const rects = nodes.map((node) => node.getBoundingClientRect())
+      return (
+        rects.every((rect) => rect.top >= 56 && rect.bottom <= window.innerHeight && rect.left >= 0 && rect.right <= window.innerWidth && rect.width > 100 && rect.height > 20) &&
+        rects.every((rect, index) => rects.slice(index + 1).every((other) => !toastOverlap(rect, other)))
+      )
+    }, '展开的 toast 非重叠并保持在视口内')
+
+    const stack = fixture.container.querySelector<HTMLElement>('[data-sonner-toaster]')!
+    expect(stack.dataset.yPosition).toBe('top')
+    expect(stack.dataset.xPosition).toBe('right')
+    expect(stack.style.getPropertyValue('--offset-top').trim()).toBe('56px')
+    expect(stack.style.getPropertyValue('--mobile-offset-top').trim()).toBe('56px')
+    expect(parseFloat(getComputedStyle(stack).top)).toBeGreaterThanOrEqual(56)
+    expect(stack.scrollHeight).toBeLessThanOrEqual(stack.clientHeight + 1)
+
     const alert = fixture.container.querySelector<HTMLElement>('[role="alert"].app-toast')!
     const alertToast = alert.closest<HTMLElement>('[data-sonner-toast]')!
     expect(alertToast.dataset.visible).toBe('true')
+    expect(alertToast.dataset.expanded).toBe('true')
     expect(alertToast.tabIndex).toBe(-1)
-    expect(alert.closest('[aria-live]')).toBeNull()
-    const persistentSection = alert.closest<HTMLElement>('section')!
-    expect(persistentSection.getAttribute('aria-live')).toBeNull()
-    expect(persistentSection.getAttribute('aria-relevant')).toBeNull()
-    expect(persistentSection.getAttribute('aria-atomic')).toBeNull()
-    await waitFor(() => {
-      const rect = alertToast.getBoundingClientRect()
-      return rect.top >= 0 && rect.bottom <= window.innerHeight && rect.left >= 0 && rect.right <= window.innerWidth
-    }, '持久提示稳定显示在视口内')
-    const alertRect = alertToast.getBoundingClientRect()
-    expect(alertRect.top).toBeGreaterThanOrEqual(0)
-    expect(alertRect.bottom).toBeLessThanOrEqual(window.innerHeight)
-    expect(alertRect.left).toBeGreaterThanOrEqual(0)
-    expect(alertRect.right).toBeLessThanOrEqual(window.innerWidth)
+    expect(alertToast.getAttribute('aria-live')).toBe('off')
+    expect(alertToast.hasAttribute('inert')).toBe(false)
+    expect(alertToast.hasAttribute('aria-hidden')).toBe(false)
+    expect(alert.scrollHeight).toBeLessThanOrEqual(alert.clientHeight + 1)
+    const section = alert.closest<HTMLElement>('section')!
+    expect(section.getAttribute('aria-live')).toBe('polite')
+    expect(section.getAttribute('aria-relevant')).toBe('additions text')
+    expect(section.getAttribute('aria-atomic')).toBe('false')
 
-    const hiddenTransient = [...fixture.container.querySelectorAll<HTMLElement>('[data-sonner-toast][data-visible="false"]')].find((node) => node.textContent?.includes('临时提示'))
-    expect(hiddenTransient).toBeDefined()
-    expect(hiddenTransient?.getAttribute('aria-hidden')).toBe('true')
-    expect(hiddenTransient?.hasAttribute('inert')).toBe(true)
-    expect(hiddenTransient?.tabIndex).toBe(-1)
-    expect(hiddenTransient?.closest('section')?.getAttribute('aria-live')).toBe('polite')
-    const stacks = [...fixture.container.querySelectorAll<HTMLElement>('[data-sonner-toaster]')]
-    expect(stacks).toHaveLength(2)
-    expect(stacks.map((stack) => [stack.dataset.yPosition, stack.dataset.xPosition]).sort()).toEqual([
-      ['bottom', 'right'],
-      ['top', 'right'],
-    ])
+    const button = alert.querySelector<HTMLButtonElement>('button')!
+    const buttonRect = button.getBoundingClientRect()
+    await waitFor(() => {
+      const hit = document.elementFromPoint(buttonRect.left + buttonRect.width / 2, buttonRect.top + buttonRect.height / 2)
+      return hit === button || (hit !== null && button.contains(hit))
+    }, '持久 toast 操作按钮未被遮挡')
+    expect(buttonRect.top).toBeGreaterThanOrEqual(alertToast.getBoundingClientRect().top)
+    expect(buttonRect.bottom).toBeLessThanOrEqual(alertToast.getBoundingClientRect().bottom + 0.5)
+
+    const nodes = allToasts()
+    expect(nodes).toHaveLength(7)
+    expect(fixture.container.querySelectorAll('[data-sonner-toast][data-visible="false"]')).toHaveLength(0)
+    for (const node of nodes) {
+      expect(node.dataset.expanded).toBe('true')
+      expect(node.tabIndex).toBe(-1)
+      expect(node.hasAttribute('inert')).toBe(false)
+      expect(node.hasAttribute('aria-hidden')).toBe(false)
+    }
+    const transientToasts = nodes.filter((node) => node.textContent?.includes('临时提示'))
+    expect(transientToasts).toHaveLength(6)
+    expect([...fixture.container.querySelectorAll<HTMLElement>('[data-sonner-toaster]')]).toHaveLength(1)
   } finally {
+    toast.dismiss()
     await fixture.dispose()
     useProfileView.setState({ profile: null, error: '' })
+  }
+})
+
+test('expanded toast stack stays within the viewport and scrolls when many toasts accumulate', async () => {
+  let actionCalls = 0
+  const Persistent = (): null => {
+    useAppToasts([
+      {
+        id: 'scroll-persistent',
+        role: 'status',
+        message: '需要操作的持久提示',
+        actions: [
+          {
+            label: '执行操作',
+            onClick: () => {
+              actionCalls++
+            },
+          },
+        ],
+      },
+    ])
+    return null
+  }
+  const fixture = mountBrowserTest()
+  try {
+    await page.viewport(900, 600)
+    await settleBrowserTest(() =>
+      fixture.root.render(
+        <>
+          <Persistent />
+          <AppToaster />
+        </>,
+      ),
+    )
+    await waitFor(() => fixture.container.querySelector('[role="status"].app-toast') !== null, '持久提示出现')
+    await act(async () => {
+      for (let index = 0; index < 20; index++) toast.error(`大量提示 ${index}`, { duration: Infinity })
+    })
+    await waitFor(() => fixture.container.querySelectorAll('[data-sonner-toast]').length === 21, '大量提示共存')
+    const stack = fixture.container.querySelector<HTMLElement>('[data-sonner-toaster]')!
+    await waitFor(() => {
+      const rect = stack.getBoundingClientRect()
+      return rect.top >= 56 && rect.bottom <= window.innerHeight && stack.scrollHeight > stack.clientHeight + 1 && getComputedStyle(stack).overflowY === 'auto'
+    }, '展开栈限制在视口内并可滚动')
+    expect(stack.clientHeight).toBeLessThanOrEqual(window.innerHeight - 56 - 24 + 1)
+    const nodes = [...fixture.container.querySelectorAll<HTMLElement>('[data-sonner-toast]')]
+    expect(nodes).toHaveLength(21)
+    expect(nodes.every((node) => node.dataset.visible === 'true' && node.dataset.expanded === 'true' && !node.hasAttribute('inert') && !node.hasAttribute('aria-hidden'))).toBe(true)
+    await act(async () => {
+      stack.scrollTop = stack.scrollHeight
+    })
+    const button = fixture.container.querySelector<HTMLButtonElement>('[role="status"].app-toast button')!
+    await waitFor(() => {
+      const stackRect = stack.getBoundingClientRect()
+      const rect = button.getBoundingClientRect()
+      return rect.top >= stackRect.top - 0.5 && rect.bottom <= stackRect.bottom + 0.5
+    }, '滚动后持久提示操作按钮可见')
+    const rect = button.getBoundingClientRect()
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+    expect(hit === button || (hit !== null && button.contains(hit))).toBe(true)
+    await act(async () => {
+      button.click()
+    })
+    expect(actionCalls).toBe(1)
+  } finally {
+    toast.dismiss()
+    await fixture.dispose()
+  }
+})
+
+test('hidden, collapsed and removed toasts are inert and hidden from assistive technology', async () => {
+  const fixture = mountBrowserTest()
+  try {
+    await act(async () => {
+      toast.error('可隐藏提示', { id: 'hidden-toast', duration: Infinity })
+    })
+    await settleBrowserTest(() =>
+      fixture.root.render(
+        <>
+          <AppToaster />
+        </>,
+      ),
+    )
+    await waitFor(() => fixture.container.querySelector('[data-sonner-toast]') !== null, '提示出现')
+    const node = fixture.container.querySelector<HTMLElement>('[data-sonner-toast]')!
+    await act(async () => {
+      node.dataset.visible = 'false'
+    })
+    await waitFor(() => node.hasAttribute('inert') && node.getAttribute('aria-hidden') === 'true', 'data-visible=false 时不可聚焦且隐藏')
+    await act(async () => {
+      node.dataset.visible = 'true'
+    })
+    await waitFor(() => !node.hasAttribute('inert') && node.getAttribute('aria-hidden') === null, '恢复可见后移除隐藏属性')
+    await act(async () => {
+      node.dataset.expanded = 'false'
+      node.dataset.front = 'false'
+    })
+    await waitFor(() => node.hasAttribute('inert') && node.getAttribute('aria-hidden') === 'true', '折叠非前景 toast 不可聚焦且隐藏')
+    await act(async () => {
+      node.dataset.expanded = 'true'
+      node.dataset.front = 'true'
+    })
+    await waitFor(() => !node.hasAttribute('inert') && node.getAttribute('aria-hidden') === null, '展开前景后恢复可访问')
+    await act(async () => {
+      toast.dismiss('hidden-toast')
+    })
+    await waitFor(() => {
+      const removed = fixture.container.querySelector<HTMLElement>('[data-sonner-toast][data-removed="true"]')
+      return removed !== null && removed.hasAttribute('inert') && removed.getAttribute('aria-hidden') === 'true'
+    }, '退出中的 toast 不可聚焦且隐藏')
+  } finally {
+    toast.dismiss()
+    await fixture.dispose()
+  }
+})
+
+test('toast offset clears the workspace toolbar on desktop and mobile viewports', async () => {
+  const fixture = mountBrowserTest()
+  try {
+    await page.viewport(1280, 900)
+    await settleBrowserTest(() =>
+      fixture.root.render(
+        <>
+          <div className="workspace-toolbar" data-testid="toolbar" />
+          <AppToaster />
+        </>,
+      ),
+    )
+    await act(async () => {
+      toast.error('工具栏下方提示', { id: 'offset-toast', duration: Infinity })
+    })
+    await waitFor(() => fixture.container.querySelector('[data-sonner-toast]') !== null, '提示出现')
+    const stack = fixture.container.querySelector<HTMLElement>('[data-sonner-toaster]')!
+    const toastNode = fixture.container.querySelector<HTMLElement>('[data-sonner-toast]')!
+    const toolbarRect = fixture.container.querySelector<HTMLElement>('[data-testid="toolbar"]')!.getBoundingClientRect()
+    expect(toolbarRect.height).toBe(56)
+    await waitFor(() => {
+      const rect = toastNode.getBoundingClientRect()
+      return toastNode.dataset.mounted === 'true' && toastNode.dataset.expanded === 'true' && rect.top >= toolbarRect.bottom
+    }, '桌面视口下提示位于工具栏下方')
+    expect(parseFloat(getComputedStyle(stack).top)).toBeGreaterThanOrEqual(56)
+    await page.viewport(390, 844)
+    await waitFor(() => {
+      const rect = toastNode.getBoundingClientRect()
+      return rect.top >= 56 && rect.left >= 0 && rect.right <= window.innerWidth
+    }, '移动视口下 toast 仍位于工具栏下方')
+  } finally {
+    toast.dismiss()
+    await fixture.dispose()
   }
 })

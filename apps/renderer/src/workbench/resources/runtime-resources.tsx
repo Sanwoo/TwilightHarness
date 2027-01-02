@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactElement } from '
 import { useAppToasts } from '../../app/use-app-toasts.tsx'
 import { settleAsync } from '../../app/async-result.ts'
 import { desktopClient, getDesktopBridge } from '../../app/clients/resources.ts'
+import { ipcErrorMessage } from '../../app/ipc-error.ts'
 
 const runtimeToastId = 'runtime-resources'
 
@@ -59,7 +60,7 @@ export const RuntimeResourcesToast = (): ReactElement | null => {
     if (outcome.ok) {
       if (version === stateVersion.current) applyStatus(outcome.value)
     } else if (version === stateVersion.current) {
-      setNoticeState((previous) => ({ ...previous, actionError: '无法启动修复。' }))
+      setNoticeState((previous) => ({ ...previous, actionError: `运行环境修复未能启动：${ipcErrorMessage(outcome.error, '请稍后重试。')}` }))
     }
     setRequesting(false)
   }
@@ -78,7 +79,7 @@ export const RuntimeResourcesToast = (): ReactElement | null => {
     if (outcome.ok) {
       if (version === stateVersion.current) applyStatus(outcome.value)
     } else if (version === stateVersion.current) {
-      setNoticeState((previous) => ({ ...previous, actionError: '取消失败。' }))
+      setNoticeState((previous) => ({ ...previous, actionError: `取消运行环境准备失败：${ipcErrorMessage(outcome.error, '请稍后重试。')}` }))
     }
     setCancelling(false)
   }

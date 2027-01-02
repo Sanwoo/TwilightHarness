@@ -9,6 +9,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Popover, PopoverContent, PopoverTrigger } from '@workspace/ui/components/popover'
 import { desktopClient } from '../../app/clients/sessions.ts'
 import { settleAsync } from '../../app/async-result.ts'
+import { ipcErrorMessage } from '../../app/ipc-error.ts'
 
 const worktreeName = (path: string): string =>
   path
@@ -25,14 +26,14 @@ interface WorktreeSelectionProps {
 }
 
 /** Project checkout, branch picker and automatic slug naming mirror OpenCode's new-worktree flow. */
-export const WorktreeSelection = (props: WorktreeSelectionProps): ReactElement => {
+export const WorktreeSelection = (props: WorktreeSelectionProps): ReactElement | null => {
   const access = useResourceAccess(props.scope.projectId)
   const optionsKey = JSON.stringify([props.scope.scopeId, props.scope.generation, props.scope.projectId, access])
   return <WorktreeSelectionBody key={optionsKey} {...props} />
 }
 
 /** Keeps one stable location trigger per scope/access key while loading project Git options for both destinations. */
-const WorktreeSelectionBody = ({ scope: { scopeId, generation, projectId }, value, onChange, disabled, onOptionsAvailableChange }: WorktreeSelectionProps): ReactElement => {
+const WorktreeSelectionBody = ({ scope: { scopeId, generation, projectId }, value, onChange, disabled, onOptionsAvailableChange }: WorktreeSelectionProps): ReactElement | null => {
   const [attempt, setAttempt] = useState(0)
   const [loaded, setLoaded] = useState<{ attempt: number; options: ProjectWorktreeOptions | null; error: string } | null>(null)
   const [location, setLocation] = useState({ open: false, search: '' })
@@ -40,9 +41,10 @@ const WorktreeSelectionBody = ({ scope: { scopeId, generation, projectId }, valu
   const [previousDisabled, setPreviousDisabled] = useState(disabled)
   const current = loaded?.attempt === attempt ? loaded : null
   const pending = current === null
-  const options = current?.options ?? null
-  const available = options?.available === true
-  const readError = current?.error ?? ''
+  const retrying = pending && loaded !== null
+  const options = current?.options ?? (retrying ? (loaded?.options ?? null) : null)
+  const available = options?.status === 'available'
+  const readError = current?.error ?? (retrying ? (loaded?.error ?? '') : '')
   const currentPicker = picker.attempt === attempt ? picker : { attempt, open: false, search: '' }
   const pickerOpen = currentPicker.open
   const search = currentPicker.search
@@ -55,7 +57,9 @@ const WorktreeSelectionBody = ({ scope: { scopeId, generation, projectId }, valu
   }
   if (!available && picker.attempt === attempt && (picker.open || picker.search)) setPicker({ ...picker, open: false, search: '' })
   const locationTriggerRef = useRef<HTMLButtonElement>(null)
+  const retryButtonRef = useRef<HTMLButtonElement>(null)
   const restoreLocationFocus = useRef(false)
+  const restoreRetryFocus = useRef(false)
   const locationLabelId = useId()
   const locationValueId = useId()
   const branchLabelId = useId()
@@ -66,7 +70,7 @@ const WorktreeSelectionBody = ({ scope: { scopeId, generation, projectId }, valu
       const outcome = await settleAsync(() => desktopClient.worktreeOptions({ scopeId, generation, projectId }))
       if (!active) return
       if (!outcome.ok) {
-        setLoaded({ attempt, options: null, error: outcome.error instanceof Error ? outcome.error.message : '无法读取项目的 Git 信息。' })
+        setLoaded({ attempt, options: null, error: ipcErrorMessage(outcome.error, '读取项目 Git 信息失败，请重试。') })
         return
       }
       setLoaded({ attempt, options: outcome.value, error: '' })
@@ -76,11 +80,11 @@ const WorktreeSelectionBody = ({ scope: { scopeId, generation, projectId }, valu
       active = false
     }
   }, [attempt, scopeId, generation, projectId])
-  const emitChange = useEffectEvent((next: CreateWorktree): void => onChange(next))
+  const emitChange = useEffectEvent((next: CreateWorktree | undefined): void => onChange(next))
   useEffect(() => {
-    if (!options || !value) return
-    if (!options.available) {
-      if (value.repository !== '' || value.from !== '') emitChange({ ...(value.name ? { name: value.name } : {}), repository: '', from: '' })
+    if (!current || !value) return
+    if (options?.status !== 'available') {
+      emitChange(undefined)
       return
     }
     const repository = options.repository ?? ''
@@ -89,7 +93,7 @@ const WorktreeSelectionBody = ({ scope: { scopeId, generation, projectId }, valu
     const keepSelected = value.from !== '' && (branches.includes(value.from) || (!branches.length && value.from === 'HEAD'))
     const from = keepSelected ? value.from : fallback
     if (value.repository !== repository || value.from !== from) emitChange({ ...value, repository, from })
-  }, [options, value])
+  }, [current, options, value])
   const reportOptionsAvailable = useEffectEvent((next: boolean): void => onOptionsAvailableChange?.(next))
   useLayoutEffect(() => {
     reportOptionsAvailable(available)
@@ -102,22 +106,18 @@ const WorktreeSelectionBody = ({ scope: { scopeId, generation, projectId }, valu
     restoreLocationFocus.current = false
     locationTriggerRef.current?.focus()
   }, [value])
+  useEffect(() => {
+    if (!current || !restoreRetryFocus.current) return
+    restoreRetryFocus.current = false
+    if (options?.status === 'available') locationTriggerRef.current?.focus()
+    else if (options?.status !== 'not-applicable') retryButtonRef.current?.focus()
+  }, [current, options])
   const change = (next: CreateWorktree | undefined): void => {
     if (disabled || (!value && !next)) return
     if (value && !next) restoreLocationFocus.current = true
     onChange(next)
   }
   const closeLocation = (): void => setLocation({ open: false, search: '' })
-  const locationSubtitle = pending
-    ? '正在读取项目 Git 信息…'
-    : readError
-      ? `项目 Git 信息读取失败：${readError}`
-      : options && !options.available
-        ? `项目 Git 信息不可用${options.reason ? `：${options.reason}` : ''}`
-        : options?.repository
-          ? `${options.repository} · 当前分支 ${options.currentBranch ?? '（游离 HEAD）'}`
-          : '项目当前检出，保留本地修改'
-  const branches = available ? [...new Set([...(options.currentBranch ? [options.currentBranch] : []), ...options.branches])] : []
   const setPickerState = (update: Partial<Pick<typeof currentPicker, 'open' | 'search'>>): void => {
     setPicker((previous) => {
       const base = previous.attempt === attempt ? previous : { attempt, open: false, search: '' }
@@ -125,6 +125,51 @@ const WorktreeSelectionBody = ({ scope: { scopeId, generation, projectId }, valu
     })
   }
   const closePicker = (): void => setPickerState({ open: false, search: '' })
+  if (pending && !retrying) {
+    return value ? (
+      <div className="worktree-selection">
+        <div className="worktree-location-details">
+          <p role="status" className="worktree-location-note">
+            正在读取项目 Git 信息…
+          </p>
+        </div>
+      </div>
+    ) : null
+  }
+  if (!retrying && options?.status === 'not-applicable') return null
+  if (retrying || !options || options.status !== 'available') {
+    const reason = readError || options?.reason || ''
+    return (
+      <div className="worktree-selection">
+        <div className="worktree-location-details">
+          <div className="worktree-location-unavailable">
+            <p role="status" className="worktree-location-hint">
+              {retrying ? '正在重试读取项目 Git 信息…' : `Git Worktree 暂不可用，仍可在原文件夹中新建会话。${reason ? ` ${reason}` : ''}`}
+            </p>
+            <Button
+              ref={retryButtonRef}
+              type="button"
+              variant="outline"
+              size="sm"
+              className="worktree-location-retry"
+              aria-busy={retrying || undefined}
+              aria-disabled={retrying || undefined}
+              onClick={(): void => {
+                if (retrying) return
+                closePicker()
+                restoreRetryFocus.current = true
+                setAttempt((count) => count + 1)
+              }}
+            >
+              {retrying ? '正在重试…' : '重试'}
+            </Button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+  const locationSubtitle = options.repository ? `${options.repository} · 当前分支 ${options.currentBranch ?? '（游离 HEAD）'}` : '项目当前检出，保留本地修改'
+  const branches = [...new Set([...(options.currentBranch ? [options.currentBranch] : []), ...options.branches])]
   const locationOpen = !disabled && location.open
   const branchOpen = !disabled && available && pickerOpen
   return (
@@ -219,28 +264,26 @@ const WorktreeSelectionBody = ({ scope: { scopeId, generation, projectId }, valu
                   </span>
                   {value ? <Check aria-hidden="true" className="worktree-picker-check" /> : null}
                 </CommandItem>
-                {options?.available ? (
-                  options.worktrees.length ? (
-                    <CommandGroup heading={`已有 Worktree：${options.worktrees.length} 个`} className="worktree-location-group">
-                      {options.worktrees.map((path) => (
-                        <CommandItem key={path} value={`location:existing-worktree:${path}`} keywords={[worktreeName(path), path]} disabled className="worktree-picker-option">
-                          <span className="worktree-picker-option-main">
-                            <span className="worktree-picker-option-title">{worktreeName(path)}</span>
-                            <span className="worktree-picker-option-subtitle">{path}</span>
-                          </span>
-                        </CommandItem>
-                      ))}
-                    </CommandGroup>
-                  ) : (
-                    <CommandGroup heading="已有 Worktree：0 个" className="worktree-location-group">
-                      <CommandItem value="location:existing-worktree:none" keywords={['暂无已有 Worktree', '已有 Worktree：0 个', '0 个']} disabled className="worktree-picker-option">
+                {options.worktrees.length ? (
+                  <CommandGroup heading={`已有 Worktree：${options.worktrees.length} 个`} className="worktree-location-group">
+                    {options.worktrees.map((path) => (
+                      <CommandItem key={path} value={`location:existing-worktree:${path}`} keywords={[worktreeName(path), path]} disabled className="worktree-picker-option">
                         <span className="worktree-picker-option-main">
-                          <span className="worktree-picker-option-subtitle">暂无已有 Worktree</span>
+                          <span className="worktree-picker-option-title">{worktreeName(path)}</span>
+                          <span className="worktree-picker-option-subtitle">{path}</span>
                         </span>
                       </CommandItem>
-                    </CommandGroup>
-                  )
-                ) : null}
+                    ))}
+                  </CommandGroup>
+                ) : (
+                  <CommandGroup heading="已有 Worktree：0 个" className="worktree-location-group">
+                    <CommandItem value="location:existing-worktree:none" keywords={['暂无已有 Worktree', '已有 Worktree：0 个', '0 个']} disabled className="worktree-picker-option">
+                      <span className="worktree-picker-option-main">
+                        <span className="worktree-picker-option-subtitle">暂无已有 Worktree</span>
+                      </span>
+                    </CommandItem>
+                  </CommandGroup>
+                )}
               </CommandList>
             </Command>
           </PopoverContent>
@@ -339,38 +382,9 @@ const WorktreeSelectionBody = ({ scope: { scopeId, generation, projectId }, valu
           </>
         ) : null}
       </div>
-      {value && pending ? (
-        <div className="worktree-location-details">
-          <p role="status" className="worktree-location-note">
-            正在读取项目 Git 信息…
-          </p>
-        </div>
-      ) : null}
-      {readError || (options && !options.available) ? (
-        <div className="worktree-location-details">
-          <div className="worktree-location-error">
-            <p role="alert" className="worktree-location-alert">
-              {readError || options?.reason || '项目 Git 信息不可用。'}
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="worktree-location-retry"
-              disabled={pending}
-              onClick={(): void => {
-                closePicker()
-                setAttempt((count) => count + 1)
-              }}
-            >
-              重试
-            </Button>
-          </div>
-        </div>
-      ) : null}
       {value ? (
         <div className="worktree-location-details">
-          <p className="worktree-location-note">Worktree 名称自动生成；仅检出所选分支，未提交修改留在原目录。请先在项目设置授权项目文件夹。</p>
+          <p className="worktree-location-note">Worktree 名称自动生成；仅检出所选分支，未提交修改留在原目录。</p>
         </div>
       ) : null}
     </div>
@@ -480,7 +494,7 @@ const useSessionWorktreeState = (scope: SessionWorktreeScope, visible: boolean):
           attempt,
           status: 'error',
           phase: undefined,
-          error: outcome.error instanceof Error ? outcome.error.message : '任务状态读取失败。',
+          error: ipcErrorMessage(outcome.error, '任务状态读取失败，请重试。'),
           snapshotPhase: snapshotAtStart,
         })
         return
@@ -533,7 +547,7 @@ const useSessionWorktreeState = (scope: SessionWorktreeScope, visible: boolean):
       (error: unknown) => {
         if (active && request === requestId.current) {
           setView(null)
-          setReadError(error instanceof Error ? error.message : '工作区读取失败。')
+          setReadError(ipcErrorMessage(error, '会话工作区信息读取失败，请重试。'))
           setError('')
         }
       },
@@ -560,7 +574,7 @@ const useSessionWorktreeState = (scope: SessionWorktreeScope, visible: boolean):
         setReadError('')
         setError('')
       } else {
-        const message = outcome.error instanceof Error ? outcome.error.message : '工作区操作失败。'
+        const message = ipcErrorMessage(outcome.error, '会话工作区操作失败，请刷新后重试。')
         if (action === 'inspect') {
           setView(null)
           setReadError(message)

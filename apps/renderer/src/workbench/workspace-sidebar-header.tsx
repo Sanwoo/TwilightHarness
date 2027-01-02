@@ -46,6 +46,8 @@ const SidebarMoreMenu = ({ range, onRange, busy, onOpenProject }: { range: Sessi
 )
 
 interface WorkspaceSidebarHeaderProps {
+  projectsLoaded: boolean
+  hasProjects: boolean
   searchOpen: boolean
   onSearchOpen: () => void
   onSearchClose: () => void
@@ -56,12 +58,13 @@ interface WorkspaceSidebarHeaderProps {
   onRange: (range: SessionRange) => void
   busy: boolean
   onOpenProject: () => void
-  managementError: string
   closeMobile: () => void
 }
 
 /** Top command rows, search palette trigger, plugin shortcut and the global more menu. */
 export const WorkspaceSidebarHeader = ({
+  projectsLoaded,
+  hasProjects,
   searchOpen,
   onSearchOpen,
   onSearchClose,
@@ -72,15 +75,26 @@ export const WorkspaceSidebarHeader = ({
   onRange,
   busy,
   onOpenProject,
-  managementError,
   closeMobile,
 }: WorkspaceSidebarHeaderProps): ReactElement => (
   <>
     <div className="sidebar-commands" data-slot="sidebar-header">
-      <button type="button" className="sidebar-command sidebar-command-primary" aria-busy={creatingSession} onClick={onNewConversation}>
-        <Plus aria-hidden="true" />
-        <span>新会话</span>
-      </button>
+      {!projectsLoaded ? (
+        <button type="button" className="sidebar-command sidebar-command-primary" disabled aria-busy="true">
+          <Plus aria-hidden="true" />
+          <span>新会话</span>
+        </button>
+      ) : hasProjects ? (
+        <button type="button" className="sidebar-command sidebar-command-primary" aria-busy={creatingSession} onClick={onNewConversation}>
+          <Plus aria-hidden="true" />
+          <span>新会话</span>
+        </button>
+      ) : (
+        <button type="button" className="sidebar-command sidebar-command-primary" disabled={busy} aria-busy={busy} onClick={onNewConversation}>
+          <FolderOpen aria-hidden="true" />
+          <span>打开文件夹</span>
+        </button>
+      )}
       <button type="button" className="sidebar-command sidebar-search-trigger" data-sidebar-search-trigger aria-haspopup="dialog" aria-expanded={searchOpen} onClick={onSearchOpen}>
         <Search aria-hidden="true" />
         <span>搜索</span>
@@ -100,10 +114,5 @@ export const WorkspaceSidebarHeader = ({
       </Link>
       <SidebarMoreMenu range={range} onRange={onRange} busy={busy} onOpenProject={onOpenProject} />
     </div>
-    {managementError ? (
-      <p role="alert" className="sidebar-hint">
-        {managementError}
-      </p>
-    ) : null}
   </>
 )

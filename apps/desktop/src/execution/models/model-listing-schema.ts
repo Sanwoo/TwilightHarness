@@ -151,7 +151,6 @@ export type ListedRow = Static<typeof ListingRowSchema>
 export type ListedReasoningOption = Static<typeof ListedReasoningOptionSchema>
 export type ListedCapabilities = NonNullable<ListedRow['capabilities']>
 export type ListedAnthropicEffort = NonNullable<NonNullable<ListedCapabilities['effort']>>
-export type ListedAnthropicThinking = NonNullable<ListedCapabilities['thinking']>
 type ListedReasoningValue = ListedRow['reasoning']
 
 const recordValue = (value: unknown): Record<string, unknown> | undefined => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined)

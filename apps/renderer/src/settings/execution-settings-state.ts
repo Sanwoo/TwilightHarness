@@ -11,6 +11,7 @@ import { refreshLocalView, useLocalView } from '../app/local-state.ts'
 import { createSessionDraft, type Draft } from '../app/session-draft.ts'
 import { desktopClient } from '../app/clients/settings.ts'
 import { settleAsync } from '../app/async-result.ts'
+import { ipcErrorMessage } from '../app/ipc-error.ts'
 
 /** Editable execution settings fields retained across panel re-renders for one profile scope. */
 interface ExecutionDraft {
@@ -76,7 +77,7 @@ export const useExecutionSettingsController = (snapshot: LocalSnapshot): Executi
       return true
     })
     setSaving(false)
-    if (!outcome.ok) toast.error('保存未确认，请重新读取设置后重试。', { id: 'execution-settings-save' })
+    if (!outcome.ok) toast.error(`执行设置未保存：${ipcErrorMessage(outcome.error, '请重新读取设置后重试。')}`, { id: 'execution-settings-save' })
     else if (outcome.value) toast.success('已保存；用于后续启动，不中断正在执行的代理。', { id: 'execution-settings-save' })
   }
   return {

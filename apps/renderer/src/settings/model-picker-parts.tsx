@@ -17,14 +17,12 @@ export const ModelPickerNotices = ({
   selected,
   unavailable,
   catalogError,
-  error,
   normalizeError,
   onRetryNormalization,
 }: {
   selected: ModelSelection | null
   unavailable: boolean
   catalogError: string
-  error: string
   normalizeError: string
   onRetryNormalization: () => void
 }): ReactElement => (
@@ -37,11 +35,6 @@ export const ModelPickerNotices = ({
     {catalogError ? (
       <p role="alert" className="model-picker-notice">
         {catalogError}
-      </p>
-    ) : null}
-    {error ? (
-      <p role="alert" className="model-picker-notice">
-        {error}
       </p>
     ) : null}
     {normalizeError ? (

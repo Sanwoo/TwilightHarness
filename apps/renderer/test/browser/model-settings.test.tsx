@@ -1787,7 +1787,7 @@ test('provider switch clears transient catalog and save errors', async (): Promi
     await renderView(fixture, twoProviders, settingsView)
     await openRow(/^Anthropic/u)
     await clickIn(dialog(), '刷新')
-    expect([...dialog().querySelectorAll('[role="alert"]')].some((alert) => alert.textContent?.includes('目录刷新未完成'))).toBe(true)
+    expect([...dialog().querySelectorAll('[role="alert"]')].some((alert) => alert.textContent?.includes('模型目录刷新失败：目录失败'))).toBe(true)
     await clickIn(dialog(), '取消')
     await openRow(/^OpenAI/u)
     await expect.element(page.getByRole('dialog', { name: '编辑 OpenAI', exact: true })).toBeVisible()
@@ -1816,7 +1816,7 @@ test('catalog refresh error clears when the same provider recovers', async (): P
     await renderView(fixture, local, settingsView)
     await openRow(/^Anthropic/u)
     await clickIn(dialog(), '刷新')
-    expect([...dialog().querySelectorAll('[role="alert"]')].some((alert) => alert.textContent?.includes('目录刷新未完成'))).toBe(true)
+    expect([...dialog().querySelectorAll('[role="alert"]')].some((alert) => alert.textContent?.includes('模型目录刷新失败：目录失败'))).toBe(true)
 
     const recovered: LocalSnapshot = {
       ...local,
@@ -2798,7 +2798,7 @@ test('model picker clears a stale catalog error when enabled again before the ne
     })
   try {
     await renderEnabled(true)
-    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toBe('模型目录读取未完成，请重试刷新。')
+    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toBe('模型目录读取失败，请刷新重试。')
     await renderEnabled(false)
     expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
     fail = false
@@ -2833,7 +2833,7 @@ test('model picker hides a stale catalog error immediately when the provider set
   })
   try {
     await renderView(fixture, current, pickerView)
-    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toBe('模型目录读取未完成，请重试刷新。')
+    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toBe('模型目录读取失败，请刷新重试。')
     fail = false
     gate = Promise.withResolvers<void>()
     current = onlyOpenAi
@@ -2847,7 +2847,7 @@ test('model picker hides a stale catalog error immediately when the provider set
   }
 })
 
-test('catalog refresh start clears only the catalog error and keeps the selection error', async (): Promise<void> => {
+test('catalog refresh start clears only the catalog error and keeps the selection error toast', async (): Promise<void> => {
   const bridge = stableCatalogBridge(() => pickerSnapshot)
   let fail = true
   let gate: PromiseWithResolvers<void> | null = null
@@ -2864,7 +2864,7 @@ test('catalog refresh start clears only the catalog error and keeps the selectio
   })
   try {
     await renderView(fixture, pickerSnapshot, pickerView)
-    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toBe('模型目录读取未完成，请重试刷新。')
+    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toBe('模型目录读取失败，请刷新重试。')
     await act(async () => {
       await page.getByRole('button', { name: '模型：OpenAI GPT', exact: true }).click()
     })
@@ -2873,21 +2873,22 @@ test('catalog refresh start clears only the catalog error and keeps the selectio
       await page.getByRole('option', { name: /o3/u }).click()
     })
     await settleBrowserTest()
-    await expect.poll(() => fixture.container.textContent ?? '', { timeout: 2000 }).toContain('模型选择被拒绝')
-    expect(fixture.container.textContent).toContain('模型目录读取未完成，请重试刷新。')
+    await expect.poll(() => toastText(fixture), { timeout: 2000 }).toContain('模型选择被拒绝')
+    expect(fixture.container.querySelector('[role="alert"]')?.textContent).toBe('模型目录读取失败，请刷新重试。')
     fail = false
     gate = Promise.withResolvers<void>()
     await act(async () => {
       await page.getByRole('button', { name: '模型：OpenAI GPT', exact: true }).click()
     })
     await settleBrowserTest()
-    expect(fixture.container.textContent).not.toContain('模型目录读取未完成，请重试刷新。')
-    expect(fixture.container.textContent).toContain('模型选择被拒绝')
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+    expect(toastText(fixture)).toContain('模型选择被拒绝')
     await settleBrowserTest(() => gate!.resolve())
     await settleBrowserTest()
-    expect(fixture.container.textContent).not.toContain('模型目录读取未完成，请重试刷新。')
-    expect(fixture.container.textContent).toContain('模型选择被拒绝')
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+    expect(toastText(fixture)).toContain('模型选择被拒绝')
   } finally {
+    toast.dismiss()
     await fixture.dispose()
   }
 })
@@ -2909,7 +2910,7 @@ test('model picker clears a catalog refresh error after a successful reopen refr
     await act(async () => {
       await page.getByRole('button', { name: '模型：Anthropic Claude', exact: true }).click()
     })
-    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toBe('模型目录读取未完成，请重试刷新。')
+    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toBe('模型目录读取失败，请刷新重试。')
     await act(async () => {
       fixture.container.ownerDocument.querySelector<HTMLInputElement>('[cmdk-input]')!.focus()
       await userEvent.keyboard('{Escape}')
@@ -3002,9 +3003,9 @@ test('model picker ignores stale catalog refresh failures and successes across p
       if (call === newerFailure[0]) call.reject(new Error('新目录失败'))
       else call.resolve(providerFor(call.input.providerId))
     })
-    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toContain('模型目录读取未完成，请重试刷新。')
+    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toContain('模型目录读取失败，请刷新重试。')
     await settleCalls(olderSuccess, (call) => call.resolve(providerFor(call.input.providerId)))
-    expect(fixture.container.querySelector('[role="alert"]')?.textContent ?? '').toContain('模型目录读取未完成，请重试刷新。')
+    expect(fixture.container.querySelector('[role="alert"]')?.textContent ?? '').toContain('模型目录读取失败，请刷新重试。')
     await closeMenu()
     await openMenu()
     const recovery = await takeRequest()
@@ -3036,13 +3037,16 @@ test('model picker keeps a selection error when a catalog refresh succeeds', asy
       await page.getByRole('option', { name: /o3/u }).click()
     })
     await settleBrowserTest()
-    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toContain('模型选择被拒绝')
+    await expect.poll(() => toastText(fixture), { timeout: 2000 }).toContain('模型选择被拒绝')
+    expect(fixture.container.querySelector('.model-picker-notice[role="alert"]')).toBeNull()
     await act(async () => {
       await page.getByRole('button', { name: '模型：OpenAI GPT', exact: true }).click()
     })
     await settleBrowserTest()
-    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '', { timeout: 2000 }).toContain('模型选择被拒绝')
+    await expect.poll(() => toastText(fixture), { timeout: 2000 }).toContain('模型选择被拒绝')
+    expect(fixture.container.querySelector('.model-picker-notice[role="alert"]')).toBeNull()
   } finally {
+    toast.dismiss()
     await fixture.dispose()
   }
 })

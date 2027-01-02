@@ -1,8 +1,8 @@
-import { canonicalJson, parseDto } from '@workspace/shared/common'
+import { canonicalJson } from '@workspace/shared/common'
 import type { CreatedTask, TaskInput } from '@workspace/shared/tasks'
 import { committedPiTranscript, restorePiTranscript } from '../../execution/agent/pi-recovery.ts'
 import { realModelChatContext } from '../../execution/control/real-model-command-guard.ts'
-import { ForkSeedSchema } from '../../sessions/history-pin.ts'
+import { parseForkSeed } from '../../sessions/history-pin.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
 import { externalLinkConfirmation, modelRouteState, modelSummary, openSourceFileConfirmation, type TrustedConfirmation } from '../../kernel/policy/index.ts'
 import { requireConfirmation } from '../guarded-operation.ts'
@@ -13,7 +13,7 @@ import { confirmRealModelTask } from './models.ts'
 /** Resolve local task authority for one guarded creation input. */
 const localTaskControl = (resources: Pick<ProfileScopeResources, 'assertScope'> & Pick<ExecutionResources, 'taskControl'>, input: TaskInput<'createLocalTask'>) => {
   resources.assertScope(input)
-  if (!resources.taskControl) throw new Error('Local task scope expired')
+  if (!resources.taskControl) throw new LocalOperationError('当前任务会话已失效，请刷新工作区后重试。')
   return resources.taskControl
 }
 
@@ -22,8 +22,7 @@ const planRealLocalTask = (controller: Pick<ProfileController, 'use'>, input: Ta
   controller.use((resources) => {
     localTaskControl(resources, input)
     const project = resources.projectSnapshot(input.projectId)
-    if (!project) throw new Error('Local project required')
-    if (!project.permissions.modelSend) throw new Error('Model send is not authorized')
+    if (!project) throw new LocalOperationError('项目不存在或已删除，请刷新工作区后重试。')
     const chatContext = input.agent.chatInputId ? realModelChatContext(resources, input.projectId, input.agent.chatInputId, input.sessionId ?? input.forkId ?? 'new', input.agent.prompt) : null
     const contextSummary = chatContext?.contextSummary
     const branchId = input.forkId ?? input.sessionId
@@ -33,7 +32,7 @@ const planRealLocalTask = (controller: Pick<ProfileController, 'use'>, input: Ta
     const fork = forkSource
       ? (() => {
           if (!forkSource.seed) throw new LocalOperationError('分支缺少已确认的持久种子，请重新创建分支。')
-          const seed = parseDto(ForkSeedSchema, JSON.parse(resources.readArtifact(input.projectId, forkSource.seed)) as unknown)
+          const seed = parseForkSeed(JSON.parse(resources.readArtifact(input.projectId, forkSource.seed)) as unknown)
           const source = seed.task
           if (!source.agent || source.taskId !== forkSource.taskId || source.version !== forkSource.version || source.attempt !== forkSource.attempt || seed.boundary !== forkSource.boundary)
             throw new LocalOperationError('分支来源身份无法核验。')
@@ -78,16 +77,12 @@ export const createLocalTaskGuarded = async (controller: Pick<ProfileController,
   await confirmRealModelTask(trusted, planned.confirmation)
   const resources = planned.resources
   localTaskControl(resources, input)
-  const project = resources.projectSnapshot(input.projectId)
-  if (!project?.permissions.modelSend) throw new LocalOperationError('Model send permission changed during confirmation')
   // Load any unsettled catalog only after confirmation, off the Profile mutation queue, and bind the resulting route.
   const { model } = await resources.models.prepare(planned.selection)
   resources.assertScope(input)
-  if (canonicalJson(modelRouteState(resources.models.view().providers, model)) !== canonicalJson(planned.routeState)) throw new LocalOperationError('Model endpoint changed during confirmation')
+  if (canonicalJson(modelRouteState(resources.models.view().providers, model)) !== canonicalJson(planned.routeState)) throw new LocalOperationError('模型端点已在确认期间变化，请刷新后重试。')
   return controller.use((current) => {
     const control = localTaskControl(current, input)
-    const currentProject = current.projectSnapshot(input.projectId)
-    if (!currentProject?.permissions.modelSend) throw new LocalOperationError('Model send permission changed during confirmation')
     const currentChatContext = input.agent.chatInputId ? realModelChatContext(current, input.projectId, input.agent.chatInputId, input.sessionId ?? input.forkId ?? 'new', input.agent.prompt) : null
     if (canonicalJson(currentChatContext) !== canonicalJson(planned.chatContext)) throw new LocalOperationError('结构化输入上下文已变化，请刷新后重新确认。')
     const create = (): Promise<CreatedTask> =>
@@ -105,7 +100,7 @@ export const openWebLinkGuarded = async (resolveDestination: () => Promise<strin
   await requireConfirmation(trusted, externalLinkConfirmation(destination))
   // Recheck task authority after the prompt so revocation cannot dispatch a stale link.
   const current = await resolveDestination()
-  if (current !== destination) throw new LocalOperationError('External link authorization changed during confirmation')
+  if (current !== destination) throw new LocalOperationError('外部链接目标已在确认期间变化，请重新打开。')
   await openExternal(current)
 }
 
@@ -119,7 +114,7 @@ export const openSourceFileGuarded = async (resolveTarget: () => Promise<SourceF
   await requireConfirmation(trusted, openSourceFileConfirmation(target.path, target.version))
   // Authorization or file content may have changed while the trusted prompt was open; require the same path and version.
   const current = await resolveTarget()
-  if (current.path !== target.path || current.version !== target.version) throw new LocalOperationError('Source file authorization or identity changed during confirmation')
+  if (current.path !== target.path || current.version !== target.version) throw new LocalOperationError('源文件授权或内容已在确认期间变化，请重新打开。')
   const error = await openPath(current.path)
   if (error) throw new LocalOperationError('系统应用未能打开源文件。')
   return { opened: true }

@@ -752,10 +752,6 @@ test('host command preflight authorizes cwd/preset/timeout, guarded confirmation
   await mkdir(subdir, { recursive: true })
   const expiresAt = new Date(Date.now() + 3_600_000).toISOString()
 
-  // Command schedules only need project file access, not modelSend.
-  const snapshot = f.resources.snapshot()
-  const permissions = snapshot.projects.find((row) => row.id === f.project.id)!.permissions
-  await f.resources.permissions({ ...f.resources.scope, projectId: f.project.id, expectedRevision: snapshot.revision, permissions: { ...permissions, modelSend: false } })
   const beforeInvalidRequests = requests.length
   await assert.rejects(
     createScheduleGuarded(
@@ -790,17 +786,14 @@ test('host command preflight authorizes cwd/preset/timeout, guarded confirmation
     { allowFakeModel: true },
   )
   const createDetail = requests.at(-1)?.detail ?? ''
-  assert.match(createDetail, /固定 Shell 命令/)
-  assert.match(createDetail, /固定命令（JSON）：/)
-  assert.match(createDetail, /"echo host"/)
-  assert.match(createDetail, /工作目录（cwd）：scripts/)
-  assert.match(createDetail, /超时时间：20 秒/)
-  assert.match(createDetail, /允许 1-300 秒/)
-  assert.match(createDetail, /沙箱权限预设：read-only/)
+  assert.match(createDetail, /目标：Shell 命令 · scripts/)
+  assert.match(createDetail, /命令："echo host"/)
+  assert.match(createDetail, /超时 20s/)
+  assert.match(createDetail, /沙箱 read-only/)
   assert.match(createDetail, /"jitterSeconds":4/)
   assert.doesNotMatch(createDetail, /"retry"|"overlap"/)
   assert.match(createDetail, /不创建模型会话/)
-  assert.match(createDetail, /不发送模型请求/)
+  assert.match(createDetail, /不自动批准工具/)
   const createdTask = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!
   assert.equal(createdTask.target.kind, 'command')
   assert.equal(createdTask.policy?.maxRuns, 3)
@@ -836,13 +829,9 @@ test('host command preflight authorizes cwd/preset/timeout, guarded confirmation
     { allowFakeModel: true },
   )
   const updateDetail = requests.at(-1)?.detail ?? ''
-  assert.match(updateDetail, /当前固定命令（JSON）：/)
-  assert.match(updateDetail, /新固定命令（JSON）：/)
-  assert.match(updateDetail, /"echo updated host"/)
-  assert.match(updateDetail, /超时时间：20 秒 → 15 秒/)
-  assert.match(updateDetail, /允许 1-300 秒/)
-  assert.match(updateDetail, /沙箱权限预设：read-only → workspace-write/)
-  assert.match(updateDetail, /新调度策略（JSON）：/)
+  assert.match(updateDetail, /命令："echo host" → "echo updated host"/)
+  assert.match(updateDetail, /超时：20s → 15s · 沙箱 read-only → workspace-write/)
+  assert.match(updateDetail, /策略：.* → \{"maxRuns":5\}/)
   const updated = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!
   assert.equal(updated.record.prompt, 'echo updated host')
   assert.equal(updated.target.kind === 'command' ? updated.target.permissionPreset : undefined, 'workspace-write')
@@ -857,16 +846,16 @@ test('host command preflight authorizes cwd/preset/timeout, guarded confirmation
     { allowFakeModel: true },
   )
   assert.equal(requests.at(-1)?.title, '重新确认并启用固定 Shell 命令日程')
-  assert.match(requests.at(-1)?.detail ?? '', /固定命令（JSON）：/)
-  assert.match(requests.at(-1)?.detail ?? '', /沙箱权限预设：workspace-write/)
+  assert.match(requests.at(-1)?.detail ?? '', /命令："echo updated host"/)
+  assert.match(requests.at(-1)?.detail ?? '', /沙箱 workspace-write/)
   assert.equal(reconfirmed.id, created.id)
   assert.equal(f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!.status, 'active')
 
   const run = await runScheduleGuarded(controller, trusted, { ...f.resources.scope, projectId: f.project.id, id: created.id }, { allowFakeModel: true })
   assert.equal(run.status, 'launched')
   assert.equal(requests.at(-1)?.title, '立即运行固定 Shell 命令日程')
-  assert.match(requests.at(-1)?.detail ?? '', /工作目录（cwd）：scripts/)
-  assert.match(requests.at(-1)?.detail ?? '', /沙箱权限预设：workspace-write/)
+  assert.match(requests.at(-1)?.detail ?? '', /目标：Shell 命令 · scripts/)
+  assert.match(requests.at(-1)?.detail ?? '', /沙箱 workspace-write/)
   assert.equal(fake.starts.length, 2)
 
   // Outside-grant absolute cwd fails closed at run preflight and deactivates.

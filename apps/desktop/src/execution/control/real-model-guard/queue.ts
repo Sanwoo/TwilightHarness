@@ -8,7 +8,7 @@ import {
   canonicalJson,
   realModelConversation,
   realModelRouteBinding,
-  realModelSendProject,
+  realModelProject,
   type RealModelCommandGuardResources,
   type RealModelTurnBinding,
   type SendTaskCommandInput,
@@ -30,7 +30,7 @@ export const inspectRealModelContinue = (resources: RealModelCommandGuardResourc
   if (task.phase !== 'paused' && task.phase !== 'ready') return null
   const { conversation, root, latest, conversationId } = realModelConversation(resources, task)
   if ((root?.agent?.mode ?? task.agent.mode) !== 'real') return null
-  const project = realModelSendProject(resources, task)
+  const project = realModelProject(resources, task)
   const route = realModelRouteBinding(resources, latest.agent?.model ?? task.agent.model)
   const waiting = (conversation?.turns ?? []).filter((turn) => turn.status === 'waiting' && turn.wakeup)
   const turns = waiting.map((turn) => ({ id: turn.id, source: turn.source.kind, target: turn.target, text: turn.text }))
@@ -80,7 +80,7 @@ export const inspectRealModelResumeQueue = (resources: RealModelCommandGuardReso
   if (!['completed', 'cancelled'].includes(latest.phase)) return null
   const waiting = conversation.turns.filter((turn) => turn.status === 'waiting' && turn.wakeup)
   if (!waiting.length) return null
-  const project = realModelSendProject(resources, task)
+  const project = realModelProject(resources, task)
   const route = realModelRouteBinding(resources, latest.agent?.model ?? task.agent.model)
   const turns = waiting.map((turn) => ({ id: turn.id, source: turn.source.kind, target: turn.target, text: turn.text }))
   const request = realModelWakeConfirmation({
@@ -122,7 +122,7 @@ export const inspectRealModelSteer = (resources: RealModelCommandGuardResources,
   if (!turn) return null
   const latest = steerTargetAllowed(resources, task, conversation)
   if (!latest) return null
-  const project = realModelSendProject(resources, task)
+  const project = realModelProject(resources, task)
   const route = realModelRouteBinding(resources, latest.agent?.model ?? task.agent.model)
   const request = realModelWakeConfirmation({
     project: { id: project.id, name: project.name },

@@ -6,6 +6,7 @@
 import type { SessionMetadata } from '@workspace/shared/sessions'
 import type { BlobRef } from '@workspace/shared/common'
 import { hasUnknownPiEffects } from '../execution/agent/pi-recovery.ts'
+import { LocalOperationError } from '../storage/local-error.ts'
 import type { SessionManagerResources } from './session-manager.ts'
 
 type DeleteArtifact = NonNullable<SessionMetadata['deleteArtifacts']>[number]
@@ -21,7 +22,7 @@ const isBlobRef = (value: unknown): value is BlobRef => {
 }
 
 const assertScope = (resources: Pick<SessionManagerResources, 'scope'>, input: { scopeId: string; generation: string }): void => {
-  if (input.scopeId !== resources.scope.scopeId || input.generation !== resources.scope.generation) throw new Error('会话 Profile已改变，请刷新。')
+  if (input.scopeId !== resources.scope.scopeId || input.generation !== resources.scope.generation) throw new LocalOperationError('会话工作区已变化，请刷新后重试。')
 }
 
 const taskIdsForEntry = (
@@ -102,9 +103,9 @@ const assertDeletable = (
   options: { ignoreActiveSchedules?: boolean } = {},
 ): void => {
   if (!options.ignoreActiveSchedules && resources.schedules?.list({ sessionId: entry.id }).tasks.some((task) => task.status === 'active'))
-    throw new Error('此会话仍有启用的日程，请先在定时日程中停止，再删除会话。')
-  if (conversation?.pendingWorktree && !conversation.worktree) throw new Error('此会话的 Worktree 尚未就绪，请先处理后再删除。')
-  if (conversation?.turns.some((turn): boolean => ['waiting', 'claimed', 'processing'].includes(turn.status))) throw new Error('仍有排队或执行中的要求。请先处理队列，再删除会话。')
+    throw new LocalOperationError('此会话仍有启用的日程，请先在定时日程中停止，再删除会话。')
+  if (conversation?.pendingWorktree && !conversation.worktree) throw new LocalOperationError('此会话的 Worktree 尚未就绪，请先处理后再删除。')
+  if (conversation?.turns.some((turn): boolean => ['waiting', 'claimed', 'processing'].includes(turn.status))) throw new LocalOperationError('仍有排队或执行中的要求。请先处理队列，再删除会话。')
   const deleted = new Set(sessionIds)
   const active = resources.jobs
     ?.list()
@@ -113,12 +114,12 @@ const assertDeletable = (
         (job.status === 'running' || job.status === 'stopping') &&
         (job.owner === entry.id || deleted.has(job.owner) || job.source.conversationId === entry.id || (job.source.childId !== undefined && deleted.has(job.source.childId))),
     )
-  if (active) throw new Error('仍有活动后台 Job。请先取消并等待进程清理后再删除会话。')
+  if (active) throw new LocalOperationError('仍有活动后台 Job。请先取消并等待进程清理后再删除会话。')
   for (const id of taskIds) {
     const task = resources.findTask(id)
     if (!task) continue
-    if (!terminalTaskPhase(task.phase) || hasUnknownPiEffects(task)) throw new Error('任务仍在活动或需要核验。删除不会停止任务，请先停止并等待任务结束。')
-    if (task.children.some((child): boolean => !terminalTaskPhase(child.phase))) throw new Error('子代理任务仍在活动，请先停止后再删除会话。')
+    if (!terminalTaskPhase(task.phase) || hasUnknownPiEffects(task)) throw new LocalOperationError('任务仍在活动或需要核验。删除不会停止任务，请先停止并等待任务结束。')
+    if (task.children.some((child): boolean => !terminalTaskPhase(child.phase))) throw new LocalOperationError('子代理任务仍在活动，请先停止后再删除会话。')
   }
 }
 
@@ -216,7 +217,7 @@ const persistDeleteArtifacts = async (resources: SessionManagerResources, entry:
   const saved = await resources.conversations.editCatalog((catalog) => {
     const row = catalog.entries.find((entryRow): boolean => entryRow.id === entry.id)
     if (!row) return catalog
-    if (row.deleting !== true) throw new Error('会话不存在。')
+    if (row.deleting !== true) throw new LocalOperationError('会话不存在或已被删除，请刷新列表。')
     return { ...catalog, entries: catalog.entries.map((entryRow) => (entryRow.id === entry.id ? { ...entryRow, deleteArtifacts } : entryRow)) }
   })
   return saved.entries.find((row): boolean => row.id === entry.id) ?? { ...entry, deleteArtifacts }
@@ -245,10 +246,10 @@ const finishSessionDelete = async (resources: SessionManagerResources, entry: Se
 export const deleteSession = async (resources: SessionManagerResources, input: { scopeId: string; generation: string; revision: number }, id: string): Promise<void> => {
   assertScope(resources, input)
   const catalog = resources.conversations.catalog()
-  if (catalog.revision !== input.revision) throw new Error('会话列表已更新，请重试。')
+  if (catalog.revision !== input.revision) throw new LocalOperationError('会话列表已更新，请刷新后重试。')
   const entry = catalog.entries.find((row): boolean => row.id === id)
-  if (!entry) throw new Error('会话不存在。')
-  if (!resources.projectSnapshot(entry.projectId)) throw new Error('项目不可访问。')
+  if (!entry) throw new LocalOperationError('会话不存在或已被删除，请刷新列表。')
+  if (!resources.projectSnapshot(entry.projectId)) throw new LocalOperationError('项目不存在或不可访问，请刷新工作区后重试。')
   if (entry.deleting) {
     await finishSessionDelete(resources, entry)
     return
@@ -259,8 +260,8 @@ export const deleteSession = async (resources: SessionManagerResources, input: {
   assertDeletable(resources, entry, conversation, taskIds, sessionIds)
   const deleteArtifacts = scanJournalArtifacts(resources, sessionIds)
   await resources.conversations.editCatalog((saved) => {
-    if (saved.revision !== input.revision) throw new Error('会话列表已更新，请重试。')
-    if (!saved.entries.some((row): boolean => row.id === entry.id && !row.deleting)) throw new Error('会话不存在。')
+    if (saved.revision !== input.revision) throw new LocalOperationError('会话列表已更新，请刷新后重试。')
+    if (!saved.entries.some((row): boolean => row.id === entry.id && !row.deleting)) throw new LocalOperationError('会话不存在或已被删除，请刷新列表。')
     return { ...saved, entries: saved.entries.map((row) => (row.id === entry.id ? { ...row, deleting: true as const, deleteArtifacts } : row)) }
   })
   await finishSessionDelete(resources, { ...entry, deleting: true, deleteArtifacts })
@@ -277,7 +278,7 @@ export const assertProjectSessionsDeletable = (resources: SessionManagerResource
     assertDeletable(resources, entry, conversation, taskIds, sessionIds, { ignoreActiveSchedules: true })
   }
   for (const identity of resources.conversations.identities().filter((row): boolean => row.projectId === projectId && !seen.has(row.id))) {
-    if (identity.pending) throw new Error('仍有排队或执行中的要求。请先处理队列，再删除会话。')
+    if (identity.pending) throw new LocalOperationError('仍有排队或执行中的要求。请先处理队列，再删除会话。')
     const ref: SessionRef = { id: identity.id, projectId: identity.projectId, rootTaskId: identity.rootTaskId }
     const { conversation, taskIds } = taskIdsForEntry(resources, ref, identity.taskIds)
     const sessionIds = resources.journal.sessionTreeIds(rootSessionIds(resources, ref, taskIds))
@@ -293,7 +294,7 @@ export const deleteProjectSessions = async (resources: SessionManagerResources, 
     if (!entry) break
     await deleteSession(resources, { ...resources.scope, revision: catalog.revision }, entry.id)
   }
-  if (resources.conversations.catalog().entries.some((row): boolean => row.projectId === projectId)) throw new Error('项目会话清理未完成，请重试。')
+  if (resources.conversations.catalog().entries.some((row): boolean => row.projectId === projectId)) throw new LocalOperationError('项目会话清理失败，请重试。')
   const catalogIds = new Set(resources.conversations.catalog().entries.map((row): string => row.id))
   const identities = resources.conversations.identities().filter((row): boolean => row.projectId === projectId && !catalogIds.has(row.id))
   for (const identity of identities) {

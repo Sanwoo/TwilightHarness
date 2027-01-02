@@ -1,6 +1,8 @@
 import { act } from 'react'
 import { expect, test } from 'vitest'
+import { toast } from 'sonner'
 import { page, userEvent } from 'vitest/browser'
+import { AppToaster } from '../../src/app/app-toaster.tsx'
 import type { ConversationTurnDisplay } from '@workspace/shared/resources'
 import type { ApprovalPolicyFact, OperationApproval, TaskCommand, TaskViewRow, TodoItem, TurnExecution, TurnOutcome, UserQuestionState } from '@workspace/shared/tasks'
 import type { TraceStatusKind } from '@workspace/ui/components/trace'
@@ -620,6 +622,142 @@ test('operation approvals reuse Trace status and collapsibles while keeping poli
   }
 })
 
+test('approval policy panel edits session network allowlist with inherit and custom lists', async () => {
+  const policyCalls: unknown[] = []
+  const fixture = mountBrowserTest({
+    setApprovalPolicy: async (input) => {
+      policyCalls.push(input)
+      return policy({
+        id: `policy-${policyCalls.length + 1}`,
+        at: policyCalls.length + 1,
+        policy: input.policy,
+        ...(input.networkAllowlist !== undefined ? { networkAllowlist: input.networkAllowlist } : {}),
+      })
+    },
+    getWorkbenchSnapshot: async () => ({
+      scopeId: scope.scopeId,
+      generation: scope.generation,
+      revision: 2,
+      connected: true,
+      sessions: { revision: 1, sort: 'recent', entries: [] },
+      projects: [],
+      projectAccess: { [scope.projectId]: 'a'.repeat(64) },
+      control: null,
+      localTasks: [],
+    }),
+    getConversationHistory: async () => ({ messages: [], truncated: false, unavailable: false }),
+  })
+  try {
+    toast.dismiss()
+    await settleBrowserTest(() =>
+      fixture.root.render(
+        <>
+          <OperationApprovalPanel scope={scope} projectId="project" conversationId="session" approvals={[]} policies={[policy()]} disabled={false} />
+          <AppToaster />
+        </>,
+      ),
+    )
+    expect(page.getByRole('combobox', { name: '网络白名单', exact: true }).element().textContent).toContain('继承项目白名单')
+    expect(document.querySelector('#session-network-allowlist')).toBeNull()
+    await act(async () => {
+      await userEvent.click(page.getByRole('combobox', { name: '网络白名单', exact: true }).element() as HTMLElement)
+    })
+    await act(async () => {
+      await userEvent.click(page.getByRole('option', { name: '自定义白名单', exact: true }).element() as HTMLElement)
+    })
+    await settleBrowserTest()
+    await expect.poll(() => fixture.container.querySelector('.operation-approvals')?.hasAttribute('aria-hidden')).toBe(false)
+    const textarea = (): HTMLTextAreaElement => fixture.container.querySelector<HTMLTextAreaElement>('#session-network-allowlist')!
+    expect(textarea()).not.toBeNull()
+    expect(page.getByLabelText('自定义网络白名单', { exact: true }).element()).toBe(textarea())
+    expect(textarea().getAttribute('aria-describedby')).toBe('session-network-allowlist-hint')
+    expect(textarea().getAttribute('aria-invalid')).toBeNull()
+    await act(async () => {
+      await userEvent.fill(textarea(), 'https://bad.example.com')
+    })
+    await clickButton('保存网络白名单')
+    expect(policyCalls).toEqual([])
+    expect(fixture.container.querySelector('.operation-approvals [role="alert"]')?.textContent).toContain('网络白名单格式无效')
+    expect(fixture.container.querySelector('#session-network-allowlist-error')?.getAttribute('role')).toBe('alert')
+    expect(textarea().getAttribute('aria-invalid')).toBe('true')
+    expect(textarea().getAttribute('aria-describedby')).toBe('session-network-allowlist-hint session-network-allowlist-error')
+    expect(fixture.container.textContent).not.toContain('Invalid network allowlist')
+
+    await act(async () => {
+      await userEvent.fill(textarea(), ' API.example.com\n127.0.0.1:8080 ')
+    })
+    await clickButton('保存网络白名单')
+    await expect.poll(() => policyCalls.length).toBe(1)
+    expect(policyCalls[0]).toMatchObject({
+      ...scope,
+      projectId: 'project',
+      conversationId: 'session',
+      sessionId: 'session',
+      expectedPolicyId: 'policy-1',
+      policy: 'ask',
+      networkAllowlist: ['api.example.com', '127.0.0.1:8080'],
+    })
+    expect(fixture.container.querySelector('.operation-approvals [role="alert"]')).toBeNull()
+
+    await settleBrowserTest(() =>
+      fixture.root.render(
+        <>
+          <OperationApprovalPanel
+            scope={scope}
+            projectId="project"
+            conversationId="session"
+            approvals={[]}
+            policies={[policy({ id: 'policy-2', at: 2, networkAllowlist: ['cdn.example.com'] })]}
+            disabled={false}
+          />
+          <AppToaster />
+        </>,
+      ),
+    )
+    await expect.poll(() => fixture.container.querySelector<HTMLTextAreaElement>('#session-network-allowlist')?.value).toBe('cdn.example.com')
+    expect(page.getByRole('combobox', { name: '网络白名单', exact: true }).element().textContent).toContain('自定义白名单')
+    expect(textarea().value).toBe('cdn.example.com')
+    expect(textarea().getAttribute('aria-describedby')).toBe('session-network-allowlist-hint')
+    expect(textarea().getAttribute('aria-invalid')).toBeNull()
+    await act(async () => {
+      await userEvent.click(page.getByRole('combobox', { name: '网络白名单', exact: true }).element() as HTMLElement)
+    })
+    await act(async () => {
+      await userEvent.click(page.getByRole('option', { name: '继承项目白名单', exact: true }).element() as HTMLElement)
+    })
+    await settleBrowserTest()
+    await expect.poll(() => fixture.container.querySelector('.operation-approvals')?.hasAttribute('aria-hidden')).toBe(false)
+    await clickButton('保存网络白名单')
+    await expect.poll(() => policyCalls.length).toBe(2)
+    expect(policyCalls[1]).toMatchObject({ ...scope, expectedPolicyId: 'policy-2', policy: 'ask', clearNetworkAllowlist: true })
+    expect(policyCalls[1]).not.toHaveProperty('networkAllowlist')
+    await expect.poll(() => fixture.container.querySelector('#session-network-allowlist')).toBeNull()
+    expect(page.getByRole('combobox', { name: '网络白名单', exact: true }).element().textContent).toContain('继承项目白名单')
+
+    await settleBrowserTest(() =>
+      fixture.root.render(
+        <>
+          <OperationApprovalPanel
+            scope={scope}
+            projectId="project"
+            conversationId="session"
+            approvals={[]}
+            policies={[policy({ id: 'policy-4', at: 4, networkAllowlist: ['external.example.com'] })]}
+            disabled={false}
+          />
+          <AppToaster />
+        </>,
+      ),
+    )
+    await expect.poll(() => fixture.container.querySelector<HTMLTextAreaElement>('#session-network-allowlist')?.value).toBe('external.example.com')
+    expect(page.getByRole('combobox', { name: '网络白名单', exact: true }).element().textContent).toContain('自定义白名单')
+    expect(fixture.container.querySelector('.operation-approvals [role="alert"]')).toBeNull()
+  } finally {
+    toast.dismiss()
+    await fixture.dispose()
+  }
+})
+
 test('approval policy changes disable the select while busy and recover after a failed request', async () => {
   const pending = Promise.withResolvers<ApprovalPolicyFact>()
   let calls = 0
@@ -630,7 +768,15 @@ test('approval policy changes disable the select while busy and recover after a 
     },
   })
   try {
-    await settleBrowserTest(() => fixture.root.render(<OperationApprovalPanel scope={scope} projectId="project" conversationId="session" approvals={[]} policies={[policy()]} disabled={false} />))
+    toast.dismiss()
+    await settleBrowserTest(() =>
+      fixture.root.render(
+        <>
+          <OperationApprovalPanel scope={scope} projectId="project" conversationId="session" approvals={[]} policies={[policy()]} disabled={false} />
+          <AppToaster />
+        </>,
+      ),
+    )
     await act(async () => {
       await userEvent.click(page.getByRole('combobox', { name: '会话审批策略', exact: true }).element() as HTMLElement)
     })
@@ -647,9 +793,162 @@ test('approval policy changes disable the select while busy and recover after a 
       await Promise.resolve()
     })
     await settleBrowserTest()
-    await expect.element(page.getByText('审批策略变更未确认，请刷新后核对当前策略。', { exact: true })).toBeVisible()
+    await expect.poll(() => fixture.container.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('审批策略未更新：policy update failed')
+    expect(fixture.container.querySelector('.operation-approvals [role="alert"]')).toBeNull()
     expect(select().disabled).toBe(false)
   } finally {
+    toast.dismiss()
+    await fixture.dispose()
+  }
+})
+
+test('approval policy network save keeps the returned fact visible during a slow refresh and after parent props catch up', async () => {
+  const policyCalls: unknown[] = []
+  const snapshot = {
+    scopeId: scope.scopeId,
+    generation: scope.generation,
+    revision: 2,
+    connected: true,
+    sessions: { revision: 1, sort: 'recent' as const, entries: [] },
+    projects: [] as [],
+    projectAccess: { [scope.projectId]: 'a'.repeat(64) },
+    control: null,
+    localTasks: [] as [],
+  }
+  const refresh = Promise.withResolvers<typeof snapshot>()
+  const fixture = mountBrowserTest({
+    setApprovalPolicy: async (input) => {
+      policyCalls.push(input)
+      return policy({
+        id: 'policy-2',
+        at: 2,
+        policy: input.policy,
+        ...(input.networkAllowlist !== undefined ? { networkAllowlist: input.networkAllowlist } : {}),
+      })
+    },
+    getWorkbenchSnapshot: async () => refresh.promise,
+    getConversationHistory: async () => ({ messages: [], truncated: false, unavailable: false }),
+  })
+  try {
+    toast.dismiss()
+    await settleBrowserTest(() =>
+      fixture.root.render(
+        <>
+          <OperationApprovalPanel scope={scope} projectId="project" conversationId="session" approvals={[]} policies={[policy()]} disabled={false} />
+          <AppToaster />
+        </>,
+      ),
+    )
+    await act(async () => {
+      await userEvent.click(page.getByRole('combobox', { name: '网络白名单', exact: true }).element() as HTMLElement)
+    })
+    await act(async () => {
+      await userEvent.click(page.getByRole('option', { name: '自定义白名单', exact: true }).element() as HTMLElement)
+    })
+    await settleBrowserTest()
+    await expect.poll(() => fixture.container.querySelector('.operation-approvals')?.hasAttribute('aria-hidden')).toBe(false)
+    const textarea = (): HTMLTextAreaElement => fixture.container.querySelector<HTMLTextAreaElement>('#session-network-allowlist')!
+    await act(async () => {
+      await userEvent.fill(textarea(), 'saved.example.com')
+    })
+    await clickButton('保存网络白名单')
+    await expect.poll(() => policyCalls.length).toBe(1)
+    expect(textarea()).not.toBeNull()
+    expect(textarea().value).toBe('saved.example.com')
+    expect(page.getByRole('combobox', { name: '网络白名单', exact: true }).element().textContent).toContain('自定义白名单')
+    expect(fixture.container.querySelector<HTMLButtonElement>('button[aria-busy="true"]')?.textContent).toContain('保存中…')
+    expect(document.querySelector('[data-sonner-toast][data-type="error"]')).toBeNull()
+
+    await settleBrowserTest(() => refresh.resolve(snapshot))
+    await expect.poll(() => [...fixture.container.querySelectorAll<HTMLButtonElement>('button')].some((button) => button.textContent?.trim() === '保存网络白名单' && !button.disabled)).toBe(true)
+    expect(textarea().value).toBe('saved.example.com')
+
+    await settleBrowserTest(() =>
+      fixture.root.render(
+        <>
+          <OperationApprovalPanel
+            scope={scope}
+            projectId="project"
+            conversationId="session"
+            approvals={[]}
+            policies={[policy({ id: 'policy-2', at: 2, networkAllowlist: ['saved.example.com'] })]}
+            disabled={false}
+          />
+          <AppToaster />
+        </>,
+      ),
+    )
+    await expect.poll(() => textarea().value).toBe('saved.example.com')
+    expect(fixture.container.querySelector('.operation-approvals [role="alert"]')).toBeNull()
+  } finally {
+    toast.dismiss()
+    await fixture.dispose()
+  }
+})
+
+test('approval policy network save reports refresh failure, keeps the returned fact and allows retry', async () => {
+  const policyCalls: unknown[] = []
+  const fixture = mountBrowserTest({
+    setApprovalPolicy: async (input) => {
+      policyCalls.push(input)
+      return policy({
+        id: `policy-${policyCalls.length + 1}`,
+        at: policyCalls.length + 1,
+        policy: input.policy,
+        ...(input.networkAllowlist !== undefined ? { networkAllowlist: input.networkAllowlist } : {}),
+      })
+    },
+    getWorkbenchSnapshot: async () => {
+      throw new Error('snapshot unavailable')
+    },
+    getConversationHistory: async () => ({ messages: [], truncated: false, unavailable: false }),
+  })
+  try {
+    toast.dismiss()
+    await settleBrowserTest(() =>
+      fixture.root.render(
+        <>
+          <OperationApprovalPanel scope={scope} projectId="project" conversationId="session" approvals={[]} policies={[policy()]} disabled={false} />
+          <AppToaster />
+        </>,
+      ),
+    )
+    await act(async () => {
+      await userEvent.click(page.getByRole('combobox', { name: '网络白名单', exact: true }).element() as HTMLElement)
+    })
+    await act(async () => {
+      await userEvent.click(page.getByRole('option', { name: '自定义白名单', exact: true }).element() as HTMLElement)
+    })
+    await settleBrowserTest()
+    await expect.poll(() => fixture.container.querySelector('.operation-approvals')?.hasAttribute('aria-hidden')).toBe(false)
+    const textarea = (): HTMLTextAreaElement => fixture.container.querySelector<HTMLTextAreaElement>('#session-network-allowlist')!
+    await act(async () => {
+      await userEvent.fill(textarea(), 'keep.example.com')
+    })
+    await clickButton('保存网络白名单')
+    await expect.poll(() => policyCalls.length).toBe(1)
+    await expect.poll(() => document.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('工作区刷新失败')
+    expect(document.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('本机连接异常')
+    expect(textarea()).not.toBeNull()
+    expect(textarea().value).toBe('keep.example.com')
+    expect(page.getByRole('combobox', { name: '网络白名单', exact: true }).element().textContent).toContain('自定义白名单')
+    const saveButton = (): HTMLButtonElement | undefined => [...fixture.container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === '保存网络白名单')
+    expect(saveButton()?.disabled).toBe(false)
+
+    await clickButton('保存网络白名单')
+    await expect.poll(() => policyCalls.length).toBe(2)
+    expect(policyCalls[1]).toMatchObject({
+      ...scope,
+      projectId: 'project',
+      conversationId: 'session',
+      sessionId: 'session',
+      expectedPolicyId: 'policy-2',
+      policy: 'ask',
+      networkAllowlist: ['keep.example.com'],
+    })
+    expect(textarea().value).toBe('keep.example.com')
+  } finally {
+    toast.dismiss()
     await fixture.dispose()
   }
 })

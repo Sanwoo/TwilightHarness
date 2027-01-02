@@ -1,4 +1,5 @@
 import { type BrowserScope, type BrowserView, browserMethods } from '@workspace/shared/capabilities'
+import type { TaskState } from '@workspace/shared/tasks'
 import { ipcMain, type BrowserWindow } from 'electron'
 
 import type { ProfileController } from '../../kernel/contracts/controller.ts'
@@ -10,6 +11,15 @@ import { desktopBrowserOwner, emptyBrowserView, type BrowserDesktopResources } f
 import type { BrowserExecution } from './browser-session.ts'
 
 type BrowserIpcResources = BrowserDesktopResources & Pick<PluginRuntime, 'builtin'> & Pick<WorkspaceResources, 'importChatImages'>
+
+const browserAuthorization = (resources: BrowserIpcResources, input: BrowserScope): TaskState['authorization'] => {
+  const task = readConversationTask(resources, { ...input, taskId: input.taskId }).task
+  const childId = input.owner && input.owner !== task.taskId ? input.owner : undefined
+  return childId ? (task.children.find((child) => child.id === childId)?.work?.subagent?.authorization ?? task.authorization) : task.authorization
+}
+
+const browserFileAccess = (resources: BrowserIpcResources, input: BrowserScope): boolean =>
+  !!resources.projectSnapshot(input.projectId)?.permissions.fileAccess && browserAuthorization(resources, input)?.fileAccess !== false
 
 /** Reuse the tool broker's committed facts for history entries; persisted page refs never recreate a live browser. */
 const browserHistory = (resources: BrowserIpcResources, input: BrowserScope): Pick<BrowserView, 'screenshots' | 'downloads'> => {
@@ -34,16 +44,14 @@ export const registerBrowserIpc = (controller: ProfileController, window: Browse
   registration.method(browserMethods.getBrowserView, (input) =>
     controller.use((resources) => {
       resourceTaskIds(resources, input)
-      const project = resources.projectSnapshot(input.projectId)
-      if (!project?.permissions.browserAccess || !project.permissions.fileAccess) return emptyBrowserView()
+      if (!browserFileAccess(resources, input)) return emptyBrowserView()
       return desktopBrowserOwner(resources, input)?.session.view() ?? { ...emptyBrowserView(), ...browserHistory(resources, input) }
     }),
   )
   registration.method(browserMethods.getBrowserImage, (input) =>
     controller.use((resources) => {
       resourceTaskIds(resources, input)
-      const project = resources.projectSnapshot(input.projectId)
-      if (!project?.permissions.fileAccess || !project.permissions.browserAccess) throw new Error('截图授权不可用。')
+      if (!browserFileAccess(resources, input)) throw new Error('截图授权不可用。')
       const current = desktopBrowserOwner(resources, input)?.session.view().screenshots ?? []
       const image = [...current, ...browserHistory(resources, input).screenshots].find((image) => image.fileId === input.id)
       if (!image) throw new Error('此会话未提供该截图。')
@@ -66,8 +74,7 @@ export const registerBrowserIpc = (controller: ProfileController, window: Browse
           signal: new AbortController().signal,
           guard: async (): Promise<void> => {
             await controller.verify()
-            const project = resources.projectSnapshot(input.projectId)
-            if (!project?.permissions.browserAccess || !project.permissions.fileAccess || !resources.executionSettings().settings.browserEnabled) throw new Error('浏览器授权已撤销。')
+            if (!browserFileAccess(resources, input) || !resources.executionSettings().settings.browserEnabled) throw new Error('浏览器设置已关闭或文件访问不可用。')
           },
           saveImages: async (images) => (await resources.importChatImages({ ...resources.scope, projectId: input.projectId }, images)).map((file) => file.image!),
         }

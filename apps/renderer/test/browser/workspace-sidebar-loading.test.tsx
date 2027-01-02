@@ -19,10 +19,10 @@ const local = localSnapshot(scope, {
       id: 'project-a',
       name: '项目一',
       folder: { grantId: 'grant-a', name: '项目一', path: '/workspace/项目一' },
-      permissions: { fileAccess: true, modelSend: true, browserAccess: true },
+      permissions: { fileAccess: true },
+      networkAllowlist: [],
       files: [],
       grants: [{ id: 'grant-a', name: '项目一', active: true }],
-      draftId: null,
     },
   ],
 })

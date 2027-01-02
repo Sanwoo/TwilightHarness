@@ -89,7 +89,7 @@ export interface ToolDefinition {
   approval?: (args: unknown, context: ToolContext) => OperationApprovalScope | undefined | Promise<OperationApprovalScope | undefined>
   isConcurrencySafe?: (args: unknown) => boolean
   roles: readonly CapabilityRole[]
-  permission?: 'file' | 'browser'
+  permission?: 'file'
   initial?: boolean
 }
 export interface ToolRegistry {

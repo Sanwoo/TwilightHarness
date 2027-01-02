@@ -12,7 +12,7 @@ import {
 } from '@workspace/shared/sessions'
 import type { LocalScopeInput } from '@workspace/shared/shell'
 import type { TaskState } from '@workspace/shared/tasks'
-import { canonicalJson, parseDto } from '@workspace/shared/common'
+import { canonicalJson } from '@workspace/shared/common'
 import { randomUUID } from 'node:crypto'
 import type {
   CapabilityResources,
@@ -28,7 +28,7 @@ import { hasUnknownPiEffects } from '../execution/agent/pi-recovery.ts'
 import { verifyPiInputs } from '../execution/agent/pi-verifier.ts'
 import { verifyConversationHistory } from '../execution/control/conversation-execution.ts'
 import { LocalOperationError } from '../storage/local-error.ts'
-import { ForkSeedSchema } from './history-pin.ts'
+import { parseForkSeed } from './history-pin.ts'
 import { sessionEntryExecution } from './session-entry-state.ts'
 import { buildForkSeed } from './session-fork.ts'
 import { deleteSession } from './session-delete.ts'
@@ -51,8 +51,8 @@ export type SessionManagerResources = SessionDirectoryResources &
 
 /** Reject stale generations and deleted projects before reading directory or body data. */
 export const assertSessionScope = (resources: Pick<ProfileScopeResources, 'scope' | 'projectSnapshot'>, input: LocalScopeInput, projectId?: string): void => {
-  if (input.scopeId !== resources.scope.scopeId || input.generation !== resources.scope.generation) throw new Error('会话 Profile已改变，请刷新。')
-  if (projectId && !resources.projectSnapshot(projectId)) throw new Error('项目不可访问。')
+  if (input.scopeId !== resources.scope.scopeId || input.generation !== resources.scope.generation) throw new LocalOperationError('会话工作区已变化，请刷新后重试。')
+  if (projectId && !resources.projectSnapshot(projectId)) throw new LocalOperationError('项目不存在或不可访问，请刷新工作区后重试。')
 }
 /** Keep only sort overrides for projects still present in this profile. */
 const accessibleProjectSorts = (resources: SessionDirectoryResources, sorts: SessionProjectSorts | undefined): SessionProjectSorts =>
@@ -132,16 +132,16 @@ export const sessionDirectory = async (resources: SessionDirectoryResources): Pr
 }
 /** Archive only quiescent sessions; queued work and uncertain side effects require explicit existing controls. */
 const assertArchivable = (resources: SessionManagerResources, entry: SessionMetadata): void => {
-  if (resources.schedules?.list({ sessionId: entry.id }).tasks.some((task) => task.status === 'active')) throw new Error('此会话仍有启用的日程，请先在定时日程中停止会话日程，再归档。')
+  if (resources.schedules?.list({ sessionId: entry.id }).tasks.some((task) => task.status === 'active')) throw new LocalOperationError('此会话仍有启用的日程，请先在定时日程中停止会话日程，再归档。')
   if (resources.jobs?.list().some((job) => job.source.conversationId === entry.id && (job.status === 'running' || job.status === 'stopping')))
-    throw new Error('仍有活动后台 Job。请先取消并等待进程清理后再归档。')
+    throw new LocalOperationError('仍有活动后台 Job。请先取消并等待进程清理后再归档。')
   const conversation = resources.conversations.findById(entry.id)
-  if (conversation?.turns.some((turn): boolean => ['waiting', 'claimed', 'processing'].includes(turn.status))) throw new Error('仍有排队或执行中的要求。请先处理队列，再归档。')
+  if (conversation?.turns.some((turn): boolean => ['waiting', 'claimed', 'processing'].includes(turn.status))) throw new LocalOperationError('仍有排队或执行中的要求。请先处理队列，再归档。')
   const view = sessionEntryExecution(resources, entry)
   if (view.draft) return
   const task = resources.findTask(view.taskId)
-  if (!task) throw new Error('请在原执行设备确认任务结束后归档。')
-  if (!['completed', 'cancelled'].includes(task.phase) || hasUnknownPiEffects(task)) throw new Error('任务仍在活动或需要核验。归档不会停止任务，请先在会话中处理。')
+  if (!task) throw new LocalOperationError('请在原执行设备确认任务结束后归档。')
+  if (!['completed', 'cancelled'].includes(task.phase) || hasUnknownPiEffects(task)) throw new LocalOperationError('任务仍在活动或需要核验。归档不会停止任务，请先在会话中处理。')
 }
 /** Apply a version-bound directory action inside the same serialization boundary as conversation admission. */
 export const manageSession = async (resources: SessionManagerResources, input: ManageSessionRequest): Promise<SessionDirectory> => {
@@ -152,17 +152,17 @@ export const manageSession = async (resources: SessionManagerResources, input: M
   }
   if (input.action.kind === 'sort') assertSessionScope(resources, input, input.action.projectId)
   await resources.conversations.editCatalog((catalog) => {
-    if (catalog.revision !== input.revision) throw new Error('会话列表已更新，请重试。')
+    if (catalog.revision !== input.revision) throw new LocalOperationError('会话列表已更新，请刷新后重试。')
     const action = input.action
     if (action.kind === 'sort') {
       return { ...catalog, projectSorts: { ...accessibleProjectSorts(resources, catalog.projectSorts), [action.projectId]: action.value } }
     }
     const entry = catalog.entries.find((row): boolean => row.id === action.id)
-    if (!entry) throw new Error('会话不存在。')
+    if (!entry) throw new LocalOperationError('会话不存在或已被删除，请刷新列表。')
     assertSessionScope(resources, input, entry.projectId)
     if (action.kind === 'rename') {
       const title = action.title.replace(/\s+/g, ' ').trim()
-      if (!title) throw new Error('请输入会话名称。')
+      if (!title) throw new LocalOperationError('请输入会话名称。')
       entry.title = title
       entry.titleSource = 'manual'
     } else if (action.kind === 'pin') entry.pinned = action.value
@@ -202,9 +202,9 @@ export const forkSession = async (resources: SessionManagerResources, input: For
   const old = catalog.entries.find((row) => row.source?.requestId === input.requestId)
   if (old?.source) {
     if (old.projectId !== input.projectId || old.source.conversationId !== input.conversationId || canonicalJson(old.source.selection ?? {}) !== canonicalJson(selection))
-      throw new Error('Fork request identity changed')
-    if (!old.source.seed) throw new Error('Fork seed unavailable')
-    const seed = parseDto(ForkSeedSchema, JSON.parse(resources.readArtifact(input.projectId, old.source.seed)) as unknown)
+      throw new LocalOperationError('分支请求身份已变化，请重新创建分支。')
+    if (!old.source.seed) throw new LocalOperationError('分支缺少已确认的持久种子，请重新创建分支。')
+    const seed = parseForkSeed(JSON.parse(resources.readArtifact(input.projectId, old.source.seed)) as unknown)
     if (seed.task.agent?.mode === 'fake' && options.allowFakeModel !== true) throw new LocalOperationError('演示会话仅用于开发与测试，不能作为分支来源。')
     verifyPiInputs(resources.registry, seed.task, seed.task.agent!, resources.projectSnapshot(input.projectId))
     verifyConversationHistory(resources, seed.task)
@@ -256,7 +256,7 @@ export const createSession = async (resources: SessionManagerResources, input: C
   if (identity) {
     const conversation = resources.conversations.findById(identity.id)!
     if (identity.projectId !== input.projectId || conversation.ownerDeviceId !== resources.deviceId || resources.sessionHeader(identity.id).origin === 'subagent')
-      throw new Error('会话不属于当前工作区或执行设备。')
+      throw new LocalOperationError('会话不属于当前工作区或执行设备，请刷新工作区后重试。')
     if (candidate?.blank && !candidate.archived && conversation.cwd === cwd && !conversation.turns.length && !resources.findTask(identity.rootTaskId)) return candidate
   }
   const entry = await resources.conversations.create(

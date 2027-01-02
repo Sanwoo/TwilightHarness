@@ -3,6 +3,7 @@ import type { LocalNotice } from '@workspace/shared/shell'
 import { localQueries, localQueryKey, refreshLocalQuery, useLocalQuery } from '../app/query-client.ts'
 import { isPageVisible, usePageVisible } from '../hooks/use-page-visible.ts'
 import { desktopClient } from '../app/clients/automation.ts'
+import { ipcErrorMessage } from '../app/ipc-error.ts'
 
 interface Activity {
   summary?: ActivitySummary
@@ -44,7 +45,9 @@ export const useBackgroundActivity = (input: JobListRequest, enabled = true): Ac
     },
   })
   return {
-    ...(result.isError ? { ...empty, error: '后台活动状态读取失败。' } : { ...(result.data ?? empty), loading: result.isFetching || (!result.data && !result.isError) }),
+    ...(result.isError
+      ? { ...empty, error: ipcErrorMessage(result.error, '后台活动状态读取失败，请刷新后重试。') }
+      : { ...(result.data ?? empty), loading: result.isFetching || (!result.data && !result.isError) }),
     refresh: (): void => {
       const query = localQueries.getQueryCache().find({ queryKey, exact: true })
       if (visible && enabled && query) refreshLocalQuery(query)

@@ -50,7 +50,6 @@ const useSessionSidebarUiState = () => {
   const needle = query.trim().toLocaleLowerCase()
   const [range, setRange] = useState<'active' | 'archived' | 'all'>('active')
   const [search, setSearch] = useState<SearchView & { key: string }>({ key: '', query: '', results: [], busy: false, error: false, limited: false, unavailable: 0 })
-  const [managementError, setManagementError] = useState('')
   const [watermarks, setWatermarks] = useState<Record<string, number>>({})
   const [revealId, setRevealId] = useState<string>()
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
@@ -65,8 +64,6 @@ const useSessionSidebarUiState = () => {
     setRange,
     search,
     setSearch,
-    managementError,
-    setManagementError,
     watermarks,
     setWatermarks,
     revealId,
@@ -174,8 +171,7 @@ const useSessionSidebarNavigation = ({
   setExpanded,
   setQuery,
   setSearchOpen,
-  setManagementError,
-}: Pick<ReturnType<typeof useSessionSidebarUiState>, 'setRevealId' | 'setExpanded' | 'setQuery' | 'setSearchOpen' | 'setManagementError'>) => {
+}: Pick<ReturnType<typeof useSessionSidebarUiState>, 'setRevealId' | 'setExpanded' | 'setQuery' | 'setSearchOpen'>) => {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const { setOpenMobile } = useSidebar()
@@ -185,7 +181,6 @@ const useSessionSidebarNavigation = ({
     void navigate('/', { viewTransition: pathname !== '/' })
   }
   const openProject = async (openConversation = true): Promise<void> => {
-    setManagementError('')
     const result = await openProjectFolder({ openConversation })
     if (!result) return
     if (result.outcome === 'cancelled' || !result.projectId) return
@@ -237,7 +232,6 @@ export const useSessionSidebarController = () => {
     setExpanded: ui.setExpanded,
     setQuery: ui.setQuery,
     setSearchOpen: ui.setSearchOpen,
-    setManagementError: ui.setManagementError,
   })
   const resultsById = new Map(search.results.map((result) => [result.id, result]))
   const deleteEntry = (entry: SessionEntry): void => {

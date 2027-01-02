@@ -18,9 +18,9 @@ export const lazyContent = <P extends object>(load: () => Promise<{ default: Fun
       if (this.state.failed)
         return (
           <div role="alert" className="grid gap-3 p-4 text-sm">
-            <p>{label}暂时无法显示。</p>
+            <p>{label}加载失败，请重试。</p>
             <Button variant="outline" onClick={() => this.setState({ failed: false, Content: lazy(load) })}>
-              重新显示{label}
+              重新加载{label}
             </Button>
           </div>
         )

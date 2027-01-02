@@ -10,7 +10,7 @@ const options: BuildOptions = {
   bundle: true,
   platform: 'node',
   target: 'node24',
-  external: ['node-pty', 'koffi', '@crowecawcaw/xa11y'],
+  external: ['node-pty', 'koffi', '@crowecawcaw/xa11y', '@anthropic-ai/sandbox-runtime'],
 }
 await Promise.all(
   executionEntries.map(async ({ source, output, format }): Promise<void> => {

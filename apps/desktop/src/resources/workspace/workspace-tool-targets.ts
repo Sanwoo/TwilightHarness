@@ -4,6 +4,7 @@
  * Boundary: uses injected host authorization inputs and workspace filesystem checks; owns no observation state.
  */
 import { type WorkspaceTarget, imageAdmissionLimits, imageMediaTypeForName } from '@workspace/shared/resources'
+import { normalizeNetworkAllowlist } from '@workspace/shared/tasks'
 import { basename, dirname, isAbsolute } from 'node:path'
 import { imageFacts, type ChatImageType } from '../attachments/chat-image.ts'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
@@ -179,6 +180,12 @@ export const workspaceProcessPolicy = (
   if (!workspace) throw new ToolExecutionError('FS_ACCESS_DENIED', 'Select and authorize a workspace directory first')
   return {
     cwd: target.path,
-    policy: { mode: context.host.preset(taskId, sessionId), workspaceRoot: workspace.root, additionalWritableRoots: grants.filter((grant) => grant !== workspace).map((grant) => grant.root) },
+    policy: {
+      mode: context.host.preset(taskId, sessionId),
+      workspaceRoot: workspace.root,
+      additionalWritableRoots: grants.filter((grant) => grant !== workspace).map((grant) => grant.root),
+      networkAllowlist: normalizeNetworkAllowlist(context.host.networkAllowlist?.(projectId, taskId, sessionId) ?? []),
+      readDenyPaths: [...new Set(context.host.readDenyPaths?.() ?? [])],
+    },
   }
 }

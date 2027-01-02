@@ -321,9 +321,9 @@ test('guarded event trigger CRUD confirms target, MCP server, filter, untrusted 
   assert.match(detail, /notifications\/tools\/list_changed/)
   assert.match(detail, /scope/)
   assert.match(detail, /https:\/\/local\.invalid\/v1/)
-  assert.match(detail, /权限预设 read-only/)
-  assert.match(detail, /事件内容是不可信外部数据/)
-  assert.match(detail, /不会自动批准工具/)
+  assert.match(detail, /执行策略：read-only（只读工作区）· never（不等待审批/)
+  assert.match(detail, /事件内容视为不可信数据/)
+  assert.match(detail, /不自动批准工具/)
   assert.equal(created.projectId, f.project.id)
   assert.equal(created.target.kind, 'new-session')
   if (created.target.kind === 'new-session') {
@@ -404,17 +404,6 @@ test('guarded event trigger CRUD confirms target, MCP server, filter, untrusted 
   assert.equal(updated.title, 'Updated event')
   assert.equal(updated.status, 'inactive')
   if (updated.target.kind === 'new-session') assert.equal(updated.target.route.baseURL, 'https://local.invalid/v1')
-
-  const snapshot = f.resources.snapshot()
-  const permissions = snapshot.projects.find((row) => row.id === f.project.id)!.permissions
-  await f.resources.permissions({ ...f.resources.scope, projectId: f.project.id, expectedRevision: snapshot.revision, permissions: { ...permissions, modelSend: false } })
-  await assert.rejects(
-    updateScheduleEventTriggerGuarded(controller, trusted, { ...f.resources.scope, projectId: f.project.id, id: created.id, title: 'Denied' }, { allowFakeModel: true }),
-    /Model send/,
-  )
-  const snapshot2 = f.resources.snapshot()
-  const permissions2 = snapshot2.projects.find((row) => row.id === f.project.id)!.permissions
-  await f.resources.permissions({ ...f.resources.scope, projectId: f.project.id, expectedRevision: snapshot2.revision, permissions: { ...permissions2, modelSend: true } })
 
   await assert.rejects(
     updateScheduleEventTriggerGuarded(
@@ -615,11 +604,10 @@ test('event triggers enforce enabled servers, clearFilter semantics, status/targ
   )
   const updateDetail = requests.at(-1)?.detail ?? ''
   assert.match(updateDetail, /状态：active → inactive/)
-  assert.match(updateDetail, /当前过滤条件（JSON 等值）：/)
-  assert.match(updateDetail, /过滤条件（JSON 等值）：无过滤/)
-  assert.match(updateDetail, /Worktree 清理：.*7 天清理.* → 无/)
-  assert.match(updateDetail, /执行策略：workspace-write\/never → read-only\/never/)
-  assert.match(updateDetail, /模型选择：.*m1 → .*m1/)
+  assert.match(updateDetail, /（过滤：\{"scope":"tools"\} → 无过滤）/)
+  assert.match(updateDetail, /目标：新建会话 · local\/m1 · workspace-write\/never → 新建会话 · local\/m1 · read-only\/never/)
+  assert.match(updateDetail, /Worktree：无/)
+  assert.match(updateDetail, /执行策略：read-only（只读工作区）· never（不等待审批/)
   assert.equal(updated.status, 'inactive')
   assert.equal(updated.filter, undefined)
   assert.equal(updated.target.kind === 'new-session' ? updated.target.worktree : undefined, undefined)
@@ -1230,9 +1218,6 @@ test('guarded event command/script confirmation displays targets, policy and det
     pluginServers: () => [],
     onNotification: () => () => {},
   } as never
-  const snapshot = f.resources.snapshot()
-  const permissions = snapshot.projects.find((row) => row.id === f.project.id)!.permissions
-  await f.resources.permissions({ ...f.resources.scope, projectId: f.project.id, expectedRevision: snapshot.revision, permissions: { ...permissions, modelSend: false } })
   const expiresAt = new Date(Date.now() + 3_600_000).toISOString()
   const script = await createScheduleEventTriggerGuarded(
     controller,
@@ -1250,15 +1235,13 @@ test('guarded event command/script confirmation displays targets, policy and det
     { allowFakeModel: true },
   )
   const createDetail = requests.at(-1)?.detail ?? ''
-  assert.match(createDetail, /固定脚本（JSON）：/)
-  assert.match(createDetail, /console\.log/)
-  assert.match(createDetail, /工作目录（cwd）：/)
-  assert.match(createDetail, /超时时间：20 秒/)
-  assert.match(createDetail, /允许 1-300 秒/)
-  assert.match(createDetail, /沙箱权限预设：read-only/)
+  assert.match(createDetail, /内容：.*console\.log/)
+  assert.match(createDetail, /目标：Node 脚本/)
+  assert.match(createDetail, /超时 20s/)
+  assert.match(createDetail, /沙箱 read-only/)
   assert.match(createDetail, /不创建模型会话/)
-  assert.match(createDetail, /受监督 Node 沙箱/)
-  assert.match(createDetail, /输出历史/)
+  assert.match(createDetail, /受监督 Node 沙箱执行脚本/)
+  assert.match(createDetail, /输出写入历史/)
   assert.match(createDetail, /mcp-a/)
   assert.match(createDetail, /notifications\/script/)
   assert.match(createDetail, /"maxRuns":2/)
@@ -1282,13 +1265,13 @@ test('guarded event command/script confirmation displays targets, policy and det
     { allowFakeModel: true },
   )
   const commandDetail = requests.at(-1)?.detail ?? ''
-  assert.match(commandDetail, /固定命令（JSON）：/)
-  assert.match(commandDetail, /echo guarded-event/)
-  assert.match(commandDetail, /工作目录（cwd）：/)
-  assert.match(commandDetail, /超时时间：15 秒/)
-  assert.match(commandDetail, /沙箱权限预设：workspace-write/)
+  assert.match(commandDetail, /内容：.*echo guarded-event/)
+  assert.match(commandDetail, /目标：Shell 命令/)
+  assert.match(commandDetail, /超时 15s/)
+  assert.match(commandDetail, /沙箱 workspace-write/)
+  assert.match(commandDetail, /在本机沙箱执行 Shell 命令/)
   assert.match(commandDetail, /不创建模型会话/)
-  assert.match(commandDetail, /输出历史/)
+  assert.match(commandDetail, /输出写入历史/)
   assert.equal(command.target.kind, 'command')
   assert.equal(command.completedRuns, 0)
 
@@ -1337,11 +1320,9 @@ test('guarded event command/script confirmation displays targets, policy and det
     { allowFakeModel: true },
   )
   const updateDetail = requests.at(-1)?.detail ?? ''
-  assert.match(updateDetail, /当前调度策略（JSON）：/)
-  assert.match(updateDetail, /新调度策略（JSON）：/)
-  assert.match(updateDetail, /当前固定脚本（JSON）：/)
-  assert.match(updateDetail, /console\.log/)
-  assert.match(updateDetail, /目标变更：固定脚本/)
+  assert.match(updateDetail, /策略：.* → \{"maxRuns":5\}/)
+  assert.match(updateDetail, /内容：.*console\.log.* → .*console\.log/)
+  assert.match(updateDetail, /目标：Node 脚本/)
   assert.deepEqual(updated.policy, { maxRuns: 5 })
 
   await assert.rejects(
@@ -1362,8 +1343,8 @@ test('guarded event command/script confirmation displays targets, policy and det
 
   const deleted = await deleteScheduleEventTriggerGuarded(controller, trusted, { ...f.resources.scope, projectId: f.project.id, id: script.id })
   assert.equal(deleted, true)
-  assert.match(requests.at(-1)?.detail ?? '', /固定脚本（JSON）：/)
-  assert.match(requests.at(-1)?.detail ?? '', /调度策略（JSON）：/)
+  assert.match(requests.at(-1)?.detail ?? '', /内容：.*console\.log/)
+  assert.match(requests.at(-1)?.detail ?? '', /策略：\{"maxRuns":9\}/)
   assert.equal(
     f.schedules.listEventTriggers({ projectId: f.project.id }).eventTriggers.some((row) => row.id === script.id),
     false,
@@ -1594,10 +1575,8 @@ test('guarded event policy {} clear confirmation shows cleared diff instead of t
   assert.deepEqual(created.policy, { maxRuns: 3 })
   const updated = await updateScheduleEventTriggerGuarded(controller, trusted, { ...f.resources.scope, projectId: f.project.id, id: created.id, policy: {} }, { allowFakeModel: true })
   const detail = requests.at(-1)?.detail ?? ''
-  assert.match(detail, /当前调度策略（JSON）：\{"maxRuns":3\}/)
-  assert.match(detail, /新调度策略（JSON）：无/)
-  assert.match(detail, /调度策略变更：清空/)
-  assert.doesNotMatch(detail, /新调度策略（JSON）：\{"maxRuns":3\}/)
+  assert.match(detail, /策略：\{"maxRuns":3\} → 无/)
+  assert.doesNotMatch(detail, /→ \{"maxRuns":3\}/)
   assert.equal(updated.policy, undefined)
   assert.equal(f.schedules.listEventTriggers({ projectId: f.project.id }).eventTriggers.find((trigger) => trigger.id === created.id)?.policy, undefined)
 })
@@ -1663,6 +1642,284 @@ test('guarded event update/delete inspect rejects active event delivery before r
   await assert.rejects(deleteScheduleEventTriggerGuarded(controller, trusted, { ...f.resources.scope, projectId: f.project.id, id: trigger.id }), /投递中/)
   assert.equal(requests.length, before, 'in-flight rejection occurs during inspect before native confirmation')
   assert.ok(f.schedules.listEventTriggers({ projectId: f.project.id }).eventTriggers.some((row) => row.id === trigger.id))
+})
+
+test('event triggers snapshot project allowlist on create, keep snapshots after project widening, honor explicit overrides and normalize legacy targets on update/delete/run', async (context) => {
+  const launches: import('@workspace/shared/capabilities').ProcessLaunch[] = []
+  const result = {
+    id: 'event-allowlist-host',
+    pid: 1,
+    status: 'completed' as const,
+    runner: 'unrestricted' as const,
+    enforcement: 'none' as const,
+    exitCode: 0,
+    signal: null,
+    error: null,
+    cancellationReason: null,
+    stdout: 'ok',
+    stderr: '',
+    truncated: false,
+  }
+  const host: ProcessHost = {
+    start: async (launch) => {
+      launches.push(launch)
+      return {
+        id: 'event-allowlist-host',
+        result: Promise.resolve(result),
+        read: () => ({ cursor: 0, truncated: false, chunks: [] }),
+        input: (): void => {},
+        end: (): void => {},
+        cancel: async () => ({ ...result, status: 'cancelled', exitCode: null }),
+        revokeTools: async (): Promise<void> => {},
+        release: async (): Promise<void> => {},
+      }
+    },
+    startNode: async () => {
+      throw new Error('startNode unused')
+    },
+    support: async () => ({
+      platform: process.platform,
+      arch: process.arch,
+      runner: 'unrestricted',
+      enforcement: 'none',
+      available: true,
+      missing: [],
+      shells: { bash: true, pwsh: true, pty: false },
+      boundary: '',
+    }),
+    close: async (): Promise<void> => {},
+  }
+  const listener = createListener()
+  const f = await openScheduleProfileFixture(context, { processHost: host, notifications: listener.source })
+  f.schedules.requestDrive()
+  const controller = { use: async <T>(operation: (value: typeof f.resources) => T | Promise<T>): Promise<T> => operation(f.resources) } as never
+  const { createScheduleEventTriggerGuarded, deleteScheduleEventTriggerGuarded, updateScheduleEventTriggerGuarded } = await import('../src/app/privileged-actions/index.ts')
+  const { setProjectNetworkAllowlistGuarded } = await import('../src/app/privileged-actions/index.ts')
+  const { requests, trusted } = createTrustedRecorder(() => true)
+  f.resources.mcp = {
+    view: () => ({ revision: 3, servers: [{ serverName: 'mcp-a', enabled: true }] }),
+    pluginServers: () => [],
+    onNotification: () => () => {},
+  } as never
+  await setProjectNetworkAllowlistGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    expectedRevision: f.resources.revision(),
+    allowlist: ['first.example.com'],
+  })
+  const created = await createScheduleEventTriggerGuarded(
+    controller,
+    trusted,
+    {
+      ...f.resources.scope,
+      projectId: f.project.id,
+      target: commandEventTarget(),
+      title: 'Snapshot event',
+      prompt: 'echo snapshot',
+      serverName: 'mcp-a',
+      method: 'notifications/allowlist',
+    },
+    { allowFakeModel: true },
+  )
+  assert.match(requests.at(-1)?.detail ?? '', /网络白名单快照：first\.example\.com（保存时绑定当前项目白名单/)
+  assert.equal(created.target.kind, 'command')
+  if (created.target.kind === 'command') assert.deepEqual(created.target.networkAllowlist, ['first.example.com'])
+
+  await setProjectNetworkAllowlistGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    expectedRevision: f.resources.revision(),
+    allowlist: ['first.example.com', 'later.example.com'],
+  })
+  const updated = await updateScheduleEventTriggerGuarded(
+    controller,
+    trusted,
+    { ...f.resources.scope, projectId: f.project.id, id: created.id, title: 'Snapshot event updated' },
+    { allowFakeModel: true },
+  )
+  assert.equal(updated.title, 'Snapshot event updated')
+  assert.equal(updated.target.kind, 'command')
+  if (updated.target.kind === 'command') assert.deepEqual(updated.target.networkAllowlist, ['first.example.com'])
+  const updateDetail = requests.at(-1)?.detail ?? ''
+  assert.equal(updateDetail.includes('later.example.com'), false)
+  listener.emit({ serverName: 'mcp-a', method: 'notifications/allowlist', params: {} })
+  await settle(() => f.schedules.listEventTriggers({ projectId: f.project.id }).eventTriggers.find((row) => row.id === created.id)?.runs.length === 1 && launches.length === 1)
+  assert.deepEqual(launches.at(-1)!.policy.networkAllowlist, ['first.example.com'])
+
+  const explicit = await createScheduleEventTriggerGuarded(
+    controller,
+    trusted,
+    {
+      ...f.resources.scope,
+      projectId: f.project.id,
+      target: { ...commandEventTarget(), networkAllowlist: ['explicit.example.com'] },
+      title: 'Explicit event',
+      prompt: 'echo explicit',
+      serverName: 'mcp-a',
+      method: 'notifications/explicit',
+    },
+    { allowFakeModel: true },
+  )
+  assert.match(requests.at(-1)?.detail ?? '', /网络白名单快照：explicit\.example\.com/)
+  assert.equal(explicit.target.kind, 'command')
+  if (explicit.target.kind === 'command') assert.deepEqual(explicit.target.networkAllowlist, ['explicit.example.com'])
+  listener.emit({ serverName: 'mcp-a', method: 'notifications/explicit', params: {} })
+  await settle(() => f.schedules.listEventTriggers({ projectId: f.project.id }).eventTriggers.find((row) => row.id === explicit.id)?.runs.length === 1 && launches.length === 2)
+  assert.deepEqual(launches.at(-1)!.policy.networkAllowlist, ['explicit.example.com'])
+
+  const legacy = await createScheduleEventTriggerGuarded(
+    controller,
+    trusted,
+    {
+      ...f.resources.scope,
+      projectId: f.project.id,
+      target: commandEventTarget(),
+      title: 'Legacy event',
+      prompt: 'echo legacy',
+      serverName: 'mcp-a',
+      method: 'notifications/legacy',
+    },
+    { allowFakeModel: true },
+  )
+  const stripLegacyTrigger = async () => {
+    await f.resources.scheduleStore.commit(
+      f.resources.scheduleStore.revision(),
+      () => {},
+      (state) => ({
+        ...state,
+        revision: state.revision + 1,
+        eventTriggers: (state.eventTriggers ?? []).map((trigger) =>
+          trigger.id === legacy.id && trigger.target.kind === 'command'
+            ? {
+                ...trigger,
+                target: {
+                  kind: 'command' as const,
+                  ...(trigger.target.cwd !== undefined ? { cwd: trigger.target.cwd } : {}),
+                  timeoutSeconds: trigger.target.timeoutSeconds,
+                  permissionPreset: trigger.target.permissionPreset,
+                },
+              }
+            : trigger,
+        ),
+      }),
+    )
+  }
+  await stripLegacyTrigger()
+  const legacyUpdated = await updateScheduleEventTriggerGuarded(
+    controller,
+    trusted,
+    { ...f.resources.scope, projectId: f.project.id, id: legacy.id, title: 'Legacy event updated' },
+    { allowFakeModel: true },
+  )
+  const legacyUpdateDetail = requests.at(-1)?.detail ?? ''
+  assert.match(legacyUpdateDetail, /未指定（旧数据按空列表，默认断网；不回退项目白名单）/)
+  assert.equal(legacyUpdateDetail.includes('first.example.com'), false)
+  assert.equal(legacyUpdateDetail.includes('later.example.com'), false)
+  assert.equal(legacyUpdated.target.kind, 'command')
+  if (legacyUpdated.target.kind === 'command') assert.deepEqual(legacyUpdated.target.networkAllowlist, [])
+
+  await stripLegacyTrigger()
+  assert.equal(await deleteScheduleEventTriggerGuarded(controller, trusted, { ...f.resources.scope, projectId: f.project.id, id: legacy.id }), true)
+  const legacyDeleteDetail = requests.at(-1)?.detail ?? ''
+  assert.match(legacyDeleteDetail, /未指定（旧数据按空列表，默认断网；不回退项目白名单）/)
+  assert.equal(legacyDeleteDetail.includes('first.example.com'), false)
+  assert.equal(legacyDeleteDetail.includes('later.example.com'), false)
+  assert.equal(legacyDeleteDetail.includes('保存时绑定当前项目白名单'), false)
+
+  const { createSession } = await import('../src/sessions/session-manager.ts')
+  const session = await createSession(f.resources, { ...f.resources.scope, projectId: f.project.id })
+  const createSessionTrigger = (method: string) =>
+    f.schedules.createEventTrigger({
+      projectId: f.project.id,
+      target: { kind: 'session', sessionId: session.id },
+      title: `Session switch ${method}`,
+      prompt: 'Handle session switch',
+      serverName: 'mcp-a',
+      method,
+    })
+  const projectSnapshot = ['first.example.com', 'later.example.com']
+  const commandSwitch = await createSessionTrigger('notifications/switch-command')
+  const commandUpdated = await updateScheduleEventTriggerGuarded(
+    controller,
+    trusted,
+    { ...f.resources.scope, projectId: f.project.id, id: commandSwitch.id, target: commandEventTarget({ timeoutSeconds: 25 }) },
+    { allowFakeModel: true },
+  )
+  const commandSwitchDetail = requests.at(-1)?.detail ?? ''
+  assert.match(commandSwitchDetail, /网络白名单快照：first\.example\.com、later\.example\.com/)
+  assert.equal(commandSwitchDetail.includes('保存时绑定当前项目白名单'), false)
+  assert.equal(commandUpdated.target.kind, 'command')
+  if (commandUpdated.target.kind === 'command') assert.deepEqual(commandUpdated.target.networkAllowlist, projectSnapshot)
+
+  const scriptSwitch = await createSessionTrigger('notifications/switch-script')
+  const scriptUpdated = await updateScheduleEventTriggerGuarded(
+    controller,
+    trusted,
+    { ...f.resources.scope, projectId: f.project.id, id: scriptSwitch.id, target: scriptEventTarget({ timeoutSeconds: 20 }) },
+    { allowFakeModel: true },
+  )
+  const scriptSwitchDetail = requests.at(-1)?.detail ?? ''
+  assert.match(scriptSwitchDetail, /网络白名单快照：first\.example\.com、later\.example\.com/)
+  assert.equal(scriptSwitchDetail.includes('保存时绑定当前项目白名单'), false)
+  assert.equal(scriptUpdated.target.kind, 'script')
+  if (scriptUpdated.target.kind === 'script') assert.deepEqual(scriptUpdated.target.networkAllowlist, projectSnapshot)
+
+  const newSessionSwitch = await createSessionTrigger('notifications/switch-new-session')
+  const newSessionUpdated = await updateScheduleEventTriggerGuarded(
+    controller,
+    trusted,
+    { ...f.resources.scope, projectId: f.project.id, id: newSessionSwitch.id, target: { kind: 'new-session', model: f.model } },
+    { allowFakeModel: true },
+  )
+  const newSessionSwitchDetail = requests.at(-1)?.detail ?? ''
+  assert.match(newSessionSwitchDetail, /网络白名单快照：first\.example\.com、later\.example\.com/)
+  assert.equal(newSessionSwitchDetail.includes('保存时绑定当前项目白名单'), false)
+  assert.equal(newSessionUpdated.target.kind, 'new-session')
+  if (newSessionUpdated.target.kind === 'new-session') assert.deepEqual(newSessionUpdated.target.networkAllowlist, projectSnapshot)
+
+  const legacySwitch = await f.schedules.createEventTrigger({
+    projectId: f.project.id,
+    target: commandEventTarget(),
+    title: 'Legacy target switch',
+    prompt: 'echo legacy switch',
+    serverName: 'mcp-a',
+    method: 'notifications/legacy-switch',
+  })
+  await f.resources.scheduleStore.commit(
+    f.resources.scheduleStore.revision(),
+    () => {},
+    (state) => ({
+      ...state,
+      revision: state.revision + 1,
+      eventTriggers: (state.eventTriggers ?? []).map((trigger) =>
+        trigger.id === legacySwitch.id && trigger.target.kind === 'command'
+          ? {
+              ...trigger,
+              target: {
+                kind: 'command' as const,
+                ...(trigger.target.cwd !== undefined ? { cwd: trigger.target.cwd } : {}),
+                timeoutSeconds: trigger.target.timeoutSeconds,
+                permissionPreset: trigger.target.permissionPreset,
+              },
+            }
+          : trigger,
+      ),
+    }),
+  )
+  const legacySwitchUpdated = await updateScheduleEventTriggerGuarded(
+    controller,
+    trusted,
+    { ...f.resources.scope, projectId: f.project.id, id: legacySwitch.id, target: commandEventTarget({ timeoutSeconds: 45 }) },
+    { allowFakeModel: true },
+  )
+  const legacySwitchDetail = requests.at(-1)?.detail ?? ''
+  assert.match(legacySwitchDetail, /未指定（旧数据按空列表，默认断网；不回退项目白名单）/)
+  assert.match(legacySwitchDetail, /无（默认断网）/)
+  assert.equal(legacySwitchDetail.includes('first.example.com'), false)
+  assert.equal(legacySwitchDetail.includes('later.example.com'), false)
+  assert.equal(legacySwitchDetail.includes('保存时绑定当前项目白名单'), false)
+  assert.equal(legacySwitchUpdated.target.kind, 'command')
+  if (legacySwitchUpdated.target.kind === 'command') assert.deepEqual(legacySwitchUpdated.target.networkAllowlist, [])
 })
 
 test('suspended runtime discards queued event work before committing skipped or launch history', async (context) => {

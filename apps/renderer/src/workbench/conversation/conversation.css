@@ -283,9 +283,6 @@
   color: var(--muted-foreground);
   margin: 0 0 8px 12px;
 }
-.command-feedback[role='alert'] {
-  color: var(--destructive);
-}
 .jump-to-latest {
   position: absolute;
   bottom: 100%;

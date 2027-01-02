@@ -92,7 +92,7 @@ const startJob = (ctx: JobRegistryContext, spec: JobSpec): string => {
   const registered = job
   void job.producer.result.then(
     (outcome) => settleJob(ctx, registered, outcome, true),
-    (error: unknown) => settleJob(ctx, registered, { status: 'failed', detail: `producer rejected; cleanup unconfirmed: ${String(error)}`, resourcesMayRemain: true }, false),
+    (error: unknown) => settleJob(ctx, registered, { status: 'failed', detail: `后台任务启动后异常结束，进程清理未确认：${String(error)}`, resourcesMayRemain: true }, false),
   )
   return id
 }

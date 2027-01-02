@@ -68,7 +68,6 @@ const createProfileReconciler = (runtime: ProfileStorageRuntime): (() => Promise
     clearResourceFacts(runtime.input.resources)
     for (const handle of runtime.input.handles) await handle.recover()
     for (const row of runtime.input.projects.read().projects) {
-      if (row.draft) readBlob(join(runtime.input.artifacts, row.id), row.draft)
       for (const file of row.files) if (referenceAllowed(row, file.blob)) readBlob(join(runtime.input.artifacts, row.id), file.blob)
     }
     runtime.input.scope.scopeId = randomUUID()

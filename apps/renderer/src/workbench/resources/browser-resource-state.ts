@@ -18,13 +18,13 @@ interface BrowserOperationContext {
   setOperationError: (message: string) => void
 }
 
-const runBrowserOperation = async ({ setBusy, setOperationError }: Pick<BrowserOperationContext, 'setBusy' | 'setOperationError'>, run: () => Promise<void>): Promise<void> => {
+const runBrowserOperation = async ({ setBusy, setOperationError }: Pick<BrowserOperationContext, 'setBusy' | 'setOperationError'>, fallback: string, run: () => Promise<void>): Promise<void> => {
   setBusy(true)
   setOperationError('')
   try {
     await run()
   } catch (failure: unknown) {
-    setOperationError(resourceFailureMessage(failure))
+    setOperationError(resourceFailureMessage(failure, fallback))
   } finally {
     setBusy(false)
   }
@@ -43,7 +43,7 @@ const controlBrowser = async ({
   setView: (view: BrowserView) => void
   version: { current: number }
 }): Promise<void> =>
-  runBrowserOperation({ setBusy, setOperationError }, async () => {
+  runBrowserOperation({ setBusy, setOperationError }, '浏览器操作失败，请刷新浏览器状态后重试。', async () => {
     const next = await desktopClient.controlBrowser({ ...scope, ...(owner ? { owner } : {}), action })
     version.current++
     setView(next)
@@ -62,7 +62,7 @@ const showBrowserImage = async ({
   key: string
   setPreview: (preview: { id: string; key: string; image: BrowserImage }) => void
 }): Promise<void> =>
-  runBrowserOperation({ setBusy, setOperationError }, async () => {
+  runBrowserOperation({ setBusy, setOperationError }, '浏览器截图读取失败，请重新截取或刷新。', async () => {
     setPreview({ id, key, image: await desktopClient.getBrowserImage({ ...scope, ...(owner ? { owner } : {}), id }) })
   })
 
@@ -89,14 +89,18 @@ const useBrowserViewPolling = ({
     async () => {
       const started = version.current
       const outcome = await settleAsync(() => desktopClient.getBrowserView({ scopeId, generation, projectId, conversationId, taskId, ...(owner ? { owner } : {}) }))
-      return { started, next: outcome.ok ? outcome.value : undefined, error: outcome.ok ? undefined : resourceFailureMessage(outcome.error) }
+      return {
+        started,
+        next: outcome.ok ? outcome.value : undefined,
+        error: outcome.ok ? undefined : resourceFailureMessage(outcome.error, '浏览器视图读取失败，请重试。'),
+      }
     },
     (result) => {
       if (result.started !== version.current) return
       if (result.next) setView(result.next)
       else setError(result.error ?? '')
     },
-    (failure) => setError(resourceFailureMessage(failure)),
+    (failure) => setError(resourceFailureMessage(failure, '浏览器视图读取失败，请重试。')),
     visible,
   )
   return version

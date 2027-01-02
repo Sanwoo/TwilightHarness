@@ -4,6 +4,7 @@
  * Boundary: owns picker IPC side effects; option rendering lives in model-picker-parts.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import type { ModelSelection } from '@workspace/shared/capabilities'
 import { acceptModelCatalogChange, refreshLocalView } from '../app/local-state.ts'
 import { ipcErrorMessage } from '../app/ipc-error.ts'
@@ -11,9 +12,8 @@ import { refreshWorkbench } from '../workbench/workbench-state.ts'
 import { desktopClient } from '../app/clients/settings.ts'
 import { settleAsync } from '../app/async-result.ts'
 
-/** Pending state, error text and selection action returned by the model picker controller. */
+/** Pending state, normalization error and selection action returned by the model picker controller. */
 export interface ModelSelectionChooser {
-  error: string
   normalizeError: string
   pending: boolean
   clearNormalizeError: () => void
@@ -70,7 +70,7 @@ export const useModelCatalogRefresh = (scopeId: string | undefined, generation: 
         generation,
         providerIds,
         (): void => {
-          if (requestId.current === current) setErrorState({ context: requestContext, message: '模型目录读取未完成，请重试刷新。' })
+          if (requestId.current === current) setErrorState({ context: requestContext, message: '模型目录读取失败，请刷新重试。' })
         },
         (): void => {
           if (requestId.current !== current) return
@@ -95,7 +95,6 @@ export const useModelCatalogRefresh = (scopeId: string | undefined, generation: 
 
 /** Apply task or default model selection changes and refresh the local and workbench views. */
 export const useModelSelectionChooser = (task: { task_id: string; model?: ModelSelection } | undefined, scopeId: string | undefined, generation: string | undefined): ModelSelectionChooser => {
-  const [error, setError] = useState('')
   const [normalizeError, setNormalizeError] = useState('')
   const [pending, setPending] = useState(false)
   const clearNormalizeError = useCallback((): void => {
@@ -106,7 +105,6 @@ export const useModelSelectionChooser = (task: { task_id: string; model?: ModelS
       if (!scopeId || generation === undefined) return false
       setPending(true)
       if (preserveProfileDefault) setNormalizeError('')
-      else setError('')
       const scope = { scopeId, generation }
       const refresh = (): Promise<unknown> => Promise.all([refreshLocalView(), refreshWorkbench(scope)])
       const outcome = await settleAsync(async () => {
@@ -125,9 +123,9 @@ export const useModelSelectionChooser = (task: { task_id: string; model?: ModelS
       })
       if (!outcome.ok) {
         await settleAsync(refresh)
-        const message = ipcErrorMessage(outcome.error, preserveProfileDefault ? '模型推理档位未自动调整，请刷新后重试。' : '模型选择未确认，请刷新后重试。')
+        const message = ipcErrorMessage(outcome.error, preserveProfileDefault ? '模型推理档位未保存，请刷新后重试。' : '模型选择未保存，请刷新后核对当前模型并重试。')
         if (preserveProfileDefault) setNormalizeError(message)
-        else setError(message)
+        else toast.error(message, { id: 'model-selection' })
       }
       setPending(false)
       return outcome.ok
@@ -141,5 +139,5 @@ export const useModelSelectionChooser = (task: { task_id: string; model?: ModelS
     [choose],
   )
   const normalize = useCallback((selection: ModelSelection): Promise<boolean> => choose(selection, true), [choose])
-  return { error, normalizeError, pending, clearNormalizeError, select, normalize }
+  return { normalizeError, pending, clearNormalizeError, select, normalize }
 }

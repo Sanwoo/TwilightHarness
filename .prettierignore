@@ -14,3 +14,4 @@ apps/desktop/native/.build/
 pnpm-lock.yaml
 apps/desktop/bundled/
 apps/desktop/src/platform/primary-runtime/supply-lock.json
+apps/desktop/src/platform/resources/SRT-VENDOR-NOTICES.md

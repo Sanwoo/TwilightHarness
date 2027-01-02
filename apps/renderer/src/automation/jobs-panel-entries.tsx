@@ -4,6 +4,8 @@ import { Button } from '@workspace/ui/components/button'
 import { Skeleton } from '@workspace/ui/components/skeleton'
 import { Disclosure } from '@workspace/ui/composites/disclosure'
 import { useState, type ReactElement } from 'react'
+import { toast } from 'sonner'
+import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { localQueryKey, useLocalQuery } from '../app/query-client.ts'
 import { useResourceAccess } from '../workbench/resources/resource-catalog.ts'
 import { useReadingVisible } from '../hooks/reading-visibility.ts'
@@ -31,7 +33,7 @@ const JobOutputView = ({ input, job, visible }: { input: JobListRequest; job: Jo
     <section aria-label={`Job ${job.id} 输出`} className="mt-3 flex min-w-0 flex-col gap-3">
       {result.isError ? (
         <div role="alert">
-          输出读取失败，请重试。
+          Job 输出读取失败：{ipcErrorMessage(result.error, '请重试或刷新 Job 列表。')}
           <Button
             size="sm"
             variant="ghost"
@@ -83,7 +85,6 @@ const JobRow = ({ input, job, refresh, readOnly }: { input: JobListRequest; job:
   const [visited, setVisited] = useState(false)
   if (open && !visited) setVisited(true)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
   return (
     <Disclosure
       className="my-3 min-w-0 rounded-lg border p-4"
@@ -105,7 +106,7 @@ const JobRow = ({ input, job, refresh, readOnly }: { input: JobListRequest; job:
         </p>
       ) : null}
       {job.detail ? <p className="text-sm break-all">{job.detail}</p> : null}
-      {job.resourcesMayRemain ? <p role="alert">清理未确认，系统资源可能仍有残留。</p> : null}
+      {job.resourcesMayRemain ? <p role="alert">后台进程清理未确认，系统资源可能仍有残留。</p> : null}
       {!readOnly && !jobTerminal(job.status) ? (
         <Button
           className="mt-3"
@@ -118,10 +119,11 @@ const JobRow = ({ input, job, refresh, readOnly }: { input: JobListRequest; job:
               .cancelJob({ ...input, jobId: job.id })
               .then(
                 (): void => {
-                  setError('')
                   refresh()
                 },
-                (): void => setError('取消请求失败，请刷新核验。'),
+                (error: unknown): void => {
+                  toast.error(ipcErrorMessage(error, '取消后台 Job 失败，请刷新后重试。'), { id: `job-cancel:${job.id}` })
+                },
               )
               .finally(() => setBusy(false))
           }}
@@ -129,7 +131,6 @@ const JobRow = ({ input, job, refresh, readOnly }: { input: JobListRequest; job:
           {job.status === 'stopping' ? '等待进程清理' : '取消 Job'}
         </Button>
       ) : null}
-      {error ? <p role="alert">{error}</p> : null}
       {visited ? <JobOutputView input={input} job={job} visible={open && visible} /> : null}
     </Disclosure>
   )
@@ -173,7 +174,7 @@ export const JobDirectorySection = ({
               {directory.history.map(({ job, event }) => (
                 <p key={job.id} className="my-2 text-xs break-all">
                   {event === 'job/registered' ? '结束状态未记录' : statuses[job.status]} · {job.kind} · {jobTitle(job)} · {job.id}
-                  {job.resourcesMayRemain ? ' · 清理未确认' : ''} · 输出已释放或不属于当前 Host
+                  {job.resourcesMayRemain ? ' · 进程清理未确认' : ''} · 输出已释放或不属于当前 Host
                 </p>
               ))}
             </>

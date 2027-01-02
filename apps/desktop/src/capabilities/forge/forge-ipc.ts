@@ -86,7 +86,7 @@ const releaseForgeWatches = (state: ForgeIpcState): void => {
 
 export const registerForgeIpc = (controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation): (() => void) => {
   const registration = createIpcRegistration(ipcMain, window, url, {
-    fallback: 'Forge 操作未完成，请刷新状态后重试。',
+    fallback: 'Forge 操作失败，请刷新状态后重试。',
     // CLI diagnostics and backend causes never cross the Renderer boundary.
     message: (error) => (error instanceof LocalOperationError ? error.message : forgeFailure(error).message),
   })

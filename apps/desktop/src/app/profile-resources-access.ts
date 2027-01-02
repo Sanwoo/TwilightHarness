@@ -17,7 +17,7 @@ import type { ImageAttachmentRef } from '@workspace/shared/capabilities'
 import { parseDto } from '@workspace/shared/common'
 import { join } from 'node:path'
 import type { DurableStore } from '../storage/durable-store.ts'
-import { LocalOperationError, StorageRecoveryError } from '../storage/local-error.ts'
+import { LocalOperationError, PROFILE_SCOPE_EXPIRED_MESSAGE, StorageRecoveryError } from '../storage/local-error.ts'
 import { changeProjectState, projectSnapshot } from '../storage/project-state.ts'
 import type { ProjectsState, ProjectState } from '../storage/profile-storage-schema.ts'
 import { createImageAttachments, type ImageAttachments } from '../resources/attachments/image-attachments.ts'
@@ -44,9 +44,9 @@ export interface ProfileImageAccess {
 /** Build the profile scope/generation and recovery admission guard. */
 export const createProfileScopeGuard = (scope: ProfileResourceScope, state: ProfileResourceState): ProfileScopeGuard => {
   return (input: LocalScopeInput, allowSuspended = false): void => {
-    if (state.disposed || input.scopeId !== scope.scopeId || input.generation !== scope.generation) throw new LocalOperationError('Profile scope or Runtime generation expired')
+    if (state.disposed || input.scopeId !== scope.scopeId || input.generation !== scope.generation) throw new LocalOperationError(PROFILE_SCOPE_EXPIRED_MESSAGE)
     if (!allowSuspended && state.recoveryRequired) throw new StorageRecoveryError('本机存储写入未确认，请重新加载本机数据。')
-    if (!state.active && !allowSuspended) throw new LocalOperationError('Profile scope or Runtime generation expired')
+    if (!state.active && !allowSuspended) throw new LocalOperationError(PROFILE_SCOPE_EXPIRED_MESSAGE)
   }
 }
 

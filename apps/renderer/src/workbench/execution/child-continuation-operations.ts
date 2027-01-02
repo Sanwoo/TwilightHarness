@@ -2,11 +2,13 @@
 import { type Resource, type ResourceScope, type SubagentDirectory, resourceKey } from '@workspace/shared/resources'
 import type { TaskInput, TaskReceipt } from '@workspace/shared/tasks'
 import type { Dispatch, SetStateAction } from 'react'
+import { toast } from 'sonner'
 import { useLocalView } from '../../app/local-state.ts'
 import { openResource, resourceSessionKey, resourceViewKey, type RetainedResourceView, useResourceState } from '../resources/resource-state.ts'
 import { refreshWorkbench, useWorkbench, workbenchNavigation } from '../workbench-state.ts'
 import { cancelInput, continueInput, readParentTask } from './child-continuation-commands.ts'
 import { desktopClient } from '../../app/clients/sessions.ts'
+import { ipcErrorMessage } from '../../app/ipc-error.ts'
 
 /** Subagent resource addressed by a child continuation. */
 export type ContinuationChild = Extract<Resource, { kind: 'subagent' }>
@@ -37,12 +39,11 @@ export interface ContinuationActivity {
   stop?: ContinuationOperation | undefined
   latest?: ContinuationOperation | undefined
 }
-/** Panel-local sending, stopping and notice state for one resource key. */
+/** Panel-local sending and stopping state for one resource key. */
 export interface ContinuationPanelState {
   key: string
   sending: boolean
   stopping: boolean
-  notice: string
 }
 /** Runtime dependencies shared by child-continuation operations for the current render. */
 export interface ContinuationRuntime {
@@ -93,8 +94,13 @@ const operation = (runtime: ContinuationRuntime): ContinuationOperation => ({
 const mayNavigate = (runtime: ContinuationRuntime, owned: ContinuationOperation): boolean =>
   ownsOperation(runtime, owned) && owned.focused && owned.navigation === runtime.activity.current.navigation && owned.workbench === workbenchNavigation() && focused(runtime)
 
-const notify = (runtime: ContinuationRuntime, owned: ContinuationOperation, notice: string): void => {
-  if (ownsOperation(runtime, owned) && runtime.activity.current.latest === owned) runtime.setPanel((state) => ({ ...state, notice }))
+const continuationToastId = (runtime: ContinuationRuntime): string =>
+  `child-continuation:${runtime.scope.scopeId}:${runtime.scope.generation}:${runtime.resource.taskId}:${runtime.resource.id}:${runtime.resource.attempt}`
+
+const notify = (runtime: ContinuationRuntime, owned: ContinuationOperation, notice: string, tone: 'success' | 'error' = 'error'): void => {
+  if (!ownsOperation(runtime, owned) || runtime.activity.current.latest !== owned) return
+  if (tone === 'success') toast.success(notice, { id: continuationToastId(runtime) })
+  else toast.error(notice, { id: continuationToastId(runtime) })
 }
 
 const release = (runtime: ContinuationRuntime, owned: ContinuationAttempt): void => {
@@ -116,8 +122,8 @@ const refreshAfter = async (runtime: ContinuationRuntime, owned: ContinuationOpe
     }
     const next = rows.find((row) => row.id === runtime.resource.id)
     if (continued && next && next.attempt !== runtime.resource.attempt) openResource(runtime.scope, { ...runtime.resource, attempt: next.attempt })
-  } catch {
-    notify(runtime, owned, `${notice} 状态刷新失败，请刷新子代理状态。`)
+  } catch (error: unknown) {
+    notify(runtime, owned, `${notice} 状态刷新失败：${ipcErrorMessage(error, '请刷新子代理状态后重试。')}`)
   }
 }
 
@@ -135,8 +141,8 @@ const reconcile = (runtime: ContinuationRuntime, owned: ContinuationAttempt, rec
   owned.confirmation = (async (): Promise<void> => {
     try {
       await desktopClient.confirmTaskSubmission({ scopeId: input.scopeId, generation: input.generation, commandId: received.command.command_id, rejected: received.result.status === 'rejected' })
-    } catch {
-      notify(runtime, owned, '回执确认失败，输入与命令已保留，请重试。')
+    } catch (error: unknown) {
+      notify(runtime, owned, `回执确认失败：${ipcErrorMessage(error, '请重试。')} 输入与命令已保留。`)
       release(runtime, owned)
       return
     }
@@ -148,7 +154,7 @@ const reconcile = (runtime: ContinuationRuntime, owned: ContinuationAttempt, rec
     const action = input.command.action
     runtime.retain((view) => ({ pending: null, text: applied && action.kind === 'continue_child' && view.text === action.text ? '' : view.text }))
     const notice = applied ? '续接已确认，将在此电脑执行。' : `续接被拒绝：${received.result.reason ?? '执行条件变化'}。输入已保留。`
-    notify(runtime, owned, notice)
+    notify(runtime, owned, notice, applied ? 'success' : 'error')
     release(runtime, owned)
     await refreshAfter(runtime, owned, notice, applied)
   })()
@@ -196,14 +202,21 @@ export const sendContinuation = async (
   if (!ownsOperation(runtime, owned)) return
   activity.current.send = owned
   activity.current.latest = owned
-  runtime.setPanel((state) => ({ ...state, sending: true, notice: '' }))
+  runtime.setPanel((state) => ({ ...state, sending: true }))
   try {
     await ensureContinuationInput(runtime, owned, child, delivery, text)
     if (!owned.input) return
     const received = owned.receipt ?? (await desktopClient.sendTaskCommand(owned.input))
     await reconcile(runtime, owned, received)
-  } catch {
-    if (!owned.receipt) notify(runtime, owned, owned.input ? '提交未确认。输入与命令已保留，请重试同一命令。' : '无法读取父任务状态。输入已保留，请刷新状态后重试。')
+  } catch (error: unknown) {
+    if (!owned.receipt) {
+      const reason = ipcErrorMessage(error, '')
+      notify(
+        runtime,
+        owned,
+        owned.input ? `提交未确认${reason ? `：${reason}` : ''}。输入与命令已保留，请重试同一命令。` : `无法读取父任务状态${reason ? `：${reason}` : ''}。输入已保留，请刷新状态后重试。`,
+      )
+    }
   } finally {
     if (!owned.confirmation) release(runtime, owned)
   }
@@ -216,7 +229,7 @@ export const stopContinuation = async (runtime: ContinuationRuntime, canStop: bo
   if (!ownsOperation(runtime, owned)) return
   runtime.activity.current.stop = owned
   runtime.activity.current.latest = owned
-  runtime.setPanel((state) => ({ ...state, stopping: true, notice: '' }))
+  runtime.setPanel((state) => ({ ...state, stopping: true }))
   try {
     const row = await readParentTask(runtime.scope, runtime.resource)
     if (!ownsOperation(runtime, owned) || !child) return
@@ -229,16 +242,17 @@ export const stopContinuation = async (runtime: ContinuationRuntime, canStop: bo
         commandId: received.command.command_id,
         rejected: received.result.status === 'rejected',
       })
-    } catch {
-      notify(runtime, owned, '停止回执确认失败，请刷新状态。')
+    } catch (error: unknown) {
+      notify(runtime, owned, `停止回执确认失败：${ipcErrorMessage(error, '请刷新状态后重试。')}`)
       return
     }
     if (!ownsOperation(runtime, owned)) return
-    const notice = received.result.status === 'applied' ? '已接收停止请求，正在收敛。' : `停止未执行：${received.result.reason}`
-    notify(runtime, owned, notice)
+    const applied = received.result.status === 'applied'
+    const notice = applied ? '已接收停止请求，正在收敛。' : `停止未执行：${received.result.reason}`
+    notify(runtime, owned, notice, applied ? 'success' : 'error')
     await refreshAfter(runtime, owned, notice)
-  } catch {
-    notify(runtime, owned, '停止请求未确认，请刷新状态。')
+  } catch (error: unknown) {
+    notify(runtime, owned, `停止请求未确认：${ipcErrorMessage(error, '请刷新状态后重试。')}`)
   } finally {
     if (ownsOperation(runtime, owned) && runtime.activity.current.stop === owned) {
       runtime.activity.current.stop = undefined

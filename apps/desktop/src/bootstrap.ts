@@ -215,7 +215,7 @@ const configureBootstrapLifecycle = (state: DesktopRuntimeState, profile: LocalI
   process.on('SIGINT', (): void => app.quit())
   app.on('second-instance', (_event: Event, argv: string[]): void => {
     restoreWindow(state)
-    if (hostProfile(argv).profileId !== profile.profileId) dialog.showErrorBox('请先退出当前 Profile', '退出 Twilight Harness 后，使用 --profile=<名称> 启动另一个本机 Profile。')
+    if (hostProfile(argv).profileId !== profile.profileId) dialog.showErrorBox('请先退出当前 Profile', '退出 Twilight Harness 后，再用 --profile=<名称> 启动其他 Profile。')
   })
   app.on('activate', (): void => restoreWindow(state))
   /** A destroyed renderer does not own application lifetime; tray/Dock can reconstruct it. */

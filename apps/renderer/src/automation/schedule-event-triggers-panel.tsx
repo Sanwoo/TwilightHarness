@@ -5,6 +5,7 @@ import { Badge } from '@workspace/ui/components/badge'
 import { Button } from '@workspace/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@workspace/ui/components/dialog'
 import { useEffect, useState, type ReactElement } from 'react'
+import { toast } from 'sonner'
 import { desktopClient } from '../app/clients/automation.ts'
 import { settleAsync } from '../app/async-result.ts'
 import { useLocalView } from '../app/local-state.ts'
@@ -45,7 +46,6 @@ export const ScheduleEventTriggersPanel = ({
   const [historyError, setHistoryError] = useState('')
   const [editor, setEditor] = useState<ScheduleEventTrigger | 'new' | null>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
   const focus = useDialogReturnFocus()
   const directoryRevision = directory?.revision
   useVisiblePolling(
@@ -56,7 +56,7 @@ export const ScheduleEventTriggersPanel = ({
       setDirectory(value)
       setReadError('')
     },
-    (failure) => setReadError(errorText(failure)),
+    (failure) => setReadError(errorText(failure, '事件触发器读取失败，请重试。')),
   )
   useEffect(() => {
     let active = true
@@ -71,7 +71,7 @@ export const ScheduleEventTriggersPanel = ({
         // MCP settings are only used as an optional server-name suggestion list; backend still validates enabled servers.
         setEnabledServers([])
         setServerCatalogReady(false)
-        setServerError(errorText(outcome.error))
+        setServerError(errorText(outcome.error, '请检查 MCP 设置后重试。'))
       }
     })
     return () => {
@@ -87,7 +87,7 @@ export const ScheduleEventTriggersPanel = ({
         setHistoryError('')
       } else {
         setHistory([])
-        setHistoryError(errorText(outcome.error))
+        setHistoryError(errorText(outcome.error, '请刷新后重试。'))
       }
     })
     return () => {
@@ -97,10 +97,9 @@ export const ScheduleEventTriggersPanel = ({
   const refresh = (): void => setRevision((saved) => saved + 1)
   const mutate = async (operation: () => Promise<unknown>): Promise<void> => {
     setBusy(true)
-    setError('')
     const outcome = await settleAsync(operation)
     if (outcome.ok) refresh()
-    else setError(errorText(outcome.error))
+    else toast.error(errorText(outcome.error, '删除事件触发器失败，请刷新后重试。'), { id: 'event-trigger-operation' })
     setBusy(false)
   }
   const openSession = (sessionId: string): void => onOpenSession(sessionId)
@@ -114,11 +113,11 @@ export const ScheduleEventTriggersPanel = ({
           刷新触发器
         </Button>
       </div>
-      {error || readError || serverError || historyError ? (
+      {readError || serverError || historyError ? (
         <div className="grid gap-1">
-          {error || readError ? (
+          {readError ? (
             <p role="alert" className="text-destructive text-sm">
-              {error || readError}
+              {readError}
             </p>
           ) : null}
           {serverError ? (
@@ -256,7 +255,6 @@ export const ScheduleEventTriggersPanel = ({
               serverCatalogReady={serverCatalogReady}
               done={(): void => {
                 setEditor(null)
-                setError('')
                 refresh()
               }}
               close={(): void => setEditor(null)}

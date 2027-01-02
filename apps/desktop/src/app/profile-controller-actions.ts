@@ -9,7 +9,7 @@ import type { createSerialQueue } from '@workspace/shared/common'
 import type { LocalIdentity } from '../profile/directory.ts'
 import { localDirectory } from '../profile/directory.ts'
 import { actorActivations } from '../execution/agent/actor-activations.ts'
-import { LocalOperationError } from '../storage/local-error.ts'
+import { LocalOperationError, PROFILE_SCOPE_EXPIRED_MESSAGE } from '../storage/local-error.ts'
 import type { ProfileControllerContext, ProfileSerial, ProfileServiceTable } from './profile-controller-types.ts'
 import { activateProfile, assembleProfile, detachProfile, retireProfileRuntime } from './profile-controller-lifecycle.ts'
 import { openProfileResources, type ProfileResources } from './profile-resources.ts'
@@ -26,7 +26,7 @@ const emitCatalogChange = (context: ProfileControllerContext, change: ModelCatal
 export const createProfileVerifier = (context: ProfileControllerContext): (() => Promise<void>) => {
   return async (): Promise<void> => {
     if (context.profileState.quitting || !context.current || context.profileState.phase !== 'ready' || context.profileState.connection !== 'online')
-      throw new LocalOperationError('Profile scope or Runtime generation expired')
+      throw new LocalOperationError(PROFILE_SCOPE_EXPIRED_MESSAGE)
     context.current.resources.revision()
   }
 }
@@ -64,7 +64,7 @@ export const createActiveScheduleCountAction = (context: ProfileControllerContex
 export const createMaintainAction = (context: ProfileControllerContext, serial: ProfileSerial, services: ProfileServiceTable) => {
   return <T>(operation: (directory: string, identity: LocalIdentity, historyRoot: string) => Promise<T>): Promise<T> =>
     serial(async (): Promise<T> => {
-      if (!context.current) throw new Error('Open the original profile before maintenance')
+      if (!context.current) throw new LocalOperationError('本机数据尚未打开，请先打开工作区后再重试。')
       const directory = localDirectory(context.options.userData, context.options.identity)
       const historyRoot = context.current.resources.historyRoot
       await detachProfile(context, services)
@@ -117,7 +117,7 @@ export const createResumeAction = (context: ProfileControllerContext, serial: Pr
       }
       if (context.profileState.phase === 'ready' && context.profileState.connection === 'online') return
       if (!context.current || context.profileState.phase !== 'suspended' || context.profileState.connection === 'lost' || !context.current.storage.writable())
-        throw new LocalOperationError('Profile lifecycle requires recovery or shutdown retry')
+        throw new LocalOperationError('本机数据尚未就绪，请先恢复本机数据或重新启动应用。')
       context.profileState.send({ type: 'connection', connection: 'online' })
       try {
         await context.current.resources.taskControl?.reconnect()
@@ -164,10 +164,10 @@ export const createRecoverAction = (context: ProfileControllerContext, serial: P
   return (input: LocalScopeInput): Promise<LocalSnapshot> =>
     serial(async (): Promise<LocalSnapshot> => {
       const current = context.current
-      if (!current) throw new LocalOperationError('Profile scope or Runtime generation expired')
-      if (context.profileState.phase === 'releasing') throw new LocalOperationError('Profile stores are being released; retry shutdown and restart the application')
+      if (!current) throw new LocalOperationError(PROFILE_SCOPE_EXPIRED_MESSAGE)
+      if (context.profileState.phase === 'releasing') throw new LocalOperationError('本机数据正在关闭，请重新启动应用后再试。')
       const expected = context.recoveryScope ?? current.resources.scope
-      if (input.scopeId !== expected.scopeId || input.generation !== expected.generation) throw new LocalOperationError('Profile scope or Runtime generation expired')
+      if (input.scopeId !== expected.scopeId || input.generation !== expected.generation) throw new LocalOperationError(PROFILE_SCOPE_EXPIRED_MESSAGE)
       context.recoveryScope ??= { ...input }
       context.profileState.send({ type: 'recover-start' })
       context.profileState.send({ type: 'connection', connection: 'online' })
@@ -213,7 +213,7 @@ export const createUseAction = (context: ProfileControllerContext, serial: Profi
   return <T>(operation: (resources: ProfileResources) => Promise<T> | T): Promise<T> =>
     serial(async (): Promise<T> => {
       if (context.profileState.phase === 'closed') await openAndActivateProfile(context, services)
-      if (context.profileState.phase !== 'ready') throw new LocalOperationError('Profile lifecycle requires recovery or shutdown retry')
+      if (context.profileState.phase !== 'ready') throw new LocalOperationError('本机数据尚未就绪，请先恢复本机数据或重新启动应用。')
       await verify()
       return operation(context.current!.resources)
     })

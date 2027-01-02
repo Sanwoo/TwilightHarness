@@ -18,7 +18,7 @@ export const bindJobTools = (resources: Resources, task: TaskState, owner: strin
   const jobs = resources.jobs!
   return {
     list: () => jobs.list(owner),
-    kill: async (id, reason) => ({ outcome: await jobs.cancel(id, owner, reason ?? 'cancelled by the model', 'model'), job: jobs.get(id, owner) }),
+    kill: async (id, reason) => ({ outcome: await jobs.cancel(id, owner, reason ?? '模型请求取消任务', 'model'), job: jobs.get(id, owner) }),
     output: async (id, wait, timeoutMs) => {
       const steer = new AbortController()
       const check = (): void => {

@@ -12,9 +12,12 @@ import {
   assertScheduleTarget,
   createScheduleRecord,
   isRecurringScheduleRecord,
+  normalizeScheduleTarget,
   renewRecurringScheduleRecord,
   resolveScheduleTiming,
+  scheduleTargetNetworkAllowlist,
   scheduleToolSchemas,
+  snapshotScheduleTargetNetworkAllowlist,
 } from '@workspace/shared/schedules'
 import type { Static } from 'typebox'
 import type { PiResources } from '../../execution/agent/pi-resources.ts'
@@ -85,7 +88,6 @@ const routeForSelection = (resources: ScheduleToolContext['resources'], selectio
 const projectForTool = (resources: ScheduleToolContext['resources'], projectId: string) => {
   const project = resources.projectSnapshot(projectId)
   if (!project) throw new ToolExecutionError('project_unavailable', '项目不可用。')
-  if (!project.permissions.modelSend) throw new ToolExecutionError('model_send_unauthorized', 'Model send is not authorized')
   return project
 }
 
@@ -199,13 +201,20 @@ const planCreate = (context: ScheduleToolContext, input: Static<typeof scheduleT
   if (!selection) throw new ToolExecutionError('model_unavailable', '缺少可用模型。')
   if (wish.worktree) assertToolWorktree(resources, task.projectId, wish.worktree)
   const routeState = routeForSelection(resources, selection)
-  const target: ScheduleNewSessionTarget = {
-    kind: 'new-session',
-    model: selection,
-    route: routeState,
-    ...(wish.worktree ? { worktree: wish.worktree } : {}),
-    ...(wish.executionPolicy ? { executionPolicy: wish.executionPolicy } : {}),
-  }
+  const projectAllowlist = project.networkAllowlist ?? []
+  const target: ScheduleNewSessionTarget = withScheduleErrors(() =>
+    snapshotScheduleTargetNetworkAllowlist(
+      normalizeScheduleTarget({
+        kind: 'new-session',
+        model: selection,
+        route: routeState,
+        ...(wish.worktree ? { worktree: wish.worktree } : {}),
+        ...(wish.executionPolicy ? { executionPolicy: wish.executionPolicy } : {}),
+        ...(wish.networkAllowlist !== undefined ? { networkAllowlist: wish.networkAllowlist } : {}),
+      }),
+      projectAllowlist,
+    ),
+  )
   withScheduleErrors(() => {
     assertScheduleTarget(target)
     assertProcessTargetPolicy(target, policy)
@@ -220,6 +229,7 @@ const planCreate = (context: ScheduleToolContext, input: Static<typeof scheduleT
     target,
     request,
     routeState,
+    projectAllowlist,
     permissions: project.permissions,
     revision,
   })
@@ -232,6 +242,8 @@ const planCreate = (context: ScheduleToolContext, input: Static<typeof scheduleT
       route: routeState,
       ...(wish.worktree ? { worktree: wish.worktree } : {}),
       ...(target.executionPolicy ? { executionPolicy: target.executionPolicy } : {}),
+      networkAllowlist: scheduleTargetNetworkAllowlist(target) ?? [],
+      projectAllowlist,
       nextAt,
     }),
     commit: async () => ({ ...(await schedules.create({ projectId: task.projectId, target }, request, context.signal)) }),
@@ -295,33 +307,37 @@ const planUpdate = (context: ScheduleToolContext, args: unknown): ToolPlan => {
   }
   if (input.target && input.target.kind === 'session') throw new ToolExecutionError('target_switch', '日程目标类型不能切换。')
   const project = projectForTool(resources, task.projectId)
+  const projectAllowlist = project.networkAllowlist ?? []
   const wish = input.target?.kind === 'new-session' ? input.target : undefined
   const model = wish?.model ?? current.target.model
   const worktree = wish?.worktree ?? current.target.worktree
   const executionPolicy = wish?.executionPolicy ?? current.target.executionPolicy
-  if (
-    current.groupId &&
-    wish &&
-    (canonicalJson(model) !== canonicalJson(current.target.model) ||
-      canonicalJson(worktree ?? null) !== canonicalJson(current.target.worktree ?? null) ||
-      canonicalJson(executionPolicy ?? null) !== canonicalJson(current.target.executionPolicy ?? null))
-  )
-    throw new ToolExecutionError('group_target', '多项目日程不能单独修改目标，请使用组更新。')
+  const existingAllowlist = scheduleTargetNetworkAllowlist(current.target)
+  const requestedAllowlist = wish === undefined ? undefined : wish.networkAllowlist !== undefined ? wish.networkAllowlist : wish.executionPolicy?.networkAllowlist
+  if (current.groupId) throw new ToolExecutionError('group_target', '多项目日程不能单独修改目标，请使用组更新。')
   if (worktree) assertToolWorktree(resources, task.projectId, worktree)
   const computedRoute = routeForSelection(resources, model)
-  const rebindRoute = !current.groupId && (input.prompt !== undefined || change !== undefined || input.target !== undefined)
-  const routeState = current.groupId ? current.target.route : computedRoute
-  const nextTarget: ScheduleNewSessionTarget = {
-    kind: 'new-session',
-    model,
-    route: rebindRoute ? computedRoute : current.target.route,
-    ...(worktree ? { worktree } : {}),
-    ...(executionPolicy ? { executionPolicy } : {}),
-  }
+  const rebindRoute = input.prompt !== undefined || change !== undefined || input.target !== undefined
+  const routeState = computedRoute
+  const nextRoute = rebindRoute ? computedRoute : current.target.route
+  const nextTarget: ScheduleNewSessionTarget = withScheduleErrors(() =>
+    snapshotScheduleTargetNetworkAllowlist(
+      normalizeScheduleTarget({
+        kind: 'new-session',
+        model,
+        route: nextRoute,
+        ...(worktree ? { worktree } : {}),
+        ...(executionPolicy ? { executionPolicy: { permissionPreset: executionPolicy.permissionPreset, approvalPolicy: executionPolicy.approvalPolicy } } : {}),
+        ...(requestedAllowlist !== undefined ? { networkAllowlist: requestedAllowlist } : {}),
+      }),
+      wish ? (existingAllowlist !== undefined ? projectAllowlist : []) : (existingAllowlist ?? []),
+    ),
+  )
   withScheduleErrors(() => {
     assertScheduleTarget(nextTarget)
     assertProcessTargetPolicy(nextTarget, nextPolicy)
   })
+  const nextAllowlist = scheduleTargetNetworkAllowlist(nextTarget) ?? []
   const request: ScheduleUpdate = {
     id: input.id,
     expected: { record: current.record, target: current.target },
@@ -335,7 +351,8 @@ const planUpdate = (context: ScheduleToolContext, args: unknown): ToolPlan => {
             kind: 'new-session' as const,
             model,
             ...(worktree ? { worktree } : {}),
-            ...(executionPolicy ? { executionPolicy } : {}),
+            ...(nextTarget.executionPolicy ? { executionPolicy: nextTarget.executionPolicy } : {}),
+            networkAllowlist: nextAllowlist,
           },
         }
       : {}),
@@ -354,6 +371,7 @@ const planUpdate = (context: ScheduleToolContext, args: unknown): ToolPlan => {
       nextTarget,
       nextPolicy: nextPolicy ?? null,
       routeState,
+      projectAllowlist,
       permissions: project.permissions,
       revision,
     }),
@@ -474,9 +492,6 @@ const planResume = async (context: ScheduleToolContext, args: unknown): Promise<
     await resources.runtimeKey(resources.scope, task.projectId, target.model)
   } catch (error: unknown) {
     if (error instanceof ToolExecutionError) throw error
-    if (error instanceof Error && error.message.includes('Model send is not authorized')) {
-      throw new ToolExecutionError('model_send_unauthorized', 'Model send is not authorized')
-    }
     throw new ToolExecutionError('model_unavailable', '模型凭据不可用，请重新配置 Key 后再恢复。')
   }
   const revision = resources.revision()
@@ -617,6 +632,7 @@ const scheduleSummary = (task: ScheduleTask): JsonValue => {
             model: task.target.model,
             ...(task.target.worktree ? { worktree: task.target.worktree } : {}),
             ...(task.target.executionPolicy ? { executionPolicy: task.target.executionPolicy } : {}),
+            ...(task.target.networkAllowlist !== undefined ? { networkAllowlist: task.target.networkAllowlist } : {}),
           }
         : { kind: task.target.kind }
   return {

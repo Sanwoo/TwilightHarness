@@ -31,13 +31,13 @@ export const PluginNotice = ({ tone: toneInput, icon, role, children }: PluginNo
 }
 
 /** Active plugin operation toast with cancellation; visible across workspace views while an operation runs. */
-export const PluginOperationStatus = ({ operationId, onCancel }: { operationId: string; onCancel: (operationId: string) => void }): null => {
+export const PluginOperationStatus = ({ operationId, label, onCancel }: { operationId: string; label?: string | undefined; onCancel: (operationId: string) => void }): null => {
   useAppToasts([
     {
       id: 'plugin-operation',
       role: 'status',
       tone: 'loading',
-      message: '正在处理插件操作…',
+      message: label ? `正在${label}…` : '正在处理插件操作…',
       actions: [{ label: '取消操作', variant: 'ghost', onClick: () => onCancel(operationId) }],
     },
   ])

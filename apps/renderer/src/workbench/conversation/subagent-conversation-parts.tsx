@@ -183,7 +183,6 @@ export const SubagentDock = (props: {
   pending: boolean
   editable: boolean
   canSend: boolean
-  notice: string
   following: boolean
   canRead: boolean
   onLatest: () => void
@@ -222,11 +221,6 @@ export const SubagentDock = (props: {
       <Button disabled={!props.canSend} onClick={props.onSend}>
         {props.pending ? '重试同一续接命令' : '发送给子代理'}
       </Button>
-      {props.notice ? (
-        <p role="status" className="conversation-note">
-          {props.notice}
-        </p>
-      ) : null}
     </div>
   </div>
 )

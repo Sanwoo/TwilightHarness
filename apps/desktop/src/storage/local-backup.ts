@@ -56,7 +56,7 @@ export const writeBackup = (directory: string, parent: string, identity: LocalId
 
 export class UnsupportedBackupError extends Error {
   constructor() {
-    super('旧备份格式不兼容当前版本的数据结构，请使用兼容版本读取或生成新格式备份。')
+    super('旧备份格式不兼容当前版本。')
   }
 }
 

@@ -30,6 +30,13 @@ let maxOutputBytes = processOutputByteLimit
 const output = createProcessOutputQueue({ maxBytes: () => maxOutputBytes })
 let sending = false
 let timer: NodeJS.Timeout | undefined
+let retryTimer: NodeJS.Timeout | undefined
+const CLEANUP_MAX_ATTEMPTS = 10
+const CLEANUP_RETRY_DELAY_MS = 500
+const CLEANUP_TIMEOUT_MS = 5000
+let cleanupAttempts = 0
+let cleanupStartedAt = 0
+let cleanupFailed = false
 
 const send = (event: ProcessEvent): Promise<void> =>
   new Promise((resolve): void => {
@@ -86,41 +93,71 @@ const cleanup = (): Promise<void> => {
     }
   })())
 }
-const finish = async (): Promise<void> => {
-  if (ending) return
-  ending = true
-  if (timer) clearTimeout(timer)
-  control?.destroy()
+const withCleanupTimeout = async (work: Promise<void>): Promise<void> => {
+  let timer: NodeJS.Timeout | undefined
   try {
-    await cleanup()
-    await closed
-  } catch (error: unknown) {
-    spawnError = { code: 'PROCESS_CLEANUP_FAILED', message: error instanceof Error ? error.message.slice(0, 2000) : 'Process cleanup failed' }
-    // Retain the worker and its ownership until cleanup can be retried; no settled-success event.
-    ending = false
-    stopping = undefined
-    setTimeout(() => {
-      void finish()
-    }, 500)
-    return
+    await Promise.race([
+      work,
+      new Promise<never>((_, reject): void => {
+        timer = setTimeout((): void => reject(new Error('Process cleanup timed out')), CLEANUP_TIMEOUT_MS)
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
   }
+}
+const clearFinishTimers = (): void => {
+  if (retryTimer) clearTimeout(retryTimer)
+  retryTimer = undefined
+  if (timer) clearTimeout(timer)
+}
+const scheduleCleanupRetry = (error: unknown): boolean => {
+  const detail = error instanceof Error ? error.message.slice(0, 1800) : 'Process cleanup failed'
+  const exhausted = cleanupAttempts >= CLEANUP_MAX_ATTEMPTS || Date.now() - cleanupStartedAt >= CLEANUP_TIMEOUT_MS
+  if (exhausted) {
+    spawnError = { code: 'PROCESS_CLEANUP_FAILED', message: `Process cleanup failed after retries; child processes may remain: ${detail}`.slice(0, 2000) }
+    cleanupFailed = true
+    return false
+  }
+  ending = false
+  stopping = undefined
+  retryTimer = setTimeout((): void => {
+    retryTimer = undefined
+    void finish()
+  }, CLEANUP_RETRY_DELAY_MS)
+  return true
+}
+const drainOutput = async (): Promise<void> => {
   while (sending || output.hasOutput()) {
     await flush()
     if (sending) await timers.setTimeout(5)
   }
+}
+const finish = async (): Promise<void> => {
+  if (ending) return
+  ending = true
+  clearFinishTimers()
+  control?.destroy()
+  cleanupStartedAt ||= Date.now()
+  try {
+    cleanupAttempts += 1
+    await withCleanupTimeout(Promise.all([cleanup(), closed]).then((): void => {}))
+  } catch (error: unknown) {
+    if (scheduleCleanupRetry(error)) return
+  }
+  await drainOutput()
   await send({ type: 'exit', exitCode: rootExit?.exitCode ?? null, signal: rootExit?.signal ?? (cancelled ? 'SIGKILL' : null), error: spawnError, cancellationReason })
   child?.stdout?.destroy()
   child?.stderr?.destroy()
   if (process.connected) process.disconnect()
-  // node-pty keeps a ConPTY worker thread alive on Windows, so terminate after reporting the exit event.
-  if (process.platform === 'win32' && terminal) process.exit(0)
+  // node-pty keeps a ConPTY worker thread alive on Windows; cleanup failure may leave descendants,
+  // so report the exit event and terminate this supervisor instead of hanging main indefinitely.
+  if (cleanupFailed || (process.platform === 'win32' && terminal)) process.exit(0)
 }
 const cancel = (reason = 'host-disconnected'): void => {
   cancelled = true
   cancellationReason ??= reason
-  void cleanup().then(finish, (): void => {
-    void finish()
-  })
+  void finish()
 }
 process.on('disconnect', () => cancel())
 process.on('SIGTERM', () => cancel('host-terminated'))
@@ -201,6 +238,9 @@ process.on('message', (message: unknown): void => {
         void finish()
       })
       if (command.control) {
+        // fd 7 survives /bin/bash -c and macOS sandbox-exec (covered by sandbox-runtime integration tests).
+        // Linux bubblewrap has no preserve-fds support, so fd 7 is a known unsupported limitation there;
+        // the Windows srt-win broker may not forward extra handles either (real-machine validation tracked by ADR-0043).
         const channel = child.stdio.at(7)
         if (!(channel instanceof Socket)) throw new Error('Missing Node JSON control pipe')
         control = channel

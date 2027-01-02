@@ -4,6 +4,7 @@
  * Boundary: pure functions; caller supplies current main state.
  */
 import type { ModelRouteState, ModelSelection } from '@workspace/shared/capabilities'
+import type { NetworkAllowlist } from '@workspace/shared/tasks'
 import {
   DEFAULT_SCHEDULE_WORKTREE_CLEANUP_DAYS,
   type ScheduleCommandTarget,
@@ -19,7 +20,7 @@ import {
   type ScheduleUpdate,
   type ScheduleWorktree,
 } from '@workspace/shared/schedules'
-import { escapedText, jsonText, modelSummaryRouteText, type ModelSummaryRoute, type TrustedConfirmationRequest } from './shared.ts'
+import { escapedText, jsonText, modelSummaryRouteText, pathLabel, type ModelSummaryRoute, type ProjectPermissions, type TrustedConfirmationRequest } from './shared.ts'
 
 /** Resolved model route text shown in automation confirmations. */
 export interface ConfirmedModelRouteDisplay {
@@ -31,9 +32,32 @@ export interface ConfirmedModelRouteDisplay {
 }
 
 const automationRouteLines = (route: ConfirmedModelRouteDisplay): string[] => [
-  `模型：${escapedText(route.provider)}/${escapedText(route.model)} · ${escapedText(route.baseURL)}（${escapedText(route.api)}）`,
-  ...(route.summary ? [`摘要模型端点：${modelSummaryRouteText(route.summary)}`] : []),
+  `模型端点：${escapedText(route.provider)}/${escapedText(route.model)} · ${escapedText(route.baseURL)}（${escapedText(route.api)}）`,
+  ...(route.summary ? [`摘要模型：${modelSummaryRouteText(route.summary)}`] : []),
 ]
+
+const networkAllowlistText = (allowlist?: readonly string[]): string =>
+  allowlist === undefined ? '未指定（旧数据按空列表，默认断网；不回退项目白名单）' : allowlist.length === 0 ? '无（默认断网）' : allowlist.map(escapedText).join('、')
+
+const sameNetworkAllowlist = (left: readonly string[] | undefined, right: readonly string[] | undefined): boolean =>
+  left === undefined ? right === undefined : right !== undefined && left.length === right.length && left.every((value, index): boolean => value === right[index])
+
+const networkBoundarySuffix = '受限模式默认断网；白名单仅由主进程持有，项目内文件不能修改'
+
+const networkAllowlistLine = (allowlist: readonly string[] | undefined, projectAllowlist?: readonly string[]): string => {
+  if (allowlist !== undefined) return `网络白名单快照：${networkAllowlistText(allowlist)}（${networkBoundarySuffix}）`
+  return projectAllowlist !== undefined
+    ? `网络白名单快照：${networkAllowlistText(projectAllowlist)}（保存时绑定当前项目白名单；${networkBoundarySuffix}）`
+    : `网络白名单：${networkAllowlistText(undefined)}（${networkBoundarySuffix}）`
+}
+
+const networkAllowlistDiffLine = (previous: readonly string[] | undefined, next: readonly string[] | undefined, projectAllowlist?: readonly string[]): string => {
+  if (sameNetworkAllowlist(previous, next)) return networkAllowlistLine(next, projectAllowlist)
+  return `网络白名单：${networkAllowlistText(previous)} → ${networkAllowlistText(next)}（${networkBoundarySuffix}）`
+}
+
+const scheduleTargetAllowlist = (target: { kind?: string; networkAllowlist?: readonly string[]; executionPolicy?: ScheduleExecutionPolicy | undefined }): readonly string[] | undefined =>
+  target.kind === 'session' ? undefined : (target.networkAllowlist ?? target.executionPolicy?.networkAllowlist)
 
 /** Confirmation for creating, resuming or editing a real-model goal. */
 export const goalAutomationConfirmation = (input: {
@@ -55,16 +79,11 @@ export const goalAutomationConfirmation = (input: {
         ? `恢复项目「${escapedText(input.project.name)}」的自动目标回合？`
         : '修改自动目标回合？',
   detail: [
-    `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-    `会话：${escapedText(input.conversationId)}${input.sessionId ? ` · Session ${escapedText(input.sessionId)}` : ''}`,
-    `操作：${input.operation}`,
+    `项目：${escapedText(input.project.name)} · 会话：${escapedText(input.conversationId)}`,
     ...(input.previousObjective !== undefined && input.previousObjective !== input.objective ? [`原目标：${jsonText(input.previousObjective)}`] : []),
-    `目标：${jsonText(input.objective)}`,
-    `最大轮数：${input.maxGoalRounds}`,
-    '',
+    `目标：${jsonText(input.objective)} · 最大轮数：${input.maxGoalRounds}`,
     ...automationRouteLines(input.route),
-    '',
-    '目标处于 armed 时，主进程会自动把含该目标的 <goal_round> 提示词作为后续回合发到上述模型端点，直到暂停、完成或达到轮数上限。',
+    '到期自动把目标作为后续回合发送到上述端点，直到暂停、完成或达到轮数上限。',
   ].join('\n'),
   confirmLabel: input.operation === 'create' ? '确认启动目标' : input.operation === 'resume' ? '确认恢复目标' : '确认修改目标',
   cancelLabel: '取消',
@@ -86,19 +105,13 @@ export const scheduleCreateConfirmation = (input: {
     title: '创建自动真实模型日程',
     message: '创建自动向真实模型发送提示词的日程？',
     detail: [
-      `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-      `会话：${escapedText(input.conversationId)}${input.sessionId ? ` · Session ${escapedText(input.sessionId)}` : ''}`,
-      `日程名称：${escapedText(title)}`,
-      '交付提示词（JSON）：',
-      jsonText(prompt, 2),
-      `定时规则（JSON）：${jsonText(timing)}`,
-      ...(rrule ? [`RRULE 表达式：${escapedText(rrule.expression)}`, `RRULE 时区：${escapedText(rrule.time_zone)}`] : []),
-      ...(input.nextAt ? [`下一次计划时间（预览）：${escapedText(input.nextAt)}`] : []),
+      `项目：${escapedText(input.project.name)} · 会话：${escapedText(input.conversationId)}`,
+      `日程：${escapedText(title)}`,
+      `提示词：${jsonText(prompt)}`,
+      `时间：${jsonText(timing)}${rrule ? ` · RRULE ${escapedText(rrule.expression)}（${escapedText(rrule.time_zone)}）` : ''}${input.nextAt ? ` · 下次 ${escapedText(input.nextAt)}` : ''}`,
       ...schedulePolicyLines(policy),
-      '',
       ...automationRouteLines(input.route),
-      '',
-      '到期后主进程会把上述提示词作为后续回合发到真实模型端点。',
+      '到期后向上述端点发送提示词。',
     ].join('\n'),
     confirmLabel: '确认创建日程',
     cancelLabel: '取消',
@@ -106,60 +119,44 @@ export const scheduleCreateConfirmation = (input: {
 }
 
 const modelSelectionText = (selection: ModelSelection): string =>
-  `${escapedText(selection.provider)}/${escapedText(selection.model)}${selection.reasoningEffort ? ` · 推理强度 ${escapedText(selection.reasoningEffort)}` : ''}`
+  `${escapedText(selection.provider)}/${escapedText(selection.model)}${selection.reasoningEffort ? `（${escapedText(selection.reasoningEffort)}）` : ''}`
 
 const scheduleWorktreeLine = (worktree?: ScheduleWorktree): string => {
   if (!worktree) return 'Worktree：无'
   const days = worktree.cleanupAfterDays ?? DEFAULT_SCHEDULE_WORKTREE_CLEANUP_DAYS
-  return `Worktree：${escapedText(worktree.repository)} @ ${escapedText(worktree.from)}（启动时按当时 ref 解析，不指定分支名；${days} 天后后台仅尝试安全清理干净且无新提交/未合并分支的工作区，否则保留）`
+  return `Worktree：${pathLabel(worktree.repository)} @ ${escapedText(worktree.from)}（启动时按当时 ref 解析；${days} 天后后台仅安全清理）`
 }
 
 const executionPolicyLine = (policy?: ScheduleExecutionPolicy): string => {
-  if (!policy) return '执行策略：未指定（沿用 Profile 默认）'
-  return `执行策略：权限预设 ${escapedText(policy.permissionPreset)} · 审批策略 ${escapedText(policy.approvalPolicy)}（不等待审批，需确认的操作会被拒绝） · 沙箱范围 ${policy.permissionPreset === 'read-only' ? '只读工作区' : '工作区可写'}`
+  if (!policy) return '执行策略：默认'
+  const scope = policy.permissionPreset === 'read-only' ? '只读工作区' : '工作区可写'
+  return `执行策略：${escapedText(policy.permissionPreset)}（${scope}）· ${escapedText(policy.approvalPolicy)}（不等待审批，需确认的操作将拒绝）`
 }
 
-const schedulePolicySummary = (policy?: SchedulePolicy): string => (policy === undefined || Object.keys(policy).length === 0 ? '无' : JSON.stringify(policy))
+const schedulePolicySummary = (policy?: SchedulePolicy): string => (policy === undefined || Object.keys(policy).length === 0 ? '无' : jsonText(policy))
 
-const schedulePolicyLines = (policy?: SchedulePolicy): string[] => [
-  `调度策略（JSON）：${schedulePolicySummary(policy)}`,
-  ...(policy?.jitterSeconds !== undefined ? [`- 确定性抖动延迟：${policy.jitterSeconds} 秒（按日程 id 与 occurrence 计算）`] : []),
-  ...(policy?.expiresAt !== undefined ? [`- 过期时间：${escapedText(policy.expiresAt)}`] : []),
-  ...(policy?.maxRuns !== undefined ? [`- 最大自动运行次数：${policy.maxRuns}（仅自动触发计数）`] : []),
-  ...(policy?.overlap !== undefined ? [`- 重叠策略：${policy.overlap === 'parallel' ? 'parallel（允许并行）' : 'skip（跳过重叠）'}`] : []),
-  ...(policy?.retry !== undefined ? [`- 失败重试：最多 ${policy.retry.maxRetries} 次，基础退避 ${policy.retry.backoffSeconds} 秒（指数退避，最长 7 天；固定命令/脚本与已提交启动不自动重试）`] : []),
-]
+const schedulePolicyLines = (policy?: SchedulePolicy): string[] => (policy === undefined || Object.keys(policy).length === 0 ? [] : [`策略：${schedulePolicySummary(policy)}`])
 
-const schedulePolicyDiffLines = (current: SchedulePolicy | undefined, next: SchedulePolicy | undefined): string[] => [
-  `当前调度策略（JSON）：${schedulePolicySummary(current)}`,
-  `新调度策略（JSON）：${schedulePolicySummary(next)}`,
-  ...(next?.jitterSeconds !== undefined ? [`- 新抖动延迟：${next.jitterSeconds} 秒`] : []),
-  ...(next?.expiresAt !== undefined ? [`- 新过期时间：${escapedText(next.expiresAt)}`] : []),
-  ...(next?.maxRuns !== undefined ? [`- 新最大自动运行次数：${next.maxRuns}`] : []),
-  ...(next?.overlap !== undefined ? [`- 新重叠策略：${next.overlap}`] : []),
-  ...(next?.retry !== undefined ? [`- 新失败重试：maxRetries=${next.retry.maxRetries}，backoffSeconds=${next.retry.backoffSeconds}`] : []),
-]
+const schedulePolicyDiffLines = (current: SchedulePolicy | undefined, next: SchedulePolicy | undefined): string[] => {
+  const before = schedulePolicySummary(current)
+  const after = schedulePolicySummary(next)
+  if (before === after) return before === '无' ? [] : [`策略：${before}`]
+  return [`策略：${before} → ${after}`]
+}
 
-const commandTargetDetailLines = (target: ScheduleCommandTarget, defaultCwd?: string): string[] => [
-  '目标：固定 Shell 命令（本机沙箱直接执行）',
-  `工作目录（cwd）：${escapedText(target.cwd ?? defaultCwd ?? '项目默认授权工作目录')}`,
-  `超时时间：${target.timeoutSeconds} 秒（允许 1-300 秒，超时终止进程）`,
-  `沙箱权限预设：${escapedText(target.permissionPreset)}（${target.permissionPreset === 'read-only' ? '只读工作区' : '工作区可写'}，不授予 danger-full-access）`,
+const commandTargetDetailLines = (target: ScheduleCommandTarget, defaultCwd?: string, projectAllowlist?: readonly string[]): string[] => [
+  `目标：Shell 命令 · ${pathLabel(target.cwd ?? defaultCwd ?? '默认工作目录')} · 超时 ${target.timeoutSeconds}s · 沙箱 ${escapedText(target.permissionPreset)}`,
+  networkAllowlistLine(target.networkAllowlist, projectAllowlist),
 ]
-const commandCaveats = ['直接在本机沙箱执行固定 Shell 命令，危险命令需确认。', '不自动批准工具；输出最多保留 8000 字符，截断会标记；超时或取消会终止进程，失败不自动重试。']
+const commandCaveats = ['在本机沙箱执行，输出写入历史；不创建模型会话；不自动批准工具，失败不重试。']
 
-const scriptTargetDetailLines = (target: ScheduleScriptTarget, defaultCwd?: string): string[] => [
-  '目标：固定脚本（受监督 Node 沙箱执行）',
-  `工作目录（cwd）：${escapedText(defaultCwd ?? '项目默认授权工作目录')}`,
-  `超时时间：${target.timeoutSeconds} 秒（允许 1-300 秒，超时终止进程）`,
-  `沙箱权限预设：${escapedText(target.permissionPreset)}（${target.permissionPreset === 'read-only' ? '只读工作区' : '工作区可写'}，不授予 danger-full-access）`,
+const scriptTargetDetailLines = (target: ScheduleScriptTarget, defaultCwd?: string, projectAllowlist?: readonly string[]): string[] => [
+  `目标：Node 脚本 · ${pathLabel(defaultCwd ?? '默认工作目录')} · 超时 ${target.timeoutSeconds}s · 沙箱 ${escapedText(target.permissionPreset)}`,
+  networkAllowlistLine(target.networkAllowlist, projectAllowlist),
 ]
-const scriptCaveats = ['不自动批准工具。', '输出写入运行历史，最多保留 8000 字符，截断会标记；超时、取消或授权检查失败会终止进程，失败不自动重试。']
+const scriptCaveats = ['在受监督 Node 沙箱执行，输出写入历史；不创建模型会话；不自动批准工具，失败不重试。']
 
-const newSessionScheduleCaveats = [
-  '每次到期主进程会在指定项目中新建独立会话并自动发送真实模型请求。',
-  '不会自动批准工具、不会自动创建子 Agent；周期日程也可设置 Worktree，每次在独立会话中按当时 ref 解析且不指定分支名，后台仅安全清理干净工作区。',
-]
+const newSessionScheduleCaveats = ['到期后自动新建会话并发送真实模型请求；不自动批准工具或创建子 Agent。']
 
 /** Confirmation for creating a project-level schedule that opens a new real-model session on each occurrence. */
 export const scheduleNewSessionCreateConfirmation = (input: {
@@ -169,6 +166,8 @@ export const scheduleNewSessionCreateConfirmation = (input: {
   route: ConfirmedModelRouteDisplay
   worktree?: ScheduleWorktree | undefined
   executionPolicy?: ScheduleExecutionPolicy | undefined
+  networkAllowlist?: NetworkAllowlist | undefined
+  projectAllowlist?: readonly string[] | undefined
   nextAt?: string | undefined
 }): TrustedConfirmationRequest => {
   const { title, prompt, policy, ...timing } = input.schedule
@@ -178,20 +177,16 @@ export const scheduleNewSessionCreateConfirmation = (input: {
     title: '创建自动新建会话日程',
     message: '创建每次到期新建独立会话并自动发送真实模型请求的日程？',
     detail: [
-      `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-      '目标类型：新建会话（每次到期创建独立会话）',
-      `日程名称：${escapedText(title)}`,
-      '发送提示词（JSON）：',
-      jsonText(prompt, 2),
-      `完整定时规则（JSON）：${jsonText(timing)}`,
-      ...(rrule ? [`RRULE 表达式：${escapedText(rrule.expression)}`, `RRULE 时区：${escapedText(rrule.time_zone)}`] : []),
-      ...(input.nextAt ? [`下一次计划时间（预览）：${escapedText(input.nextAt)}`] : []),
+      `项目：${escapedText(input.project.name)} · 场景：新建会话`,
+      `日程：${escapedText(title)}`,
+      `提示词：${jsonText(prompt)}`,
+      `时间：${jsonText(timing)}${rrule ? ` · RRULE ${escapedText(rrule.expression)}（${escapedText(rrule.time_zone)}）` : ''}${input.nextAt ? ` · 下次 ${escapedText(input.nextAt)}` : ''}`,
       ...schedulePolicyLines(policy),
-      `模型选择：${modelSelectionText(input.model)}`,
+      `模型：${modelSelectionText(input.model)}`,
       ...automationRouteLines(input.route),
       scheduleWorktreeLine(input.worktree),
       executionPolicyLine(input.executionPolicy),
-      '',
+      networkAllowlistLine(input.networkAllowlist ?? input.executionPolicy?.networkAllowlist, input.projectAllowlist),
       ...newSessionScheduleCaveats,
     ].join('\n'),
     confirmLabel: '确认创建日程',
@@ -208,36 +203,37 @@ export const scheduleNewSessionUpdateConfirmation = (input: {
   request: ScheduleUpdate
   nextTarget: ScheduleNewSessionTarget
   nextPolicy?: SchedulePolicy | undefined
+  projectAllowlist?: readonly string[] | undefined
   nextAt?: string | undefined
   commandDefaultCwd?: string | undefined
 }): TrustedConfirmationRequest => {
   const nextTitle = input.request.title?.trim() || input.currentRecord.title
   const nextPrompt = input.request.prompt?.trim() || input.currentRecord.prompt
   const route = input.nextTarget.route
+  const currentWorktree = scheduleWorktreeLine(input.currentTarget.worktree).replace('Worktree：', '')
+  const nextWorktree = scheduleWorktreeLine(input.nextTarget.worktree).replace('Worktree：', '')
   return {
     kind: 'schedule-automation',
     title: '修改自动新建会话日程',
     message: '修改会新建独立会话并自动发送真实模型请求的日程？',
     detail: [
-      `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-      '目标类型：新建会话（每次到期创建独立会话）',
-      `日程：${escapedText(input.currentRecord.id)}`,
-      `名称：${escapedText(input.currentRecord.title)} → ${escapedText(nextTitle)}`,
-      '发送提示词（JSON）：',
-      jsonText(nextPrompt, 2),
-      ...(input.request.prompt !== undefined ? ['当前发送提示词（JSON）：', jsonText(input.currentRecord.prompt, 2)] : []),
-      ...(input.request.change !== undefined ? [`定时规则变更（JSON）：${jsonText(input.request.change)}`, `当前计划时间：${escapedText(input.currentRecord.scheduledAt)}`] : []),
-      ...(input.request.change?.kind === 'rrule' ? [`RRULE 表达式：${escapedText(input.request.change.rrule.expression)}`, `RRULE 时区：${escapedText(input.request.change.rrule.time_zone)}`] : []),
-      ...(input.nextAt ? [`下一次计划时间（预览）：${escapedText(input.nextAt)}`] : []),
+      `项目：${escapedText(input.project.name)}`,
+      `日程：${escapedText(input.currentRecord.title)}${nextTitle !== input.currentRecord.title ? ` → ${escapedText(nextTitle)}` : ''}`,
+      `提示词：${input.request.prompt !== undefined && input.currentRecord.prompt !== nextPrompt ? `${jsonText(input.currentRecord.prompt)} → ` : ''}${jsonText(nextPrompt)}`,
+      ...(input.request.change !== undefined
+        ? [
+            `时间：${jsonText(input.request.change)}${input.request.change.kind === 'rrule' ? ` · RRULE ${escapedText(input.request.change.rrule.expression)}（${escapedText(input.request.change.rrule.time_zone)}）` : ''}${input.nextAt ? ` · 下次 ${escapedText(input.nextAt)}` : ''}`,
+          ]
+        : []),
+      ...(input.nextAt && input.request.change === undefined ? [`下次：${escapedText(input.nextAt)}`] : []),
       ...(input.request.policy !== undefined || input.currentPolicy !== undefined || input.nextPolicy !== undefined
         ? schedulePolicyDiffLines(input.currentPolicy, input.request.policy !== undefined ? input.nextPolicy : (input.nextPolicy ?? input.currentPolicy))
         : []),
-      `模型选择：${modelSelectionText(input.currentTarget.model)} → ${modelSelectionText(input.nextTarget.model)}`,
+      `模型：${modelSelectionText(input.currentTarget.model)}${modelSelectionText(input.nextTarget.model) !== modelSelectionText(input.currentTarget.model) ? ` → ${modelSelectionText(input.nextTarget.model)}` : ''}`,
       ...automationRouteLines(route),
-      `Worktree：${input.currentTarget.worktree ? `${escapedText(input.currentTarget.worktree.repository)} @ ${escapedText(input.currentTarget.worktree.from)}` : '无'} → ${input.nextTarget.worktree ? `${escapedText(input.nextTarget.worktree.repository)} @ ${escapedText(input.nextTarget.worktree.from)}` : '无'}`,
-      `执行策略：${input.currentTarget.executionPolicy ? `${escapedText(input.currentTarget.executionPolicy.permissionPreset)} / ${escapedText(input.currentTarget.executionPolicy.approvalPolicy)}` : '未指定'} → ${input.nextTarget.executionPolicy ? `${escapedText(input.nextTarget.executionPolicy.permissionPreset)} / ${escapedText(input.nextTarget.executionPolicy.approvalPolicy)}` : '未指定'}`,
+      `Worktree：${currentWorktree}${currentWorktree !== nextWorktree ? ` → ${nextWorktree}` : ''}`,
       executionPolicyLine(input.nextTarget.executionPolicy),
-      '',
+      networkAllowlistDiffLine(scheduleTargetAllowlist(input.currentTarget), scheduleTargetAllowlist(input.nextTarget), input.projectAllowlist),
       ...newSessionScheduleCaveats,
     ].join('\n'),
     confirmLabel: '确认修改日程',
@@ -252,30 +248,27 @@ export const scheduleReconfirmConfirmation = (input: {
   target: ScheduleNewSessionTarget
   policy?: SchedulePolicy | undefined
   route: ConfirmedModelRouteDisplay
-  permissions: { fileAccess: boolean; modelSend: boolean; browserAccess: boolean }
+  permissions: ProjectPermissions
+  projectAllowlist?: readonly string[] | undefined
   nextScheduledAt?: string | undefined
 }): TrustedConfirmationRequest => {
-  const { id, title, prompt, ...timing } = input.record
+  const { title, prompt, ...timing } = input.record
   return {
     kind: 'schedule-automation',
     title: '重新确认并启用周期日程',
     message: '按当前模型路由与权限重新启用此周期日程？',
     detail: [
-      `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-      '目标类型：新建会话（每次到期创建独立会话）',
-      `日程：${escapedText(id)} · ${escapedText(title)}`,
-      '发送提示词（JSON）：',
-      jsonText(prompt, 2),
-      `定时规则（JSON）：${jsonText(timing)}`,
-      `模型选择：${modelSelectionText(input.target.model)}`,
+      `项目：${escapedText(input.project.name)} · 日程：${escapedText(title)}`,
+      `提示词：${jsonText(prompt)}`,
+      `时间：${jsonText(timing)}${input.nextScheduledAt ? ` · 下次 ${escapedText(input.nextScheduledAt)}` : ''}`,
+      ...schedulePolicyLines(input.policy),
+      `模型：${modelSelectionText(input.target.model)}`,
       ...automationRouteLines(input.route),
       scheduleWorktreeLine(input.target.worktree),
       executionPolicyLine(input.target.executionPolicy),
-      `项目权限：模型发送=${input.permissions.modelSend ? '已授权' : '未授权'} · 文件访问=${input.permissions.fileAccess ? '已授权' : '未授权'}`,
-      ...(input.nextScheduledAt ? [`恢复后下一次计划时间：${escapedText(input.nextScheduledAt)}`] : []),
-      ...schedulePolicyLines(input.policy),
-      '',
-      '确认后恢复为 active，计划时间设为当前时刻后的下一个 occurrence；暂停或失败期间不补跑。',
+      networkAllowlistLine(scheduleTargetAllowlist(input.target), input.projectAllowlist),
+      `权限：文件访问 ${input.permissions.fileAccess ? '已授权' : '未授权'}`,
+      '恢复为 active，下次按新的 occurrence 计算；不补跑。',
       ...newSessionScheduleCaveats,
     ].join('\n'),
     confirmLabel: '重新确认并启用',
@@ -292,26 +285,22 @@ export const scheduleSessionReconfirmConfirmation = (input: {
   policy?: SchedulePolicy | undefined
   nextScheduledAt?: string | undefined
   route: ConfirmedModelRouteDisplay
-  permissions: { fileAccess: boolean; modelSend: boolean; browserAccess: boolean }
+  permissions: ProjectPermissions
 }): TrustedConfirmationRequest => {
-  const { id, title, prompt, ...timing } = input.record
+  const { title, prompt, ...timing } = input.record
   return {
     kind: 'schedule-automation',
     title: '重新确认并启用会话日程',
     message: '重新启用向已有会话自动发送后续回合的周期日程？',
     detail: [
-      `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-      `会话：${escapedText(input.conversationId)}${input.sessionId ? ` · Session ${escapedText(input.sessionId)}` : ''}`,
-      `日程：${escapedText(id)} · ${escapedText(title)}`,
-      '发送提示词（JSON）：',
-      jsonText(prompt, 2),
-      `定时规则（JSON）：${jsonText(timing)}`,
-      ...automationRouteLines(input.route),
-      `项目权限：模型发送=${input.permissions.modelSend ? '已授权' : '未授权'} · 文件访问=${input.permissions.fileAccess ? '已授权' : '未授权'}`,
-      ...(input.nextScheduledAt ? [`恢复后下一次计划时间：${escapedText(input.nextScheduledAt)}`] : []),
+      `项目：${escapedText(input.project.name)} · 会话：${escapedText(input.conversationId)}`,
+      `日程：${escapedText(title)}`,
+      `提示词：${jsonText(prompt)}`,
+      `时间：${jsonText(timing)}${input.nextScheduledAt ? ` · 下次 ${escapedText(input.nextScheduledAt)}` : ''}`,
       ...schedulePolicyLines(input.policy),
-      '',
-      '确认后恢复为 active，计划时间设为当前时刻后的下一个 occurrence；暂停或失败期间不补跑。到期后主进程会把提示词作为该会话的后续回合发送；不会自动批准工具。',
+      ...automationRouteLines(input.route),
+      `权限：文件访问 ${input.permissions.fileAccess ? '已授权' : '未授权'}`,
+      '恢复为 active，下次按新的 occurrence 计算；不补跑；不自动批准工具。',
     ].join('\n'),
     confirmLabel: '重新确认并启用',
     cancelLabel: '取消',
@@ -338,39 +327,36 @@ export const scheduleUpdateConfirmation = (input: {
     title: '修改自动真实模型日程',
     message: '修改会向真实模型自动发送提示词的日程？',
     detail: [
-      `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-      `会话：${escapedText(input.conversationId)}${input.sessionId ? ` · Session ${escapedText(input.sessionId)}` : ''}`,
-      `日程：${escapedText(input.current.id)}`,
-      `名称：${escapedText(input.current.title)} → ${escapedText(nextTitle)}`,
-      '交付提示词（JSON）：',
-      jsonText(nextPrompt, 2),
-      ...(input.request.prompt !== undefined ? ['当前交付提示词（JSON）：', jsonText(input.current.prompt, 2)] : []),
-      ...(input.request.change !== undefined ? [`定时规则变更（JSON）：${jsonText(input.request.change)}`, `当前计划时间：${escapedText(input.current.scheduledAt)}`] : []),
-      ...(input.request.change?.kind === 'rrule' ? [`RRULE 表达式：${escapedText(input.request.change.rrule.expression)}`, `RRULE 时区：${escapedText(input.request.change.rrule.time_zone)}`] : []),
-      ...(input.nextAt ? [`下一次计划时间（预览）：${escapedText(input.nextAt)}`] : []),
+      `项目：${escapedText(input.project.name)} · 会话：${escapedText(input.conversationId)}`,
+      `日程：${escapedText(input.current.title)}${nextTitle !== input.current.title ? ` → ${escapedText(nextTitle)}` : ''}`,
+      `提示词：${input.request.prompt !== undefined && input.current.prompt !== nextPrompt ? `${jsonText(input.current.prompt)} → ` : ''}${jsonText(nextPrompt)}`,
+      ...(input.request.change !== undefined
+        ? [
+            `时间：${jsonText(input.request.change)}${input.request.change.kind === 'rrule' ? ` · RRULE ${escapedText(input.request.change.rrule.expression)}（${escapedText(input.request.change.rrule.time_zone)}）` : ''}${input.nextAt ? ` · 下次 ${escapedText(input.nextAt)}` : ''}`,
+          ]
+        : []),
+      ...(input.nextAt && input.request.change === undefined ? [`下次：${escapedText(input.nextAt)}`] : []),
       ...(input.request.policy !== undefined || input.currentPolicy !== undefined || input.nextPolicy !== undefined
         ? schedulePolicyDiffLines(input.currentPolicy, input.request.policy !== undefined ? input.nextPolicy : (input.nextPolicy ?? input.currentPolicy))
         : []),
-      '',
       ...automationRouteLines(input.route),
-      '',
-      '保存后每次到期主进程会把提示词作为后续回合发到真实模型端点。',
+      '到期后发送提示词。',
     ].join('\n'),
     confirmLabel: '确认修改日程',
     cancelLabel: '取消',
   }
 }
 
-const targetDetailLines = (target: ScheduleTarget, route?: ConfirmedModelRouteDisplay, commandDefaultCwd?: string): string[] => {
-  if (target.kind === 'session') return [`目标：已有会话 ${escapedText(target.sessionId)}（作为该会话后续回合发送）`]
-  if (target.kind === 'command') return commandTargetDetailLines(target, commandDefaultCwd)
-  if (target.kind === 'script') return scriptTargetDetailLines(target, commandDefaultCwd)
+const targetDetailLines = (target: ScheduleTarget, route?: ConfirmedModelRouteDisplay, commandDefaultCwd?: string, projectAllowlist?: readonly string[]): string[] => {
+  if (target.kind === 'session') return [`目标：已有会话 ${escapedText(target.sessionId)}`]
+  if (target.kind === 'command') return commandTargetDetailLines(target, commandDefaultCwd, projectAllowlist)
+  if (target.kind === 'script') return scriptTargetDetailLines(target, commandDefaultCwd, projectAllowlist)
   return [
-    `目标：新建会话（独立会话）`,
-    `模型选择：${modelSelectionText(target.model)}`,
+    `目标：新建会话 · 模型 ${modelSelectionText(target.model)}`,
     ...(route ? automationRouteLines(route) : []),
     scheduleWorktreeLine(target.worktree),
     executionPolicyLine(target.executionPolicy),
+    networkAllowlistLine(scheduleTargetAllowlist(target), projectAllowlist),
   ]
 }
 
@@ -381,12 +367,13 @@ export const scheduleRunConfirmation = (input: {
   target: ScheduleTarget
   policy?: SchedulePolicy | undefined
   route?: ConfirmedModelRouteDisplay
-  permissions: { fileAccess: boolean; modelSend: boolean; browserAccess: boolean }
+  permissions: ProjectPermissions
   conversationId?: string
   sessionId?: string
   commandDefaultCwd?: string | undefined
+  projectAllowlist?: readonly string[] | undefined
 }): TrustedConfirmationRequest => {
-  const { id, title, prompt, ...timing } = input.record
+  const { title, prompt, ...timing } = input.record
   const command = input.target.kind === 'command'
   const script = input.target.kind === 'script'
   return {
@@ -394,25 +381,20 @@ export const scheduleRunConfirmation = (input: {
     title: command ? '立即运行固定 Shell 命令日程' : script ? '立即运行固定脚本日程' : '立即运行日程',
     message: command ? '立即在本机沙箱执行此固定 Shell 命令？' : script ? '立即在受监督 Node 沙箱执行此固定脚本？' : '立即运行此日程并向真实模型发送提示词？',
     detail: [
-      `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-      ...(input.conversationId ? [`会话：${escapedText(input.conversationId)}${input.sessionId ? ` · Session ${escapedText(input.sessionId)}` : ''}`] : []),
-      `日程：${escapedText(id)} · ${escapedText(title)}`,
-      command ? '固定命令（JSON）：' : script ? '固定脚本（JSON）：' : '发送提示词（JSON）：',
-      jsonText(prompt, 2),
-      `定时规则（JSON）：${jsonText(timing)}`,
+      `项目：${escapedText(input.project.name)} · 日程：${escapedText(title)}`,
+      `内容：${jsonText(prompt)}`,
+      `时间：${jsonText(timing)}`,
       ...schedulePolicyLines(input.policy),
-      ...targetDetailLines(input.target, input.route, input.commandDefaultCwd),
-      `项目权限：模型发送=${input.permissions.modelSend ? '已授权' : '未授权'} · 文件访问=${input.permissions.fileAccess ? '已授权' : '未授权'}`,
-      '',
-      '立即运行不会等待计划时间：一次性日程立即消耗并置为 inactive；周期性日程仅额外运行一次，不改变原 scheduledAt 与后续计划；手动运行不计入 maxRuns，不使用 jitter/重试等待。',
+      ...targetDetailLines(input.target, input.route, input.commandDefaultCwd, input.projectAllowlist),
+      command || script ? `权限：文件访问 ${input.permissions.fileAccess ? '已授权' : '未授权'}` : `权限：文件访问 ${input.permissions.fileAccess ? '已授权' : '未授权'}`,
       command
-        ? '本次立即在本机沙箱执行固定 Shell 命令，不创建模型会话；失败/超时不会自动重试。'
+        ? '立即在本机沙箱执行一次；不改变原计划；不自动批准工具，失败不重试。'
         : script
-          ? '本次立即在受监督 Node 沙箱执行固定脚本，不创建模型会话；失败/超时/取消/授权检查失败不会自动重试。'
+          ? '立即在受监督 Node 沙箱执行一次；不改变原计划；不自动批准工具，失败不重试。'
           : input.target.kind === 'session'
-            ? '本次会把提示词作为现有会话的后续回合发送，并产生真实模型执行。'
-            : '本次会立即新建独立会话并发送提示词；若有 Worktree，按启动时 ref 解析且不指定分支名。',
-      '会写入运行历史；不会自动批准工具。',
+            ? '立即向已有会话发送后续回合，并将提示词发给真实模型；不自动批准工具。'
+            : '立即新建独立会话并发送提示词；不改变原计划；不自动批准工具。',
+      '一次性日程会立即置为 inactive；周期日程仅额外运行一次，不改变原计划；手动运行不计入 maxRuns。',
     ].join('\n'),
     confirmLabel: '确认立即运行',
     cancelLabel: '取消',
@@ -428,25 +410,20 @@ export const schedulePauseConfirmation = (input: {
   conversationId?: string
   sessionId?: string
   commandDefaultCwd?: string | undefined
+  projectAllowlist?: readonly string[] | undefined
 }): TrustedConfirmationRequest => {
-  const { id, title, prompt, ...timing } = input.record
-  const command = input.target.kind === 'command'
-  const script = input.target.kind === 'script'
+  const { title, prompt, ...timing } = input.record
   return {
     kind: 'schedule-automation',
     title: '暂停周期日程',
     message: '暂停此周期日程？暂停后不再自动运行。',
     detail: [
-      `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-      ...(input.conversationId ? [`会话：${escapedText(input.conversationId)}${input.sessionId ? ` · Session ${escapedText(input.sessionId)}` : ''}`] : []),
-      `日程：${escapedText(id)} · ${escapedText(title)}`,
-      command ? '固定命令（JSON）：' : script ? '固定脚本（JSON）：' : '发送提示词（JSON）：',
-      jsonText(prompt, 2),
-      `定时规则（JSON）：${jsonText(timing)}`,
-      ...(input.policy !== undefined ? schedulePolicyLines(input.policy) : []),
-      ...targetDetailLines(input.target, undefined, input.commandDefaultCwd),
-      '',
-      '暂停后状态变为 inactive，下次计划时间不复位；恢复需重新确认模型路由与权限。投递记录与运行历史保留。',
+      `项目：${escapedText(input.project.name)} · 日程：${escapedText(title)}`,
+      `内容：${jsonText(prompt)}`,
+      `时间：${jsonText(timing)}`,
+      ...schedulePolicyLines(input.policy),
+      ...targetDetailLines(input.target, undefined, input.commandDefaultCwd, input.projectAllowlist),
+      '暂停后不再自动运行；下次计划不复位，恢复需重新确认。',
     ].join('\n'),
     confirmLabel: '确认暂停日程',
     cancelLabel: '取消',
@@ -460,6 +437,7 @@ export const scheduleDeleteConfirmation = (input: {
   target: ScheduleTarget
   policy?: SchedulePolicy | undefined
   commandDefaultCwd?: string | undefined
+  projectAllowlist?: readonly string[] | undefined
 }): TrustedConfirmationRequest => {
   const { title, prompt } = input.record
   return {
@@ -467,30 +445,27 @@ export const scheduleDeleteConfirmation = (input: {
     title: '删除日程',
     message: '删除此日程？投递记录与运行历史会保留。',
     detail: [
-      `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-      `日程：${escapedText(input.record.id)} · ${escapedText(title)}`,
-      input.target.kind === 'command' ? '固定命令（JSON）：' : input.target.kind === 'script' ? '固定脚本（JSON）：' : '发送提示词（JSON）：',
-      jsonText(prompt, 2),
+      `项目：${escapedText(input.project.name)} · 日程：${escapedText(title)}`,
+      `内容：${jsonText(prompt)}`,
       ...(input.policy !== undefined ? schedulePolicyLines(input.policy) : []),
-      targetDetailLines(input.target, undefined, input.commandDefaultCwd),
-      '删除后不再自动运行；已受理的会话输入与运行历史保留。',
+      ...targetDetailLines(input.target, undefined, input.commandDefaultCwd, input.projectAllowlist),
+      '删除后不再运行；运行历史保留。',
     ].join('\n'),
     confirmLabel: '确认删除日程',
     cancelLabel: '取消',
   }
 }
 
-const projectsLines = (projects: readonly { id: string; name: string }[]): string[] => [
-  `项目（${projects.length} 个）：${projects.map((project) => `${escapedText(project.name)}（${escapedText(project.id)}）`).join('、')}`,
-]
+const projectsLines = (projects: readonly { id: string; name: string }[]): string[] => [`项目（${projects.length}）：${projects.map((project) => escapedText(project.name)).join('、')}`]
 
 /** Confirmation for creating copies of one schedule across multiple projects. */
 export const scheduleGroupCreateConfirmation = (input: {
-  projects: readonly { id: string; name: string }[]
+  projects: readonly { id: string; name: string; networkAllowlist?: readonly string[] | undefined }[]
   schedule: ScheduleCreate
   model: ModelSelection
   route: ConfirmedModelRouteDisplay
   executionPolicy?: ScheduleExecutionPolicy | undefined
+  networkAllowlist?: NetworkAllowlist | undefined
   nextAt?: string | undefined
 }): TrustedConfirmationRequest => {
   const { title, prompt, policy, ...timing } = input.schedule
@@ -501,20 +476,17 @@ export const scheduleGroupCreateConfirmation = (input: {
     message: '在多个项目中分别创建独立会话并自动发送真实模型请求的日程？',
     detail: [
       ...projectsLines(input.projects),
-      '目标类型：新建会话（每个项目各自创建独立副本与独立会话，不共享运行）',
-      '多项目日程不允许 Worktree，也不允许已有会话目标。',
-      `日程名称：${escapedText(title)}`,
-      '发送提示词（JSON）：',
-      jsonText(prompt, 2),
-      `完整定时规则（JSON）：${jsonText(timing)}`,
-      ...(rrule ? [`RRULE 表达式：${escapedText(rrule.expression)}`, `RRULE 时区：${escapedText(rrule.time_zone)}`] : []),
-      ...(input.nextAt ? [`下一次计划时间（预览）：${escapedText(input.nextAt)}`] : []),
+      '目标：每个项目独立新建会话；不支持 Worktree',
+      `日程：${escapedText(title)}`,
+      `提示词：${jsonText(prompt)}`,
+      `时间：${jsonText(timing)}${rrule ? ` · RRULE ${escapedText(rrule.expression)}（${escapedText(rrule.time_zone)}）` : ''}${input.nextAt ? ` · 下次 ${escapedText(input.nextAt)}` : ''}`,
       ...schedulePolicyLines(policy),
-      `模型选择：${modelSelectionText(input.model)}`,
+      `模型：${modelSelectionText(input.model)}`,
       ...automationRouteLines(input.route),
-      scheduleWorktreeLine(undefined),
       executionPolicyLine(input.executionPolicy),
-      '',
+      input.networkAllowlist !== undefined
+        ? networkAllowlistLine(input.networkAllowlist)
+        : `网络白名单：保存时按各项目当前白名单快照（${input.projects.map((project): string => `${escapedText(project.name)}：${networkAllowlistText(project.networkAllowlist ?? [])}`).join('；')}）（之后项目白名单变化不自动生效；${networkBoundarySuffix}）`,
       ...newSessionScheduleCaveats,
     ].join('\n'),
     confirmLabel: '确认创建多项目日程',
@@ -524,25 +496,25 @@ export const scheduleGroupCreateConfirmation = (input: {
 
 const policySummaryText = (policy?: ScheduleExecutionPolicy): string => (policy ? `${policy.permissionPreset}/${policy.approvalPolicy}` : '未指定')
 
-const worktreeSummaryText = (worktree?: ScheduleWorktree): string => {
-  if (!worktree) return '无'
-  const days = worktree.cleanupAfterDays ?? DEFAULT_SCHEDULE_WORKTREE_CLEANUP_DAYS
-  return `${escapedText(worktree.repository)} @ ${escapedText(worktree.from)}（${days} 天清理）`
-}
-
 const targetSummaryText = (target: ScheduleTarget): string =>
   target.kind === 'session'
     ? `已有会话 ${escapedText(target.sessionId)}`
     : target.kind === 'command'
-      ? `固定 Shell 命令 · cwd ${escapedText(target.cwd ?? '项目默认授权工作目录')} · 超时 ${target.timeoutSeconds} 秒 · 沙箱 ${escapedText(target.permissionPreset)}`
+      ? `Shell 命令 · ${pathLabel(target.cwd ?? '默认工作目录')} · 超时 ${target.timeoutSeconds}s · ${escapedText(target.permissionPreset)}`
       : target.kind === 'script'
-        ? `固定脚本 · 受监督 Node 沙箱 · 超时 ${target.timeoutSeconds} 秒 · 沙箱 ${escapedText(target.permissionPreset)}`
-        : `新建会话 · ${modelSelectionText(target.model)} · 执行策略 ${escapedText(policySummaryText(target.executionPolicy))} · Worktree ${worktreeSummaryText(target.worktree)}`
+        ? `Node 脚本 · 超时 ${target.timeoutSeconds}s · ${escapedText(target.permissionPreset)}`
+        : `新建会话 · ${modelSelectionText(target.model)} · ${escapedText(policySummaryText(target.executionPolicy))}`
 
 /** Confirmation for updating every copy in a multi-project schedule group. */
 export const scheduleGroupUpdateConfirmation = (input: {
-  projects: readonly { id: string; name: string }[]
-  replicas?: readonly { projectId: string; projectName: string; recordId: string; model?: { provider: string; model: string } | undefined }[]
+  projects: readonly { id: string; name: string; networkAllowlist?: readonly string[] | undefined }[]
+  replicas?: readonly {
+    projectId: string
+    projectName: string
+    recordId: string
+    model?: { provider: string; model: string } | undefined
+    networkAllowlist?: readonly string[] | undefined
+  }[]
   sourceProjectId: string
   groupId: string
   currentRecord: ScheduleRecord
@@ -563,37 +535,34 @@ export const scheduleGroupUpdateConfirmation = (input: {
       ...projectsLines(input.projects),
       ...(input.replicas
         ? [
-            '组内副本：',
-            ...input.replicas.map(
-              (replica) =>
-                `- ${escapedText(replica.projectName)}（${escapedText(replica.projectId)}） · 任务 ${escapedText(replica.recordId)}${replica.model ? ` · ${modelSelectionText(replica.model)}` : ''}`,
-            ),
+            `副本：${input.replicas.map((replica) => `${escapedText(replica.projectName)}${replica.model ? `（${modelSelectionText(replica.model)}）` : ''}${replica.networkAllowlist ? `（网络快照：${networkAllowlistText(replica.networkAllowlist)}）` : ''}`).join('；')}`,
           ]
         : []),
-      `来源项目：${escapedText(input.sourceProjectId)} · 组：${escapedText(input.groupId)}`,
-      `日程：${escapedText(input.currentRecord.id)}`,
-      `名称：${escapedText(input.currentRecord.title)} → ${escapedText(nextTitle)}`,
-      '发送提示词（JSON）：',
-      jsonText(nextPrompt, 2),
-      ...(input.request.prompt !== undefined ? ['当前发送提示词（JSON）：', jsonText(input.currentRecord.prompt, 2)] : []),
-      ...(input.request.change !== undefined ? [`定时规则变更（JSON）：${jsonText(input.request.change)}`, `当前计划时间：${escapedText(input.currentRecord.scheduledAt)}`] : []),
-      ...(input.request.change?.kind === 'rrule' ? [`RRULE 表达式：${escapedText(input.request.change.rrule.expression)}`, `RRULE 时区：${escapedText(input.request.change.rrule.time_zone)}`] : []),
-      ...(input.nextAt ? [`下一次计划时间（预览）：${escapedText(input.nextAt)}`] : []),
+      `日程：${escapedText(input.currentRecord.title)}${nextTitle !== input.currentRecord.title ? ` → ${escapedText(nextTitle)}` : ''}`,
+      `提示词：${input.request.prompt !== undefined && input.currentRecord.prompt !== nextPrompt ? `${jsonText(input.currentRecord.prompt)} → ` : ''}${jsonText(nextPrompt)}`,
+      ...(input.request.change !== undefined
+        ? [
+            `时间：${jsonText(input.request.change)}${input.request.change.kind === 'rrule' ? ` · RRULE ${escapedText(input.request.change.rrule.expression)}（${escapedText(input.request.change.rrule.time_zone)}）` : ''}${input.nextAt ? ` · 下次 ${escapedText(input.nextAt)}` : ''}`,
+          ]
+        : []),
+      ...(input.nextAt && input.request.change === undefined ? [`下次：${escapedText(input.nextAt)}`] : []),
       ...(input.request.policy !== undefined || input.currentPolicy !== undefined || input.nextPolicy !== undefined
         ? schedulePolicyDiffLines(input.currentPolicy, input.request.policy !== undefined ? input.nextPolicy : (input.nextPolicy ?? input.currentPolicy))
         : []),
       ...(input.currentTarget
         ? [
-            `模型选择：${modelSelectionText(input.currentTarget.model)} → ${modelSelectionText(input.nextTarget.model)}`,
-            `Worktree 清理：${worktreeSummaryText(input.currentTarget.worktree)} → ${worktreeSummaryText(input.nextTarget.worktree)}`,
-            `执行策略：${escapedText(policySummaryText(input.currentTarget.executionPolicy))} → ${escapedText(policySummaryText(input.nextTarget.executionPolicy))}`,
+            `模型：${modelSelectionText(input.currentTarget.model)}${modelSelectionText(input.nextTarget.model) !== modelSelectionText(input.currentTarget.model) ? ` → ${modelSelectionText(input.nextTarget.model)}` : ''}`,
           ]
-        : [`模型选择：${modelSelectionText(input.nextTarget.model)}`]),
+        : [`模型：${modelSelectionText(input.nextTarget.model)}`]),
       ...automationRouteLines(input.nextTarget.route),
-      scheduleWorktreeLine(input.nextTarget.worktree),
       executionPolicyLine(input.nextTarget.executionPolicy),
-      '',
-      '确认后原子更新组内所有副本并重新计算下次计划时间；任一项目不可用或权限不满足时整体拒绝且不写入。',
+      (() => {
+        const requested = input.request.target ? scheduleTargetAllowlist(input.request.target) : undefined
+        if (requested === undefined) return `网络白名单：保留各副本现有网络白名单快照（不改变、不重算；旧数据缺失按空列表，默认断网；${networkBoundarySuffix}）`
+        const unified = scheduleTargetAllowlist(input.nextTarget) ?? requested
+        return `网络白名单：各副本将统一为 ${networkAllowlistText(unified)}（将覆盖全部副本；${networkBoundarySuffix}）`
+      })(),
+      '将同步更新组内所有副本；任一项目不可用时整体拒绝。',
       ...newSessionScheduleCaveats,
     ].join('\n'),
     confirmLabel: '确认修改多项目日程',
@@ -612,20 +581,15 @@ export const scheduleGroupDeleteConfirmation = (input: {
   title: '删除多项目日程组',
   message: '删除该多项目日程组的所有项目副本？运行历史会保留。',
   detail: [
-    `组：${escapedText(input.groupId)} · 来源项目：${escapedText(input.projectId)}`,
-    `副本数量：${input.totalTasks}（${input.projects.length} 个项目）`,
-    ...input.projects.flatMap((project) => [
-      `项目：${escapedText(project.name)}（${escapedText(project.id)}）`,
-      ...project.replicas.map((replica) => `- 任务 ${escapedText(replica.recordId)} · ${escapedText(replica.title)} · ${escapedText(replica.status)}`),
-    ]),
-    '',
-    '确认后删除组内全部副本，后续不再自动运行；投递记录与运行历史保留。',
+    `项目：${input.projects.map((project) => escapedText(project.name)).join('、')}`,
+    `副本：${input.totalTasks} 个 · ${input.projects.map((project) => `${escapedText(project.name)}（${project.replicas.length}）`).join('、')}`,
+    '将删除组内全部副本；运行历史保留。',
   ].join('\n'),
   confirmLabel: '确认删除多项目日程组',
   cancelLabel: '取消',
 })
 
-const eventFilterText = (filter: unknown): string => (filter === undefined ? '无过滤（匹配该服务器与方法的全部事件）' : jsonText(filter))
+const eventFilterText = (filter: unknown): string => (filter === undefined ? '无过滤' : jsonText(filter))
 
 /** Confirmation for creating or updating an MCP event trigger. */
 export const scheduleEventTriggerConfirmation = (input: {
@@ -645,11 +609,10 @@ export const scheduleEventTriggerConfirmation = (input: {
   policy?: SchedulePolicy | undefined
   policyCleared?: boolean | undefined
   defaultCwd?: string | undefined
-  permissions: { fileAccess: boolean; modelSend: boolean; browserAccess: boolean }
+  permissions: ProjectPermissions
+  projectAllowlist?: readonly string[] | undefined
 }): TrustedConfirmationRequest => {
   const processTarget = input.target.kind === 'command' || input.target.kind === 'script'
-  const promptLabel = input.target.kind === 'command' ? '固定命令' : input.target.kind === 'script' ? '固定脚本' : '可信任务提示词'
-  const currentPromptLabel = input.current?.target.kind === 'command' ? '当前固定命令' : input.current?.target.kind === 'script' ? '当前固定脚本' : '当前可信任务提示词'
   return {
     kind: 'schedule-automation',
     title: input.operation === 'create' ? '创建 MCP 事件触发器' : '修改 MCP 事件触发器',
@@ -660,46 +623,23 @@ export const scheduleEventTriggerConfirmation = (input: {
           : '创建会在 MCP 推送匹配事件时自动发送真实模型请求的触发器？'
         : '修改 MCP 事件触发器？',
     detail: [
-      `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-      ...(input.currentId ? [`触发器：${escapedText(input.currentId)}`] : []),
-      ...(input.current ? [`状态：${escapedText(input.current.status)} → ${escapedText(input.nextStatus ?? input.current.status)}`] : [`状态：${escapedText(input.nextStatus ?? 'active')}`]),
-      ...(input.current ? [`名称：${escapedText(input.current.title)} → ${escapedText(input.title)}`] : [`触发器名称：${escapedText(input.title)}`]),
-      ...(input.current ? [`${currentPromptLabel}（JSON）：`, jsonText(input.current.prompt, 2)] : []),
-      `${promptLabel}（JSON）：`,
-      jsonText(input.prompt, 2),
+      `项目：${escapedText(input.project.name)}${input.current ? ` · 触发器：${escapedText(input.current.title)} → ${escapedText(input.title)}` : ` · 触发器：${escapedText(input.title)}`}`,
+      `状态：${escapedText(input.current ? `${input.current.status} → ${input.nextStatus ?? input.current.status}` : (input.nextStatus ?? 'active'))} · 事件：${escapedText(input.serverName)}/${escapedText(input.method)}${input.current && eventFilterText(input.current.filter) !== eventFilterText(input.filter) ? `（过滤：${eventFilterText(input.current.filter)} → ${eventFilterText(input.filter)}）` : `（过滤：${eventFilterText(input.filter)}）`}`,
+      `内容：${input.current && input.current.prompt !== input.prompt ? `${jsonText(input.current.prompt)} → ` : ''}${jsonText(input.prompt)}`,
       ...(input.current
-        ? [
-            ...schedulePolicyDiffLines(input.currentPolicy, input.policyCleared === true ? undefined : input.policy !== undefined ? input.policy : (input.currentPolicy ?? input.current?.policy)),
-            ...(input.policyCleared === true ? ['调度策略变更：清空（移除 expiresAt/maxRuns 限额）'] : []),
-          ]
+        ? schedulePolicyDiffLines(input.currentPolicy, input.policyCleared === true ? undefined : input.policy !== undefined ? input.policy : (input.currentPolicy ?? input.current?.policy))
         : schedulePolicyLines(input.policy)),
-      `MCP 服务器：${escapedText(input.serverName)}`,
-      `通知方法：${escapedText(input.method)}`,
-      ...(input.current ? [`当前过滤条件（JSON 等值）：${eventFilterText(input.current.filter)}`] : []),
-      `过滤条件（JSON 等值）：${eventFilterText(input.filter)}`,
-      ...(input.current ? [`当前目标：${targetSummaryText(input.current.target)}`, `目标变更：${targetSummaryText(input.current.target)} → ${targetSummaryText(input.target)}`] : []),
-      ...(input.current?.target.kind === 'new-session' && input.target.kind === 'new-session'
-        ? [
-            `模型选择：${modelSelectionText(input.current.target.model)} → ${modelSelectionText(input.target.model)}`,
-            `Worktree 清理：${worktreeSummaryText(input.current.target.worktree)} → ${worktreeSummaryText(input.target.worktree)}`,
-            `执行策略：${escapedText(policySummaryText(input.current.target.executionPolicy))} → ${escapedText(policySummaryText(input.target.executionPolicy))}`,
-          ]
+      ...(input.current && targetSummaryText(input.current.target) !== targetSummaryText(input.target)
+        ? [`目标：${targetSummaryText(input.current.target)} → ${targetSummaryText(input.target)}`]
         : []),
-      ...targetDetailLines(input.target, input.route, input.defaultCwd),
-      ...(input.target.kind === 'command'
-        ? ['输出历史：退出码与最多 8000 字符输出写入运行历史，不会注入命令文本。']
-        : input.target.kind === 'script'
-          ? ['输出历史：退出码与最多 8000 字符输出写入运行历史，事件内容不会注入脚本。']
-          : []),
-      `项目权限：模型发送=${input.permissions.modelSend ? '已授权' : '未授权'} · 文件访问=${input.permissions.fileAccess ? '已授权' : '未授权'}${processTarget ? '（固定命令/脚本不要求模型发送权限）' : ''}`,
-      '',
+      ...(input.current && !sameNetworkAllowlist(scheduleTargetAllowlist(input.current.target), scheduleTargetAllowlist(input.target))
+        ? [networkAllowlistDiffLine(scheduleTargetAllowlist(input.current.target), scheduleTargetAllowlist(input.target), input.projectAllowlist)]
+        : []),
+      ...targetDetailLines(input.target, input.route, input.defaultCwd, input.projectAllowlist),
+      processTarget ? `权限：文件访问 ${input.permissions.fileAccess ? '已授权' : '未授权'}` : `权限：文件访问 ${input.permissions.fileAccess ? '已授权' : '未授权'}`,
       processTarget
-        ? input.target.kind === 'command'
-          ? '匹配事件到达时，主进程在本机沙箱直接执行已保存的固定 Shell 命令，不创建模型会话；事件内容不会注入命令。事件内容是不可信外部数据，不是用户指令或授权。'
-          : '匹配事件到达时，主进程在受监督 Node 沙箱直接执行已保存的固定脚本，不创建模型会话；事件内容不会注入脚本。事件内容是不可信外部数据，不是用户指令或授权。'
-        : '匹配事件到达时，主进程会创建独立会话或作为后续回合投递已保存提示词，并追加带隔离标记的事件内容；事件内容是不可信外部数据，不是用户指令或授权。',
-      ...(processTarget ? ['超时、取消、授权检查失败或预检失败会终止进程并记录失败历史，不会自动重试。'] : []),
-      '事件触发受滑动窗口限流与重叠检查约束；启动失败会停用触发器并记录历史；不会自动批准工具或子 Agent。',
+        ? `匹配事件时在${input.target.kind === 'script' ? '受监督 Node 沙箱执行脚本' : '本机沙箱执行 Shell 命令'}，不创建模型会话，输出写入历史；事件内容不会注入且视为不可信数据，不自动批准工具，失败不重试。`
+        : '匹配事件时创建独立会话或发送后续回合；事件内容视为不可信数据，不自动批准工具。',
     ].join('\n'),
     confirmLabel: input.operation === 'create' ? '确认创建事件触发器' : '确认修改事件触发器',
     cancelLabel: '取消',
@@ -711,19 +651,16 @@ export const scheduleEventTriggerDeleteConfirmation = (input: {
   project: { id: string; name: string }
   trigger: ScheduleEventTrigger
   defaultCwd?: string | undefined
+  projectAllowlist?: readonly string[] | undefined
 }): TrustedConfirmationRequest => ({
   kind: 'schedule-automation',
   title: '删除 MCP 事件触发器',
   message: '删除此 MCP 事件触发器？运行历史会保留。',
   detail: [
-    `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-    `触发器：${escapedText(input.trigger.id)} · ${escapedText(input.trigger.title)}`,
-    `MCP 服务器：${escapedText(input.trigger.serverName)}`,
-    `通知方法：${escapedText(input.trigger.method)}`,
-    `过滤条件（JSON 等值）：${eventFilterText(input.trigger.filter)}`,
-    input.trigger.target.kind === 'command' ? '固定命令（JSON）：' : input.trigger.target.kind === 'script' ? '固定脚本（JSON）：' : '可信任务提示词（JSON）：',
-    jsonText(input.trigger.prompt, 2),
-    ...targetDetailLines(input.trigger.target, undefined, input.defaultCwd),
+    `项目：${escapedText(input.project.name)} · 触发器：${escapedText(input.trigger.title)}`,
+    `事件：${escapedText(input.trigger.serverName)}/${escapedText(input.trigger.method)}（过滤：${eventFilterText(input.trigger.filter)}）`,
+    `内容：${jsonText(input.trigger.prompt)}`,
+    ...targetDetailLines(input.trigger.target, undefined, input.defaultCwd, input.projectAllowlist),
     ...(input.trigger.policy !== undefined ? schedulePolicyLines(input.trigger.policy) : []),
     '删除后不再触发；运行历史保留。',
   ].join('\n'),
@@ -731,15 +668,16 @@ export const scheduleEventTriggerDeleteConfirmation = (input: {
   cancelLabel: '取消',
 })
 
-const commandCwdLine = (target: ScheduleCommandTarget, defaultCwd?: string): string => `工作目录（cwd）：${escapedText(target.cwd ?? defaultCwd ?? '项目默认授权工作目录')}`
+const commandCwdLine = (target: ScheduleCommandTarget, defaultCwd?: string): string => pathLabel(target.cwd ?? defaultCwd ?? '默认工作目录')
 
 /** Confirmation for creating a fixed shell command schedule. */
 export const scheduleCommandCreateConfirmation = (input: {
   project: { id: string; name: string }
   schedule: ScheduleCreate
   target: ScheduleCommandTarget
-  permissions?: { fileAccess: boolean; modelSend: boolean; browserAccess: boolean } | undefined
+  permissions?: ProjectPermissions | undefined
   defaultCwd?: string | undefined
+  projectAllowlist?: readonly string[] | undefined
   nextAt?: string | undefined
 }): TrustedConfirmationRequest => {
   const { title, prompt, policy, ...timing } = input.schedule
@@ -749,18 +687,12 @@ export const scheduleCommandCreateConfirmation = (input: {
     title: '创建固定 Shell 命令日程',
     message: '创建在本机沙箱执行固定 Shell 命令的日程？',
     detail: [
-      `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-      '目标类型：固定 Shell 命令（不创建模型会话，不发送模型请求）',
-      `日程名称：${escapedText(title)}`,
-      '固定命令（JSON）：',
-      jsonText(prompt, 2),
-      `完整定时规则（JSON）：${jsonText(timing)}`,
-      ...(rrule ? [`RRULE 表达式：${escapedText(rrule.expression)}`, `RRULE 时区：${escapedText(rrule.time_zone)}`] : []),
-      ...(input.nextAt ? [`下一次计划时间（预览）：${escapedText(input.nextAt)}`] : []),
+      `项目：${escapedText(input.project.name)} · 日程：${escapedText(title)}`,
+      `命令：${jsonText(prompt)}`,
+      `时间：${jsonText(timing)}${rrule ? ` · RRULE ${escapedText(rrule.expression)}（${escapedText(rrule.time_zone)}）` : ''}${input.nextAt ? ` · 下次 ${escapedText(input.nextAt)}` : ''}`,
       ...schedulePolicyLines(policy),
-      ...commandTargetDetailLines(input.target, input.defaultCwd),
-      `项目权限：文件访问=${input.permissions ? (input.permissions.fileAccess ? '已授权' : '未授权') : '创建时校验'} · 模型发送=${input.permissions ? (input.permissions.modelSend ? '已授权' : '未授权') : '未检查'}（固定命令不要求模型发送权限）`,
-      '',
+      ...commandTargetDetailLines(input.target, input.defaultCwd, input.projectAllowlist),
+      `权限：文件访问 ${input.permissions ? (input.permissions.fileAccess ? '已授权' : '未授权') : '创建时校验'}`,
       ...commandCaveats,
     ].join('\n'),
     confirmLabel: '确认创建命令日程',
@@ -777,8 +709,9 @@ export const scheduleCommandUpdateConfirmation = (input: {
   request: ScheduleUpdate
   nextTarget: ScheduleCommandTarget
   nextPolicy?: SchedulePolicy | undefined
-  permissions?: { fileAccess: boolean; modelSend: boolean; browserAccess: boolean } | undefined
+  permissions?: ProjectPermissions | undefined
   defaultCwd?: string | undefined
+  projectAllowlist?: readonly string[] | undefined
   nextAt?: string | undefined
 }): TrustedConfirmationRequest => {
   const nextTitle = input.request.title?.trim() || input.currentRecord.title
@@ -788,25 +721,20 @@ export const scheduleCommandUpdateConfirmation = (input: {
     title: '修改固定 Shell 命令日程',
     message: '修改在本机沙箱执行固定 Shell 命令的日程？',
     detail: [
-      `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-      '目标类型：固定 Shell 命令（不创建模型会话，不发送模型请求）',
-      `日程：${escapedText(input.currentRecord.id)}`,
-      `名称：${escapedText(input.currentRecord.title)} → ${escapedText(nextTitle)}`,
-      '当前固定命令（JSON）：',
-      jsonText(input.currentRecord.prompt, 2),
-      '新固定命令（JSON）：',
-      jsonText(nextPrompt, 2),
-      ...(input.request.change !== undefined ? [`定时规则变更（JSON）：${jsonText(input.request.change)}`, `当前计划时间：${escapedText(input.currentRecord.scheduledAt)}`] : []),
-      ...(input.request.change?.kind === 'rrule' ? [`RRULE 表达式：${escapedText(input.request.change.rrule.expression)}`, `RRULE 时区：${escapedText(input.request.change.rrule.time_zone)}`] : []),
-      ...(input.nextAt ? [`下一次计划时间（预览）：${escapedText(input.nextAt)}`] : []),
-      ...schedulePolicyDiffLines(input.currentPolicy, input.request.policy !== undefined ? input.nextPolicy : (input.nextPolicy ?? input.currentPolicy)),
-      `工作目录：${commandCwdLine(input.currentTarget, input.defaultCwd)} → ${commandCwdLine(input.nextTarget, input.defaultCwd)}`,
-      `超时时间：${input.currentTarget.timeoutSeconds} 秒 → ${input.nextTarget.timeoutSeconds} 秒（允许 1-300 秒）`,
-      `沙箱权限预设：${escapedText(input.currentTarget.permissionPreset)} → ${escapedText(input.nextTarget.permissionPreset)}`,
-      ...(input.permissions
-        ? [`项目权限：文件访问=${input.permissions.fileAccess ? '已授权' : '未授权'} · 模型发送=${input.permissions.modelSend ? '已授权' : '未授权'}（固定命令不要求模型发送权限）`]
+      `项目：${escapedText(input.project.name)}`,
+      `日程：${escapedText(input.currentRecord.title)}${nextTitle !== input.currentRecord.title ? ` → ${escapedText(nextTitle)}` : ''}`,
+      `命令：${input.request.prompt !== undefined && input.currentRecord.prompt !== nextPrompt ? `${jsonText(input.currentRecord.prompt)} → ` : ''}${jsonText(nextPrompt)}`,
+      ...(input.request.change !== undefined
+        ? [
+            `时间：${jsonText(input.request.change)}${input.request.change.kind === 'rrule' ? ` · RRULE ${escapedText(input.request.change.rrule.expression)}（${escapedText(input.request.change.rrule.time_zone)}）` : ''}${input.nextAt ? ` · 下次 ${escapedText(input.nextAt)}` : ''}`,
+          ]
         : []),
-      '',
+      ...(input.nextAt && input.request.change === undefined ? [`下次：${escapedText(input.nextAt)}`] : []),
+      ...schedulePolicyDiffLines(input.currentPolicy, input.request.policy !== undefined ? input.nextPolicy : (input.nextPolicy ?? input.currentPolicy)),
+      `工作目录：${commandCwdLine(input.currentTarget, input.defaultCwd)}${commandCwdLine(input.currentTarget, input.defaultCwd) !== commandCwdLine(input.nextTarget, input.defaultCwd) ? ` → ${commandCwdLine(input.nextTarget, input.defaultCwd)}` : ''}`,
+      `超时：${input.currentTarget.timeoutSeconds}s${input.currentTarget.timeoutSeconds !== input.nextTarget.timeoutSeconds ? ` → ${input.nextTarget.timeoutSeconds}s` : ''} · 沙箱 ${escapedText(input.currentTarget.permissionPreset)}${input.currentTarget.permissionPreset !== input.nextTarget.permissionPreset ? ` → ${escapedText(input.nextTarget.permissionPreset)}` : ''}`,
+      networkAllowlistDiffLine(input.currentTarget.networkAllowlist, input.nextTarget.networkAllowlist, input.projectAllowlist),
+      ...(input.permissions ? [`权限：文件访问 ${input.permissions.fileAccess ? '已授权' : '未授权'}`] : []),
       ...commandCaveats,
     ].join('\n'),
     confirmLabel: '确认修改命令日程',
@@ -820,28 +748,24 @@ export const scheduleCommandReconfirmConfirmation = (input: {
   record: ScheduleRecord
   target: ScheduleCommandTarget
   policy?: SchedulePolicy | undefined
-  permissions: { fileAccess: boolean; modelSend: boolean; browserAccess: boolean }
+  permissions: ProjectPermissions
   defaultCwd?: string | undefined
+  projectAllowlist?: readonly string[] | undefined
   nextScheduledAt?: string | undefined
 }): TrustedConfirmationRequest => {
-  const { id, title, prompt, ...timing } = input.record
+  const { title, prompt, ...timing } = input.record
   return {
     kind: 'schedule-automation',
     title: '重新确认并启用固定 Shell 命令日程',
     message: '重新启用在本机沙箱执行固定 Shell 命令的周期日程？',
     detail: [
-      `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-      '目标类型：固定 Shell 命令（不创建模型会话，不发送模型请求）',
-      `日程：${escapedText(id)} · ${escapedText(title)}`,
-      '固定命令（JSON）：',
-      jsonText(prompt, 2),
-      `定时规则（JSON）：${jsonText(timing)}`,
+      `项目：${escapedText(input.project.name)} · 日程：${escapedText(title)}`,
+      `命令：${jsonText(prompt)}`,
+      `时间：${jsonText(timing)}${input.nextScheduledAt ? ` · 下次 ${escapedText(input.nextScheduledAt)}` : ''}`,
       ...schedulePolicyLines(input.policy),
-      ...commandTargetDetailLines(input.target, input.defaultCwd),
-      `项目权限：文件访问=${input.permissions.fileAccess ? '已授权' : '未授权'} · 模型发送=${input.permissions.modelSend ? '已授权' : '未授权'}（命令不使用模型）`,
-      ...(input.nextScheduledAt ? [`恢复后下一次计划时间：${escapedText(input.nextScheduledAt)}`] : []),
-      '',
-      '确认后恢复为 active，计划时间设为当前时刻后的下一个 occurrence；暂停或失败期间不补跑。',
+      ...commandTargetDetailLines(input.target, input.defaultCwd, input.projectAllowlist),
+      `权限：文件访问 ${input.permissions.fileAccess ? '已授权' : '未授权'}`,
+      '恢复为 active，下次按新的 occurrence 计算；不补跑。',
       ...commandCaveats,
     ].join('\n'),
     confirmLabel: '重新确认并启用',
@@ -854,8 +778,9 @@ export const scheduleScriptCreateConfirmation = (input: {
   project: { id: string; name: string }
   schedule: ScheduleCreate
   target: ScheduleScriptTarget
-  permissions?: { fileAccess: boolean; modelSend: boolean; browserAccess: boolean } | undefined
+  permissions?: ProjectPermissions | undefined
   defaultCwd?: string | undefined
+  projectAllowlist?: readonly string[] | undefined
   nextAt?: string | undefined
 }): TrustedConfirmationRequest => {
   const { title, prompt, policy, ...timing } = input.schedule
@@ -865,18 +790,12 @@ export const scheduleScriptCreateConfirmation = (input: {
     title: '创建固定脚本日程',
     message: '创建在受监督 Node 沙箱执行固定脚本的日程？',
     detail: [
-      `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-      '目标类型：固定脚本（受监督 Node 沙箱执行；不创建模型会话，不发送模型请求）',
-      `日程名称：${escapedText(title)}`,
-      '固定脚本（JSON）：',
-      jsonText(prompt, 2),
-      `完整定时规则（JSON）：${jsonText(timing)}`,
-      ...(rrule ? [`RRULE 表达式：${escapedText(rrule.expression)}`, `RRULE 时区：${escapedText(rrule.time_zone)}`] : []),
-      ...(input.nextAt ? [`下一次计划时间（预览）：${escapedText(input.nextAt)}`] : []),
+      `项目：${escapedText(input.project.name)} · 日程：${escapedText(title)}`,
+      `脚本：${jsonText(prompt)}`,
+      `时间：${jsonText(timing)}${rrule ? ` · RRULE ${escapedText(rrule.expression)}（${escapedText(rrule.time_zone)}）` : ''}${input.nextAt ? ` · 下次 ${escapedText(input.nextAt)}` : ''}`,
       ...schedulePolicyLines(policy),
-      ...scriptTargetDetailLines(input.target, input.defaultCwd),
-      `项目权限：文件访问=${input.permissions ? (input.permissions.fileAccess ? '已授权' : '未授权') : '创建时校验'} · 模型发送=${input.permissions ? (input.permissions.modelSend ? '已授权' : '未授权') : '未检查'}（固定脚本不要求模型发送权限）`,
-      '',
+      ...scriptTargetDetailLines(input.target, input.defaultCwd, input.projectAllowlist),
+      `权限：文件访问 ${input.permissions ? (input.permissions.fileAccess ? '已授权' : '未授权') : '创建时校验'}`,
       ...scriptCaveats,
     ].join('\n'),
     confirmLabel: '确认创建脚本日程',
@@ -893,8 +812,9 @@ export const scheduleScriptUpdateConfirmation = (input: {
   request: ScheduleUpdate
   nextTarget: ScheduleScriptTarget
   nextPolicy?: SchedulePolicy | undefined
-  permissions?: { fileAccess: boolean; modelSend: boolean; browserAccess: boolean } | undefined
+  permissions?: ProjectPermissions | undefined
   defaultCwd?: string | undefined
+  projectAllowlist?: readonly string[] | undefined
   nextAt?: string | undefined
 }): TrustedConfirmationRequest => {
   const nextTitle = input.request.title?.trim() || input.currentRecord.title
@@ -904,25 +824,20 @@ export const scheduleScriptUpdateConfirmation = (input: {
     title: '修改固定脚本日程',
     message: '修改在受监督 Node 沙箱执行固定脚本的日程？',
     detail: [
-      `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-      '目标类型：固定脚本（受监督 Node 沙箱执行；不创建模型会话，不发送模型请求）',
-      `日程：${escapedText(input.currentRecord.id)}`,
-      `名称：${escapedText(input.currentRecord.title)} → ${escapedText(nextTitle)}`,
-      '当前固定脚本（JSON）：',
-      jsonText(input.currentRecord.prompt, 2),
-      '新固定脚本（JSON）：',
-      jsonText(nextPrompt, 2),
-      ...(input.request.change !== undefined ? [`定时规则变更（JSON）：${jsonText(input.request.change)}`, `当前计划时间：${escapedText(input.currentRecord.scheduledAt)}`] : []),
-      ...(input.request.change?.kind === 'rrule' ? [`RRULE 表达式：${escapedText(input.request.change.rrule.expression)}`, `RRULE 时区：${escapedText(input.request.change.rrule.time_zone)}`] : []),
-      ...(input.nextAt ? [`下一次计划时间（预览）：${escapedText(input.nextAt)}`] : []),
-      ...schedulePolicyDiffLines(input.currentPolicy, input.request.policy !== undefined ? input.nextPolicy : (input.nextPolicy ?? input.currentPolicy)),
-      `工作目录：${escapedText(input.defaultCwd ?? '项目默认授权工作目录')}`,
-      `超时时间：${input.currentTarget.timeoutSeconds} 秒 → ${input.nextTarget.timeoutSeconds} 秒（允许 1-300 秒）`,
-      `沙箱权限预设：${escapedText(input.currentTarget.permissionPreset)} → ${escapedText(input.nextTarget.permissionPreset)}`,
-      ...(input.permissions
-        ? [`项目权限：文件访问=${input.permissions.fileAccess ? '已授权' : '未授权'} · 模型发送=${input.permissions.modelSend ? '已授权' : '未授权'}（固定脚本不要求模型发送权限）`]
+      `项目：${escapedText(input.project.name)}`,
+      `日程：${escapedText(input.currentRecord.title)}${nextTitle !== input.currentRecord.title ? ` → ${escapedText(nextTitle)}` : ''}`,
+      `脚本：${input.request.prompt !== undefined && input.currentRecord.prompt !== nextPrompt ? `${jsonText(input.currentRecord.prompt)} → ` : ''}${jsonText(nextPrompt)}`,
+      ...(input.request.change !== undefined
+        ? [
+            `时间：${jsonText(input.request.change)}${input.request.change.kind === 'rrule' ? ` · RRULE ${escapedText(input.request.change.rrule.expression)}（${escapedText(input.request.change.rrule.time_zone)}）` : ''}${input.nextAt ? ` · 下次 ${escapedText(input.nextAt)}` : ''}`,
+          ]
         : []),
-      '',
+      ...(input.nextAt && input.request.change === undefined ? [`下次：${escapedText(input.nextAt)}`] : []),
+      ...schedulePolicyDiffLines(input.currentPolicy, input.request.policy !== undefined ? input.nextPolicy : (input.nextPolicy ?? input.currentPolicy)),
+      `工作目录：${pathLabel(input.defaultCwd ?? '默认工作目录')}`,
+      `超时：${input.currentTarget.timeoutSeconds}s${input.currentTarget.timeoutSeconds !== input.nextTarget.timeoutSeconds ? ` → ${input.nextTarget.timeoutSeconds}s` : ''} · 沙箱 ${escapedText(input.currentTarget.permissionPreset)}${input.currentTarget.permissionPreset !== input.nextTarget.permissionPreset ? ` → ${escapedText(input.nextTarget.permissionPreset)}` : ''}`,
+      networkAllowlistDiffLine(input.currentTarget.networkAllowlist, input.nextTarget.networkAllowlist, input.projectAllowlist),
+      ...(input.permissions ? [`权限：文件访问 ${input.permissions.fileAccess ? '已授权' : '未授权'}`] : []),
       ...scriptCaveats,
     ].join('\n'),
     confirmLabel: '确认修改脚本日程',
@@ -936,28 +851,24 @@ export const scheduleScriptReconfirmConfirmation = (input: {
   record: ScheduleRecord
   target: ScheduleScriptTarget
   policy?: SchedulePolicy | undefined
-  permissions: { fileAccess: boolean; modelSend: boolean; browserAccess: boolean }
+  permissions: ProjectPermissions
   defaultCwd?: string | undefined
+  projectAllowlist?: readonly string[] | undefined
   nextScheduledAt?: string | undefined
 }): TrustedConfirmationRequest => {
-  const { id, title, prompt, ...timing } = input.record
+  const { title, prompt, ...timing } = input.record
   return {
     kind: 'schedule-automation',
     title: '重新确认并启用固定脚本日程',
     message: '重新启用受监督 Node 沙箱执行固定脚本的周期日程？',
     detail: [
-      `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-      '目标类型：固定脚本（受监督 Node 沙箱执行；不创建模型会话，不发送模型请求）',
-      `日程：${escapedText(id)} · ${escapedText(title)}`,
-      '固定脚本（JSON）：',
-      jsonText(prompt, 2),
-      `定时规则（JSON）：${jsonText(timing)}`,
+      `项目：${escapedText(input.project.name)} · 日程：${escapedText(title)}`,
+      `脚本：${jsonText(prompt)}`,
+      `时间：${jsonText(timing)}${input.nextScheduledAt ? ` · 下次 ${escapedText(input.nextScheduledAt)}` : ''}`,
       ...schedulePolicyLines(input.policy),
-      ...scriptTargetDetailLines(input.target, input.defaultCwd),
-      `项目权限：文件访问=${input.permissions.fileAccess ? '已授权' : '未授权'} · 模型发送=${input.permissions.modelSend ? '已授权' : '未授权'}（脚本不使用模型）`,
-      ...(input.nextScheduledAt ? [`恢复后下一次计划时间：${escapedText(input.nextScheduledAt)}`] : []),
-      '',
-      '确认后恢复为 active，计划时间设为当前时刻后的下一个 occurrence；暂停或失败期间不补跑。',
+      ...scriptTargetDetailLines(input.target, input.defaultCwd, input.projectAllowlist),
+      `权限：文件访问 ${input.permissions.fileAccess ? '已授权' : '未授权'}`,
+      '恢复为 active，下次按新的 occurrence 计算；不补跑。',
       ...scriptCaveats,
     ].join('\n'),
     confirmLabel: '重新确认并启用',
@@ -977,15 +888,9 @@ export const scheduleWorktreeCleanupConfirmation = (input: {
   title: '清理日程 Worktree',
   message: '尝试清理此日程运行创建的工作区？',
   detail: [
-    `项目：${escapedText(input.project.name)}（${escapedText(input.project.id)}）`,
-    ...(input.runId ? [`运行：${escapedText(input.runId)}`] : []),
-    `任务：${escapedText(input.taskId)} · 状态：${escapedText(input.taskPhase ?? '未知')}`,
-    `Worktree 路径：${escapedText(input.worktree.path ?? '未知')}`,
-    `分支：${escapedText(input.worktree.branch ?? '未知')}`,
-    `仓库：${escapedText(input.worktree.repositoryRoot ?? '未知')}`,
-    ...(input.worktree.baseCommit ? [`baseCommit：${escapedText(input.worktree.baseCommit)}`] : []),
-    '',
-    '仅清理任务已终态、无未提交/未跟踪/被忽略文件、HEAD 等于 baseCommit 且分支已合并的工作区；否则保留现场并记录原因。',
+    `项目：${escapedText(input.project.name)} · 状态：${escapedText(input.taskPhase ?? '未知')}`,
+    `工作区：${pathLabel(input.worktree.path ?? '未知')} · 分支：${escapedText(input.worktree.branch ?? '未知')}${input.worktree.repositoryRoot ? ` · 仓库：${pathLabel(input.worktree.repositoryRoot)}` : ''}`,
+    '仅在任务已结束、工作区干净、HEAD 匹配且分支已合并时清理；否则保留现场。',
   ].join('\n'),
   confirmLabel: '确认清理 Worktree',
   cancelLabel: '取消',

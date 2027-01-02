@@ -81,7 +81,7 @@ const BrowserNotices = ({ view, error }: { view: BrowserView | null; error: stri
       <Empty>
         <EmptyHeader>
           <EmptyTitle>浏览器未连接</EmptyTitle>
-          <EmptyDescription>开启设置并授权项目后，可由会话打开浏览器。重启不会恢复页面或登录状态。</EmptyDescription>
+          <EmptyDescription>开启“浏览器操作”设置后，可由会话打开浏览器。重启不会恢复页面或登录状态。</EmptyDescription>
         </EmptyHeader>
       </Empty>
     ) : null}

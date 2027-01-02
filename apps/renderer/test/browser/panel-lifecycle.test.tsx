@@ -151,7 +151,7 @@ test('a failed lazy import creates a new loader on retry without removing surrou
     expect(fixture.container.textContent).toContain('保留面板结构')
     await settleBrowserTest(() => pending.reject(new Error('temporary chunk failure')))
     await act(async () => {
-      await page.getByRole('button', { name: '重新显示测试内容', exact: true }).click()
+      await page.getByRole('button', { name: '重新加载测试内容', exact: true }).click()
     })
     expect(loads).toBe(2)
     expect(fixture.container.textContent).toContain('已恢复内容')

@@ -3,17 +3,48 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { access, readFile, readdir, writeFile } from 'node:fs/promises'
-import { join, sep } from 'node:path'
+import { createRequire } from 'node:module'
+import { dirname, join, sep } from 'node:path'
 import { browserExecutable } from '../src/capabilities/browser/browser-binary.ts'
 import { verifyRuntimePayload } from '../src/platform/primary-runtime/payload.ts'
 import { trustedSkillManifest } from '../src/extensions/skills/trusted-skill-manifest.ts'
 import { createTrustedSkills } from '../src/extensions/skills/trusted-skills.ts'
 import { fileDigest } from '../src/storage/file-digest.ts'
 import { execa } from 'execa'
+import { parse } from 'yaml'
 import { runtimeVersions, supply } from '../src/platform/primary-runtime/runtime-definition.ts'
 import { executionFiles, executionUnpackedFiles, redundantExecutionFiles } from './execution-manifest.ts'
 import { packagedTarget, sharpVersion } from './packaged-dependencies.ts'
 import { packagingPlatform } from './packaging-platforms.ts'
+import { renderSrtVendorNotices } from './srt-vendor-notices.ts'
+import { srtVendorManifest, verifySrtVendorPackage } from './srt-vendor.ts'
+
+interface PackageManifest {
+  name: string
+  version: string
+  license?: unknown
+  dependencies?: Record<string, string>
+  optionalDependencies?: Record<string, string>
+  peerDependencies?: Record<string, string>
+}
+
+interface PackagedManifest extends PackageManifest {
+  file: string
+}
+
+interface LockfileSnapshot {
+  dependencies?: Record<string, string>
+  optionalDependencies?: Record<string, string>
+}
+
+interface LockfilePackageEntry {
+  resolution?: { integrity?: string }
+}
+
+interface LockfileData {
+  packages?: Record<string, LockfilePackageEntry>
+  snapshots?: Record<string, LockfileSnapshot>
+}
 
 /** Fail packaging if production entries, dependency pins, renderer isolation or excluded resources drift. */
 export const auditPackage = async (root: string): Promise<void> => {
@@ -38,8 +69,7 @@ export const auditPackage = async (root: string): Promise<void> => {
     'node_modules/koffi/package.json',
     'node_modules/sharp/package.json',
     'node_modules/sherpa-onnx-node/package.json',
-    'node_modules/@deepseek-ai/node-addon-system/package.json',
-    'node_modules/@deepseek-ai/dsh-sandbox-windows-acl/package.json',
+    'node_modules/@anthropic-ai/sandbox-runtime/package.json',
     'node_modules/@earendil-works/pi-codemode/package.json',
     'node_modules/agent-desktop/package.json',
     'node_modules/@crowecawcaw/xa11y/package.json',
@@ -51,6 +81,7 @@ export const auditPackage = async (root: string): Promise<void> => {
   createTrustedSkills(join(resources, 'app.asar.unpacked/dist/trusted-skills'), [...trustedSkillManifest]).summaries('main')
   assert.ok(!files.some((file) => redundantExecutionFiles.includes(file)), 'Redundant worker entrypoint packaged')
   for (const required of executionFiles) assert.ok(files.includes(required), `Missing production resource: ${required}`)
+  assert.equal(archive('dist/SRT-VENDOR-NOTICES.md').toString(), renderSrtVendorNotices(), 'Packaged SRT vendor notices are out of date with pinned manifest')
   await Promise.all(executionUnpackedFiles.map((required) => access(join(unpacked, required))))
   assert.ok(
     files.some((name) => /^renderer\/assets\/builtin-plugin-client-[a-zA-Z0-9_-]+\.js$/.test(name)),
@@ -96,6 +127,8 @@ export const auditPackage = async (root: string): Promise<void> => {
     const pkg = JSON.parse(archive(`node_modules/${name}/package.json`).toString()) as { version: string }
     assert.equal(pkg.version, '1.18.0', `Unexpected search engine pin: ${name}`)
   }
+  const sandboxRuntime = JSON.parse(archive('node_modules/@anthropic-ai/sandbox-runtime/package.json').toString()) as { version: string }
+  assert.equal(sandboxRuntime.version, srtVendorManifest.package.version, `Unexpected sandbox runtime pin: ${srtVendorManifest.package.name}`)
   assert.ok(
     !files.some((name) => name.startsWith('node_modules/@vscode/ripgrep-') && name !== `node_modules/${native.ripgrepPackage}` && !name.startsWith(`node_modules/${native.ripgrepPackage}/`)),
     'Foreign ripgrep native resource packaged',
@@ -151,9 +184,19 @@ export const auditPackage = async (root: string): Promise<void> => {
   const pty = join(resources, 'node_modules/node-pty')
   await access(join(pty, `prebuilds/${native.target}/${process.platform === 'win32' ? 'conpty.node' : 'pty.node'}`))
   if (process.platform === 'darwin') await access(join(pty, `prebuilds/${native.target}/spawn-helper`), constants.X_OK)
-  if (process.platform === 'linux') await access(join(unpacked, `node_modules/@deepseek-ai/node-addon-system-linux-${process.arch}/bin/landlock-run`), constants.X_OK)
-  if (process.platform === 'linux') for (const libc of ['glibc', 'musl']) await access(join(unpacked, `node_modules/@deepseek-ai/node-addon-system-linux-${process.arch}/bin/${libc}/system.node`))
-  else if (process.platform !== 'win32') await access(join(unpacked, `node_modules/@deepseek-ai/node-addon-system-${process.platform}-${process.arch}/bin/system.node`))
+  const sandboxSource = dirname(createRequire(import.meta.url).resolve('@anthropic-ai/sandbox-runtime/package.json'))
+  const installedSandboxRuntime = JSON.parse(await readFile(join(sandboxSource, 'package.json'), 'utf8')) as { version: string }
+  assert.equal(installedSandboxRuntime.version, srtVendorManifest.package.version, `Installed sandbox runtime version differs from pinned manifest: ${srtVendorManifest.package.name}`)
+  verifySrtVendorPackage(sandboxSource, 'exact')
+  verifySrtVendorPackage(join(root, '.desktop-stage/node_modules/@anthropic-ai/sandbox-runtime'), 'exact')
+  verifySrtVendorPackage(join(unpacked, 'node_modules/@anthropic-ai/sandbox-runtime'), 'packaged')
+  for (const vendor of srtVendorManifest.files) {
+    const packagedVendor = join(unpacked, 'node_modules/@anthropic-ai/sandbox-runtime', vendor.path)
+    const mode = process.platform !== 'win32' && vendor.executable ? constants.X_OK : constants.F_OK
+    await access(packagedVendor, mode)
+    await access(join(sandboxSource, vendor.path), constants.F_OK)
+  }
+  assert.ok(!files.some((name) => name.startsWith('node_modules/@deepseek-ai/dsh-sandbox-windows-acl/') || name === 'dist/sandbox-windows-acl.cjs'), 'Retired DSH sandbox runner must not be packaged')
   if (process.platform === 'win32') {
     for (const entry of ['conpty_console_list.node', 'conpty/conpty.dll', 'conpty/OpenConsole.exe']) await access(join(pty, 'prebuilds', native.target, entry))
   }
@@ -195,21 +238,62 @@ export const auditPackage = async (root: string): Promise<void> => {
     'Foreign Office engine packaged',
   )
   assert.ok(runtimeFiles.includes('legal/LICENSE-DSH') && runtimeFiles.includes('legal/npm.json'), 'Missing runtime legal resources')
-  const lock = await readFile(join(root, 'pnpm-lock.yaml'), 'utf8')
-  const dependencies: { name: string; version: string; license: unknown }[] = []
-  const manifests = [...files.filter((name): boolean => /^node_modules\/(?:@[^/]+\/)?[^/]+\/package.json$/.test(name)), 'node_modules/node-pty/package.json']
-  for (const file of manifests) {
-    const pkg = JSON.parse(file === 'node_modules/node-pty/package.json' ? await readFile(join(resources, file), 'utf8') : archive(file).toString()) as {
-      name: string
-      version: string
-      license?: unknown
-    }
-    if (!pkg.name.startsWith('@workspace/')) {
-      const pin = RegExp.escape(`${pkg.name}@${pkg.version}`)
-      assert.match(lock, new RegExp(`^  ['"]?${pin}(?:[:('"\\n])`, 'm'), `Dependency outside lockfile: ${pkg.name}@${pkg.version}`)
-    }
-    dependencies.push({ name: pkg.name, version: pkg.version, license: pkg.license ?? 'REQUIRES_REVIEW' })
+  const lockText = await readFile(join(root, 'pnpm-lock.yaml'), 'utf8')
+  const lock = parse(lockText) as LockfileData
+  const lockPackages = lock.packages ?? {}
+  const lockSnapshots = lock.snapshots ?? {}
+  const srtLockEntry = lockPackages[`${srtVendorManifest.package.name}@${srtVendorManifest.package.version}`]
+  assert.equal(
+    srtLockEntry?.resolution?.integrity,
+    srtVendorManifest.package.tarballIntegrity,
+    `Sandbox runtime lockfile integrity differs from pinned tarball integrity: ${srtVendorManifest.package.name}`,
+  )
+  const snapshotsByName = new Map<string, [string, LockfileSnapshot][]>()
+  for (const [key, snapshot] of Object.entries(lockSnapshots)) {
+    const name = key.slice(0, key.indexOf('@', key.startsWith('@') ? 1 : 0))
+    const entries = snapshotsByName.get(name) ?? []
+    entries.push([key, snapshot])
+    snapshotsByName.set(name, entries)
   }
+  // Include nested node_modules copies so every packaged package version is pinned against the lockfile
+  // and listed in the delivery manifest.
+  const manifests = [...files.filter((name): boolean => /^node_modules\/(?:@[^/]+\/)?[^/]+(?:\/node_modules\/(?:@[^/]+\/)?[^/]+)*\/package\.json$/.test(name)), 'node_modules/node-pty/package.json']
+  const manifestEntries: PackagedManifest[] = []
+  for (const file of manifests) {
+    const pkg = JSON.parse(file === 'node_modules/node-pty/package.json' ? await readFile(join(resources, file), 'utf8') : archive(file).toString()) as PackageManifest
+    manifestEntries.push({ ...pkg, file })
+  }
+  const manifestsByFile = new Map(manifestEntries.map((entry) => [entry.file, entry]))
+  const dependenciesByPin = new Map<string, { name: string; version: string; license: unknown }>()
+  for (const pkg of manifestEntries) {
+    const pin = `${pkg.name}@${pkg.version}`
+    if (!pkg.name.startsWith('@workspace/')) {
+      const hasLockPackage = lockPackages[pin] !== undefined || (snapshotsByName.get(pkg.name) ?? []).some(([key]) => key === pin || key.startsWith(`${pin}(`))
+      assert.ok(hasLockPackage, `Dependency outside lockfile: ${pin}`)
+      const parentFile = packageManifestParent(pkg.file)
+      if (parentFile) {
+        const parent = manifestsByFile.get(parentFile)
+        assert.ok(parent, `Nested dependency ${pin} is missing parent package manifest: ${parentFile}`)
+        const declared = parent.dependencies?.[pkg.name] ?? parent.optionalDependencies?.[pkg.name] ?? parent.peerDependencies?.[pkg.name]
+        assert.notEqual(declared, undefined, `Nested dependency ${pin} is not declared by ${parent.name}@${parent.version}`)
+        const parentPin = `${parent.name}@${parent.version}`
+        const parentSnapshots = (snapshotsByName.get(parent.name) ?? []).filter(([key]) => key === parentPin || key.startsWith(`${parentPin}(`))
+        assert.ok(parentSnapshots.length > 0, `Parent dependency outside lockfile snapshots: ${parentPin}`)
+        const resolvesNested = parentSnapshots.some(([, snapshot]) => {
+          const resolved = snapshot.dependencies?.[pkg.name] ?? snapshot.optionalDependencies?.[pkg.name]
+          return resolved?.split('(')[0] === pkg.version
+        })
+        assert.ok(
+          resolvesNested,
+          `Parent ${parentPin} does not resolve nested dependency ${pin} in pnpm-lock.yaml (${parentSnapshots
+            .map(([key, snapshot]) => `${key} -> ${snapshot.dependencies?.[pkg.name] ?? snapshot.optionalDependencies?.[pkg.name] ?? 'missing'}`)
+            .join('; ')})`,
+        )
+      }
+    }
+    if (!dependenciesByPin.has(pin)) dependenciesByPin.set(pin, { name: pkg.name, version: pkg.version, license: pkg.license ?? 'REQUIRES_REVIEW' })
+  }
+  const dependencies = [...dependenciesByPin.values()]
   // Generated package metadata, not a release approval or a claim that all third-party terms were reviewed.
   await writeFile(
     join(root, `release/delivery-${process.platform}-${process.arch}.json`),
@@ -221,7 +305,7 @@ export const auditPackage = async (root: string): Promise<void> => {
         signed: false,
         published: false,
         licenseReview: 'required-before-redistribution',
-        lockSha256: createHash('sha256').update(lock).digest('hex'),
+        lockSha256: createHash('sha256').update(lockText).digest('hex'),
         asarSha256: await fileDigest(path),
         dependencies,
         primaryRuntime: { sha256: runtimeDigest, versions: runtimeVersions, source: supply.source, engine },
@@ -237,6 +321,13 @@ export const auditPackage = async (root: string): Promise<void> => {
   console.log(
     `PACKAGE_CONTENTS_OK ${dependencies.length} pinned production dependencies; primary runtime and target Office engine verified; ESM, preload, shared contracts, Profile and Skills present; retired SQLite/server artifacts absent`,
   )
+}
+
+const packageManifestParent = (file: string): string | undefined => {
+  const entry = /^node_modules\/(.+)\/package\.json$/.exec(file)?.[1]
+  if (!entry) return undefined
+  const chunks = entry.split('/node_modules/')
+  return chunks.length < 2 ? undefined : `node_modules/${chunks.slice(0, -1).join('/node_modules/')}/package.json`
 }
 
 interface PackagedAudit {
@@ -258,10 +349,23 @@ const runPackagedAudit = async (resources: string, audit: PackagedAudit): Promis
   console.log(stdout.trim())
 }
 
+const hostEnv = (name: string): string | undefined => process.env[name] ?? process.env[name.toUpperCase()] ?? process.env[name.toLowerCase()]
+
+/** Small explicit environment for packaged audits; never inherit the whole host environment. */
+const auditEnv = (): NodeJS.ProcessEnv => ({
+  ...Object.fromEntries(
+    ['PATH', 'SystemRoot', 'ProgramData', 'LOCALAPPDATA', 'APPDATA', 'USERPROFILE', 'TEMP', 'TMP', 'windir', 'COMSPEC', 'PATHEXT'].flatMap((name) => {
+      const value = hostEnv(name)
+      return value === undefined ? [] : [[name, value]]
+    }),
+  ),
+  ...(process.platform === 'win32' ? { SystemRoot: hostEnv('SystemRoot') ?? hostEnv('WINDIR') ?? 'C:\\Windows' } : {}),
+})
+
 const packagedAudits: Record<'search' | 'images' | 'pty', PackagedAudit> = {
   search: {
     marker: /PACKAGED_SEARCH_OK/,
-    env: () => ({ SystemRoot: process.env.SystemRoot }),
+    env: () => auditEnv(),
     script: (resources) => {
       const binary = join(resources, 'app.asar.unpacked', packagedTarget(process.platform, process.arch).ripgrepBinaryFile)
       return `
@@ -304,7 +408,7 @@ const packagedAudits: Record<'search' | 'images' | 'pty', PackagedAudit> = {
   },
   images: {
     marker: /PACKAGED_IMAGES_OK/,
-    env: () => ({ ...process.env, SHARP_IGNORE_GLOBAL_LIBVIPS: '1' }),
+    env: () => ({ ...auditEnv(), SHARP_IGNORE_GLOBAL_LIBVIPS: '1' }),
     script: (resources) => `
     const assert = require('node:assert/strict');
     const { createRequire } = require('node:module');
@@ -330,7 +434,7 @@ const packagedAudits: Record<'search' | 'images' | 'pty', PackagedAudit> = {
   },
   pty: {
     marker: /PACKAGED_PTY_OK/,
-    env: () => ({ PATH: process.env.PATH, SystemRoot: process.env.SystemRoot }),
+    env: () => auditEnv(),
     script: (resources) => `
     const assert = require('node:assert/strict');
     const { createRequire } = require('node:module');

@@ -45,9 +45,8 @@ test('enabled plugin package roots are readable read-only workspace targets and 
   const project = {
     id: 'project-1',
     name: 'Project',
-    draft: null,
     files: [],
-    permissions: { fileAccess: true, modelSend: false, browserAccess: false },
+    permissions: { fileAccess: true },
     grants: [{ id: 'workspace', name: 'Workspace', root: workspaceDirectory, active: true, device: String(workspaceStat.dev), inode: String(workspaceStat.ino) }],
   } as never
   const workspace = createWorkspaceFiles({

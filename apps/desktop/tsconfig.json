@@ -22,7 +22,6 @@
     "src/execution/ptc/codemode-worker.ts",
     "src/automation/workflows/workflow-worker.ts",
     "src/capabilities/speech/speech-worker.ts",
-    "src/platform/sandbox/windows-acl-runner.ts",
     "src/capabilities/native/agent-desktop-helper.ts",
     "src/capabilities/native/agent-desktop-cli.ts",
     "src/capabilities/native/agent-desktop-apps.ts",
@@ -31,6 +30,7 @@
     "src/capabilities/native/agent-desktop-service.ts",
     "src/capabilities/native/agent-desktop-tool-actions.ts",
     "src/capabilities/native/agent-desktop-xa11y.ts",
-    "src/resources/preview/csv-preview-worker.ts"
+    "src/resources/preview/csv-preview-worker.ts",
+    "src/platform/sandbox/sandbox-session-worker.ts"
   ]
 }

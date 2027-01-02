@@ -1,6 +1,6 @@
 import { exact, parseDto, BlobRefSchema, LocalId, LocalName, Revision } from '@workspace/shared/common'
 import { LocalFileSchema, PermissionsSchema, UiPreferencesSchema, normalizePreferences } from '@workspace/shared/shell'
-import { ExecutionSettingsStateSchema, normalizeExecutionSettings, type ExecutionSettingsState } from '@workspace/shared/tasks'
+import { ExecutionSettingsStateSchema, NetworkAllowlistSchema, normalizeExecutionSettings, normalizeNetworkAllowlist, type ExecutionSettingsState } from '@workspace/shared/tasks'
 import { Type, type Static } from 'typebox'
 
 const GrantSchema = Type.Object(
@@ -21,9 +21,9 @@ const ProjectStateSchema = Type.Object(
     id: LocalId,
     name: LocalName,
     permissions: PermissionsSchema,
+    networkAllowlist: Type.Optional(NetworkAllowlistSchema),
     grants: Type.Array(GrantSchema, { maxItems: 100 }),
     files: Type.Array(ImportedFileSchema, { maxItems: 100 }),
-    draft: Type.Union([BlobRefSchema, Type.Null()]),
   },
   exact,
 )
@@ -35,6 +35,20 @@ export const ProjectsStateSchema = Type.Object(
   },
   exact,
 )
+/** Read legacy project states by defaulting missing network allowlists and normalizing stored entries. */
+export const normalizeProjectsState = (value: unknown): ProjectsState => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid projects state')
+  const state = { ...(value as Record<string, unknown>) }
+  if (!Array.isArray(state.projects)) throw new Error('Invalid projects state')
+  state.projects = state.projects.map((entry) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry
+    const project = { ...(entry as Record<string, unknown>) }
+    project.networkAllowlist = project.networkAllowlist === undefined ? [] : normalizeNetworkAllowlist(project.networkAllowlist)
+    return project
+  })
+  return parseDto(ProjectsStateSchema, state)
+}
+
 const PreferencesStateSchema = Type.Object({ revision: Revision, preferences: UiPreferencesSchema }, exact)
 /** Read legacy preferences states after dropping the retired density field; reject all other extra keys. */
 export const normalizePreferencesState = (value: unknown): PreferencesState => {

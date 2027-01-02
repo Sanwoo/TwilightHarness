@@ -10,12 +10,14 @@ import {
   formatScheduleLocalDateTime,
   resolveScheduleTiming,
   scheduleSelector,
+  scheduleTargetNetworkAllowlist,
   type ScheduleTimingIntent,
 } from '@workspace/shared/schedules'
 import type { SessionEntry } from '@workspace/shared/sessions'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { createSessionDraft, type Draft } from '../app/session-draft.ts'
+import { parseNetworkAllowlistDraft } from '../app/network-allowlist.ts'
 import { useLocalView } from '../app/local-state.ts'
 import { useReadingVisible } from '../hooks/reading-visibility.ts'
 import { availableModelSelection } from './schedule-model-options.ts'
@@ -48,9 +50,13 @@ interface SaveScheduleInput {
   policyChanged: boolean
 }
 
-/** Revalidate at submission time, including while the calendar preview clock is paused. */
+const newSessionTargetFieldsKey = (target: { model?: ModelSelection | undefined; executionPolicy?: { permissionPreset: string; approvalPolicy: string } | undefined }): string =>
+  canonicalJson({
+    model: target.model ? { provider: target.model.provider, model: target.model.model, reasoningEffort: target.model.reasoningEffort ?? null } : null,
+    executionPolicy: target.executionPolicy ? { permissionPreset: target.executionPolicy.permissionPreset, approvalPolicy: target.executionPolicy.approvalPolicy } : null,
+  })
+
 const saveSchedule = async ({ scope, projectId, projectIds, target, task, intent, title, prompt, policy, policyChanged }: SaveScheduleInput): Promise<void> => {
-  resolveScheduleTiming(intent, Date.now())
   if ('timing' in intent) {
     const request = { title, prompt, ...scheduleSelector(intent.timing), ...(policy ? { policy } : {}) }
     if (target.kind === 'new-session' && projectIds.length > 1) {
@@ -61,6 +67,7 @@ const saveSchedule = async ({ scope, projectId, projectIds, target, task, intent
           kind: 'new-session',
           model: target.model,
           ...(target.executionPolicy ? { executionPolicy: target.executionPolicy } : {}),
+          ...(target.networkAllowlist !== undefined ? { networkAllowlist: target.networkAllowlist } : {}),
         },
         request,
       })
@@ -81,17 +88,20 @@ const saveSchedule = async ({ scope, projectId, projectIds, target, task, intent
     ...(shouldSendPolicy ? { policy: policy ?? {} } : {}),
   }
   if (task.groupId) {
-    if (target.kind !== 'new-session') throw new Error('多项目组日程仅支持新建会话目标。')
+    if (target.kind !== 'new-session' || task.target.kind !== 'new-session') throw new Error('多项目组日程仅支持新建会话目标。')
+    const allowlistExplicit = target.networkAllowlist !== undefined
+    const targetChanged = allowlistExplicit || newSessionTargetFieldsKey(target) !== newSessionTargetFieldsKey(task.target)
     const groupTarget = {
       kind: 'new-session' as const,
       model: target.model,
       ...(target.executionPolicy ? { executionPolicy: target.executionPolicy } : {}),
+      ...(allowlistExplicit && target.networkAllowlist !== undefined ? { networkAllowlist: target.networkAllowlist } : {}),
     }
     await desktopClient.updateScheduleGroup({
       ...scope,
       sourceProjectId: task.projectId,
       groupId: task.groupId,
-      request: { ...request, target: groupTarget },
+      request: { ...request, ...(targetChanged ? { target: groupTarget } : {}) },
     })
   } else {
     await desktopClient.updateSchedule({
@@ -149,6 +159,7 @@ export const useScheduleEditorState = ({
     const groupProjectIds = [...new Set((groupTasks ?? []).flatMap((groupTask) => [groupTask.projectId]))]
     const model = availableModelSelection(models, preferredSelection)
     const zone = record && 'timeZone' in record ? record.timeZone : localZone
+    const initialNetworkAllowlist = target ? scheduleTargetNetworkAllowlist(target) : undefined
     return {
       targetKind,
       projectIds: groupProjectIds.length ? groupProjectIds : initialProjectId ? [initialProjectId] : [],
@@ -159,6 +170,8 @@ export const useScheduleEditorState = ({
       worktreeFrom: target?.kind === 'new-session' ? (target.worktree?.from ?? 'HEAD') : 'HEAD',
       worktreeCleanupAfterDays: target?.kind === 'new-session' && target.worktree?.cleanupAfterDays !== undefined ? String(target.worktree.cleanupAfterDays) : '',
       executionPolicy: target?.kind === 'new-session' ? (target.executionPolicy?.permissionPreset ?? 'inherit') : 'inherit',
+      networkAllowlistMode: task?.groupId || initialNetworkAllowlist === undefined ? 'inherit' : 'custom',
+      networkAllowlist: initialNetworkAllowlist?.join('\n') ?? '',
       commandCwd: target?.kind === 'command' ? (target.cwd ?? '') : '',
       commandTimeoutSeconds: target?.kind === 'command' ? String(target.timeoutSeconds) : '300',
       commandPermissionPreset: target?.kind === 'command' ? target.permissionPreset : 'workspace-write',
@@ -199,6 +212,8 @@ export const useScheduleEditorState = ({
     worktreeFrom,
     worktreeCleanupAfterDays,
     executionPolicy,
+    networkAllowlistMode,
+    networkAllowlist,
     commandCwd,
     commandTimeoutSeconds,
     commandPermissionPreset,
@@ -236,6 +251,9 @@ export const useScheduleEditorState = ({
   const policy = policyResult.policy
   const policyChanged = canonicalJson(policy ?? {}) !== canonicalJson(task?.policy ?? {})
   const policyError = policyResult.error || (policy?.expiresAt !== undefined && Date.parse(policy.expiresAt) <= previewNow && (task === undefined || policyChanged) ? '过期时间必须晚于当前时间。' : '')
+  const networkAllowlistResult = targetKind === 'session' ? undefined : parseNetworkAllowlistDraft(networkAllowlistMode, networkAllowlist)
+  const networkAllowlistError = networkAllowlistResult?.error ?? ''
+  const networkAllowlistValue = networkAllowlistResult?.allowlist
   const timing = scheduleTiming(value)
   const timingKey = JSON.stringify(timing)
   // An unchanged local clock reading may denote either instant during a DST overlap.
@@ -264,6 +282,10 @@ export const useScheduleEditorState = ({
     worktreeFrom,
     worktreeCleanupAfterDays,
     executionPolicy,
+    networkAllowlistMode,
+    networkAllowlist,
+    networkAllowlistError,
+    networkAllowlistValue,
     commandCwd,
     commandTimeoutSeconds,
     commandPermissionPreset,
@@ -311,6 +333,8 @@ export const useScheduleSubmission = ({
   worktreeFrom,
   worktreeCleanupAfterDays,
   executionPolicy,
+  networkAllowlistValue,
+  networkAllowlistError,
   commandCwd,
   commandTimeoutSeconds,
   commandPermissionPreset,
@@ -337,6 +361,8 @@ export const useScheduleSubmission = ({
   worktreeFrom: string
   worktreeCleanupAfterDays: string
   executionPolicy: ExecutionPolicyChoice
+  networkAllowlistValue: string[] | undefined
+  networkAllowlistError: string
   commandCwd: string
   commandTimeoutSeconds: string
   commandPermissionPreset: ScheduleCommandTarget['permissionPreset']
@@ -361,10 +387,11 @@ export const useScheduleSubmission = ({
     setError('')
     const input = { ...scope }
     const projectId = task?.projectId ?? (targetKind === 'session' ? session!.projectId : (projectIds[0] ?? ''))
-    const outcome = await settleAsync(async () => {
+    const validation = await settleAsync(async (): Promise<{ target: ScheduleTargetWish; savedPrompt: string }> => {
+      resolveScheduleTiming(intent, Date.now())
       if (policyError) throw new Error(policyError)
       if (policy?.expiresAt !== undefined && Date.parse(policy.expiresAt) <= Date.now() && (task === undefined || policyChanged)) throw new Error('过期时间必须晚于当前时间。')
-      let target: ScheduleTargetWish
+      if (networkAllowlistError) throw new Error(networkAllowlistError)
       if (targetKind === 'command') {
         if (!prompt.trim()) throw new Error('命令不能为空。')
         const timeoutText = commandTimeoutSeconds.trim()
@@ -373,37 +400,66 @@ export const useScheduleSubmission = ({
         if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 300) throw new Error('超时秒数必须为 1-300 的整数。')
         const cwd = commandCwd.trim()
         if (cwd.length > 2048) throw new Error('工作目录不能超过 2048 个字符。')
-        target = { kind: 'command', ...(cwd ? { cwd } : {}), timeoutSeconds, permissionPreset: commandPermissionPreset }
-      } else if (targetKind === 'script') {
+        return {
+          target: {
+            kind: 'command',
+            ...(cwd ? { cwd } : {}),
+            timeoutSeconds,
+            permissionPreset: commandPermissionPreset,
+            ...(networkAllowlistValue !== undefined ? { networkAllowlist: networkAllowlistValue } : {}),
+          },
+          savedPrompt: prompt.trim(),
+        }
+      }
+      if (targetKind === 'script') {
         if (!prompt.trim()) throw new Error('脚本内容不能为空。')
         const timeoutText = scriptTimeoutSeconds.trim()
         if (!/^\d+$/.test(timeoutText)) throw new Error('超时秒数必须为 1-300 的整数。')
         const timeoutSeconds = Number(timeoutText)
         if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 300) throw new Error('超时秒数必须为 1-300 的整数。')
-        target = { kind: 'script', timeoutSeconds, permissionPreset: scriptPermissionPreset }
-      } else if (targetKind === 'session') {
-        target = { kind: 'session', sessionId }
-      } else {
-        if (!grouped && worktreeEnabled && executionPolicy === 'read-only') {
-          throw new Error('只读执行策略不能使用 Worktree，请清除 Worktree 或更改执行策略。')
+        return {
+          target: {
+            kind: 'script',
+            timeoutSeconds,
+            permissionPreset: scriptPermissionPreset,
+            ...(networkAllowlistValue !== undefined ? { networkAllowlist: networkAllowlistValue } : {}),
+          },
+          savedPrompt: prompt.trim(),
         }
-        const worktree = !grouped && worktreeEnabled ? parseWorktreeDraft({ worktreeRepository, worktreeFrom, worktreeCleanupAfterDays }) : undefined
-        const executionPolicyValue = buildExecutionPolicy(executionPolicy)
-        target = {
+      }
+      if (targetKind === 'session') return { target: { kind: 'session', sessionId }, savedPrompt: prompt }
+      if (!grouped && worktreeEnabled && executionPolicy === 'read-only') {
+        throw new Error('只读执行策略不能使用 Worktree，请清除 Worktree 或更改执行策略。')
+      }
+      const worktree = !grouped && worktreeEnabled ? parseWorktreeDraft({ worktreeRepository, worktreeFrom, worktreeCleanupAfterDays }) : undefined
+      const executionPolicyValue = buildExecutionPolicy(executionPolicy)
+      return {
+        target: {
           kind: 'new-session',
           model: model!,
           ...(worktree ? { worktree } : {}),
           ...(executionPolicyValue ? { executionPolicy: executionPolicyValue } : {}),
-        }
+          ...(networkAllowlistValue !== undefined ? { networkAllowlist: networkAllowlistValue } : {}),
+        },
+        savedPrompt: prompt,
       }
-      const savedPrompt = targetKind === 'command' || targetKind === 'script' ? prompt.trim() : prompt
-      await saveSchedule({ scope: input, projectId, projectIds, target, task, intent, title, prompt: savedPrompt, policy, policyChanged })
-      draft.reset(draft.value)
-      done()
-      toast.success(task ? '日程已保存。' : '日程已创建。', { id: 'schedule-save' })
     })
+    if (!validation.ok) {
+      setBusy(false)
+      setError(validation.error instanceof Error ? validation.error.message : '请检查日程设置。')
+      return
+    }
+    const outcome = await settleAsync(() =>
+      saveSchedule({ scope: input, projectId, projectIds, target: validation.value.target, task, intent, title, prompt: validation.value.savedPrompt, policy, policyChanged }),
+    )
     setBusy(false)
-    if (!outcome.ok) setError(errorText(outcome.error))
+    if (!outcome.ok) {
+      toast.error(errorText(outcome.error, '日程未保存，请刷新后重试。'), { id: 'schedule-save' })
+      return
+    }
+    draft.reset(draft.value)
+    done()
+    toast.success(task ? '日程已保存。' : '日程已创建。', { id: 'schedule-save' })
   }
   return { busy, error, submit }
 }

@@ -5,15 +5,7 @@
  */
 import { questionAnswerRejection, safeCommandText } from '@workspace/shared/tasks'
 import { realModelAnswerConfirmation } from '../../../kernel/policy/index.ts'
-import {
-  canonicalJson,
-  realModelRouteBinding,
-  realModelSendProject,
-  type RealModelCommandGuardResources,
-  type RealModelTurnBinding,
-  type SendTaskCommandInput,
-  type TaskCommandAction,
-} from './shared.ts'
+import { canonicalJson, realModelRouteBinding, realModelProject, type RealModelCommandGuardResources, type RealModelTurnBinding, type SendTaskCommandInput, type TaskCommandAction } from './shared.ts'
 
 type SubmitFormAction = Extract<TaskCommandAction, { kind: 'submit_form' }>
 type GuardTask = NonNullable<ReturnType<RealModelCommandGuardResources['findTask']>>
@@ -32,7 +24,7 @@ export const inspectRealModelAnswer = (resources: RealModelCommandGuardResources
   const questionTask = resolveAnswerQuestionTask(resources, task, conversation, question)
   if (!questionTask) return null
   if (!answerAllowed(question, action)) return null
-  const project = realModelSendProject(resources, questionTask)
+  const project = realModelProject(resources, questionTask)
   const latest = resources.findTask(conversation.latestTaskId) ?? questionTask
   const route = realModelRouteBinding(resources, latest.agent?.model ?? questionTask.agent?.model ?? task.agent?.model)
   const request = realModelAnswerConfirmation({

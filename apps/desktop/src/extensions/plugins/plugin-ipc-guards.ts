@@ -20,7 +20,7 @@ export interface PluginIpcGuards {
 export const createPluginIpcGuards = (window: BrowserWindow, url: string): PluginIpcGuards => {
   const contents = window.webContents
   const check = (resources: Pick<ProfileScopeResources, 'scope'>, input: { scopeId: string; generation: string }): void => {
-    if (resources.scope.scopeId !== input.scopeId || resources.scope.generation !== input.generation) throw new Error('Plugin scope expired')
+    if (resources.scope.scopeId !== input.scopeId || resources.scope.generation !== input.generation) throw new LocalOperationError('插件设置对应的工作区已变化，请刷新后重试。')
   }
   const available = (): boolean => !window.isDestroyed() && !contents.isDestroyed() && isTrustedDocument(contents.getURL(), url)
   const attachLifecycle = (lifecycle: AbortController): (() => void) => {
@@ -44,7 +44,11 @@ export const createPluginIpcGuards = (window: BrowserWindow, url: string): Plugi
   const publicPluginError = (error: unknown, lifecycle: AbortController): LocalOperationError => {
     if (lifecycle.signal.aborted || error instanceof OperationCancelledError) return new LocalOperationError('操作已取消。', { cause: error })
     const message =
-      error instanceof Error ? error.message : typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string' ? error.message : '插件操作未确认，请刷新后重试。'
+      error instanceof Error
+        ? error.message
+        : typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string'
+          ? error.message
+          : '插件操作失败，请刷新插件目录后重试。'
     return new LocalOperationError(message, { cause: error })
   }
   return { check, available, attachLifecycle, publicPluginError }

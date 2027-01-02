@@ -12,7 +12,7 @@ export class ForgeError extends Error {
     this.failure = { code, message }
   }
 }
-export const forgeFailure = (error: unknown): ForgeFailure => (error instanceof ForgeError ? error.failure : { code: 'unavailable', message: 'Forge 请求未完成，请刷新后重试。' })
+export const forgeFailure = (error: unknown): ForgeFailure => (error instanceof ForgeError ? error.failure : { code: 'unavailable', message: 'Forge 请求失败，请刷新后重试。' })
 const OutputSchema = Type.Object(
   { code: Type.Union([Type.Integer(), Type.Null()]), stdout: Type.String({ maxLength: 90000 }), stderr: Type.String({ maxLength: 90000 }), error: Type.String({ maxLength: 100 }) },
   { additionalProperties: false },

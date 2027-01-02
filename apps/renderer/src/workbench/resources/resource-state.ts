@@ -35,7 +35,7 @@ export const useResourceState = create<ResourceState>()((): ResourceState => ({ 
 let epoch = 0
 let queue = createSerialQueue()
 const loads = new Map<string, Promise<void>>()
-export const resourceFailureMessage = (error: unknown): string => ipcErrorMessage(error, '资源操作未完成，请重试。')
+export const resourceFailureMessage = (error: unknown, fallback = '资源操作失败，请检查会话授权与存储后重试。'): string => ipcErrorMessage(error, fallback)
 /** Identify a live session without allowing previous login generations to share drafts. */
 export const resourceSessionKey = (scope: ResourceScope): string => `${scope.scopeId}:${scope.generation}:${scope.projectId}:${scope.conversationId}`
 /** Erase all retained resources synchronously when the authenticated scope changes. */
@@ -64,8 +64,8 @@ export const loadResourceSession = (scope: ResourceScope, retry = false): Promis
       if (epoch !== ownedEpoch) return
       update(key, { layout: result.layout ?? emptyResourceLayout(), ready: true, error: result.repaired ? '已修复失效的布局选中项；资源仍需重新核验。' : '' })
     })
-    .catch((): void => {
-      if (epoch === ownedEpoch) update(key, { error: '布局读取失败，未覆盖已保存配置。请重试读取。' })
+    .catch((error: unknown): void => {
+      if (epoch === ownedEpoch) update(key, { error: ipcErrorMessage(error, '资源布局读取失败，未覆盖已保存配置；请重试读取。') })
     })
     .finally((): void => {
       if (loads.get(key) === pending) loads.delete(key)
@@ -84,8 +84,8 @@ export const saveResourceSession = (key: string): void => {
     try {
       await desktopClient.saveResourceLayout({ ...session.scope, layout: candidate })
       if (ownedEpoch === epoch && useResourceState.getState().sessions[key]?.layout === candidate) update(key, { saved: true, error: '' })
-    } catch {
-      if (ownedEpoch === epoch) update(key, { error: '布局保存失败，当前标签与草稿保留。请重试保存。', saved: false })
+    } catch (error: unknown) {
+      if (ownedEpoch === epoch) update(key, { error: ipcErrorMessage(error, '资源布局保存失败，当前标签与草稿保留；请重试保存。'), saved: false })
     }
   })
 }

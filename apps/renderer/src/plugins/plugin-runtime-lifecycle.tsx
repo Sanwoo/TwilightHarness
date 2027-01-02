@@ -87,7 +87,7 @@ const refreshClients = async ({ key, scopeId, generation, isActive, installed, s
     if (isActive()) setState({ key, loading: false, catalogError: '', activationErrors })
   } catch (error: unknown) {
     if (!isActive()) return
-    setState((saved) => ({ ...saved, key, loading: false, catalogError: '插件目录读取失败，请重试。' }))
+    setState((saved) => ({ ...saved, key, loading: false, catalogError: '插件目录读取失败，请刷新后重试。' }))
     console.error('Client catalog unavailable', error)
   }
 }

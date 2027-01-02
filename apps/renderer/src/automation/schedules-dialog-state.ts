@@ -2,6 +2,7 @@
 import type { LocalScopeInput } from '@workspace/shared/shell'
 import { type ScheduleDirectory } from '@workspace/shared/schedules'
 import { useState } from 'react'
+import { toast } from 'sonner'
 import { useVisiblePolling } from '../hooks/use-visible-polling.ts'
 import { errorText } from './schedule-utils.ts'
 import { desktopClient } from '../app/clients/automation.ts'
@@ -25,7 +26,7 @@ export const useSchedulesDirectory = (
       setDirectory(value)
       setReadError('')
     },
-    (error) => setReadError(errorText(error)),
+    (error) => setReadError(errorText(error, '日程目录读取失败，请重试。')),
     true,
   )
   return { directory, readError }
@@ -35,15 +36,13 @@ export const useSchedulesDirectory = (
 export const useScheduleMutations = () => {
   const [revision, setRevision] = useState(0)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const mutate = async (operation: () => Promise<unknown>): Promise<void> => {
+  const mutate = async (operation: () => Promise<unknown>, fallback = '日程操作失败，请刷新后重试。'): Promise<void> => {
     setBusy(true)
-    setError('')
     const outcome = await settleAsync(operation)
     if (outcome.ok) setRevision((saved) => saved + 1)
-    else setError(errorText(outcome.error))
+    else toast.error(errorText(outcome.error, fallback), { id: 'schedule-operation' })
     setBusy(false)
   }
   const refresh = (): void => setRevision((saved) => saved + 1)
-  return { revision, busy, error, setError, mutate, refresh }
+  return { revision, busy, mutate, refresh }
 }

@@ -34,8 +34,13 @@ import {
   assertScheduleTarget,
   createScheduleRecord,
   isRecurringScheduleRecord,
+  normalizeScheduleNetworkAllowlist,
+  normalizeScheduleTarget,
   renewRecurringScheduleRecord,
   resolveScheduleTiming,
+  scheduleGroupTargetSignature,
+  scheduleTargetNetworkAllowlist,
+  snapshotScheduleTargetNetworkAllowlist,
 } from '@workspace/shared/schedules'
 import type { WorktreeBinding } from '@workspace/shared/sessions'
 import type { TaskState } from '@workspace/shared/tasks'
@@ -83,9 +88,9 @@ type ScheduleActionResources = Pick<ProfileScopeResources, 'assertScope' | 'proj
 const scheduleTarget = (resources: ScheduleActionResources, input: { scopeId: string; generation: string; projectId: string; sessionId: string }, options: { allowFakeModel?: boolean } = {}) => {
   resources.assertScope(input)
   const project = resources.projectSnapshot(input.projectId)
-  if (!project) throw new Error('项目不可用。')
+  if (!project) throw new LocalOperationError('项目不存在或不可访问，请刷新工作区后重试。')
   const identity = resources.conversations.identities().find((row): boolean => row.id === input.sessionId && row.projectId === input.projectId)
-  if (!identity) throw new Error('会话不可用。')
+  if (!identity) throw new LocalOperationError('会话不存在或已归档，请刷新工作区后重试。')
   assertScheduleSessionTarget(resources, { projectId: input.projectId, sessionId: input.sessionId })
   const root = resources.findTask(identity.rootTaskId)
   const latest = resources.findTask(identity.latestTaskId)
@@ -118,12 +123,8 @@ const routeStateForModel = (resources: ScheduleActionResources, model: ScheduleN
 const projectFor = (resources: ScheduleActionResources, input: { scopeId: string; generation: string; projectId: string }) => {
   resources.assertScope(input)
   const project = resources.projectSnapshot(input.projectId)
-  if (!project) throw new Error('项目不可用。')
+  if (!project) throw new LocalOperationError('项目不存在或不可访问，请刷新工作区后重试。')
   return project
-}
-
-const assertNewSessionModelSend = (project: { permissions: { modelSend: boolean } }): void => {
-  if (!project.permissions.modelSend) throw new LocalOperationError('Model send is not authorized')
 }
 
 const previewCreateAt = (request: ScheduleCreate): string => createScheduleRecord('preview', request, Date.now()).scheduledAt
@@ -133,54 +134,70 @@ const previewUpdateAt = (current: ScheduleRecord, request: ScheduleUpdate): stri
   return timing.scheduledAt
 }
 
-const validatePolicy = (policy: SchedulePolicy | undefined): SchedulePolicy | undefined => {
+const scheduleInput = <T>(operation: () => T): T => {
   try {
-    return normalizeSchedulePolicyInput(policy, Date.now())
+    return operation()
   } catch (error: unknown) {
     if (error instanceof ScheduleInputError) throw new LocalOperationError(error.message)
     throw error
   }
 }
 
-const nextPolicyFor = (current: SchedulePolicy | undefined, request: ScheduleUpdate): SchedulePolicy | undefined => {
-  try {
-    return applyPolicyUpdate(current, request.policy, Date.now())
-  } catch (error: unknown) {
-    if (error instanceof ScheduleInputError) throw new LocalOperationError(error.message)
-    throw error
-  }
-}
+const normalizeTargetForAction = <T extends ScheduleTarget>(target: T): T => scheduleInput(() => normalizeScheduleTarget(target))
 
-const validateEventPolicy = (policy: SchedulePolicy | undefined): SchedulePolicy | undefined => {
-  try {
-    return normalizeEventPolicyInput(policy, Date.now())
-  } catch (error: unknown) {
-    if (error instanceof ScheduleInputError) throw new LocalOperationError(error.message)
-    throw error
-  }
-}
+const normalizeExecutionPolicyForAction = (policy: ScheduleExecutionPolicy | undefined): ScheduleExecutionPolicy | undefined =>
+  policy === undefined
+    ? undefined
+    : scheduleInput(() => ({
+        ...policy,
+        ...(policy.networkAllowlist !== undefined ? { networkAllowlist: normalizeScheduleNetworkAllowlist(policy.networkAllowlist) } : {}),
+      }))
 
-const assertPolicyTarget = (target: ScheduleTarget, policy: SchedulePolicy | undefined): void => {
-  try {
-    assertProcessTargetPolicy(target, policy)
-  } catch (error: unknown) {
-    if (error instanceof ScheduleInputError) throw new LocalOperationError(error.message)
-    throw error
-  }
-}
+const snapshotTargetNetworkAllowlist = <T extends ScheduleTarget>(target: T, projectAllowlist: readonly string[]): T =>
+  scheduleInput(() => snapshotScheduleTargetNetworkAllowlist(target, projectAllowlist))
 
-const commandTargetFromWish = (target: ScheduleCommandTarget): ScheduleCommandTarget => ({
-  kind: 'command',
-  ...(target.cwd !== undefined ? { cwd: target.cwd } : {}),
-  timeoutSeconds: target.timeoutSeconds,
-  permissionPreset: target.permissionPreset,
-})
+const assertTargetForAction = (target: ScheduleTarget): void => scheduleInput(() => assertScheduleTarget(target))
 
-const scriptTargetFromWish = (target: ScheduleScriptTarget): ScheduleScriptTarget => ({
-  kind: 'script',
-  timeoutSeconds: target.timeoutSeconds,
-  permissionPreset: target.permissionPreset,
-})
+const validatePolicy = (policy: SchedulePolicy | undefined): SchedulePolicy | undefined => scheduleInput(() => normalizeSchedulePolicyInput(policy, Date.now()))
+
+const nextPolicyFor = (current: SchedulePolicy | undefined, request: ScheduleUpdate): SchedulePolicy | undefined => scheduleInput(() => applyPolicyUpdate(current, request.policy, Date.now()))
+
+const validateEventPolicy = (policy: SchedulePolicy | undefined): SchedulePolicy | undefined => scheduleInput(() => normalizeEventPolicyInput(policy, Date.now()))
+
+const assertPolicyTarget = (target: ScheduleTarget, policy: SchedulePolicy | undefined): void => scheduleInput(() => assertProcessTargetPolicy(target, policy))
+
+const commandTargetFromWish = (target: ScheduleCommandTarget): ScheduleCommandTarget =>
+  scheduleInput(() => ({
+    kind: 'command',
+    ...(target.cwd !== undefined ? { cwd: target.cwd } : {}),
+    timeoutSeconds: target.timeoutSeconds,
+    permissionPreset: target.permissionPreset,
+    ...(target.networkAllowlist !== undefined ? { networkAllowlist: normalizeScheduleNetworkAllowlist(target.networkAllowlist) } : {}),
+  }))
+
+const scriptTargetFromWish = (target: ScheduleScriptTarget): ScheduleScriptTarget =>
+  scheduleInput(() => ({
+    kind: 'script',
+    timeoutSeconds: target.timeoutSeconds,
+    permissionPreset: target.permissionPreset,
+    ...(target.networkAllowlist !== undefined ? { networkAllowlist: normalizeScheduleNetworkAllowlist(target.networkAllowlist) } : {}),
+  }))
+
+const newSessionTargetFromWish = (
+  wish: { model: ScheduleNewSessionTarget['model']; worktree?: ScheduleNewSessionTarget['worktree']; executionPolicy?: ScheduleExecutionPolicy; networkAllowlist?: readonly string[] },
+  route: ScheduleNewSessionTarget['route'],
+): ScheduleNewSessionTarget =>
+  scheduleInput(() => {
+    const executionPolicy = wish.executionPolicy ? normalizeExecutionPolicyForAction(wish.executionPolicy) : undefined
+    return normalizeTargetForAction({
+      kind: 'new-session' as const,
+      model: wish.model,
+      route,
+      ...(wish.worktree ? { worktree: wish.worktree } : {}),
+      ...(executionPolicy ? { executionPolicy } : {}),
+      ...(wish.networkAllowlist !== undefined ? { networkAllowlist: normalizeScheduleNetworkAllowlist(wish.networkAllowlist) } : {}),
+    })
+  })
 
 const assertCommandTarget = (resources: ScheduleActionResources, project: { permissions: { fileAccess: boolean } }, target: ScheduleCommandTarget): void => {
   if (!project.permissions.fileAccess) throw new LocalOperationError('文件访问权限未授权，不能管理固定命令日程。')
@@ -189,14 +206,14 @@ const assertCommandTarget = (resources: ScheduleActionResources, project: { perm
     throw new LocalOperationError('固定命令工作目录不能包含空字符或首尾空白。')
   }
   assertPolicyTarget(target, undefined)
-  assertScheduleTarget(target)
+  assertTargetForAction(target)
 }
 
 const assertScriptTarget = (resources: ScheduleActionResources, project: { permissions: { fileAccess: boolean } }, target: ScheduleScriptTarget): void => {
   if (!project.permissions.fileAccess) throw new LocalOperationError('文件访问权限未授权，不能管理固定脚本日程。')
   if (!resources.processHost) throw new LocalOperationError('进程执行宿主不可用。')
   assertPolicyTarget(target, undefined)
-  assertScheduleTarget(target)
+  assertTargetForAction(target)
 }
 
 const commandDefaultCwd = (project: { folder?: { path?: string } | null }): string | undefined => project.folder?.path
@@ -224,14 +241,23 @@ const persistedTargetWish = (target: ScheduleEventTarget): ScheduleTargetWish =>
       ...(target.cwd !== undefined ? { cwd: target.cwd } : {}),
       timeoutSeconds: target.timeoutSeconds,
       permissionPreset: target.permissionPreset,
+      ...(target.networkAllowlist !== undefined ? { networkAllowlist: target.networkAllowlist } : {}),
     }
   }
-  if (target.kind === 'script') return { kind: 'script', timeoutSeconds: target.timeoutSeconds, permissionPreset: target.permissionPreset }
+  if (target.kind === 'script') {
+    return {
+      kind: 'script',
+      timeoutSeconds: target.timeoutSeconds,
+      permissionPreset: target.permissionPreset,
+      ...(target.networkAllowlist !== undefined ? { networkAllowlist: target.networkAllowlist } : {}),
+    }
+  }
   return {
     kind: 'new-session',
     model: target.model,
     ...(target.worktree ? { worktree: target.worktree } : {}),
     ...(target.executionPolicy ? { executionPolicy: target.executionPolicy } : {}),
+    ...(target.networkAllowlist !== undefined ? { networkAllowlist: target.networkAllowlist } : {}),
   }
 }
 
@@ -251,34 +277,26 @@ const resolveTargetWish = (
 ): { project: ReturnType<typeof projectFor>; target: ScheduleEventTarget; route?: ConfirmedModelRouteDisplay; conversationId?: string; sessionId?: string } => {
   if (isCommandTarget(wish)) {
     const project = projectFor(resources, input)
-    const target = commandTargetFromWish(wish)
+    const target = normalizeTargetForAction(commandTargetFromWish(wish))
     assertCommandTarget(resources, project, target)
     return { project, target }
   }
   if (isScriptTarget(wish)) {
     const project = projectFor(resources, input)
-    const target = scriptTargetFromWish(wish)
+    const target = normalizeTargetForAction(scriptTargetFromWish(wish))
     assertScriptTarget(resources, project, target)
     return { project, target }
   }
   if (wish.kind === 'session') {
     const target = scheduleTarget(resources, { ...input, sessionId: wish.sessionId }, options)
-    assertNewSessionModelSend(target.project)
     const route = scheduleRouteState(resources, target)
     return { project: target.project, target: { kind: 'session', sessionId: wish.sessionId }, route, conversationId: wish.sessionId, ...(target.sessionId ? { sessionId: target.sessionId } : {}) }
   }
   const project = projectFor(resources, input)
-  assertNewSessionModelSend(project)
   if (wish.worktree) assertWorktreePermission(resources, input.projectId, wish.worktree)
   const route = routeStateForModel(resources, wish.model)
-  const target: ScheduleEventTarget = {
-    kind: 'new-session',
-    model: wish.model,
-    route,
-    ...(wish.worktree ? { worktree: wish.worktree } : {}),
-    ...(wish.executionPolicy ? { executionPolicy: wish.executionPolicy } : {}),
-  }
-  assertScheduleTarget(target)
+  const target: ScheduleEventTarget = newSessionTargetFromWish(wish, route)
+  assertTargetForAction(target)
   return { project, target, route }
 }
 
@@ -297,8 +315,9 @@ export const createScheduleGuarded = async (
       if (input.target.kind === 'command') {
         const project = projectFor(resources, input)
         if (!project.permissions.fileAccess) throw new LocalOperationError('文件访问权限未授权，不能创建固定命令日程。')
-        if (!resources.schedules) throw new Error('Schedule Host unavailable')
-        const target = commandTargetFromWish(input.target)
+        if (!resources.schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
+        const projectAllowlist = project.networkAllowlist ?? []
+        const target = normalizeTargetForAction(commandTargetFromWish(input.target))
         assertCommandTarget(resources, project, target)
         assertPolicyTarget(target, policy)
         const base = {
@@ -310,6 +329,7 @@ export const createScheduleGuarded = async (
           target,
           request: input.request,
           revision: resources.revision(),
+          projectAllowlist,
         }
         return {
           request: scheduleCommandCreateConfirmation({
@@ -318,6 +338,7 @@ export const createScheduleGuarded = async (
             target,
             defaultCwd: commandDefaultCwd(project),
             permissions: project.permissions,
+            projectAllowlist,
             nextAt,
           }),
           binding: canonicalJson({ ...base, permissions: project.permissions, processHost: Boolean(resources.processHost) }),
@@ -325,8 +346,9 @@ export const createScheduleGuarded = async (
       }
       if (input.target.kind === 'script') {
         const project = projectFor(resources, input)
-        if (!resources.schedules) throw new Error('Schedule Host unavailable')
-        const target = scriptTargetFromWish(input.target)
+        if (!resources.schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
+        const projectAllowlist = project.networkAllowlist ?? []
+        const target = normalizeTargetForAction(scriptTargetFromWish(input.target))
         assertScriptTarget(resources, project, target)
         assertPolicyTarget(target, policy)
         const base = {
@@ -338,6 +360,7 @@ export const createScheduleGuarded = async (
           target,
           request: input.request,
           revision: resources.revision(),
+          projectAllowlist,
         }
         return {
           request: scheduleScriptCreateConfirmation({
@@ -346,6 +369,7 @@ export const createScheduleGuarded = async (
             target,
             defaultCwd: commandDefaultCwd(project),
             permissions: project.permissions,
+            projectAllowlist,
             nextAt,
           }),
           binding: canonicalJson({ ...base, permissions: project.permissions, processHost: Boolean(resources.processHost) }),
@@ -353,7 +377,7 @@ export const createScheduleGuarded = async (
       }
       if (input.target.kind === 'session') {
         const target = scheduleTarget(resources, { ...input, sessionId: input.target.sessionId }, options)
-        if (!resources.schedules) throw new Error('Schedule Host unavailable')
+        if (!resources.schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
         const base = {
           kind: 'schedule-automation',
           operation: 'create',
@@ -366,7 +390,6 @@ export const createScheduleGuarded = async (
           revision: resources.revision(),
         }
         if (!target.real) return { binding: canonicalJson({ ...base, real: false }) }
-        assertNewSessionModelSend(target.project)
         const routeState = scheduleRouteState(resources, target)
         return {
           request: scheduleCreateConfirmation({
@@ -381,18 +404,12 @@ export const createScheduleGuarded = async (
         }
       }
       const project = projectFor(resources, input)
-      if (!resources.schedules) throw new Error('Schedule Host unavailable')
-      assertNewSessionModelSend(project)
+      if (!resources.schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
       if (input.target.worktree) assertWorktreePermission(resources, input.projectId, input.target.worktree)
+      const projectAllowlist = project.networkAllowlist ?? []
       const routeState = routeStateForModel(resources, input.target.model)
-      const target: ScheduleTarget = {
-        kind: 'new-session',
-        model: input.target.model,
-        route: routeState,
-        ...(input.target.worktree ? { worktree: input.target.worktree } : {}),
-        ...(input.target.executionPolicy ? { executionPolicy: input.target.executionPolicy } : {}),
-      }
-      assertScheduleTarget(target)
+      const target = newSessionTargetFromWish(input.target, routeState)
+      assertTargetForAction(target)
       assertPolicyTarget(target, policy)
       const base = {
         kind: 'schedule-automation',
@@ -400,9 +417,10 @@ export const createScheduleGuarded = async (
         scopeId: input.scopeId,
         generation: input.generation,
         projectId: input.projectId,
-        target: input.target,
+        target,
         request: input.request,
         revision: resources.revision(),
+        projectAllowlist,
       }
       return {
         request: scheduleNewSessionCreateConfirmation({
@@ -411,7 +429,9 @@ export const createScheduleGuarded = async (
           model: input.target.model,
           route: routeState,
           ...(input.target.worktree ? { worktree: input.target.worktree } : {}),
-          ...(input.target.executionPolicy ? { executionPolicy: input.target.executionPolicy } : {}),
+          ...(target.executionPolicy ? { executionPolicy: target.executionPolicy } : {}),
+          ...(scheduleTargetNetworkAllowlist(target) !== undefined ? { networkAllowlist: scheduleTargetNetworkAllowlist(target) } : {}),
+          projectAllowlist,
           nextAt,
         }),
         binding: canonicalJson({ ...base, real: true, routeState, permissions: project.permissions }),
@@ -419,31 +439,26 @@ export const createScheduleGuarded = async (
     },
     commit: (resources) => {
       const schedules = resources.schedules
-      if (!schedules) throw new Error('Schedule Host unavailable')
+      if (!schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
       if (input.target.kind === 'command') {
         const project = projectFor(resources, input)
-        const target = commandTargetFromWish(input.target)
+        const target = normalizeTargetForAction(snapshotTargetNetworkAllowlist(commandTargetFromWish(input.target), project.networkAllowlist ?? []))
         assertCommandTarget(resources, project, target)
         return schedules.create({ projectId: input.projectId, target }, input.request)
       }
       if (input.target.kind === 'script') {
         const project = projectFor(resources, input)
-        const target = scriptTargetFromWish(input.target)
+        const target = normalizeTargetForAction(snapshotTargetNetworkAllowlist(scriptTargetFromWish(input.target), project.networkAllowlist ?? []))
         assertScriptTarget(resources, project, target)
         return schedules.create({ projectId: input.projectId, target }, input.request)
       }
       if (input.target.kind === 'session') return schedules.createSession({ projectId: input.projectId, sessionId: input.target.sessionId }, input.request)
+      const project = projectFor(resources, input)
       const routeState = routeStateForModel(resources, input.target.model)
       return schedules.create(
         {
           projectId: input.projectId,
-          target: {
-            kind: 'new-session',
-            model: input.target.model,
-            route: routeState,
-            ...(input.target.worktree ? { worktree: input.target.worktree } : {}),
-            ...(input.target.executionPolicy ? { executionPolicy: input.target.executionPolicy } : {}),
-          },
+          target: normalizeTargetForAction(snapshotTargetNetworkAllowlist(newSessionTargetFromWish(input.target, routeState), project.networkAllowlist ?? [])),
         },
         input.request,
       )
@@ -455,6 +470,64 @@ export const createScheduleGuarded = async (
           ? '项目、文件访问权限或进程宿主已变化，请刷新后重新确认。'
           : '项目、模型端点或权限已变化，请刷新后重新确认。',
   })
+
+const commandTargetForUpdate = (existing: ScheduleCommandTarget, wish: ScheduleCommandTarget | undefined, projectAllowlist: readonly string[]): ScheduleCommandTarget => {
+  if (!wish) return snapshotTargetNetworkAllowlist(existing, [])
+  const requested = normalizeTargetForAction(commandTargetFromWish(wish))
+  const fallback = requested.networkAllowlist ?? (existing.networkAllowlist !== undefined ? projectAllowlist : [])
+  return normalizeTargetForAction(snapshotTargetNetworkAllowlist(requested, fallback))
+}
+
+const scriptTargetForUpdate = (existing: ScheduleScriptTarget, wish: ScheduleScriptTarget | undefined, projectAllowlist: readonly string[]): ScheduleScriptTarget => {
+  if (!wish) return snapshotTargetNetworkAllowlist(existing, [])
+  const requested = normalizeTargetForAction(scriptTargetFromWish(wish))
+  const fallback = requested.networkAllowlist ?? (existing.networkAllowlist !== undefined ? projectAllowlist : [])
+  return normalizeTargetForAction(snapshotTargetNetworkAllowlist(requested, fallback))
+}
+
+const planNewSessionUpdate = (
+  resources: ScheduleActionResources,
+  task: ScheduleTask & { target: ScheduleNewSessionTarget },
+  request: ScheduleUpdate,
+  projectAllowlist: readonly string[],
+): { nextTarget: ScheduleNewSessionTarget; targetChanged: boolean; rebindRoute: boolean; routeState: ConfirmedModelRouteDisplay } => {
+  const provided = request.target !== undefined
+  if (request.target && request.target.kind !== 'new-session') throw new LocalOperationError('日程目标类型不能切换。')
+  const wish =
+    request.target?.kind === 'new-session'
+      ? request.target
+      : ({
+          kind: 'new-session' as const,
+          model: task.target.model,
+          ...(task.target.worktree ? { worktree: task.target.worktree } : {}),
+          ...(task.target.executionPolicy ? { executionPolicy: task.target.executionPolicy } : {}),
+          ...(task.target.networkAllowlist !== undefined ? { networkAllowlist: task.target.networkAllowlist } : {}),
+        } as const)
+  const routeState = routeStateForModel(resources, wish.model)
+  const rawTargetChanged =
+    provided &&
+    (canonicalJson(wish.model) !== canonicalJson(task.target.model) ||
+      canonicalJson(wish.worktree ?? null) !== canonicalJson(task.target.worktree ?? null) ||
+      canonicalJson(wish.executionPolicy ?? null) !== canonicalJson(task.target.executionPolicy ?? null) ||
+      canonicalJson(wish.networkAllowlist ?? null) !== canonicalJson(task.target.networkAllowlist ?? null))
+  let rebindRoute = request.prompt !== undefined || request.change !== undefined || rawTargetChanged
+  const existingAllowlist = scheduleTargetNetworkAllowlist(task.target)
+  const build = (route: ScheduleNewSessionTarget['route']): ScheduleNewSessionTarget => {
+    const baseTarget = newSessionTargetFromWish(wish, route)
+    const fallback = provided ? (scheduleTargetNetworkAllowlist(baseTarget) ?? (existingAllowlist !== undefined ? projectAllowlist : [])) : (existingAllowlist ?? [])
+    return snapshotTargetNetworkAllowlist(baseTarget, fallback)
+  }
+  let route = rebindRoute ? routeState : task.target.route
+  let nextTarget = build(route)
+  let targetChanged = canonicalJson(nextTarget) !== canonicalJson(task.target)
+  if (provided && targetChanged && !rebindRoute) {
+    rebindRoute = true
+    route = routeState
+    nextTarget = build(route)
+    targetChanged = canonicalJson(nextTarget) !== canonicalJson(task.target)
+  }
+  return { nextTarget, targetChanged, rebindRoute, routeState }
+}
 
 export const updateScheduleGuarded = async (
   controller: Pick<ProfileController, 'use'>,
@@ -468,7 +541,7 @@ export const updateScheduleGuarded = async (
     inspect: (resources) => {
       const project = projectFor(resources, input)
       const schedules = resources.schedules
-      if (!schedules) throw new Error('Schedule Host unavailable')
+      if (!schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
       const task = schedules.list({ projectId: input.projectId }).tasks.find((row): boolean => row.record.id === input.request.id)
       const base = {
         kind: 'schedule-automation',
@@ -485,11 +558,12 @@ export const updateScheduleGuarded = async (
       if (task.status === 'inactive') throw new LocalOperationError('日程已结束，请新建日程。')
       const nextPolicy = nextPolicyFor(task.policy, input.request)
       const policyChanged = canonicalJson(task.policy ?? null) !== canonicalJson(nextPolicy ?? null)
+      const projectAllowlist = project.networkAllowlist ?? []
       if (task.target.kind === 'command') {
         if (!project.permissions.fileAccess) throw new LocalOperationError('文件访问权限未授权，不能管理固定命令日程。')
         if (!resources.processHost) throw new LocalOperationError('进程执行宿主不可用。')
         if (input.request.target && input.request.target.kind !== 'command') throw new LocalOperationError('日程目标类型不能切换。')
-        const nextTarget = input.request.target?.kind === 'command' ? commandTargetFromWish(input.request.target) : task.target
+        const nextTarget = commandTargetForUpdate(task.target, input.request.target?.kind === 'command' ? input.request.target : undefined, projectAllowlist)
         assertCommandTarget(resources, project, nextTarget)
         assertPolicyTarget(nextTarget, nextPolicy)
         const targetChanged = canonicalJson(nextTarget) !== canonicalJson(task.target)
@@ -503,6 +577,7 @@ export const updateScheduleGuarded = async (
               currentTask: task,
               nextTarget,
               nextPolicy: nextPolicy ?? null,
+              projectAllowlist,
               permissions: project.permissions,
               processHost: Boolean(resources.processHost),
             }),
@@ -527,6 +602,7 @@ export const updateScheduleGuarded = async (
             nextTarget,
             nextPolicy: nextPolicy ?? null,
             routeState: null,
+            projectAllowlist,
             permissions: project.permissions,
             processHost: Boolean(resources.processHost),
           }),
@@ -536,7 +612,7 @@ export const updateScheduleGuarded = async (
         if (!project.permissions.fileAccess) throw new LocalOperationError('文件访问权限未授权，不能管理固定脚本日程。')
         if (!resources.processHost) throw new LocalOperationError('进程执行宿主不可用。')
         if (input.request.target && input.request.target.kind !== 'script') throw new LocalOperationError('日程目标类型不能切换。')
-        const nextTarget = input.request.target?.kind === 'script' ? scriptTargetFromWish(input.request.target) : task.target
+        const nextTarget = scriptTargetForUpdate(task.target, input.request.target?.kind === 'script' ? input.request.target : undefined, projectAllowlist)
         assertScriptTarget(resources, project, nextTarget)
         assertPolicyTarget(nextTarget, nextPolicy)
         const targetChanged = canonicalJson(nextTarget) !== canonicalJson(task.target)
@@ -550,6 +626,7 @@ export const updateScheduleGuarded = async (
               currentTask: task,
               nextTarget,
               nextPolicy: nextPolicy ?? null,
+              projectAllowlist,
               permissions: project.permissions,
               processHost: Boolean(resources.processHost),
             }),
@@ -574,13 +651,13 @@ export const updateScheduleGuarded = async (
             nextTarget,
             nextPolicy: nextPolicy ?? null,
             routeState: null,
+            projectAllowlist,
             permissions: project.permissions,
             processHost: Boolean(resources.processHost),
           }),
         }
       }
       if (task.target.kind === 'session') {
-        assertNewSessionModelSend(project)
         const target = scheduleTarget(resources, { ...input, sessionId: task.target.sessionId }, options)
         const nextAt = previewUpdateAt(task.record, input.request)
         const needsConfirmation = input.request.prompt !== undefined || input.request.change !== undefined || policyChanged
@@ -629,33 +706,12 @@ export const updateScheduleGuarded = async (
           }),
         }
       }
-      assertNewSessionModelSend(project)
-      const wish =
-        input.request.target ??
-        ({
-          kind: 'new-session' as const,
-          model: task.target.model,
-          ...(task.target.worktree ? { worktree: task.target.worktree } : {}),
-          ...(task.target.executionPolicy ? { executionPolicy: task.target.executionPolicy } : {}),
-        } as const)
-      if (wish.kind !== 'new-session') throw new LocalOperationError('日程目标类型不能切换。')
-      if (wish.worktree) assertWorktreePermission(resources, input.projectId, wish.worktree)
-      const routeState = routeStateForModel(resources, wish.model)
-      const targetChanged =
-        input.request.target !== undefined &&
-        (canonicalJson(wish.model) !== canonicalJson(task.target.model) ||
-          canonicalJson(wish.worktree ?? null) !== canonicalJson(task.target.worktree ?? null) ||
-          canonicalJson(wish.executionPolicy ?? null) !== canonicalJson(task.target.executionPolicy ?? null))
-      if (task.groupId && targetChanged) throw new LocalOperationError('多项目日程不能单独修改目标，请使用组更新。')
-      const rebindRoute = task.groupId ? false : input.request.prompt !== undefined || input.request.change !== undefined || targetChanged
-      const nextTarget: ScheduleNewSessionTarget = {
-        kind: 'new-session',
-        model: wish.model,
-        route: rebindRoute ? routeState : task.target.route,
-        ...(wish.worktree ? { worktree: wish.worktree } : {}),
-        ...(wish.executionPolicy ? { executionPolicy: wish.executionPolicy } : {}),
-      }
-      assertScheduleTarget(nextTarget)
+      if (input.request.target && input.request.target.kind !== 'new-session') throw new LocalOperationError('日程目标类型不能切换。')
+      const nextWorktree = input.request.target?.kind === 'new-session' ? input.request.target.worktree : task.target.worktree
+      if (nextWorktree) assertWorktreePermission(resources, input.projectId, nextWorktree)
+      const plan = planNewSessionUpdate(resources, task as ScheduleTask & { target: ScheduleNewSessionTarget }, input.request, projectAllowlist)
+      const { nextTarget, targetChanged, routeState } = plan
+      assertTargetForAction(nextTarget)
       assertPolicyTarget(nextTarget, nextPolicy)
       const needsConfirmation = input.request.prompt !== undefined || input.request.change !== undefined || targetChanged || policyChanged
       const nextAt = previewUpdateAt(task.record, input.request)
@@ -668,6 +724,7 @@ export const updateScheduleGuarded = async (
             nextTarget,
             nextPolicy: nextPolicy ?? null,
             routeState,
+            projectAllowlist,
             permissions: project.permissions,
           }),
         }
@@ -689,23 +746,33 @@ export const updateScheduleGuarded = async (
           nextTarget,
           nextPolicy: nextPolicy ?? null,
           routeState,
+          projectAllowlist,
           permissions: project.permissions,
         }),
       }
     },
     commit: (resources) => {
       const schedules = resources.schedules
-      if (!schedules) throw new Error('Schedule Host unavailable')
+      if (!schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
       const task = schedules.list({ projectId: input.projectId }).tasks.find((row): boolean => row.record.id === input.request.id)
+      const project = projectFor(resources, input)
+      const projectAllowlist = project.networkAllowlist ?? []
       if (task?.target.kind === 'new-session') {
         const wish = input.request.target?.kind === 'new-session' ? input.request.target : undefined
-        const targetChanged =
-          wish !== undefined &&
-          (canonicalJson(wish.model) !== canonicalJson(task.target.model) ||
-            canonicalJson(wish.worktree ?? null) !== canonicalJson(task.target.worktree ?? null) ||
-            canonicalJson(wish.executionPolicy ?? null) !== canonicalJson(task.target.executionPolicy ?? null))
-        const rebindRoute = !task.groupId && (input.request.prompt !== undefined || input.request.change !== undefined || targetChanged)
-        return schedules.update({ projectId: input.projectId }, input.request, rebindRoute ? { route: routeStateForModel(resources, wish?.model ?? task.target.model) } : {})
+        if (!wish) {
+          const rebindRoute = !task.groupId && (input.request.prompt !== undefined || input.request.change !== undefined)
+          return schedules.update({ projectId: input.projectId }, input.request, rebindRoute ? { route: routeStateForModel(resources, task.target.model) } : {})
+        }
+        const plan = planNewSessionUpdate(resources, task as ScheduleTask & { target: ScheduleNewSessionTarget }, input.request, projectAllowlist)
+        return schedules.update({ projectId: input.projectId }, { ...input.request, target: plan.nextTarget }, plan.rebindRoute ? { route: routeStateForModel(resources, wish.model) } : {})
+      }
+      if (task?.target.kind === 'command' && input.request.target?.kind === 'command') {
+        const target = commandTargetForUpdate(task.target, input.request.target, projectAllowlist)
+        return schedules.update({ projectId: input.projectId }, { ...input.request, target })
+      }
+      if (task?.target.kind === 'script' && input.request.target?.kind === 'script') {
+        const target = scriptTargetForUpdate(task.target, input.request.target, projectAllowlist)
+        return schedules.update({ projectId: input.projectId }, { ...input.request, target })
       }
       return schedules.update({ projectId: input.projectId }, input.request)
     },
@@ -724,7 +791,7 @@ export const reconfirmScheduleGuarded = async (
     inspect: async (resources) => {
       const project = projectFor(resources, input)
       const schedules = resources.schedules
-      if (!schedules) throw new Error('Schedule Host unavailable')
+      if (!schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
       const task = schedules.list({ projectId: input.projectId }).tasks.find((row): boolean => row.record.id === input.request.id)
       if (!task) throw new LocalOperationError('日程不存在。')
       if (task.groupId) throw new LocalOperationError('多项目日程不能单独重新确认，请使用组操作。')
@@ -737,6 +804,7 @@ export const reconfirmScheduleGuarded = async (
       if (task.policy?.expiresAt !== undefined && Date.parse(task.policy.expiresAt) <= now) throw new LocalOperationError('日程已过期，不能重新确认；请编辑或新建日程。')
       if (task.policy?.maxRuns !== undefined && (task.completedRuns ?? 0) >= task.policy.maxRuns) throw new LocalOperationError('日程已达最大运行次数，不能重新确认；请编辑或新建日程。')
       const renewed = renewRecurringScheduleRecord(task.record, now)
+      const projectAllowlist = project.networkAllowlist ?? []
       if (task.target.kind === 'command') {
         assertCommandTarget(resources, project, task.target)
         assertPolicyTarget(task.target, task.policy)
@@ -760,6 +828,7 @@ export const reconfirmScheduleGuarded = async (
             currentTask: task,
             processHost: Boolean(resources.processHost),
             permissions: project.permissions,
+            projectAllowlist,
             revision: resources.revision(),
             real: true,
           }),
@@ -790,13 +859,13 @@ export const reconfirmScheduleGuarded = async (
             policy: task.policy ?? null,
             processHost: Boolean(resources.processHost),
             permissions: project.permissions,
+            projectAllowlist,
             revision: resources.revision(),
             real: true,
           }),
         }
       }
       if (task.target.kind === 'session') {
-        assertNewSessionModelSend(project)
         const target = scheduleTarget(resources, { ...input, sessionId: task.target.sessionId }, options)
         const routeState = scheduleRouteState(resources, target)
         const base = {
@@ -829,14 +898,12 @@ export const reconfirmScheduleGuarded = async (
         }
       }
       if (task.target.kind !== 'new-session') throw new LocalOperationError('日程目标不可用。')
-      assertNewSessionModelSend(project)
       if (task.target.worktree) assertWorktreePermission(resources, input.projectId, task.target.worktree)
       const routeState = routeStateForModel(resources, task.target.model)
       try {
         await resources.runtimeKey(resources.scope, input.projectId, task.target.model)
       } catch (error: unknown) {
         if (error instanceof LocalOperationError) throw error
-        if (error instanceof Error && error.message.includes('Model send is not authorized')) throw new LocalOperationError('Model send is not authorized')
         throw new LocalOperationError('模型凭据不可用，请重新配置 Key 后再确认恢复。')
       }
       return {
@@ -860,6 +927,7 @@ export const reconfirmScheduleGuarded = async (
           target: task.target,
           routeState,
           permissions: project.permissions,
+          projectAllowlist,
           revision: resources.revision(),
           real: true,
         }),
@@ -867,7 +935,7 @@ export const reconfirmScheduleGuarded = async (
     },
     commit: (resources) => {
       const schedules = resources.schedules
-      if (!schedules) throw new Error('Schedule Host unavailable')
+      if (!schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
       const task = schedules.list({ projectId: input.projectId }).tasks.find((row): boolean => row.record.id === input.request.id)
       if (!task) throw new LocalOperationError('日程不存在。')
       if (task.target.kind === 'session' || task.target.kind === 'command' || task.target.kind === 'script')
@@ -895,7 +963,7 @@ export const runScheduleGuarded = async (
   const inspect = (resources: ScheduleActionResources) => {
     const project = projectFor(resources, input)
     const schedules = resources.schedules
-    if (!schedules) throw new Error('Schedule Host unavailable')
+    if (!schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
     const task = schedules.list({ projectId: input.projectId }).tasks.find((row): boolean => row.record.id === input.id)
     if (!task) throw new LocalOperationError('日程不存在。')
     if (task.status !== 'active') throw new LocalOperationError('日程已停用或已结束。')
@@ -915,6 +983,7 @@ export const runScheduleGuarded = async (
       status: task.status,
       revision: resources.revision(),
     }
+    const projectAllowlist = project.networkAllowlist ?? []
     if (task.target.kind === 'command') {
       if (!project.permissions.fileAccess) throw new LocalOperationError('文件访问权限未授权，不能管理固定命令日程。')
       if (!resources.processHost) throw new LocalOperationError('进程执行宿主不可用。')
@@ -929,7 +998,7 @@ export const runScheduleGuarded = async (
           permissions: project.permissions,
           commandDefaultCwd: commandDefaultCwd(project),
         }),
-        binding: canonicalJson({ ...base, real: true, permissions: project.permissions, processHost: Boolean(resources.processHost) }),
+        binding: canonicalJson({ ...base, real: true, permissions: project.permissions, projectAllowlist, processHost: Boolean(resources.processHost) }),
       }
     }
     if (task.target.kind === 'script') {
@@ -946,11 +1015,10 @@ export const runScheduleGuarded = async (
           permissions: project.permissions,
           commandDefaultCwd: commandDefaultCwd(project),
         }),
-        binding: canonicalJson({ ...base, real: true, permissions: project.permissions, processHost: Boolean(resources.processHost) }),
+        binding: canonicalJson({ ...base, real: true, permissions: project.permissions, projectAllowlist, processHost: Boolean(resources.processHost) }),
       }
     }
     if (task.target.kind === 'session') {
-      assertNewSessionModelSend(project)
       const target = scheduleTarget(resources, { ...input, sessionId: task.target.sessionId }, options)
       const routeState = scheduleRouteState(resources, target)
       return {
@@ -967,7 +1035,6 @@ export const runScheduleGuarded = async (
         binding: canonicalJson({ ...base, real: true, latestTaskId: target.identity.latestTaskId, routeState, permissions: project.permissions }),
       }
     }
-    assertNewSessionModelSend(project)
     if (task.target.worktree) assertWorktreePermission(resources, input.projectId, task.target.worktree)
     const routeState = routeStateForModel(resources, task.target.model)
     return {
@@ -979,7 +1046,7 @@ export const runScheduleGuarded = async (
         route: routeState,
         permissions: project.permissions,
       }),
-      binding: canonicalJson({ ...base, real: true, routeState, permissions: project.permissions }),
+      binding: canonicalJson({ ...base, real: true, routeState, permissions: project.permissions, projectAllowlist }),
     }
   }
   const planned = await controller.use((resources) => inspect(resources))
@@ -989,11 +1056,18 @@ export const runScheduleGuarded = async (
     if (Boolean(current.request) !== Boolean(planned.request) || canonicalJson(current.binding) !== canonicalJson(planned.binding))
       throw new LocalOperationError('日程、目标、状态或当前解析模型端点已变化，请刷新后重新确认。')
     const schedules = resources.schedules
-    if (!schedules) throw new Error('Schedule Host unavailable')
+    if (!schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
     return (): Promise<ScheduleRun> => schedules.runNow({ projectId: input.projectId }, input.id)
   })
   return run()
 }
+
+const eventUpdateTargetForAction = (resolvedTarget: ScheduleEventTarget, existingTarget: ScheduleEventTarget, projectAllowlist: readonly string[]): ScheduleEventTarget =>
+  scheduleInput(() => {
+    const legacy = existingTarget.kind !== 'session' && scheduleTargetNetworkAllowlist(existingTarget) === undefined
+    const fallback = scheduleTargetNetworkAllowlist(resolvedTarget) ?? (legacy ? [] : projectAllowlist)
+    return normalizeTargetForAction(snapshotTargetNetworkAllowlist(resolvedTarget, fallback))
+  })
 
 export const createScheduleGroupGuarded = async (
   controller: Pick<ProfileController, 'use'>,
@@ -1006,17 +1080,12 @@ export const createScheduleGroupGuarded = async (
     inspect: (resources) => {
       resources.assertScope(input)
       const projects = input.projectIds.map((projectId) => projectFor(resources, { ...input, projectId }))
-      projects.forEach(assertNewSessionModelSend)
       validatePolicy(input.request.policy)
       const routeState = routeStateForModel(resources, input.target.model)
-      const target: ScheduleNewSessionTarget = {
-        kind: 'new-session',
-        model: input.target.model,
-        route: routeState,
-        ...(input.target.executionPolicy ? { executionPolicy: input.target.executionPolicy } : {}),
-      }
-      assertScheduleTarget(target)
+      const target = newSessionTargetFromWish(input.target, routeState)
+      assertTargetForAction(target)
       const nextAt = previewCreateAt(input.request)
+      const projectDisplays = projects.map((project) => ({ id: project.id, name: project.name, permissions: project.permissions, networkAllowlist: project.networkAllowlist ?? [] }))
       const base = {
         kind: 'schedule-automation',
         operation: 'group-create',
@@ -1029,36 +1098,36 @@ export const createScheduleGroupGuarded = async (
       }
       return {
         request: scheduleGroupCreateConfirmation({
-          projects: projects.map((project) => ({ id: project.id, name: project.name })),
+          projects: projectDisplays,
           schedule: input.request,
           model: input.target.model,
           route: routeState,
-          ...(input.target.executionPolicy ? { executionPolicy: input.target.executionPolicy } : {}),
+          ...(target.executionPolicy ? { executionPolicy: target.executionPolicy } : {}),
+          ...(scheduleTargetNetworkAllowlist(target) !== undefined ? { networkAllowlist: scheduleTargetNetworkAllowlist(target) } : {}),
           nextAt,
         }),
         binding: canonicalJson({
           ...base,
           real: true,
           routeState,
-          permissions: projects.map((project) => ({ id: project.id, permissions: project.permissions, name: project.name })),
+          permissions: projectDisplays,
         }),
       }
     },
     commit: (resources) => {
       const schedules = resources.schedules
-      if (!schedules) throw new Error('Schedule Host unavailable')
+      if (!schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
       const routeState = routeStateForModel(resources, input.target.model)
-      const target: ScheduleNewSessionTarget = {
-        kind: 'new-session',
-        model: input.target.model,
-        route: routeState,
-        ...(input.target.executionPolicy ? { executionPolicy: input.target.executionPolicy } : {}),
-      }
-      assertScheduleTarget(target)
+      const target = newSessionTargetFromWish(input.target, routeState)
+      assertTargetForAction(target)
+      const projectAllowlists = Object.fromEntries(
+        input.projectIds.map((projectId) => [projectId, normalizeScheduleNetworkAllowlist(projectFor(resources, { ...input, projectId }).networkAllowlist ?? [])]),
+      )
       return schedules.createGroup({
         projectIds: input.projectIds,
         target,
         request: input.request,
+        projectAllowlists,
       })
     },
     driftMessage: '项目、模型端点或权限已变化，请刷新后重新确认。',
@@ -1067,13 +1136,12 @@ export const createScheduleGroupGuarded = async (
 const assertGroupConsistencyForAction = (tasks: readonly ScheduleTask[]): void => {
   if (!tasks.length) throw new LocalOperationError('日程组不存在。')
   const first = tasks[0]!
-  const signature = (target: ScheduleTask['target']): string =>
-    target.kind === 'new-session' ? canonicalJson({ kind: 'new-session', model: target.model, executionPolicy: target.executionPolicy ?? null, route: target.route }) : canonicalJson(target)
   if (first.target.kind !== 'new-session' || first.target.worktree !== undefined) throw new LocalOperationError('多项目日程仅支持无 Worktree 的新建会话目标。')
-  const expected = signature(first.target)
+  const expected = scheduleGroupTargetSignature(first.target)
   const expectedPolicy = canonicalJson(first.policy ?? null)
   for (const task of tasks.slice(1)) {
-    if (task.target.kind !== 'new-session' || task.target.worktree !== undefined || signature(task.target) !== expected) throw new LocalOperationError('多项目日程组的副本目标已分叉，无法统一更新。')
+    if (task.target.kind !== 'new-session' || task.target.worktree !== undefined || scheduleGroupTargetSignature(task.target) !== expected)
+      throw new LocalOperationError('多项目日程组的副本目标已分叉，无法统一更新。')
     if (canonicalJson(task.policy ?? null) !== expectedPolicy) throw new LocalOperationError('多项目日程组的副本策略已分叉，无法统一更新。')
   }
 }
@@ -1090,7 +1158,7 @@ export const updateScheduleGroupGuarded = async (
       resources.assertScope(input)
       projectFor(resources, { ...input, projectId: input.sourceProjectId })
       const schedules = resources.schedules
-      if (!schedules) throw new Error('Schedule Host unavailable')
+      if (!schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
       const all = schedules.list().tasks
       const groupTasks = all.filter((task) => task.groupId === input.groupId)
       const source = groupTasks.find((task) => task.projectId === input.sourceProjectId && task.record.id === input.request.id)
@@ -1102,21 +1170,23 @@ export const updateScheduleGroupGuarded = async (
       assertGroupConsistencyForAction(groupTasks)
       if (source.target.kind !== 'new-session') throw new LocalOperationError('多项目日程仅支持新建会话目标。')
       const projects = groupTasks.map((task) => projectFor(resources, { ...input, projectId: task.projectId }))
-      projects.forEach(assertNewSessionModelSend)
       const wish = input.request.target
       if (wish && wish.kind !== 'new-session') throw new LocalOperationError('日程目标类型不能切换。')
       const nextModel = wish?.model ?? source.target.model
       const routeState = routeStateForModel(resources, nextModel)
       const nextExecutionPolicy: ScheduleExecutionPolicy | undefined = wish ? wish.executionPolicy : source.target.executionPolicy
+      const nextNetworkAllowlist = wish ? wish.networkAllowlist : source.target.networkAllowlist
       const nextPolicy = nextPolicyFor(source.policy, input.request)
       const rebindRoute = wish !== undefined || input.request.prompt !== undefined || input.request.change !== undefined
-      const nextTarget: ScheduleNewSessionTarget = {
-        kind: 'new-session',
-        model: nextModel,
-        route: rebindRoute ? routeState : source.target.route,
-        ...(nextExecutionPolicy ? { executionPolicy: nextExecutionPolicy } : {}),
-      }
-      assertScheduleTarget(nextTarget)
+      const nextTarget = newSessionTargetFromWish(
+        {
+          model: nextModel,
+          ...(nextExecutionPolicy ? { executionPolicy: nextExecutionPolicy } : {}),
+          ...(nextNetworkAllowlist !== undefined ? { networkAllowlist: nextNetworkAllowlist } : {}),
+        },
+        rebindRoute ? routeState : source.target.route,
+      )
+      assertTargetForAction(nextTarget)
       assertPolicyTarget(nextTarget, nextPolicy)
       const nextAt = previewUpdateAt(source.record, input.request)
       const projectById = new Map(projects.map((project) => [project.id, project]))
@@ -1128,6 +1198,7 @@ export const updateScheduleGroupGuarded = async (
             projectName: projectById.get(task.projectId)!.name,
             record: task.record,
             target: task.target,
+            networkAllowlist: scheduleTargetNetworkAllowlist(task.target) ?? [],
             policy: task.policy ?? null,
             task,
             routeState: routeStateForModel(resources, task.target.model),
@@ -1144,16 +1215,17 @@ export const updateScheduleGroupGuarded = async (
         request: input.request,
         revision: resources.revision(),
         group: replicas,
-        permissions: projects.map((project) => ({ id: project.id, permissions: project.permissions, name: project.name })),
+        permissions: projects.map((project) => ({ id: project.id, permissions: project.permissions, name: project.name, networkAllowlist: project.networkAllowlist ?? [] })),
       }
       return {
         request: scheduleGroupUpdateConfirmation({
-          projects: projects.map((project) => ({ id: project.id, name: project.name })),
+          projects: projects.map((project) => ({ id: project.id, name: project.name, networkAllowlist: project.networkAllowlist ?? [] })),
           replicas: replicas.map((replica) => ({
             projectId: replica.projectId,
             projectName: replica.projectName,
             recordId: replica.record.id,
             model: replica.target.kind === 'new-session' ? replica.target.model : undefined,
+            networkAllowlist: replica.networkAllowlist,
           })),
           sourceProjectId: input.sourceProjectId,
           groupId: input.groupId,
@@ -1170,7 +1242,7 @@ export const updateScheduleGroupGuarded = async (
     },
     commit: (resources) => {
       const schedules = resources.schedules
-      if (!schedules) throw new Error('Schedule Host unavailable')
+      if (!schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
       const source = schedules.list().tasks.find((task) => task.groupId === input.groupId && task.projectId === input.sourceProjectId && task.record.id === input.request.id)
       if (!source || source.target.kind !== 'new-session') throw new LocalOperationError('日程不存在。')
       const wish = input.request.target?.kind === 'new-session' ? input.request.target : undefined
@@ -1190,7 +1262,7 @@ export const getScheduleGroupGuarded = async (controller: Pick<ProfileController
   controller.use(async (resources) => {
     resources.assertScope(input)
     const schedules = resources.schedules
-    if (!schedules) throw new Error('Schedule Host unavailable')
+    if (!schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
     const directory = await schedules.getScheduleGroup({ projectId: input.projectId, groupId: input.groupId })
     for (const task of directory.tasks) projectFor(resources, { ...input, projectId: task.projectId })
     return directory
@@ -1204,7 +1276,7 @@ export const deleteScheduleGroupGuarded = async (controller: Pick<ProfileControl
       resources.assertScope(input)
       projectFor(resources, input)
       const schedules = resources.schedules
-      if (!schedules) throw new Error('Schedule Host unavailable')
+      if (!schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
       const group = await schedules.getScheduleGroup({ projectId: input.projectId, groupId: input.groupId })
       if (group.tasks.some((task) => task.pendingLaunch)) throw new LocalOperationError('仍有启动中的运行，请稍后再试。')
       const projects = group.tasks.map((task) => projectFor(resources, { ...input, projectId: task.projectId }))
@@ -1238,7 +1310,7 @@ export const deleteScheduleGroupGuarded = async (controller: Pick<ProfileControl
     },
     commit: (resources) => {
       const schedules = resources.schedules
-      if (!schedules) throw new Error('Schedule Host unavailable')
+      if (!schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
       return schedules.deleteGroup({ projectId: input.projectId, groupId: input.groupId })
     },
     driftMessage: '多项目日程组或项目已变化，请刷新后重新确认。',
@@ -1259,6 +1331,7 @@ export const createScheduleEventTriggerGuarded = async (
       assertMcpServer(resources, input.serverName)
       const policy = validateEventPolicy(input.policy)
       const resolved = resolveTargetWish(resources, input, input.target, options)
+      const projectAllowlist = resolved.project.networkAllowlist ?? []
       const base = {
         kind: 'schedule-automation',
         operation: 'event-create',
@@ -1275,6 +1348,7 @@ export const createScheduleEventTriggerGuarded = async (
         status: 'active',
         revision: resources.revision(),
         mcpRevision: mcpRevision(resources),
+        projectAllowlist,
       }
       return {
         request: scheduleEventTriggerConfirmation({
@@ -1291,6 +1365,7 @@ export const createScheduleEventTriggerGuarded = async (
           policy,
           defaultCwd: commandDefaultCwd(resolved.project),
           permissions: resolved.project.permissions,
+          projectAllowlist,
         }),
         binding: canonicalJson({
           ...base,
@@ -1302,12 +1377,13 @@ export const createScheduleEventTriggerGuarded = async (
     },
     commit: (resources) => {
       const schedules = resources.schedules
-      if (!schedules) throw new Error('Schedule Host unavailable')
+      if (!schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
       const resolved = resolveTargetWish(resources, input, input.target, options)
       const policy = validateEventPolicy(input.policy)
+      const target = normalizeTargetForAction(snapshotTargetNetworkAllowlist(resolved.target, resolved.project.networkAllowlist ?? []))
       return schedules.createEventTrigger({
         projectId: input.projectId,
-        target: resolved.target,
+        target,
         title: input.title,
         prompt: input.prompt,
         serverName: input.serverName,
@@ -1332,7 +1408,7 @@ export const updateScheduleEventTriggerGuarded = async (
       resources.assertScope(input)
       const project = projectFor(resources, input)
       const schedules = resources.schedules
-      if (!schedules) throw new Error('Schedule Host unavailable')
+      if (!schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
       const current = schedules.listEventTriggers({ projectId: input.projectId }).eventTriggers.find((trigger) => trigger.id === input.id)
       if (!current) throw new LocalOperationError('事件触发器不存在。')
       if (current.pendingLaunch) throw new LocalOperationError('仍有启动中的运行，请稍后再试。')
@@ -1350,6 +1426,8 @@ export const updateScheduleEventTriggerGuarded = async (
       // Re-resolve the target from its model/persisted options or the new wish rather than trusting a stored route.
       const targetWish = input.target ?? persistedTargetWish(current.target)
       const resolved = resolveTargetWish(resources, input, targetWish, options)
+      const projectAllowlist = resolved.project.networkAllowlist ?? []
+      const confirmationTarget = eventUpdateTargetForAction(resolved.target, current.target, projectAllowlist)
       const nextValues = {
         title: nextTitle,
         prompt: nextPrompt,
@@ -1369,10 +1447,11 @@ export const updateScheduleEventTriggerGuarded = async (
         id: input.id,
         current,
         nextValues,
-        target: resolved.target,
+        target: confirmationTarget,
         policy: nextPolicy ?? null,
         revision: resources.revision(),
         mcpRevision: mcpRevision(resources),
+        projectAllowlist,
       }
       return {
         request: scheduleEventTriggerConfirmation({
@@ -1386,7 +1465,7 @@ export const updateScheduleEventTriggerGuarded = async (
           serverName: nextServerName,
           method: nextMethod,
           ...(nextFilter !== undefined ? { filter: nextFilter } : {}),
-          target: resolved.target,
+          target: confirmationTarget,
           ...(resolved.route ? { route: resolved.route } : {}),
           currentPolicy: current.policy,
           policy: nextPolicy,
@@ -1404,17 +1483,18 @@ export const updateScheduleEventTriggerGuarded = async (
     },
     commit: (resources) => {
       const schedules = resources.schedules
-      if (!schedules) throw new Error('Schedule Host unavailable')
+      if (!schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
       const current = schedules.listEventTriggers({ projectId: input.projectId }).eventTriggers.find((trigger) => trigger.id === input.id)
       if (!current) throw new LocalOperationError('事件触发器不存在。')
       const targetWish = input.target ?? persistedTargetWish(current.target)
       const resolved = resolveTargetWish(resources, input, targetWish, options)
+      const target = eventUpdateTargetForAction(resolved.target, current.target, resolved.project.networkAllowlist ?? [])
       return schedules.updateEventTrigger({
         projectId: input.projectId,
         id: input.id,
         ...(input.title !== undefined ? { title: input.title } : {}),
         ...(input.prompt !== undefined ? { prompt: input.prompt } : {}),
-        target: resolved.target,
+        target,
         ...(input.serverName !== undefined ? { serverName: input.serverName } : {}),
         ...(input.method !== undefined ? { method: input.method } : {}),
         ...(input.filter !== undefined ? { filter: input.filter } : {}),
@@ -1438,13 +1518,18 @@ export const deleteScheduleEventTriggerGuarded = async (
       resources.assertScope(input)
       const project = projectFor(resources, input)
       const schedules = resources.schedules
-      if (!schedules) throw new Error('Schedule Host unavailable')
+      if (!schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
       const trigger = schedules.listEventTriggers({ projectId: input.projectId }).eventTriggers.find((row) => row.id === input.id)
       if (!trigger) throw new LocalOperationError('事件触发器不存在。')
       if (trigger.pendingLaunch) throw new LocalOperationError('仍有启动中的运行，请稍后再试。')
       if (schedules.isEventTriggerDeliveryActive(trigger.id)) throw new LocalOperationError('事件触发器正在投递中，请稍后再试。')
+      const projectAllowlist = project.networkAllowlist ?? []
       return {
-        request: scheduleEventTriggerDeleteConfirmation({ project: { id: project.id, name: project.name }, trigger, defaultCwd: commandDefaultCwd(project) }),
+        request: scheduleEventTriggerDeleteConfirmation({
+          project: { id: project.id, name: project.name },
+          trigger,
+          defaultCwd: commandDefaultCwd(project),
+        }),
         binding: canonicalJson({
           kind: 'schedule-automation',
           operation: 'event-delete',
@@ -1454,12 +1539,13 @@ export const deleteScheduleEventTriggerGuarded = async (
           trigger,
           revision: resources.revision(),
           permissions: project.permissions,
+          projectAllowlist,
         }),
       }
     },
     commit: (resources) => {
       const schedules = resources.schedules
-      if (!schedules) throw new Error('Schedule Host unavailable')
+      if (!schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
       return schedules.deleteEventTrigger({ projectId: input.projectId }, input.id)
     },
     driftMessage: '事件触发器或项目已变化，请刷新后重新确认。',
@@ -1493,7 +1579,7 @@ export const cleanupScheduleWorktreeGuarded = async (
     const project = projectFor(resources, input)
     if (!input.runId && !input.taskId) throw new LocalOperationError('需要提供运行或任务标识。')
     const schedules = resources.schedules
-    if (!schedules) throw new Error('Schedule Host unavailable')
+    if (!schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
     const record = input.runId ? await schedules.findRun({ projectId: input.projectId, runId: input.runId }) : await schedules.findRun({ projectId: input.projectId, taskId: input.taskId! })
     if (!record) throw new LocalOperationError('该项目没有对应的日程运行历史，不能清理非日程任务。')
     if (input.taskId && record.taskId !== input.taskId) throw new LocalOperationError('运行记录与任务标识不匹配。')
@@ -1558,7 +1644,7 @@ export const cleanupScheduleWorktreeGuarded = async (
     if (Boolean(current.request) !== Boolean(planned.request) || canonicalJson(current.binding) !== canonicalJson(planned.binding)) throw new LocalOperationError(driftMessage)
     const data = JSON.parse(current.binding) as WorktreeCleanupBinding
     const schedules = resources.schedules
-    if (!schedules) throw new Error('Schedule Host unavailable')
+    if (!schedules) throw new LocalOperationError('日程服务尚未就绪，请稍后重试。')
     if (data.mode === 'noop') return { kind: 'immediate' as const, value: false }
     if (data.mode === 'reconciled') {
       await schedules.recordWorktreeCleanup(data.runId, 'removed')
@@ -1582,7 +1668,7 @@ export const cleanupScheduleWorktreeGuarded = async (
             result = await worktrees.remove(taskId, signal, expected ? { expected } : {})
           } catch (error: unknown) {
             if (signal?.aborted) return false
-            const reason = error instanceof LocalOperationError ? error.message : 'Worktree 清理失败。'
+            const reason = error instanceof LocalOperationError ? error.message : 'Worktree 清理失败，请检查项目授权与 Git 状态后重试。'
             await schedules.recordWorktreeCleanup(data.runId, 'blocked', reason)
             return false
           }
@@ -1634,7 +1720,7 @@ export const cleanupScheduleWorktreeGuarded = async (
             'workspace',
           )
         } catch (error: unknown) {
-          const reason = error instanceof LocalOperationError ? error.message : 'Worktree 清理失败。'
+          const reason = error instanceof LocalOperationError ? error.message : 'Worktree 清理失败，请检查项目授权与 Git 状态后重试。'
           try {
             await schedules.recordWorktreeCleanup(data.runId, 'blocked', reason)
           } catch {

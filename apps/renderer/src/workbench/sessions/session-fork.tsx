@@ -1,5 +1,6 @@
 import { useContext, useRef, useState, type ReactElement } from 'react'
 import { GitBranch } from 'lucide-react'
+import { toast } from 'sonner'
 import type { ConversationTurnDisplay } from '@workspace/shared/resources'
 import type { LocalScopeInput } from '@workspace/shared/shell'
 import type { ForkSessionRequest } from '@workspace/shared/sessions'
@@ -12,6 +13,7 @@ import { HistoryRequestContext } from '../conversation/conversation-history-cont
 import type { ConversationEntry } from '../execution/task-presentation.ts'
 import { desktopClient } from '../../app/clients/sessions.ts'
 import { settleAsync } from '../../app/async-result.ts'
+import { ipcErrorMessage } from '../../app/ipc-error.ts'
 
 interface ForkTarget {
   scope: LocalScopeInput
@@ -24,7 +26,6 @@ interface ForkTarget {
 interface ForkSessionModel {
   open: boolean
   busy: boolean
-  error: string
   navigated: { current: boolean }
   openDialog: () => void
   changeOpen: (value: boolean) => void
@@ -36,7 +37,7 @@ const useForkSession = ({ scope, projectId, conversationId, turn, atSeq }: ForkT
   const history = useContext(HistoryRequestContext)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [failed, setFailed] = useState(false)
   const request = useRef<ForkSessionRequest | null>(null)
   const navigated = useRef(false)
   /** Persist a branch intent and navigate only if the originating profile is still active. */
@@ -44,7 +45,7 @@ const useForkSession = ({ scope, projectId, conversationId, turn, atSeq }: ForkT
     const requestId = request.current
     if (!requestId) return
     setBusy(true)
-    setError('')
+    setFailed(false)
     const outcome = await settleAsync(async () => {
       const entry = await desktopClient.forkSession(requestId)
       const snapshot = useLocalView.getState().snapshot
@@ -58,11 +59,15 @@ const useForkSession = ({ scope, projectId, conversationId, turn, atSeq }: ForkT
       setOpen(false)
       request.current = null
     })
-    if (!outcome.ok) setError(outcome.error instanceof Error ? outcome.error.message : '分支未确认。请核对来源和连接后重试。')
+    if (!outcome.ok) {
+      setFailed(true)
+      toast.error(ipcErrorMessage(outcome.error, '创建会话分支失败，请核对来源会话与连接后重试。'), { id: 'session-fork' })
+    }
     setBusy(false)
   }
   const openDialog = (): void => {
     navigated.current = false
+    setFailed(false)
     if (!request.current) {
       request.current = {
         scopeId: scope.scopeId,
@@ -80,18 +85,18 @@ const useForkSession = ({ scope, projectId, conversationId, turn, atSeq }: ForkT
   }
   const changeOpen = (value: boolean): void => {
     if (busy) return
-    if (!value && !error) request.current = null
+    if (!value && !failed) request.current = null
     setOpen(value)
   }
   const cancelDialog = (): void => {
-    if (!error) request.current = null
+    if (!failed) request.current = null
     setOpen(false)
   }
-  return { open, busy, error, navigated, openDialog, changeOpen, cancelDialog, fork }
+  return { open, busy, navigated, openDialog, changeOpen, cancelDialog, fork }
 }
 
 const ForkSessionDialog = ({ label, atSeq, model }: { label: string; atSeq?: number | undefined; model: ForkSessionModel }): ReactElement => {
-  const { open, busy, error, navigated } = model
+  const { open, busy, navigated } = model
   return (
     <Dialog open={open} onOpenChange={model.changeOpen}>
       <DialogTrigger asChild>
@@ -114,7 +119,6 @@ const ForkSessionDialog = ({ label, atSeq, model }: { label: string; atSeq?: num
             {atSeq === undefined ? '保留最近已结束轮次的历史。' : `保留到事件 ${atSeq}（含）的历史。`}未闭合调用将标明未开始或结果未知；来源会话和工作区文件保持原样。发送后在独立分支继续。
           </DialogDescription>
         </DialogHeader>
-        {error ? <p role="alert">{error}</p> : null}
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={model.cancelDialog}>
             取消

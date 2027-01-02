@@ -4,13 +4,13 @@
  * Boundary: owns one child process session supplied by the host; host capacity and sandbox resolution stay outside.
  */
 import type { ChildProcess } from 'node:child_process'
-import { ProcessResultSchema, type ProcessLaunch, type ProcessOutput, type ProcessResult } from '@workspace/shared/capabilities'
-import { matchesSchema, parseDto, snapshotJsonValue } from '@workspace/shared/common'
-import { rm } from 'node:fs/promises'
+import type { ProcessLaunch, ProcessOutput, ProcessResult } from '@workspace/shared/capabilities'
+import { matchesSchema, snapshotJsonValue } from '@workspace/shared/common'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
 import type { ConfinedProcess } from '../sandbox/sandbox.ts'
-import { classifyProcess } from './process-classify.ts'
-import { advanceOutputAnsi, outputAnsiText, processOutputByteLimit, processOutputChunkLimit, processOutputStyledResetMarker, type OutputAnsiState } from './output-ansi.ts'
+import { outputAnsiText, type OutputAnsiState } from './output-ansi.ts'
+import { finalizeProcessResult, revokeProcessTools } from './process-finalize.ts'
+import { appendProcessOutput } from './process-output-buffer.ts'
 import { ProcessEventSchema, type ProcessCommand, type ProcessEvent } from './process-protocol.ts'
 import type { ManagedProcess, ProcessHostContext, ProcessRpc, ProcessServiceOptions } from './process-host.ts'
 
@@ -21,6 +21,7 @@ export interface ProcessSessionInput {
   launch: ProcessLaunch
   confined: ConfinedProcess
   directory: string
+  tempDirectory?: string | undefined
   env: Record<string, string>
   child: ChildProcess
   rpc?: ProcessRpc | undefined
@@ -53,7 +54,11 @@ export interface ProcessSession extends ProcessSessionInput {
   reads: Set<Promise<void>>
   result: Promise<ProcessResult>
   abortListener: (() => void) | undefined
+  failureUnsubscribe: (() => void) | undefined
+  cancelTimer: NodeJS.Timeout | undefined
 }
+
+const CANCEL_WATCHDOG_MS = 10_000
 
 /** Create a process session, register all child listeners before returning and expose its managed handle state. */
 export const createProcessSession = (input: ProcessSessionInput): ProcessSession => {
@@ -84,10 +89,37 @@ export const createProcessSession = (input: ProcessSessionInput): ProcessSession
     reads: new Set(),
     result: deferred.promise,
     abortListener: undefined,
+    failureUnsubscribe: undefined,
+    cancelTimer: undefined,
   }
   attachProcessListeners(session)
+  attachSessionFailureListener(session)
   attachProcessResult(session, deferred)
   return session
+}
+
+const forceKillSession = (session: ProcessSession): void => {
+  try {
+    if (process.platform !== 'win32' && session.pid !== null && session.pid > 1 && session.pid !== process.pid) process.kill(-session.pid, 'SIGKILL')
+  } catch {
+    // The detached process group may already be gone (ESRCH); always fall through to the supervisor kill.
+  }
+  session.child.kill('SIGKILL')
+}
+
+const armCancelWatchdog = (session: ProcessSession): void => {
+  if (session.cancelTimer || session.exited || session.child.exitCode !== null) return
+  session.cancelTimer = setTimeout((): void => {
+    session.cancelTimer = undefined
+    if (!session.exited && session.child.exitCode === null) forceKillSession(session)
+  }, CANCEL_WATCHDOG_MS)
+  session.cancelTimer.unref?.()
+}
+
+const clearCancelWatchdog = (session: ProcessSession): void => {
+  if (!session.cancelTimer) return
+  clearTimeout(session.cancelTimer)
+  session.cancelTimer = undefined
 }
 
 const attachProcessListeners = (session: ProcessSession): void => {
@@ -102,16 +134,28 @@ const attachProcessListeners = (session: ProcessSession): void => {
   })
 }
 
+const attachSessionFailureListener = (session: ProcessSession): void => {
+  session.failureUnsubscribe = session.confined.onSessionFailure?.((error) => {
+    if (session.exited || session.exit || session.failure) return
+    session.failure = { code: error.code, message: error.message.slice(0, 2000) }
+    session.cancelled ??= error.code === 'SANDBOX_SESSION_FAILED' ? 'sandbox-session-failed' : 'sandbox-unavailable'
+    session.rpcAbort.abort()
+    sendProcessCommand(session, { type: 'cancel', reason: session.cancelled })
+    armCancelWatchdog(session)
+  })
+}
+
 const attachProcessResult = (session: ProcessSession, deferred: PromiseWithResolvers<ProcessResult>): void => {
   session.child.once('close', (): void => {
     session.exited = true
     session.started()
+    clearCancelWatchdog(session)
     if (session.abortListener) session.signal.removeEventListener('abort', session.abortListener)
     void finalizeProcessResult(session).then(deferred.resolve, deferred.reject)
   })
 }
 
-const sendProcessCommand = (session: ProcessSession, command: ProcessCommand): void => {
+export const sendProcessCommand = (session: ProcessSession, command: ProcessCommand): void => {
   if (!session.exited && session.child.connected) session.child.send(command, (): void => {})
 }
 
@@ -119,12 +163,7 @@ const abortProcessSession = (session: ProcessSession): void => {
   const reason = (session.cancelled ??= session.signal.reason instanceof Error ? session.signal.reason.message.slice(0, 300) : 'aborted')
   session.rpcAbort.abort()
   sendProcessCommand(session, { type: 'cancel', reason })
-}
-
-const revokeProcessTools = async (session: ProcessSession): Promise<void> => {
-  session.rpcAbort.abort(new Error('Process tool authority revoked'))
-  await session.rpcWork
-  await Promise.all(session.reads)
+  armCancelWatchdog(session)
 }
 
 const handleProcessMessage = (session: ProcessSession, message: unknown): void => {
@@ -144,66 +183,6 @@ const handleProcessMessage = (session: ProcessSession, message: unknown): void =
   } else {
     handleProcessRpcCall(session, message)
   }
-}
-
-const sliceProcessOutputText = (text: string, minimumSkip: number): string => {
-  let state = outputAnsiText()
-  let index = 0
-  while (index < text.length && (index < minimumSkip || state.mode !== 'text')) {
-    state = advanceOutputAnsi(state, text[index]!, false).state
-    index += 1
-  }
-  if (index > 0 && index < text.length && text.charCodeAt(index - 1) >= 0xd800 && text.charCodeAt(index - 1) <= 0xdbff && text.charCodeAt(index) >= 0xdc00 && text.charCodeAt(index) <= 0xdfff)
-    index += 1
-  return text.slice(index)
-}
-
-const trimProcessChunks = (session: ProcessSession): void => {
-  let dropped = false
-  const dropFront = (): void => {
-    const droppedChunk = session.chunks.shift()!
-    session.chunkStates.shift()
-    session.size -= Buffer.byteLength(droppedChunk.text)
-    session.truncated = true
-    dropped = true
-  }
-  for (;;) {
-    while (session.chunks.length > 0 && (session.size > processOutputByteLimit || session.chunks.length > 256)) dropFront()
-    if (session.chunks.length === 0) return
-    const start = session.chunkStates[0]!
-    if (start.mode === 'text' && !dropped) return
-    const chunk = session.chunks[0]!
-    const scanned = start.mode === 'text' ? undefined : advanceOutputAnsi(start, chunk.text, true)
-    if (scanned && scanned.state.mode !== 'text') {
-      dropFront()
-      continue
-    }
-    const suffix = scanned ? chunk.text.slice(scanned.index) : chunk.text
-    const overflow = suffix.length + processOutputStyledResetMarker.length - processOutputChunkLimit
-    const clipped = overflow > 0 ? sliceProcessOutputText(suffix, overflow) : suffix
-    if (!clipped && (session.chunkStates[1] ?? session.scan).mode !== 'text') {
-      dropFront()
-      continue
-    }
-    const replacement = `${processOutputStyledResetMarker}${clipped}`
-    session.size += Buffer.byteLength(replacement) - Buffer.byteLength(chunk.text)
-    chunk.text = replacement
-    session.chunkStates[0] = outputAnsiText()
-    session.truncated = true
-    if (session.size <= processOutputByteLimit && session.chunks.length <= 256) return
-  }
-}
-
-const appendProcessOutput = (session: ProcessSession, message: Extract<ProcessEvent, { type: 'output' }>): void => {
-  const sequence = ++session.sequence
-  const chunk = { sequence, stream: message.stream, text: message.text }
-  session.chunks.push(chunk)
-  session.chunkStates.push(session.scan)
-  session.scan = advanceOutputAnsi(session.scan, message.text, false).state
-  session.output?.({ sequence, stream: message.stream, text: message.text }, message.truncated)
-  session.truncated ||= message.truncated
-  session.size += Buffer.byteLength(message.text)
-  trimProcessChunks(session)
 }
 
 const handleProcessRpcCall = (session: ProcessSession, call: Extract<ProcessEvent, { type: 'tool' }>): void => {
@@ -238,39 +217,6 @@ const handleProcessRpcCall = (session: ProcessSession, call: Extract<ProcessEven
   } else session.rpcWork = session.rpcWork.then(invoke)
 }
 
-const processError = (session: ProcessSession): ProcessResult['error'] => {
-  return session.failure ?? session.exit?.error ?? (!session.exit ? { code: 'PROCESS_HOST_FAILED', message: 'Supervisor exited without a cleanup acknowledgement; effects are unknown' } : null)
-}
-
-const finalizeProcessResult = async (session: ProcessSession): Promise<ProcessResult> => {
-  await revokeProcessTools(session)
-  await rm(session.directory, { recursive: true, force: true })
-  const stdout = session.chunks
-    .filter((chunk) => chunk.stream !== 'stderr')
-    .map((chunk) => chunk.text)
-    .join('')
-  const stderr = session.chunks
-    .filter((chunk) => chunk.stream === 'stderr')
-    .map((chunk) => chunk.text)
-    .join('')
-  const error = processError(session)
-  const reason = session.cancelled ?? session.exit?.cancellationReason ?? null
-  const classification = classifyProcess(session.confined, session.exit?.exitCode ?? null, session.launch.pty ? stdout + stderr : stderr, error, reason)
-  return parseDto(ProcessResultSchema, {
-    id: session.id,
-    pid: session.pid,
-    ...classification,
-    runner: session.confined.runner,
-    enforcement: session.confined.enforcement,
-    exitCode: session.exit?.exitCode ?? null,
-    signal: session.exit?.signal ?? null,
-    cancellationReason: reason,
-    stdout,
-    stderr,
-    truncated: session.truncated,
-  })
-}
-
 const readProcessOutput = (session: ProcessSession, after = 0): ProcessOutput => ({
   cursor: session.sequence,
   truncated: (session.chunks[0]?.sequence ?? session.sequence + 1) > after + 1 || session.truncated,
@@ -295,6 +241,7 @@ const cancelProcess = (session: ProcessSession, reason = 'cancelled'): Promise<P
     session.cancelled = reason.slice(0, 300)
     session.rpcAbort.abort()
     sendProcessCommand(session, { type: 'cancel', reason: session.cancelled })
+    armCancelWatchdog(session)
   }
   return session.result
 }
@@ -310,8 +257,13 @@ export const createProcessHandle = (session: ProcessSession): ManagedProcess => 
     cancel: (reason = 'cancelled') => cancelProcess(session, reason),
     revokeTools: () => revokeProcessTools(session),
     release: async (): Promise<void> => {
-      await handle.cancel('released')
-      session.context.active.delete(handle)
+      try {
+        await handle.cancel('released')
+      } catch {
+        // Cancellation or cleanup failure must not retain the active handle.
+      } finally {
+        session.context.active.delete(handle)
+      }
     },
   }
   return handle

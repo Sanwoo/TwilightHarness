@@ -245,8 +245,8 @@ test('non-storage errors keep ordinary error handling without a recovery button,
       },
       checkLocalSequence: async () => ({ scopeId: initialScope.scopeId, generation: initialScope.generation, version: 1, sequence: 0, resyncRequired: false }),
       loadUiPreferences: async (input) => ({ scopeId: input.scopeId, generation: input.generation, version: 1, revision: 1, preferences: defaultPreferences() }),
-      saveDraft: async () => {
-        throw storageError('local:draft')
+      setLocalPermissions: async () => {
+        throw storageError('local:permissions')
       },
     }),
   )
@@ -272,7 +272,7 @@ test('non-storage errors keep ordinary error handling without a recovery button,
     expect(findRecoveryButton(fixture.container)).toBeUndefined()
 
     await act(async () => {
-      await desktopClient.saveDraft({ ...initialScope, expectedRevision: 1, projectId: 'project', text: '未保存' }).catch((): void => {})
+      await desktopClient.setLocalPermissions({ ...initialScope, expectedRevision: 1, projectId: 'project', permissions: { fileAccess: true } }).catch((): void => {})
     })
     await settleBrowserTest()
     const toastElement = fixture.container.querySelector<HTMLElement>('[role="alert"].app-toast')

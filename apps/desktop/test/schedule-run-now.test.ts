@@ -156,8 +156,8 @@ test('runScheduleGuarded confirms target, project, prompt, route and drift; canc
   const detail = requests.at(-1)?.detail ?? ''
   assert.match(detail, /Run now prompt/)
   assert.match(detail, /https:\/\/local\.invalid\/v1/)
-  assert.match(detail, /周期性日程仅额外运行一次/)
-  assert.match(detail, /不会自动批准工具/)
+  assert.match(detail, /周期日程仅额外运行一次/)
+  assert.match(detail, /不自动批准工具/)
   const stored = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === periodic.id)!
   assert.equal(stored.status, 'active')
   assert.equal(stored.record.scheduledAt, before)

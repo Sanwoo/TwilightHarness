@@ -73,8 +73,7 @@ const launchWorktreeSchedule = async (context: TestContext) => {
     { allowFakeModel: true },
   )
   const detail = requests.at(-1)?.detail ?? ''
-  assert.match(detail, /7 天后后台仅尝试安全清理/)
-  assert.match(detail, /周期日程也可设置 Worktree/)
+  assert.match(detail, /7 天后后台仅安全清理/)
   f.setNow(Date.parse('2026-01-01T00:01:00.000Z'))
   f.schedules.requestDrive()
   await settle(() => (f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === record.id)?.runs.length ?? 0) === 1)
@@ -439,9 +438,8 @@ test('guarded worktree cleanup confirms context, updates history reason on block
   assert.equal(result, true)
   assert.match(f.requests.at(-1)?.title ?? '', /清理日程 Worktree/)
   const detail = f.requests.at(-1)?.detail ?? ''
-  assert.match(detail, /dsh-test/)
-  assert.match(detail, /\.agents[\\/]+worktrees[\\/]+dsh-test/)
-  assert.match(detail, /仅清理任务已终态/)
+  assert.match(detail, /工作区：dsh-test/)
+  assert.match(detail, /仅在任务已结束、工作区干净、HEAD 匹配且分支已合并时清理/)
   assert.equal(f.removeCalls.length, 1)
   const removed = await latestHistory(f.f, f.runRecord.runId)
   assert.equal(removed.worktreeCleanupState, 'removed')

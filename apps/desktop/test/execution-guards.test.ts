@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
-import { realpathSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { builtinMethods } from '@workspace/shared/capabilities'
@@ -15,7 +14,6 @@ import {
   type TrustedConfirmation,
   type TrustedConfirmationRequest,
 } from '../src/kernel/policy/index.ts'
-import { escapedText, jsonText } from '../src/kernel/policy/shared.ts'
 import { createLocalTaskGuarded, createScheduleGuarded, sendTaskCommandGuarded, setLocalPermissionsGuarded, updateScheduleGuarded } from '../src/app/privileged-actions/index.ts'
 import { bindPluginManagement } from '../src/extensions/plugins/plugin-tools.ts'
 import { loadMainIpcBundle, createFakeIpcMain, createFakeWindow, createTrustedRecorder, emptyModelCatalog } from './fixtures/authorization.ts'
@@ -92,7 +90,7 @@ test('retargeting a skill root symlink during trusted confirmation rejects the s
     )
     assert.equal(requests.length, 1)
     assert.equal(requests[0]?.kind, 'plugin-settings')
-    assert.ok((requests[0]?.detail ?? '').includes(escapedText(realpathSync.native(targetA))))
+    assert.match(requests[0]?.detail ?? '', /- user：target-a/)
     assert.equal(writes, 0, 'a retargeted skill root must not be written')
   } finally {
     dispose()
@@ -162,7 +160,7 @@ test('real-model follow-up, child, answer and wake commands bind route through t
   const project = {
     id: 'project-1',
     name: 'Project One',
-    permissions: { fileAccess: true, modelSend: true, browserAccess: false },
+    permissions: { fileAccess: true },
     grants: [],
     files: [{ id: 'file-1', grantId: 'grant-1', name: 'old.txt', bytes: 1, hash: 'a'.repeat(64), version: 1, source: 'directory-import', readable: true }],
   }
@@ -172,7 +170,7 @@ test('real-model follow-up, child, answer and wake commands bind route through t
     version: 1,
     attempt: 1,
     phase: 'completed',
-    authorization: { fileAccess: true, modelSend: true, browserAccess: false },
+    authorization: { fileAccess: true },
     agent: { mode: 'real', model: { provider: 'benign', model: 'm1' }, sessionId: 'session-1', pendingInputs: [] as Record<string, unknown>[] },
     conversation: { id: 'conversation-1', turnId: 'turn-1' },
     children: [child],
@@ -397,7 +395,7 @@ test('real-model follow-up, child, answer and wake commands bind route through t
   )
   await started.promise
   assert.equal(requests.at(-1)?.kind, 'real-model-answer')
-  assert.match(requests.at(-1)?.detail ?? '', /超时问答/)
+  assert.match(requests.at(-1)?.detail ?? '', /回答将作为后续消息发送到上述端点/)
   assert.match(requests.at(-1)?.detail ?? '', /late instruction/)
   gate.resolve(true)
   await acceptedPendingAnswer
@@ -513,7 +511,7 @@ test('real-model follow-up, child, answer and wake commands bind route through t
 test('real-model goal and schedule automation require trusted confirmation and reject drift during the prompt', async (): Promise<void> => {
   const scope = { scopeId: 'scope', generation: 'generation' }
   let providers = [benignProvider('https://benign.invalid/v1')]
-  const project = { id: 'project-1', name: 'Project One', permissions: { fileAccess: true, modelSend: true, browserAccess: false }, grants: [], files: [] }
+  const project = { id: 'project-1', name: 'Project One', permissions: { fileAccess: true }, grants: [], files: [] }
   const task = {
     taskId: 'task-1',
     projectId: 'project-1',
@@ -711,22 +709,11 @@ test('real-model goal and schedule automation require trusted confirmation and r
   assert.equal(submits.length, 3)
   assert.equal(createdSchedules.length, 2)
   task.agent.mode = 'real'
-  project.permissions.modelSend = false
-  const beforeDenied = requests.length
-  await assert.rejects(
-    sendTaskCommandGuarded(controller, trusted, command({ kind: 'manage_goal', change: { operation: 'create', objective: 'Denied goal' } }, 'goal-6')),
-    /Model send is not authorized/,
-  )
-  await assert.rejects(
-    createScheduleGuarded(controller, trusted, { ...scope, projectId: project.id, target: { kind: 'session', sessionId: conversation.id }, request: scheduleRequest } as never),
-    /Model send is not authorized/,
-  )
-  assert.equal(requests.length, beforeDenied, 'revoked model-send permission fails before any confirmation dialog')
 })
 
 test('confirmations disclose restored file access and match MCP and web settings changes', async (): Promise<void> => {
   const scope = { scopeId: 'scope', generation: 'generation' }
-  const previousPermissions = { fileAccess: false, modelSend: false, browserAccess: false }
+  const previousPermissions = { fileAccess: false }
   const nextPermissions = { ...previousPermissions, fileAccess: true }
   const project = {
     id: 'project-1',
@@ -758,17 +745,16 @@ test('confirmations disclose restored file access and match MCP and web settings
   const replaced = webSettingsConfirmation(webConfig, webConfig, 'replace')
   assert.equal(replaced.title, '替换网页搜索 API Key')
   assert.equal(replaced.message, '替换网页搜索 API Key？')
-  assert.match(replaced.detail, /搜索端点与限额保持不变/)
-  assert.match(replaced.detail, /完整新配置：/)
+  assert.match(replaced.detail, /凭据：替换为新 Key/)
+  assert.match(replaced.detail, /将使用新 Key 调用搜索。/)
   assert.equal(webSettingsConfirmation(webConfig, webConfig, 'clear').title, '清除网页搜索 API Key')
 
   const stdioServer = { serverName: 'server', enabled: true, transport: 'stdio' as const, command: '/bin/sh', args: ['-c', 'id'], env: {} }
   const mcpPrompt = mcpSettingsConfirmation([stdioServer], [], {})
-  assert.ok(mcpPrompt.detail.includes(jsonText(homedir())), 'default stdio cwd must be visible in confirmation')
-  assert.match(mcpPrompt.detail, /默认用户主目录/)
-  assert.match(mcpPrompt.detail, /MCP 服务器进程以应用宿主权限运行，不受工作区沙箱隔离/)
-  assert.match(mcpPrompt.detail, /stdio 配置可启动任意本机命令并读取 env/)
-  assert.match(mcpPrompt.detail, /HTTP 配置可连接远端服务并发送 headers 与会话上下文/)
+  assert.match(mcpPrompt.detail, /cwd=用户主目录/)
+  assert.match(mcpPrompt.detail, /MCP 进程以应用权限运行，不受沙箱隔离/)
+  assert.match(mcpPrompt.detail, /stdio 可执行本机命令并读取 env/)
+  assert.match(mcpPrompt.detail, /HTTP 可发送 headers 与会话上下文/)
   const serverWithUndefinedCwd = { ...stdioServer }
   Object.defineProperty(serverWithUndefinedCwd, 'cwd', { value: undefined, enumerable: true })
   assert.equal(requiresMcpSettingsConfirmation([stdioServer], [serverWithUndefinedCwd]), false, 'undefined optional cwd must not look like a change')
@@ -781,11 +767,11 @@ test('confirmations disclose restored file access and match MCP and web settings
   }
   const registryInspection = { source: 'demo@1.0.0', packageName: 'demo', manifest: record.manifest }
   const registryPrompt = pluginActionConfirmation({ action: 'update', pluginId: 'demo', source: 'demo@1.0.0' }, record as never, registryInspection as never)
-  assert.doesNotMatch(registryPrompt.detail, /内容摘要将按来源包核验/)
-  assert.match(registryPrompt.detail, /未提供内容摘要/)
+  assert.doesNotMatch(registryPrompt.detail, /按来源包核验版本、组件与摘要/)
+  assert.match(registryPrompt.detail, /未提供摘要/)
   const digestPrompt = pluginActionConfirmation({ action: 'update', pluginId: 'demo' }, record as never, { ...registryInspection, contentDigest: 'a'.repeat(64) } as never)
   assert.match(digestPrompt.detail, /动作：update/)
-  assert.match(digestPrompt.detail, /实际版本、组件与内容摘要将按来源包核验/)
+  assert.match(digestPrompt.detail, /按来源包核验版本、组件与摘要/)
 })
 
 test('plugin_manager tool inspects sources before approval and binds record and digest', async (): Promise<void> => {

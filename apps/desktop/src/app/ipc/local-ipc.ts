@@ -19,6 +19,7 @@ import {
   saveAutomationApiGuarded,
   saveExecutionSettingsGuarded,
   setLocalPermissionsGuarded,
+  setProjectNetworkAllowlistGuarded,
 } from '../privileged-actions/index.ts'
 
 type LocalIpcResources = ProfileScopeResources & ProjectResources & AutomationApiResources
@@ -33,7 +34,7 @@ const bindLocalOperations = (controller: ProfileController, window: BrowserWindo
   bind('openProjectFolder', (input) =>
     openProjectFolderGuarded(controller, trusted, input, async () => {
       const result = await dialog.showOpenDialog(window, {
-        title: '选择项目文件夹（仅本机）',
+        title: '选择项目文件夹',
         properties: ['openDirectory', 'createDirectory', 'promptToCreate', 'dontAddToRecent'],
       })
       return result.canceled ? undefined : result.filePaths[0]
@@ -41,15 +42,13 @@ const bindLocalOperations = (controller: ProfileController, window: BrowserWindo
   )
   bind('chooseDirectory', (input) =>
     chooseDirectoryGuarded(controller, trusted, input, async () => {
-      const result = await dialog.showOpenDialog(window, { title: '授权项目目录（仅本机）', properties: ['openDirectory', 'dontAddToRecent'] })
+      const result = await dialog.showOpenDialog(window, { title: '授权项目目录', properties: ['openDirectory', 'dontAddToRecent'] })
       return result.canceled ? undefined : result.filePaths[0]
     }),
   )
-  use('importDirectory', (resources, input) => resources.importDirectory(input))
   use('revokeDirectory', (resources, input) => resources.revokeDirectory(input))
   bind('setLocalPermissions', (input) => setLocalPermissionsGuarded(controller, trusted, input))
-  use('saveDraft', (resources, input) => resources.saveDraft(input))
-  use('loadDraft', (resources, input) => resources.loadDraft(input))
+  bind('setProjectNetworkAllowlist', (input) => setProjectNetworkAllowlistGuarded(controller, trusted, input))
   bind('saveExecutionSettings', (input) => saveExecutionSettingsGuarded(controller, trusted, input))
   use('getAutomationApi', (resources, input) => resources.automationApi.view(input))
   bind('saveAutomationApi', (input) => saveAutomationApiGuarded(controller, trusted, input))

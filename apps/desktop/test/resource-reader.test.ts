@@ -190,7 +190,7 @@ test('turn changes report unavailable permissions and reauthorize before publish
   await pi.resources.updateTask(task.taskId, (saved) => ({
     ...saved,
     agent: { ...saved.agent!, workspaceChanges: index },
-    authorization: { fileAccess: true, modelSend: false, browserAccess: false },
+    authorization: { fileAccess: true },
   }))
   let fileAccess = false
   const summary: WorkspaceChangesSummary = { ...index, cwd: '/workspace', coverage: 'file-tools', reason: '', files: [], total: 0, added: 0, deleted: 0 }

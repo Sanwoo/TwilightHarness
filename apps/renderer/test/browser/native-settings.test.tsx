@@ -1,6 +1,8 @@
 import { act } from 'react'
 import { expect, test } from 'vitest'
+import { toast } from 'sonner'
 import { page } from 'vitest/browser'
+import { AppToaster } from '../../src/app/app-toaster.tsx'
 import type { NativeStatus } from '@workspace/shared/capabilities'
 import { NativeSettings } from '../../src/settings/native-settings.tsx'
 import { clickButton, mountBrowserTest, settleBrowserTest } from './fixture.tsx'
@@ -140,7 +142,15 @@ test('native settings strip Electron IPC wrappers from read and permission cance
     },
   })
   try {
-    await settleBrowserTest(() => fixture.root.render(<NativeSettings />))
+    toast.dismiss()
+    await settleBrowserTest(() =>
+      fixture.root.render(
+        <>
+          <NativeSettings />
+          <AppToaster />
+        </>,
+      ),
+    )
     expect(fixture.container.querySelector('[role="alert"]')?.textContent).toBe('原生权限读取失败。')
     expect(fixture.container.querySelector('[data-slot="skeleton"]')).toBeNull()
     expect(fixture.container.querySelector('[aria-busy="true"]')).toBeNull()
@@ -148,11 +158,14 @@ test('native settings strip Electron IPC wrappers from read and permission cance
     expect(fixture.container.textContent).not.toContain('辅助功能')
     expect(fixture.container.textContent).not.toContain('Error invoking remote method')
     await clickButton('刷新')
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
     await clickFirst('请求权限')
-    expect(fixture.container.querySelector('[role="alert"]')?.textContent).toBe('操作已取消。')
+    await expect.poll(() => fixture.container.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('操作已取消。')
+    expect(fixture.container.querySelector('.settings-notice [role="alert"]')).toBeNull()
     expect(fixture.container.textContent).not.toContain('Error invoking remote method')
     expect(fixture.container.textContent).not.toContain('OperationCancelledError')
   } finally {
+    toast.dismiss()
     await fixture.dispose()
   }
 })

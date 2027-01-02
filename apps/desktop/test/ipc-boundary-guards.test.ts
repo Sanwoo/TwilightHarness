@@ -382,7 +382,7 @@ test('trusted confirmation aborts an active dialog when its signal aborts and fa
   assert.equal(await confirmation.confirm(request), false)
 })
 
-test('real fork tasks confirm source identity and inherited history and enforce model-send authorization', async (): Promise<void> => {
+test('real fork tasks confirm source identity and inherited history with file access authorization', async (): Promise<void> => {
   const { openInboxProfile } = await import('./fixtures/inbox.ts')
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-fork-confirmation-'))
   const opened = await openInboxProfile(directory)
@@ -421,13 +421,6 @@ test('real fork tasks confirm source identity and inherited history and enforce 
       createForkTask(opened.resources, project.id, fakeFork.id, { mode: 'real', prompt: 'Direct fake fork', model: { provider: 'local', model: 'm' } }, opened.resources.revision(), undefined),
       /演示会话仅用于开发与测试，不能作为分支来源/,
     )
-    const snapshot = opened.resources.snapshot()
-    await opened.resources.permissions({
-      ...opened.resources.scope,
-      projectId: project.id,
-      expectedRevision: snapshot.revision,
-      permissions: { ...snapshot.projects.find((row): boolean => row.id === project.id)!.permissions, modelSend: true },
-    })
     const provider = {
       id: 'local',
       name: 'Local',
@@ -461,7 +454,6 @@ test('real fork tasks confirm source identity and inherited history and enforce 
     const realDone = opened.resources.readTask(taskId)
     const realBase = { ...forkBase, taskVersion: realDone.version, attempt: realDone.attempt }
     const realFork = await forkSession(opened.resources, { ...realBase, requestId: crypto.randomUUID() })
-    const deniedFork = await forkSession(opened.resources, { ...realBase, requestId: crypto.randomUUID() })
     const beforeReal = opened.resources.listTasks().length
     const realInput = {
       ...opened.resources.scope,
@@ -474,27 +466,14 @@ test('real fork tasks confirm source identity and inherited history and enforce 
     assert.equal(opened.resources.listTasks().length, beforeReal)
     assert.equal(requests.length, 1)
     assert.equal(requests.at(-1)?.kind, 'real-model-task')
-    assert.match(requests.at(-1)?.detail ?? '', new RegExp(`分支来源会话：Initial input（${done.conversation!.id}）`))
-    assert.match(requests.at(-1)?.detail ?? '', new RegExp(`分支来源轮次：${taskId} · 版本 1 · 尝试 1 · 截点 \\d+\\n`))
-    assert.match(requests.at(-1)?.detail ?? '', /继承分支历史上下文：\d+ 条消息，\d+ 字节/)
+    assert.match(requests.at(-1)?.detail ?? '', new RegExp(`分支：Initial input（${done.conversation!.id}）· \\d+ 条消息 · \\d+ 字节`))
     allow = true
     const realCreated = await createLocalTaskGuarded(controller as never, trusted, realInput)
     assert.equal(requests.length, 2)
     const realTask = opened.resources.findTask(realCreated.taskId)
     assert.equal(realTask?.agent?.mode, 'real')
-    assert.equal(realTask?.authorization?.modelSend, true)
+    assert.deepEqual(realTask?.authorization, { fileAccess: true })
     assert.deepEqual(realTask?.agent?.model, { provider: 'local', model: 'm' })
-    const current = opened.resources.snapshot()
-    await opened.resources.permissions({
-      ...opened.resources.scope,
-      projectId: project.id,
-      expectedRevision: current.revision,
-      permissions: { ...current.projects.find((row): boolean => row.id === project.id)!.permissions, modelSend: false },
-    })
-    const count = opened.resources.listTasks().length
-    await assert.rejects(createLocalTaskGuarded(controller as never, trusted, { ...realInput, forkId: deniedFork.id }), /Model send is not authorized/)
-    assert.equal(requests.length, 2, 'revoked model send must fail before any confirmation prompt')
-    assert.equal(opened.resources.listTasks().length, count)
     const imageContext = opened.resources.writeArtifact(
       { ...opened.resources.scope, projectId: project.id },
       Buffer.from(JSON.stringify([{ role: 'user', content: [{ type: 'image', data: 'image-bytes', mimeType: 'image/png' }], timestamp: 1 }])),
@@ -506,13 +485,6 @@ test('real fork tasks confirm source identity and inherited history and enforce 
     }))
     const imageDone = opened.resources.readTask(taskId)
     const imageFork = await forkSession(opened.resources, { ...forkBase, taskVersion: imageDone.version, attempt: imageDone.attempt, requestId: crypto.randomUUID() })
-    const imageSnapshot = opened.resources.snapshot()
-    await opened.resources.permissions({
-      ...opened.resources.scope,
-      projectId: project.id,
-      expectedRevision: imageSnapshot.revision,
-      permissions: { ...imageSnapshot.projects.find((row): boolean => row.id === project.id)!.permissions, modelSend: true },
-    })
     const beforeImage = opened.resources.listTasks().length
     await assert.rejects(
       createLocalTaskGuarded(controller as never, { confirm: async (): Promise<boolean> => true }, { ...realInput, forkId: imageFork.id, agent: { ...realInput.agent, prompt: 'Image fork prompt' } }),

@@ -21,7 +21,7 @@ test('goal revision conflicts keep the editor and offer explicit rebase', async 
   }
   const fixture = mountBrowserTest()
   const render = (value: GoalView): void =>
-    fixture.root.render(<GoalControls scope={{ scopeId: 'audit', generation: 'one' }} sessionId="session" goal={value} disabled={false} message="" error={false} send={async () => false} />)
+    fixture.root.render(<GoalControls scope={{ scopeId: 'audit', generation: 'one' }} sessionId="session" goal={value} disabled={false} send={async () => false} />)
   try {
     await settleBrowserTest(() => render(goal))
     await act(async () => {

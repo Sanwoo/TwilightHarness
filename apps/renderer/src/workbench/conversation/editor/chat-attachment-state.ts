@@ -6,6 +6,7 @@ import { create } from 'zustand'
 import { useLocalView } from '../../../app/local-state.ts'
 import { changeStructuredDraft, currentStructuredDraft, currentStructuredDraftIdentity, onStructuredDraftInvalidated } from './structured-drafts.ts'
 import { desktopClient } from '../../../app/clients/sessions.ts'
+import { ipcErrorMessage } from '../../../app/ipc-error.ts'
 
 const imports = new Map<Promise<ChatAttachment[]>, ChatScope>()
 export const pendingChatAttachment = (scope?: LocalScopeInput): ChatScope | undefined =>
@@ -21,7 +22,7 @@ interface PendingNativeSelection {
 }
 const nativeSelections = new Map<string, PendingNativeSelection[]>()
 const scopeKey = (scope: ChatScope): string => JSON.stringify([scope.scopeId, scope.generation, scope.projectId, scope.conversationId])
-const attachmentError = (error: unknown): string => (error instanceof Error ? error.message.slice(0, 300) : '准备未完成，请重试；重启后需要重新选择文件。')
+const attachmentError = (error: unknown): string => ipcErrorMessage(error, '附件准备失败，请重试；重启后需要重新选择文件。').slice(0, 300)
 const useNativeSelectionStore = create<{ pending: Record<string, number> }>()(() => ({ pending: {} }))
 export const hasPendingNativeSelection = (scope: ChatScope): boolean => (useNativeSelectionStore.getState().pending[scopeKey(scope)] ?? 0) > 0
 const adjustNativeSelection = (key: string, delta: number): void => {

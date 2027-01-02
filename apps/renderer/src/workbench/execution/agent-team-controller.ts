@@ -1,11 +1,32 @@
 /** Team reading, mutation and draft controller hooks for the agent team panel. */
 import type { TeamAction, TeamAddress, TeamReceipt, TeamView } from '@workspace/shared/tasks'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { localQueries, refreshLocalQuery, useLocalQuery } from '../../app/query-client.ts'
 import { usePageVisible } from '../../hooks/use-page-visible.ts'
 import { createSessionDraft } from '../../app/session-draft.ts'
 import { desktopClient } from '../../app/clients/sessions.ts'
 import { settleAsync } from '../../app/async-result.ts'
+import { ipcErrorMessage } from '../../app/ipc-error.ts'
+
+const teamTaskActionLabels: Record<Extract<TeamAction, { kind: 'update' }>['action'], string> = {
+  claim: '认领任务',
+  release: '释放任务',
+  edit: '编辑任务',
+  set_dependencies: '设置任务依赖',
+  complete: '完成任务',
+  reopen: '重新打开任务',
+  reassign: '调整任务负责人',
+  delete: '删除任务',
+}
+
+const teamActionLabel = (action: TeamAction): string => {
+  if (action.kind === 'update') return teamTaskActionLabels[action.action]
+  if (action.kind === 'spawn') return '创建队友'
+  if (action.kind === 'create') return '创建团队任务'
+  if (action.kind === 'message') return '发送团队消息'
+  return '中断队友'
+}
 
 const creationDrafts = createSessionDraft<{ name: string; description: string; prompt: string }>()
 const newTaskDrafts = createSessionDraft<{ subject: string; description: string; scopes: string }>()
@@ -54,13 +75,11 @@ const useTeamReading = ({ scopeId, generation, projectId, conversationId, access
 type TeamReading = ReturnType<typeof useTeamReading>
 
 const useTeamMutation = ({ scopeId, generation, projectId, conversationId }: TeamAddress, reading: TeamReading, guard: TeamGuard) => {
-  const [operationError, setError] = useState('')
-  const error = operationError || (reading.reading.isError ? (reading.reading.error instanceof Error ? reading.reading.error.message : '团队读取失败。') : '')
+  const error = reading.reading.isError ? ipcErrorMessage(reading.reading.error, '团队状态读取失败，请刷新后重试。') : ''
   const [receipt, setReceipt] = useState<TeamReceipt | null>(null)
   const [pending, setPending] = useState(false)
   const act = async (action: TeamAction): Promise<TeamReceipt | null> => {
     setPending(true)
-    setError('')
     setReceipt(null)
     const outcome = await settleAsync(() => desktopClient.actOnTeam({ scopeId, generation, projectId, conversationId, action }))
     const active = (): boolean => guard.mounted.current && guard.currentIdentity.current === guard.identity
@@ -70,14 +89,14 @@ const useTeamMutation = ({ scopeId, generation, projectId, conversationId }: Tea
         setReceipt(outcome.value)
         result = outcome.value
       } else if (!outcome.ok) {
-        setError(outcome.error instanceof Error ? outcome.error.message : '操作未确认，请刷新核对。')
+        toast.error(`${teamActionLabel(action)}失败：${ipcErrorMessage(outcome.error, '请刷新团队状态后重试。')}`, { id: `agent-team-operation:${conversationId}` })
       }
       await reading.reading.refetch()
       if (active()) setPending(false)
     }
     return result
   }
-  return { error, setError, receipt, pending, act }
+  return { error, receipt, pending, act }
 }
 
 /** Bind retained team drafts, authoritative rereads and revision-scoped mutations to one address. */

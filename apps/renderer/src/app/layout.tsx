@@ -83,7 +83,7 @@ export const AppLayout = (): ReactElement => {
         <RuntimeResourcesToast />
         <Outlet />
       </SidebarInset>
-      <AppToaster theme={theme} position="bottom-right" containerAriaLabel="通知" />
+      <AppToaster theme={theme} position="top-right" containerAriaLabel="通知" />
     </SidebarProvider>
   )
 }
@@ -112,6 +112,6 @@ const PendingInputNotice = (): null => {
         { label: '关闭提示', variant: 'ghost' as const, onClick: () => useQuitState.setState({ input: undefined }) },
       ]
     : []
-  useAppToasts(visible ? [{ id: 'pending-input', role: 'status', message: '退出前请处理附件或语音输入。', actions }] : [])
+  useAppToasts(visible ? [{ id: 'pending-input', role: 'status', message: '退出前请先完成附件导入或处理待插入的语音输入。', actions }] : [])
   return null
 }

@@ -65,7 +65,7 @@ const projectGitExecutable = (runtime: WorktreeRuntime): Promise<string> =>
 
 const projectGitProgram = (executable: string, args: string[], allowed: number[], output: string): string => `import { spawnSync } from 'node:child_process';
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
-Object.assign(env, { GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1', GIT_LFS_SKIP_SMUDGE: '1', GIT_OPTIONAL_LOCKS: '0', GIT_ALLOW_PROTOCOL: '' });
+Object.assign(env, { GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1', GIT_LFS_SKIP_SMUDGE: '1', GIT_OPTIONAL_LOCKS: '0', GIT_ALLOW_PROTOCOL: '', LC_ALL: 'C' });
 const result = spawnSync(${JSON.stringify(executable)}, ${JSON.stringify(['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'protocol.allow=never', ...args])}, { env, encoding: 'utf8', maxBuffer: ${PROJECT_GIT_MAX_BUFFER} });
 if (result.error || !${JSON.stringify(allowed)}.includes(result.status)) { console.error(result.error?.code === 'ENOBUFS' ? 'Git 输出超过限制' : ((result.stderr || '').trim() || 'Git 执行失败')); process.exitCode = 1; }
 else {
@@ -99,10 +99,15 @@ const runProjectGit = async (
   allowed = [0],
   signal: AbortSignal = new AbortController().signal,
   write = false,
-): Promise<{ stdout: string; code: number }> => {
+): Promise<{ stdout: string; code: number; stderr: string }> => {
   const executable = await projectGitExecutable(runtime)
-  const program = projectGitProgram(executable, args, allowed, `process.stdout.write(JSON.stringify({ stdout: result.stdout ?? '', code: result.status }));`)
-  return JSON.parse(await runProjectGitProgram(runtime, directory, program, signal, write)) as { stdout: string; code: number }
+  const program = projectGitProgram(
+    executable,
+    args,
+    allowed,
+    `process.stdout.write(JSON.stringify({ stdout: result.stdout ?? '', code: result.status, stderr: String(result.stderr ?? '').slice(0, 1500) }));`,
+  )
+  return JSON.parse(await runProjectGitProgram(runtime, directory, program, signal, write)) as { stdout: string; code: number; stderr: string }
 }
 
 /** Read Git line/NUL-separated entries in pages that remain valid under the ProcessHost stdout cap. */
@@ -141,8 +146,8 @@ const comparablePath = (value: string): string => (process.platform === 'win32' 
 /** Read local Git and worktree inventory from the project's active folder grant without expanding access. */
 export const projectWorktreeOptions = async (runtime: WorktreeRuntime, projectId: string): Promise<ProjectWorktreeOptions> => {
   const project = runtime.resources.projectSnapshot(projectId)
-  const unavailable = (reason: string): ProjectWorktreeOptions => ({
-    available: false,
+  const unavailable = (status: 'not-applicable' | 'failed', reason: string): ProjectWorktreeOptions => ({
+    status,
     reason,
     repository: null,
     currentBranch: null,
@@ -150,19 +155,23 @@ export const projectWorktreeOptions = async (runtime: WorktreeRuntime, projectId
     worktrees: [],
   })
   if (!project) throw new LocalOperationError('项目不可访问。')
-  if (!project.permissions.fileAccess) return unavailable('项目文件访问未授权。')
-  if (!project.folder) return unavailable('请先在项目设置中授权项目文件夹。')
+  if (!project.permissions.fileAccess) return unavailable('failed', '项目文件访问未授权。')
+  if (!project.folder) return unavailable('failed', '请先在项目设置中授权项目文件夹。')
   let folderPath: string | undefined
   try {
     folderPath = runtime.resources.workspace.projectRoot(projectId)
   } catch {
-    return unavailable('项目文件夹授权已失效或身份已改变，请重新授权。')
+    return unavailable('failed', '项目文件夹授权已失效或身份已改变，请重新授权。')
   }
-  if (!folderPath || folderPath !== project.folder.path) return unavailable('项目文件夹授权已失效或身份已改变，请重新授权。')
+  if (!folderPath || folderPath !== project.folder.path) return unavailable('failed', '项目文件夹授权已失效或身份已改变，请重新授权。')
   try {
     const topResult = await runProjectGit(runtime, folderPath, ['rev-parse', '--show-toplevel'], [0, 128])
-    const top = topResult.code === 0 ? topResult.stdout.trimEnd() : ''
-    if (!top || comparablePath(realpathSync.native(top)) !== comparablePath(folderPath)) return unavailable('当前项目目录不是 Git 仓库根目录，请打开仓库根目录作为项目。')
+    if (topResult.code === 128 && /must be run in a work tree/i.test(topResult.stderr)) return unavailable('not-applicable', '此文件夹不是 Git 工作树，仅使用原工作目录。')
+    if (topResult.code === 128 && /not a git repository/i.test(topResult.stderr)) return unavailable('not-applicable', '此文件夹不是 Git 仓库，仅使用原工作目录。')
+    if (topResult.code !== 0) return unavailable('failed', topResult.stderr.trim() || '无法读取项目的 Git 信息。')
+    const top = topResult.stdout.trimEnd()
+    if (!top) return unavailable('failed', '无法读取项目的 Git 信息。')
+    if (comparablePath(realpathSync.native(top)) !== comparablePath(folderPath)) return unavailable('not-applicable', 'Git Worktree 仅支持以仓库根目录打开的项目。')
     const branch = await runProjectGit(runtime, folderPath, ['symbolic-ref', '--quiet', '--short', 'HEAD'], [0, 1])
     const branchName = branch.code === 0 ? branch.stdout.trim() : ''
     const currentBranch = branchName && branchName.length <= 1024 ? branchName : null
@@ -186,13 +195,13 @@ export const projectWorktreeOptions = async (runtime: WorktreeRuntime, projectId
     try {
       currentRoot = runtime.resources.workspace.projectRoot(projectId)
     } catch {
-      return unavailable('项目文件夹授权已失效或身份已改变，请重新授权。')
+      return unavailable('failed', '项目文件夹授权已失效或身份已改变，请重新授权。')
     }
     const currentProject = runtime.resources.projectSnapshot(projectId)
-    if (currentRoot !== folderPath || !currentProject?.permissions.fileAccess || currentProject.folder?.path !== folderPath) return unavailable('项目文件夹授权已改变，请重新读取。')
-    return { available: true, reason: '', repository: folderPath, currentBranch, branches, worktrees }
+    if (currentRoot !== folderPath || !currentProject?.permissions.fileAccess || currentProject.folder?.path !== folderPath) return unavailable('failed', '项目文件夹授权已改变，请重新读取。')
+    return { status: 'available', reason: '', repository: folderPath, currentBranch, branches, worktrees }
   } catch (error: unknown) {
-    return unavailable(error instanceof LocalOperationError ? error.message : '无法读取项目的 Git 信息。')
+    return unavailable('failed', error instanceof LocalOperationError ? error.message : '无法读取项目的 Git 信息。')
   }
 }
 
@@ -509,7 +518,7 @@ export const removeWorktree = (runtime: WorktreeRuntime, taskId: string, signal:
 
 const removeWorktreeUnlocked = async (runtime: WorktreeRuntime, taskId: string, signal: AbortSignal = new AbortController().signal, options: WorktreeRemovalOptions = {}): Promise<WorktreeRemoval> => {
   const force = options.force === true
-  const errorMessage = (error: unknown): string => (error instanceof LocalOperationError ? error.message : '操作失败。')
+  const errorMessage = (error: unknown): string => (error instanceof LocalOperationError ? error.message : 'Worktree 操作失败，请检查项目授权与 Git 状态后重试。')
   const abortAfterRecovery = (error: unknown, recovery: WorktreeRecovery): never => {
     if (recovery.site === 'restored' && recovery.conversation) throw error
     throw new LocalOperationError(`Worktree 清理已中止，且${recoverySummary(recovery)}`, { cause: error })
@@ -886,7 +895,7 @@ const executeWorktreeCreation = async (
     )
     return binding
   } catch (error: unknown) {
-    throw new LocalOperationError(`Worktree 未完成，已产生的文件和分支均保留。${error instanceof LocalOperationError ? error.message : '操作失败。'}`, { cause: error })
+    throw new LocalOperationError(`Worktree 未完成，已产生的文件和分支均保留。${error instanceof LocalOperationError ? error.message : '请检查项目授权、Git 状态或本机存储后重试。'}`, { cause: error })
   }
 }
 

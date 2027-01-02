@@ -3,8 +3,6 @@ import { useEffect, useRef } from 'react'
 import { toast } from 'sonner'
 import { AppToastHost, type AppToastAction, type AppToastSpec } from './app-toast.tsx'
 
-export const persistentToasterId = 'persistent-toasts'
-
 let persistentToasterMounts = 0
 let persistentToasterEpoch = 0
 export const isPersistentToasterMounted = (): boolean => persistentToasterMounts > 0
@@ -189,7 +187,6 @@ const emitToast = (record: ToastRecord, spec: AppToastSpec): void => {
   record.toasterEpoch = currentPersistentToasterEpoch()
   toast.custom((toastId) => <AppToastHost id={String(toastId)} subscribe={subscribeRecord} readDisplay={readDisplay} readLatest={readLatest} />, {
     id: record.toastId,
-    toasterId: persistentToasterId,
     duration: Infinity,
     dismissible: spec.dismissible ?? false,
     onDismiss: (): void => handleDismiss(record),

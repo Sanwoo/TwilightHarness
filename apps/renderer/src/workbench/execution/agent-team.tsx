@@ -16,7 +16,7 @@ export const AgentTeam = (address: TeamAddress): ReactElement => {
 const AgentTeamPanel = ({ scopeId, generation, projectId, conversationId, access }: TeamAddress & { access: string }): ReactElement => {
   const address = { scopeId, generation, projectId, conversationId }
   const { creation, newTask, reading, mutation, selected, setSelected, view, task, disabled } = useAgentTeamPanel(address, access)
-  const { error, setError, receipt, pending, act } = mutation
+  const { error, receipt, pending, act } = mutation
   const { refresh } = reading
   return (
     <section aria-label="Agent Teams" className="agent-team flex min-w-0 flex-col gap-6">
@@ -27,7 +27,6 @@ const AgentTeamPanel = ({ scopeId, generation, projectId, conversationId, access
           variant="outline"
           disabled={pending}
           onClick={() => {
-            setError('')
             refresh()
           }}
         >

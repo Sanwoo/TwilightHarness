@@ -24,8 +24,8 @@ const ConversationSubmissionFeedback = ({
   receipts,
   commandId,
 }: Pick<TaskConversationController, 'message' | 'busy' | 'error' | 'acknowledgeInput' | 'receipts' | 'commandId'>): ReactElement | null =>
-  message && (busy || error || !acknowledgeInput || !receipts.some((receipt): boolean => receipt.command.command_id === commandId)) ? (
-    <p className="command-feedback" role={error ? 'alert' : 'status'}>
+  message && !error && (busy || !acknowledgeInput || !receipts.some((receipt): boolean => receipt.command.command_id === commandId)) ? (
+    <p className="command-feedback" role="status">
       {message}
     </p>
   ) : null

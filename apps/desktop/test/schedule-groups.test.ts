@@ -20,15 +20,9 @@ const addProject = async (f: Awaited<ReturnType<typeof openScheduleProfileFixtur
     ...f.resources.scope,
     projectId: project.id,
     expectedRevision: f.resources.revision(),
-    permissions: { fileAccess: true, modelSend: true, browserAccess: false },
+    permissions: { fileAccess: true },
   })
   return project
-}
-
-const setModelSend = async (f: Awaited<ReturnType<typeof openScheduleProfileFixture>>, projectId: string, modelSend: boolean): Promise<void> => {
-  const snapshot = f.resources.snapshot()
-  const permissions = snapshot.projects.find((row) => row.id === projectId)!.permissions
-  await f.resources.permissions({ ...f.resources.scope, projectId, expectedRevision: snapshot.revision, permissions: { ...permissions, modelSend } })
 }
 
 test('multi-project group creates independent copies atomically, runs copies independently, updates all copies and deletes together', async (context) => {
@@ -129,20 +123,6 @@ test('guarded group create/update confirm per-project permissions and route drif
   const { requests, trusted } = createTrustedRecorder(() => true)
   const request = { title: 'Guarded group', prompt: 'Group prompt', every_seconds: 60 }
 
-  await setModelSend(f, second.id, false)
-  await assert.rejects(
-    createScheduleGroupGuarded(controller, trusted, {
-      ...f.resources.scope,
-      projectIds: [f.project.id, second.id],
-      target: { kind: 'new-session', model: f.model },
-      request,
-    }),
-    /Model send/,
-  )
-  assert.equal(requests.length, 0)
-  assert.equal(f.resources.scheduleStore.read().tasks.length, 0)
-  await setModelSend(f, second.id, true)
-
   // Route drift during the confirmation dialog rejects group creation.
   const created = await createScheduleGroupGuarded(controller, trusted, {
     ...f.resources.scope,
@@ -152,10 +132,10 @@ test('guarded group create/update confirm per-project permissions and route drif
   })
   assert.equal(requests.at(-1)?.title, '创建多项目自动新建会话日程')
   const detail = requests.at(-1)?.detail ?? ''
-  assert.match(detail, /项目（2 个）/)
+  assert.match(detail, /项目（2）：/)
   assert.match(detail, /https:\/\/local\.invalid\/v1/)
-  assert.match(detail, /不允许 Worktree/)
-  assert.match(detail, /权限预设 workspace-write/)
+  assert.match(detail, /不支持 Worktree/)
+  assert.match(detail, /执行策略：workspace-write（工作区可写）· never（不等待审批/)
   const groupTasks = created.tasks.filter((task) => task.groupId)
   assert.equal(groupTasks.length, 2)
   assert.ok(groupTasks.every((task) => task.target.kind === 'new-session' && task.target.executionPolicy?.permissionPreset === 'workspace-write'))
@@ -201,22 +181,6 @@ test('guarded group create/update confirm per-project permissions and route drif
   assert.ok(updated.tasks.filter((task) => task.groupId === groupId).every((task) => task.record.prompt === 'Updated all replicas'))
 
   const currentSource = f.resources.scheduleStore.read().tasks.find((task) => task.record.id === source.record.id)!
-  // A permission loss on one project rejects the whole group update before prompting or writing.
-  await setModelSend(f, second.id, false)
-  await assert.rejects(
-    updateScheduleGroupGuarded(controller, trusted, {
-      ...f.resources.scope,
-      sourceProjectId: f.project.id,
-      groupId,
-      request: {
-        id: currentSource.record.id,
-        expected: { record: currentSource.record, target: currentSource.target },
-        prompt: 'Should not write',
-      },
-    }),
-    /Model send/,
-  )
-  await setModelSend(f, second.id, true)
 
   // A replica change during the confirmation rejects the group update.
   await assert.rejects(
@@ -300,7 +264,7 @@ test('group get/delete guards, divergence rejection, guarded model/policy update
   await assert.rejects(f.schedules.getGroup({ projectId: f.project.id, groupId: 'missing-group' }), /日程组不存在/)
   const guardedRead = await getScheduleGroupGuarded(controller, { ...f.resources.scope, projectId: f.project.id, groupId })
   assert.deepEqual(guardedRead.tasks.map((task) => task.record.id).sort(), read.tasks.map((task) => task.record.id).sort())
-  await assert.rejects(getScheduleGroupGuarded(controller, { scopeId: 'bad', generation: f.resources.scope.generation, projectId: f.project.id, groupId }), /scope|expired/)
+  await assert.rejects(getScheduleGroupGuarded(controller, { scopeId: 'bad', generation: f.resources.scope.generation, projectId: f.project.id, groupId }), /本机数据或工作区状态已变化/)
 
   const updated = await updateScheduleGroupGuarded(controller, trusted, {
     ...f.resources.scope,
@@ -315,14 +279,14 @@ test('group get/delete guards, divergence rejection, guarded model/policy update
   })
   const updateDetail = requests.at(-1)?.detail ?? ''
   assert.equal(requests.at(-1)?.title, '修改多项目自动新建会话日程')
-  assert.match(updateDetail, /组内副本：/)
+  assert.match(updateDetail, /副本：/)
   assert.match(updateDetail, new RegExp(f.project.name))
   assert.match(updateDetail, new RegExp(second.name))
-  assert.match(updateDetail, new RegExp(source.record.id))
-  assert.match(updateDetail, new RegExp(sourceSecond.record.id))
-  assert.match(updateDetail, /模型选择：.*m1 → .*m2/)
-  assert.match(updateDetail, /执行策略：workspace-write\/never → read-only\/never/)
+  assert.match(updateDetail, /模型：local\/m1 → local\/m2/)
+  assert.match(updateDetail, /执行策略：read-only（只读工作区）· never（不等待审批/)
   assert.match(updateDetail, /https:\/\/local\.invalid\/v1/)
+  assert.equal(updateDetail.includes(source.record.id), false)
+  assert.equal(updateDetail.includes(sourceSecond.record.id), false)
   const updatedTasks = updated.tasks.filter((task) => task.groupId === groupId)
   assert.equal(updatedTasks.length, 2)
   assert.ok(updatedTasks.every((task) => task.target.kind === 'new-session' && task.target.model.model === 'm2' && task.target.executionPolicy?.permissionPreset === 'read-only'))
@@ -481,7 +445,7 @@ test('group get/delete guards, divergence rejection, guarded model/policy update
   assert.equal(await deleteScheduleGroupGuarded(controller, allowTrusted, { ...f.resources.scope, projectId: f.project.id, groupId }), true)
   const deleteDetail = deleteRequests.at(0)?.detail ?? ''
   assert.equal(deleteRequests.at(0)?.title, '删除多项目日程组')
-  assert.match(deleteDetail, /副本数量：2/)
+  assert.match(deleteDetail, /副本：2 个/)
   assert.match(deleteDetail, new RegExp(f.project.name))
   assert.match(deleteDetail, new RegExp(second.name))
   assert.match(deleteDetail, /历史保留|运行历史保留/)

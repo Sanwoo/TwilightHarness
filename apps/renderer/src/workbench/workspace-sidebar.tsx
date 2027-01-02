@@ -1,7 +1,8 @@
 /** Workspace navigation sidebar retained across chat and settings with a small-viewport drawer. */
 
 import { useEffect, type ComponentType, type ReactElement } from 'react'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@workspace/ui/components/dialog'
+import { X } from 'lucide-react'
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@workspace/ui/components/dialog'
 import { AccessibleSidebar } from '@workspace/ui/composites/sidebar'
 import { lazyContent } from '../app/lazy-content.tsx'
 import { useLocalView } from '../app/local-state.ts'
@@ -30,10 +31,20 @@ const ProjectSettingsDialog = ({ projectId, onClose, content: Content }: { proje
         if (!open) onClose()
       }}
     >
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl" {...focus}>
-        <DialogHeader>
-          <DialogTitle>项目设置 · {project.name}</DialogTitle>
-          <DialogDescription>{project.folder ? `${project.folder.path} · 已授权` : '尚未关联项目文件夹'}</DialogDescription>
+      <DialogContent className="project-settings-dialog" showCloseButton={false} {...focus}>
+        <DialogHeader className="project-settings-header">
+          <div className="project-settings-identity">
+            <DialogTitle className="project-settings-title">
+              <span className="sr-only">项目设置 · </span>
+              {project.name}
+            </DialogTitle>
+            <DialogDescription className="project-settings-path" title={project.folder?.path}>
+              {project.folder ? project.folder.path : '尚未关联项目文件夹'}
+            </DialogDescription>
+          </div>
+          <DialogClose type="button" className="project-settings-close" aria-label="关闭">
+            <X aria-hidden="true" />
+          </DialogClose>
         </DialogHeader>
         <Content project={project} snapshot={snapshot} onClose={onClose} />
       </DialogContent>

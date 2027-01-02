@@ -9,7 +9,7 @@ import { desktopClient } from '../../app/clients/sessions.ts'
 export const readParentTask = async (scope: ResourceScope, resource: ContinuationChild): Promise<TaskViewRow> => {
   const view = await desktopClient.getTaskView({ scopeId: scope.scopeId, generation: scope.generation, taskId: resource.taskId })
   const row = view.tasks.find((row) => row.task.task_id === resource.taskId)
-  if (!row) throw new Error('Parent control metadata unavailable')
+  if (!row) throw new Error('父任务状态不可用，请刷新后重试。')
   return row
 }
 

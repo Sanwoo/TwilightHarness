@@ -32,18 +32,17 @@ interface PluginPaneProps {
   navigation: PluginWorkspaceNavigation
 }
 
-const WorkspaceStatus = ({ controller, scope }: { controller: PluginController; scope: string }): ReactElement | null => {
+const WorkspaceStatus = ({ controller }: { controller: PluginController }): ReactElement | null => {
   const { catalog, actions } = controller
-  const actionError = actions.errorView === scope ? actions.error : null
-  const hasStatusContent = catalog.clients.loading || Boolean(catalog.clients.catalogError) || Boolean(catalog.readError) || Boolean(actionError)
+  const hasStatusContent = catalog.clients.loading || Boolean(catalog.clients.catalogError) || Boolean(catalog.readError)
   if (!hasStatusContent && !actions.activeOperation) return null
   return (
     <>
-      {actions.activeOperation ? <PluginOperationStatus operationId={actions.activeOperation} onCancel={(operationId) => actions.cancel(operationId, scope)} /> : null}
+      {actions.activeOperation ? <PluginOperationStatus operationId={actions.activeOperation} label={actions.operationLabel} onCancel={(operationId) => actions.cancel(operationId)} /> : null}
       {hasStatusContent ? (
         <div className="plugin-status-region">
           <PluginCatalogStatus />
-          {actionError || catalog.readError ? <SettingsStatusLine error>{actionError || catalog.readError}</SettingsStatusLine> : null}
+          {catalog.readError ? <SettingsStatusLine error>{catalog.readError}</SettingsStatusLine> : null}
         </div>
       ) : null}
     </>
@@ -89,15 +88,14 @@ const DetailPane = ({ controller, navigation }: PluginPaneProps): ReactElement |
   if (!selectedRecord || !catalog.view) return null
   const recordId = pluginRecordId(selectedRecord)
   const activePlugin = catalog.view.active.find((entry) => entry.id === recordId)
-  const scope = `plugin:${recordId}`
   return (
     <PluginManagerDetail
       record={selectedRecord}
       active={activePlugin}
       restartRequired={pluginRestartRequired(catalog.view, selectedRecord, activePlugin)}
       disabled={actions.disabled}
-      onAction={(request) => actions.run(request, scope)}
-      onUpdate={(record) => actions.update(record, scope)}
+      onAction={(request) => actions.run(request)}
+      onUpdate={(record) => actions.update(record)}
       onBack={navigation.backToDirectory}
       onRemoved={navigation.backToDirectory}
     />
@@ -108,6 +106,7 @@ const AddPane = ({ controller, navigation, commands }: PluginPaneProps & { comma
   <PluginManagerAdd
     source={controller.actions.source}
     inspection={controller.actions.inspection}
+    sourceError={controller.actions.sourceError}
     disabled={controller.actions.disabled}
     onSourceChange={commands.changeSource}
     onInspect={commands.inspectSource}
@@ -125,9 +124,9 @@ const DiagnosticsPane = ({ controller, navigation }: PluginPaneProps): ReactElem
     activationLoading={controller.catalog.clients.loading}
     disabled={controller.actions.disabled}
     onRetryActivation={controller.catalog.clients.refresh}
-    onRetryReceipt={(receipt) => controller.actions.retry(receipt, 'diagnostics')}
+    onRetryReceipt={(receipt) => controller.actions.retry(receipt)}
     onAction={(request) => {
-      void controller.actions.run(request, 'diagnostics')
+      void controller.actions.run(request)
     }}
     onBack={navigation.backToDirectory}
   />
@@ -173,18 +172,17 @@ export const PluginManagerPanel = (): ReactElement => {
     inspection: controller.actions.inspection,
     setSource: controller.actions.setSource,
     setInspection: controller.actions.setInspection,
-    run: (request) => controller.actions.run(request, 'add'),
+    run: (request) => controller.actions.run(request),
     resetDirectoryForInstall: directory.resetForInstall,
     showInstalledPlugin: navigation.showInstalledPlugin,
   })
   const breadcrumbItems = usePluginBreadcrumbs(navigation)
   const { activeView } = navigation
-  const actionScope = activeView === 'plugin' && navigation.selectedId ? `plugin:${navigation.selectedId}` : activeView
   return (
     <div className="plugin-workspace">
       <SettingsDetailBreadcrumb items={breadcrumbItems} />
       <PluginScroll activeView={activeView} builtin={navigation.builtin} selectedId={navigation.selectedId}>
-        <WorkspaceStatus controller={controller} scope={actionScope} />
+        <WorkspaceStatus controller={controller} />
         {activeView === 'directory' ? <DirectoryPane controller={controller} navigation={navigation} directory={directory} /> : null}
         {activeView === 'plugin' ? <DetailPane controller={controller} navigation={navigation} /> : null}
         {activeView === 'add' ? <AddPane controller={controller} navigation={navigation} commands={commands} /> : null}

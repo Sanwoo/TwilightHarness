@@ -23,7 +23,7 @@ const config: KnipConfig = {
         'src/automation/workflows/workflow-worker.ts',
         'src/capabilities/native/agent-desktop-helper.ts',
         'src/capabilities/speech/speech-worker.ts',
-        'src/platform/sandbox/windows-acl-runner.ts',
+        'src/platform/sandbox/sandbox-session-worker.ts',
         'src/resources/preview/csv-preview-worker.ts',
         'scripts/*.ts',
         'test/*.ts',

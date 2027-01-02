@@ -1,0 +1,8 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = 'Pinned public SHA-256 inventory for the vendored sandbox-runtime package'
+paths = [
+  '''^apps/desktop/scripts/srt-vendor-manifest\.json$''',
+]

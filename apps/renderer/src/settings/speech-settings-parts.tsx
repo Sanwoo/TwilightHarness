@@ -10,7 +10,9 @@ import { Button } from '@workspace/ui/components/button'
 import { Progress } from '@workspace/ui/components/progress'
 import { SelectControl } from '@workspace/ui/composites/select-control'
 import { TooltipHint } from '@workspace/ui/composites/tooltip-hint'
+import { toast } from 'sonner'
 import { desktopClient } from '../app/clients/settings.ts'
+import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { useSpeechView } from '../workbench/conversation/speech/speech-state.ts'
 import type { SpeechSettingsController } from './speech-settings-state.ts'
 import { SettingsQuietButton, SettingsTextButton } from './settings-feedback.tsx'
@@ -153,7 +155,7 @@ export const SpeechRefreshAction = ({ controller }: { controller: SpeechSettings
 
 /** Prepare, save, cancel actions for speech resources; preparation records the current configuration first. */
 export const SpeechActions = ({ controller }: { controller: SpeechSettingsController }): ReactElement => {
-  const { status, config, conflict, preparing, cancelledRef, run, save, setMessage } = controller
+  const { status, config, conflict, preparing, cancelledRef, run, save } = controller
   const unavailable = conflict || preparing || !status || status.phase === 'unsupported'
   const prepareLabel = config.source === 'offline' ? '校验离线资源' : status?.phase === 'standby' ? '重新校验模型' : '下载并准备模型'
   return (
@@ -175,7 +177,9 @@ export const SpeechActions = ({ controller }: { controller: SpeechSettingsContro
         <SettingsQuietButton
           onClick={(): void => {
             cancelledRef.current = true
-            void desktopClient.cancelSpeechPreparation().catch((error: unknown): void => setMessage(error instanceof Error ? error.message : '取消失败'))
+            void desktopClient.cancelSpeechPreparation().catch((error: unknown): void => {
+              toast.error(ipcErrorMessage(error, '取消语音准备失败，请重试。'), { id: 'speech-settings-operation' })
+            })
           }}
         >
           取消准备
@@ -185,9 +189,9 @@ export const SpeechActions = ({ controller }: { controller: SpeechSettingsContro
   )
 }
 
-/** Combined status, mutation and speech error notice. */
-export const SpeechErrorNotice = ({ error, message, statusError }: { error: string; message: string; statusError: string | null | undefined }): ReactElement | null => {
-  const notice = error || message || statusError
+/** Status and speech resource error notice; operation failures use toast feedback. */
+export const SpeechErrorNotice = ({ error, statusError }: { error: string; statusError: string | null | undefined }): ReactElement | null => {
+  const notice = error || statusError
   return notice ? (
     <p role="alert" className="settings-status-line is-error">
       {notice}

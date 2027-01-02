@@ -766,7 +766,7 @@ test('automatic worktree slugs use adjective-noun names and explicit names colli
 test('project worktree options derive checkout, current branch, branches and existing worktree inventory', async (context) => {
   const f = await fixture(context)
   const options = await f.worktrees.projectOptions!(f.projectId)
-  assert.equal(options.available, true)
+  assert.equal(options.status, 'available')
   assert.equal(options.reason, '')
   const repo = realpathSync.native(f.repoDir)
   assert.equal(options.repository, repo)
@@ -781,13 +781,13 @@ test('project worktree options derive checkout, current branch, branches and exi
   assert.equal(f.resources.snapshot().projects.find((row) => row.id === f.projectId)?.permissions.fileAccess, true)
 })
 
-test('project worktree options fail closed for missing grants, non-repositories, subdirectories and unknown projects', async (context) => {
+test('project worktree options distinguish not-applicable folders from failed grants and unknown projects', async (context) => {
   const f = await fixture(context)
   await assert.rejects(f.worktrees.projectOptions!('missing-project'), /项目不可访问/)
   const permissions = f.resources.snapshot().projects.find((row) => row.id === f.projectId)!.permissions
   await f.resources.permissions({ ...f.resources.scope, projectId: f.projectId, expectedRevision: f.resources.revision(), permissions: { ...permissions, fileAccess: false } })
   const ungranted = await f.worktrees.projectOptions!(f.projectId)
-  assert.equal(ungranted.available, false)
+  assert.equal(ungranted.status, 'failed')
   assert.match(ungranted.reason, /未授权/)
   assert.deepEqual(ungranted.branches, [])
   assert.deepEqual(ungranted.worktrees, [])
@@ -801,16 +801,24 @@ test('project worktree options fail closed for missing grants, non-repositories,
   const plainProject = await createTestProject(f.resources, f.directory, 'Plain', { folder: plain })
   await grant(plainProject.project.id)
   const nonRepo = await f.worktrees.projectOptions!(plainProject.project.id)
-  assert.equal(nonRepo.available, false)
-  assert.match(nonRepo.reason, /不是 Git 仓库根目录/)
+  assert.equal(nonRepo.status, 'not-applicable')
+  assert.match(nonRepo.reason, /不是 Git 仓库/)
+  assert.doesNotMatch(nonRepo.reason, /请打开仓库根目录作为项目/)
 
   const nested = join(f.repoDir, 'nested')
   await mkdir(nested)
   const nestedProject = await createTestProject(f.resources, f.directory, 'Nested', { folder: nested })
   await grant(nestedProject.project.id)
   const nonRoot = await f.worktrees.projectOptions!(nestedProject.project.id)
-  assert.equal(nonRoot.available, false)
-  assert.match(nonRoot.reason, /不是 Git 仓库根目录/)
+  assert.equal(nonRoot.status, 'not-applicable')
+  assert.match(nonRoot.reason, /仅支持以仓库根目录/)
+  const bare = join(f.directory, 'bare.git')
+  runGit(f.directory, ['init', '--bare', '-q', bare])
+  const bareProject = await createTestProject(f.resources, f.directory, 'Bare', { folder: bare })
+  await grant(bareProject.project.id)
+  const bareOptions = await f.worktrees.projectOptions!(bareProject.project.id)
+  assert.equal(bareOptions.status, 'not-applicable')
+  assert.match(bareOptions.reason, /不是 Git 工作树/)
   assert.equal(f.resources.snapshot().projects.find((row) => row.id === f.projectId)?.permissions.fileAccess, false)
 })
 
@@ -833,7 +841,7 @@ test('project worktree options reject permission drift during the Git read', asy
   }
   const options = await f.worktrees.projectOptions!(f.projectId)
   assert.equal(revoked, true)
-  assert.equal(options.available, false)
+  assert.equal(options.status, 'failed')
   assert.match(options.reason, /授权|权限/)
 })
 
@@ -1419,8 +1427,28 @@ test('project worktree options surface real Git stderr failures', { skip: proces
   await chmod(brokenGit, 0o755)
   const worktrees = createWorktrees(f.resources, f.host, brokenGit)
   const options = await worktrees.projectOptions!(f.projectId)
-  assert.equal(options.available, false)
+  assert.equal(options.status, 'failed')
   assert.match(options.reason, /fatal: simulated git stderr failure/)
+})
+
+test('project worktree options treat non-repository rev-parse failures as failed instead of not-applicable', { skip: process.platform === 'win32' }, async (context) => {
+  const f = await fixture(context)
+  const ambiguousGit = join(f.directory, 'ambiguous-project-git')
+  await writeFile(
+    ambiguousGit,
+    `#!/bin/sh
+case "$*" in
+  *rev-parse*--show-toplevel*) echo "fatal: detected dubious ownership in repository" >&2; exit 128;;
+esac
+exec git "$@"
+`,
+  )
+  await chmod(ambiguousGit, 0o755)
+  const worktrees = createWorktrees(f.resources, f.host, ambiguousGit)
+  const options = await worktrees.projectOptions!(f.projectId)
+  assert.equal(options.status, 'failed')
+  assert.match(options.reason, /dubious ownership/)
+  assert.equal(options.repository, null)
 })
 
 test('project worktree options paginate large branch lists under the process stdout cap', async (context) => {
@@ -1435,7 +1463,7 @@ test('project worktree options paginate large branch lists under the process std
   })
   assert.equal(created.status, 0, created.stderr)
   const options = await f.worktrees.projectOptions!(f.projectId)
-  assert.equal(options.available, true, options.reason)
+  assert.equal(options.status, 'available', options.reason)
   for (const branch of branchNames) assert.ok(options.branches.includes(branch), `missing branch ${branch.slice(0, 32)}…`)
   assert.ok(options.branches.length >= branchNames.length)
   const ctx = createWorktreeContext(f.resources, f.host, 'git', f.taskId, f.repoDir, new AbortController().signal)
@@ -1487,7 +1515,7 @@ test('deferred worktree options release controller use and reject scope drift af
     assert.equal(held, 0, 'deferred Git work must not hold the Profile controller lock')
     assert.equal(used, 1)
     f.resources.scope.generation = 'next-generation'
-    resolveOptions({ available: false, reason: '项目文件夹授权已改变，请重新读取。', repository: null, currentBranch: null, branches: [], worktrees: [] })
+    resolveOptions({ status: 'failed', reason: '项目文件夹授权已改变，请重新读取。', repository: null, currentBranch: null, branches: [], worktrees: [] })
     await assert.rejects(pending)
     assert.equal(used, 2, 'scope is revalidated after the deferred read settles')
   } finally {
@@ -1645,14 +1673,7 @@ test('worktree removal IPC asks twice when forced and keeps files when either co
     assert.equal(requests[0]!.kind, 'worktree-removal')
     assert.equal(requests[0]!.title, '移除 Worktree')
     assert.equal(requests[0]!.message, `移除 Worktree 并删除分支「${f.binding.branch}」？`)
-    assert.equal(
-      requests[0]!.detail,
-      [
-        `路径：${f.binding.path.replaceAll('\\', '\\\\')}`,
-        `分支：${f.binding.branch}`,
-        '仅当任务已结束、Worktree 干净、HEAD 与记录的 baseCommit 一致且分支已合并时自动移除；否则保留现场并另行请求强制移除确认。会话会恢复到原工作目录。',
-      ].join('\n'),
-    )
+    assert.equal(requests[0]!.detail, [`工作区：${f.binding.path.split(/[\\/]/u).at(-1)}`, `分支：${f.binding.branch}`, '仅在工作区干净且分支已合并时移除；否则会保留现场。'].join('\n'))
     assert.equal(requests[0]!.confirmLabel, '移除 Worktree')
     assert.equal(requests[0]!.cancelLabel, '取消')
     assert.equal(existsSync(f.binding.path), true)
@@ -1670,13 +1691,12 @@ test('worktree removal IPC asks twice when forced and keeps files when either co
     const forceRequest = requests.at(-1)!
     assert.equal(forceRequest.kind, 'worktree-removal')
     assert.equal(forceRequest.message, `强制移除 Worktree 并删除分支「${f.binding.branch}」？`)
-    assert.match(forceRequest.detail, /路径：/)
+    assert.match(forceRequest.detail, /工作区：/)
     assert.match(forceRequest.detail, /分支：/)
-    assert.match(forceRequest.detail, /原因：.*未提交.*未跟踪.*被忽略/)
+    assert.match(forceRequest.detail, /原因：.*未提交/)
     assert.match(forceRequest.detail, /不可恢复/)
-    assert.match(forceRequest.detail, /未提交、未跟踪或被忽略文件/)
-    assert.match(forceRequest.detail, /尚未合并的提交/)
-    assert.match(forceRequest.detail, /强制删除/)
+    assert.match(forceRequest.detail, /强制删除工作区与未合并分支/)
+    assert.match(forceRequest.detail, /未提交文件会丢失/)
     assert.equal(forceRequest.confirmLabel, '强制移除')
     assert.equal(forceRequest.cancelLabel, '取消')
     assert.equal(existsSync(join(f.binding.path, 'untracked.txt')), true)
@@ -2451,12 +2471,12 @@ exec '${realGit.replaceAll("'", "'\\''")}' "$@"
   await chmod(wrapper, 0o755)
   const worktrees = createWorktrees(f.resources, f.host, wrapper)
   const options = await worktrees.projectOptions!(f.projectId)
-  assert.equal(options.available, false)
+  assert.equal(options.status, 'failed')
   assert.equal(options.reason, 'Git 列表包含超过安全长度上限的条目，无法读取。')
   assert.deepEqual(options.branches, [])
 })
 
-test('project worktree options report truncated host Git output as unavailable', async (context) => {
+test('project worktree options report truncated host Git output as failed', async (context) => {
   const f = await fixture(context)
   const originalStartNode = f.host.startNode.bind(f.host)
   f.host.startNode = async (program, options, signal, rpc, guard) => {
@@ -2469,7 +2489,7 @@ test('project worktree options report truncated host Git output as unavailable',
   }
   try {
     const options = await f.worktrees.projectOptions!(f.projectId)
-    assert.equal(options.available, false)
+    assert.equal(options.status, 'failed')
     assert.match(options.reason, /探测失败.*输出超限/)
     assert.deepEqual(options.branches, [])
   } finally {

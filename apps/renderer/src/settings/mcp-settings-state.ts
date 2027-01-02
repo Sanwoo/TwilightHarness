@@ -57,7 +57,7 @@ const performMcpResourceRead = async (context: ResourceReadContext, method: McpR
     const result = await desktopClient.requestMcpResource({ scopeId, generation, requestId: id, request })
     if (current()) context.setResource({ key: readKey, value: JSON.stringify(result, null, 2) })
   } catch (error: unknown) {
-    if (current()) context.setResourceError({ key: readKey, message: ipcErrorMessage(error, '资源读取失败。') })
+    if (current()) context.setResourceError({ key: readKey, message: ipcErrorMessage(error, '读取 MCP 共享资源失败，请重试。') })
   } finally {
     if (current()) {
       requestId.current = null
@@ -78,7 +78,7 @@ const useMcpSettingsSync = (scopeId: string, generation: string) => {
       setSaved(value)
       setReadError('')
     },
-    () => setReadError('MCP 设置读取失败，正在重试。'),
+    (error) => setReadError(`MCP 设置读取失败：${ipcErrorMessage(error, '正在重试，请检查本机存储或稍后刷新。')}`),
   )
   return { saved, setSaved, readError, loading: saved === null && !readError }
 }
@@ -137,7 +137,7 @@ const useMcpOAuthStatus = (scopeId: string, generation: string, saved: McpSettin
         if (live) setState({ key, authorized: value.authorized, error: '' })
       },
       (error: unknown): void => {
-        if (live) setState({ key, authorized: false, error: ipcErrorMessage(error, 'OAuth 授权状态读取失败。') })
+        if (live) setState({ key, authorized: false, error: ipcErrorMessage(error, 'MCP OAuth 授权状态读取失败，请重试。') })
       },
     )
     return (): void => {
@@ -212,7 +212,7 @@ export const useMcpSettingsController = ({ scopeId, generation }: LocalScopeInpu
     update({ busy: true })
     const outcome = await settleAsync(() => desktopClient.saveMcpSettings({ ...scope, expectedRevision, servers, secrets, persistence: 'protected' }))
     if (outcome.ok) setSaved(outcome.value)
-    else toast.error(ipcErrorMessage(outcome.error, 'MCP 设置未保存。'), { id: 'mcp-settings' })
+    else toast.error(ipcErrorMessage(outcome.error, 'MCP 设置未保存，请刷新后重试。'), { id: 'mcp-settings' })
     update({ busy: false })
     return outcome.ok ? outcome.value : null
   }
@@ -223,7 +223,7 @@ export const useMcpSettingsController = ({ scopeId, generation }: LocalScopeInpu
     try {
       submission = buildMcpSubmission(editor, saved)
     } catch (errorValue: unknown) {
-      toast.error(ipcErrorMessage(errorValue, '请检查 MCP 配置。'), { id: 'mcp-settings' })
+      toast.error(ipcErrorMessage(errorValue, 'MCP 配置校验失败，请检查字段后重试。'), { id: 'mcp-settings' })
       return false
     }
     const result = await persist(submission.servers, submission.secrets, editor.revision)
@@ -247,7 +247,7 @@ export const useMcpSettingsController = ({ scopeId, generation }: LocalScopeInpu
     update({ busy: true })
     const outcome = await settleAsync(() => desktopClient.reconnectMcp({ ...scope, serverName: server.serverName }))
     if (outcome.ok) setSaved(outcome.value)
-    else toast.error(ipcErrorMessage(outcome.error, '重连未完成。'), { id: 'mcp-settings-reconnect' })
+    else toast.error(ipcErrorMessage(outcome.error, 'MCP 服务重连失败，请查看连接诊断后重试。'), { id: 'mcp-settings-reconnect' })
     update({ busy: false })
   }
 
@@ -278,7 +278,7 @@ export const useMcpSettingsController = ({ scopeId, generation }: LocalScopeInpu
       oauth.setAuthorized(true)
       toast.success('OAuth 授权已完成。', { id: 'mcp-oauth' })
     } else {
-      toast.error(ipcErrorMessage(outcome.error, 'OAuth 授权未完成。'), { id: 'mcp-oauth' })
+      toast.error(ipcErrorMessage(outcome.error, 'MCP OAuth 授权失败，请重试。'), { id: 'mcp-oauth' })
     }
     update({ oauthBusy: false })
   }
@@ -295,7 +295,7 @@ export const useMcpSettingsController = ({ scopeId, generation }: LocalScopeInpu
       oauth.setAuthorized(false)
       toast.success('OAuth 授权已清除。', { id: 'mcp-oauth' })
     } else {
-      toast.error(ipcErrorMessage(outcome.error, 'OAuth 授权未清除。'), { id: 'mcp-oauth' })
+      toast.error(ipcErrorMessage(outcome.error, 'MCP OAuth 授权清除失败，请重试。'), { id: 'mcp-oauth' })
     }
     update({ oauthBusy: false })
   }

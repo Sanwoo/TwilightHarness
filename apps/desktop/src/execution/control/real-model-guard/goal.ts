@@ -23,8 +23,7 @@ export const inspectRealModelGoal = (resources: RealModelCommandGuardResources, 
   const current = conversation?.goal
   if (!goalStateTransitionAllowed(current, change)) return null
   const project = resources.projectSnapshot(task.projectId)
-  if (!project) throw new LocalOperationError('Local project required')
-  if (!project.permissions.modelSend) throw new LocalOperationError('Model send is not authorized')
+  if (!project) throw new LocalOperationError('项目不存在或已删除，请刷新工作区后重试。')
   const { routeState } = realModelRoute(resources, latest.agent?.model ?? task.agent?.model)
   const { objective, maxGoalRounds } = resolveGoalFields(change, current)
   const sessionId = latest.agent?.sessionId ?? task.agent?.sessionId

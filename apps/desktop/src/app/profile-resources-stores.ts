@@ -5,12 +5,11 @@
  */
 import { defaultPreferences } from '@workspace/shared/shell'
 import { defaultExecutionSettings } from '@workspace/shared/tasks'
-import { parseDto } from '@workspace/shared/common'
 import { readdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { openDurableStore, type DurableStore } from '../storage/durable-store.ts'
 import { importLimits, readBlob } from '../storage/local-files.ts'
-import { normalizeExecutionSettingsState, normalizePreferencesState, ProjectsStateSchema, type PreferencesState, type ProjectState, type ProjectsState } from '../storage/profile-storage-schema.ts'
+import { normalizeExecutionSettingsState, normalizePreferencesState, normalizeProjectsState, type PreferencesState, type ProjectState, type ProjectsState } from '../storage/profile-storage-schema.ts'
 import { openModelRegistry } from '../execution/models/model-registry.ts'
 import { openMcpCatalog } from '../capabilities/mcp/mcp-catalog.ts'
 import { openMcpSettings } from '../capabilities/mcp/mcp-settings.ts'
@@ -78,12 +77,11 @@ export const openProfileProjectStore = async (directory: string, artifacts: stri
     version: 2,
     limit: 1024 * 1024,
     initial: { revision: 0, sequence: 0, projects: [] } as ProjectsState,
-    validate: (value: unknown): ProjectsState => parseDto(ProjectsStateSchema, value),
+    validate: normalizeProjectsState,
   })
   handles.push(projects)
   for (const row of projects.read().projects) {
     if (row.files.reduce((sum: number, file): number => sum + file.bytes, 0) > importLimits.total) throw new Error('Stored import exceeds quota')
-    if (row.draft) readBlob(join(artifacts, row.id), row.draft)
     const activeGrants = new Set(row.grants.filter((grant) => grant.active).map((grant) => grant.id))
     for (const file of row.files) if (row.permissions.fileAccess && file.readable && activeGrants.has(file.grantId)) readBlob(join(artifacts, row.id), file.blob)
   }

@@ -270,7 +270,7 @@ test('automation API enable save returns one-time token, copies with fallback, r
     await act(async () => {
       await page.getByRole('button', { name: '保存', exact: true }).click()
     })
-    await waitFor(() => saves.length === 3 && (fixture.container.textContent ?? '').includes('已停用。'), '禁用保存完成')
+    await waitFor(() => saves.length === 3 && (fixture.container.textContent ?? '').includes('本机触发接口已停用并保存。'), '禁用保存完成')
     expect(saves[2]).toEqual({
       scopeId: scope.scopeId,
       generation: scope.generation,

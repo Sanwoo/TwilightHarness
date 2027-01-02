@@ -6,14 +6,14 @@ Profile 目录位于 `<userData>/profiles/<sha256(profileId)>/`：
 
 ```text
 ├── store-format               # conversation-v2\n
-├── projects.json              # DurableStore v2：项目、目录授权、文件引用、草稿
+├── projects.json              # DurableStore v2：项目、目录授权、项目网络白名单与内部文件引用
 ├── ui-preferences.json        # 界面偏好与 revision
 ├── execution-settings.json    # 执行设置（PTC/浏览器/审批等）与 revision
 ├── models.json                # 模型 Provider 配置与明文 API Key（DurableStore v1；本机私有文件，不进入备份）
 ├── web-search.json            # 网页检索配置与明文 API Key（DurableStore v1；本机私有文件，不进入备份）
 ├── speech.json                # 本地语音来源、识别语言与离线目录配置（DurableStore v1；本机私有文件，不进入备份）
 ├── mcp-settings.json          # MCP 手动/插件配置、秘密引用密文与 OAuth 令牌/客户端/端点元数据（DurableStore v1；手动与插件服务器分区；手动 OAuth wrapper 绑定 serverName+URL+OAuth 配置身份，删除/身份变化自动清理 refs；受保护存储不可用时秘密/令牌仅在 Profile 内存）
-├── schedules.json             # 日程、目标、策略、command/script、MCP 事件触发器与最近运行摘要（DurableStore v1；旧 sessionId 兼容归一化）
+├── schedules.json             # 日程、目标、策略、command/script、MCP 事件触发器、显式网络白名单快照（含 []）与最近运行摘要（DurableStore v1；旧 sessionId 兼容归一化）
 ├── schedule-history.json      # 独立运行历史/收件箱/worktree 清理状态与 command/script 有界输出（DurableStore v1；最新 5000 条且 ≤12 MiB 记录字节预算）
 ├── automation-api.json        # 本机触发接口设置、tokenHint 与 OS 加密 token 密文（DurableStore v1；不进入备份）
 ├── artifacts/<projectId>/     # 不可变内容 Blob；.partial 启动清理
@@ -22,7 +22,7 @@ Profile 目录位于 `<userData>/profiles/<sha256(profileId)>/`：
 │   └── sources/               # 图片来源记录
 ├── sessions-v2/
 │   ├── storage.json           # 日志/索引元数据
-│   ├── *.jsonl / 日志分片     # 会话事实日志
+│   ├── *.jsonl / 日志分片     # 会话事实日志（含任务执行设置与可选任务网络白名单覆盖）
 │   └── ...                    # 可重建索引
 ├── plugins/
 │   ├── manager.json           # DurableStore v1 envelope：v2 插件记录、收据、marketplaces 名称→根目录绑定（最多 32 项）、hookDiagnostics（最多 64 条）与保留凭据归属
@@ -55,6 +55,9 @@ Profile 外还有机器级共享的本地语音模型缓存 `<userData>/speech-m
 - 损坏/部分写：DurableStore 冻结；显式恢复流程核对引用与 Blob；备份恢复写入隔离目录并保留待审查标记。旧备份若没有 `schedule-history.json` 可正常恢复为空历史；`automation-api.json` 不进入备份（见备份范围）。
 - 旧任务/草稿中的 `mode: 'fake' | 'real'` 字段保留兼容读取，不删除、不迁移；正式产品新建与保存不再写入该字段，加载旧草稿时清理 mode，旧 fake 任务只读保留（见 [ADR-0006](../adr/0006-execution-and-model-runtime.md)）。
 - 旧 `ui-preferences.json` 中的已退役 `density` 字段在打开和备份校验时归一化忽略，其他字段保留；首次确认保存后不再写入该字段（见 [ADR-0019](../adr/0019-settings-and-ui-simplification.md)）。
+- `projects.json` 打开与备份校验均使用精确当前 `ProjectsStateSchema`：权限仅允许 `{ fileAccess }`，保留 `files` 内部文件引用及其 Blob；开发阶段不保留旧 Profile/旧任务/旧备份兼容，已移除的 `permissions.modelSend`/`browserAccess`、`draft` 字段以及旧任务、子 Agent、actor 与 fork/seed `authorization` 字段会被精确 schema 拒绝，需要时直接清理本地 Profile/备份（见 [ADR-0042](../adr/0042-remove-project-permission-gates-drafts-and-snapshot-inventory.md)）。项目草稿 IPC/UI 与批量快照导入/清单已移除。
+- **沙箱网络白名单字段（见 [ADR-0043](../adr/0043-sandbox-runtime-full-migration.md)）**：`projects.json` 的项目记录持有项目级网络白名单（旧项目缺失归一化为 `[]`）；会话 Journal 中的任务记录持有可选的显式网络白名单覆盖（显式列表替换项目列表，而非追加），清除覆盖（`clearNetworkAllowlist: true`）后删除该字段恢复继承项目列表。条目按 `srt` 校验规则归一化（拒绝单标签主机（仅 `localhost` 例外）、`*.com`、未加方括号 IPv6、前导零端口等；支持带方括号 IPv6 与 IPv4-mapped IPv6）。委派子会话动态继承父会话当前有效白名单并在父收紧/清除时级联更新，不保留与父级脱节的独立快照。`schedules.json` 的日程/固定命令/脚本、多项目 group 的每个副本与 MCP 事件触发器在创建/更新/重新确认时始终持久化显式 `networkAllowlist` 快照（含 `[]`；group 各副本可不同，group 一致性忽略该字段；创建或提交新目标按当时项目白名单快照，group 创建按各副本项目当前白名单；不改变目标的更新/重新确认保留显式空数组；group 更新显式列表覆盖全部副本、未显式列表保留各副本现有快照），项目后续放宽不自动扩大已有无人值守任务。旧开发期日程/命令/事件触发器无需迁移，运行时对缺失白名单按空列表（默认断网）处理，更新/重新确认时归一化为 `[]`，不回退当前项目白名单；白名单修改与扩权（含清除任务覆盖后项目列表更大）经 main 原生确认并绑定 revision/漂移检查，项目内文件不能修改。
+- **敏感读拒绝与内置沙箱策略不落 Profile 数据**：所有受限 `ProcessHost` 启动统一注入的 `denyRead` 敏感路径黑名单（Profile 目录与明文密钥配置、`~/.ssh`、`~/.aws`、`~/.gnupg`、`~/.kube`、云凭据、`.npmrc`/`.git-credentials`/`.netrc`、浏览器配置目录等，路径以 `srt` `literal` 形式传入避免 glob 误解）及写/网络/平台策略来自 Twilight main 内置可信配置，不写入项目或任务文件、不读取 `~/.srt-settings.json` 或项目内配置，也没有运行时开关；只有 `danger-full-access` 可绕过，且仍需 main 原生确认与审批。
 
 ## 错误驱动的恢复入口
 
@@ -104,10 +107,10 @@ Renderer 控制器：`apps/renderer/src/workbench/conversation/conversation-hist
 
 ## 备份与恢复范围
 
-包含：项目/偏好/执行设置、`schedules.json`、`schedule-history.json`、Blob、图片对象与来源、会话日志、已发送输入/草稿中引用图片与必要来源记录（项目删除后仅包含剩余项目及其仍引用图片）。
+包含：项目/偏好/执行设置、`schedules.json`、`schedule-history.json`、Blob、图片对象与来源、会话日志、已发送输入/聊天草稿中引用图片与必要来源记录（项目删除后仅包含剩余项目及其引用图片；各 store 按精确当前 schema 校验，原始合法字节随备份保留；旧字段/旧备份不兼容）。
 
-- `storage/local-backup.ts` 使用 `BACKUP_FORMAT = 5`，复制已提交状态及其引用的 Blob、图片对象和必要来源记录（草稿与已发送输入中的图片也纳入；缺失或损坏的图片会使校验失败），并校验大小、哈希、归属与引用闭合。
-- `schedules.json` 与 `schedule-history.json` 纳入备份并校验（v1、16 MiB、合法 projectId/instant、executionKind/command 字段、policy/completedRuns/retryState、command/script target 与事件触发器 command/script/policy；history.projectId 必须属于当前项目集合否则 `Backup schedule history ownership mismatch`）；旧备份缺少 `schedule-history.json` 可正常 verify/restore 为空历史。
+- `storage/local-backup.ts` 使用 `BACKUP_FORMAT = 5`，各 store 按当前精确 schema 校验并复制已提交状态及其引用的 Blob、图片对象和必要来源记录（聊天草稿与已发送输入中的图片也纳入；缺失或损坏的图片会使校验失败）；不兼容含旧权限字段、旧 `draft` 字段或旧 draft Blob 记录的旧备份，需清理或重建后再备份，并校验大小、哈希、归属与引用闭合；`verifyFiles` 仍要求 manifest 文件集合与收集结果精确一致，拒绝未引用额外文件。
+- `schedules.json` 与 `schedule-history.json` 纳入备份并校验（v1、16 MiB、合法 projectId/instant、executionKind/command 字段、policy/completedRuns/retryState、command/script target、显式网络白名单快照与事件触发器 command/script/policy；history.projectId 必须属于当前项目集合否则 `Backup schedule history ownership mismatch`）；旧备份缺少 `schedule-history.json` 可正常 verify/restore 为空历史；旧开发期日程/命令/事件触发器缺失网络白名单按空列表处理且运行时默认断网（不回退项目白名单，更新/重新确认归一化为 `[]`）；显式空数组快照在备份/恢复后保留，group 更新显式列表覆盖全部副本、未显式列表保留各副本现有快照。项目网络白名单与任务网络覆盖字段随 `projects.json`/会话 Journal 的当前 schema 纳入备份校验。
 - 不包含：模型配置与明文 API Key（`models.json`）、网页检索配置与明文 API Key（`web-search.json`）、本地语音配置（`speech.json`）、本机触发接口设置与 token（`automation-api.json`）、可重建缓存、外部授权目录原始文件、插件缓存与插件数据目录（`plugins/` 单独保留，跨 Profile 不共享）、运行资源。渠道/凭证类 store 的 verify 不含对应秘密字段且仍通过；本机触发接口在新建 Profile 或恢复后默认关闭且无令牌，重新打开已有受保护 Profile（reload）保留配置/密文并可恢复监听。
 - 恢复写入新的隔离目录并生成待审查标记；不自动激活目录授权或执行所有权，也不迁移旧格式。
 - 轮次工作区 Diff 是当前 Host/Session 的临时比较数据，dispose 或重启后显示不可用；工具自身的持久文件 Diff 仍通过工具历史读取。
@@ -118,4 +121,4 @@ Renderer 控制器：`apps/renderer/src/workbench/conversation/conversation-hist
 - Golden/格式测试位于 `storage`、`session-journal`、`conversation-history` 相关测试文件。
 - 真实 Electron 持久化与重启冒烟：`pnpm test:storage`。
 
-ADR：[ADR-0004](../adr/0004-storage-journal-and-recovery.md)、[ADR-0005](../adr/0005-project-session-lifecycle.md)、[ADR-0036](../adr/0036-local-trigger-interface.md)、[ADR-0031](../adr/0031-schedules-and-automation.md)。
+ADR：[ADR-0004](../adr/0004-storage-journal-and-recovery.md)、[ADR-0005](../adr/0005-project-session-lifecycle.md)、[ADR-0036](../adr/0036-local-trigger-interface.md)、[ADR-0031](../adr/0031-schedules-and-automation.md)、[ADR-0043](../adr/0043-sandbox-runtime-full-migration.md)。

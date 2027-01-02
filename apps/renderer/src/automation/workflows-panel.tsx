@@ -4,6 +4,7 @@ import { useBackgroundActivity } from './background-activity.ts'
 import { useReadingVisible } from '../hooks/reading-visibility.ts'
 import { useVisiblePolling } from '../hooks/use-visible-polling.ts'
 import { desktopClient } from '../app/clients/automation.ts'
+import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { Disclosure } from '@workspace/ui/composites/disclosure'
 import { WorkflowList } from './workflows-panel-list.tsx'
 
@@ -25,9 +26,9 @@ export const WorkflowsPanel = ({ input }: { input: JobListRequest }): ReactEleme
       setRows(value)
       setError('')
     },
-    () => {
+    (failure: unknown) => {
       setRows([])
-      setError('无法读取 Workflow 记录。')
+      setError(ipcErrorMessage(failure, 'Workflow 运行记录读取失败，请重试。'))
     },
     open && visible && !activity.loading,
   )

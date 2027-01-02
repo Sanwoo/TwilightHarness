@@ -21,7 +21,7 @@ export const useModelSettingsMutation = (): { pending: boolean; run: (action: ()
         const message = ipcErrorMessage(error, '')
         // Cancelling the native confirmation is a normal outcome, not a failed operation.
         if (message === '操作已取消。') return
-        toast.error(message || '操作未完成，请检查模型配置后重试。', { id: 'model-settings-operation' })
+        toast.error(message || '模型服务操作未完成，请检查模型配置后重试。', { id: 'model-settings-operation' })
       },
       retry: false,
       networkMode: 'always',

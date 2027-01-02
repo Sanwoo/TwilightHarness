@@ -202,9 +202,8 @@ test('default PTC mode consumes complete grep values above the blob limit while 
     project: () => ({
       id: f.current().projectId,
       name: 'Project',
-      draft: null,
       files: [],
-      permissions: { fileAccess: true, modelSend: false, browserAccess: false },
+      permissions: { fileAccess: true },
       grants: [{ id: 'grant', name: 'Workspace', root: directory, active: true, device: String(stat.dev), inode: String(stat.ino) }],
     }),
     cwd: () => directory,

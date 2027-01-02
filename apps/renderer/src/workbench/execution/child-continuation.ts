@@ -27,7 +27,6 @@ export interface ChildContinuation {
   editable: boolean
   canSend: boolean
   canStop: boolean
-  notice: string
   editText: (text: string) => void
   editDelivery: (delivery: 'queue' | 'steer') => void
   send: () => Promise<void>
@@ -37,8 +36,8 @@ export interface ChildContinuation {
 
 const useContinuationIdentity = (scope: ResourceScope, resource: ContinuationChild, visible: boolean) => {
   const { key, sessionKey, tabKey } = continuationKeys(scope, resource)
-  const [panel, setPanel] = useState<ContinuationPanelState>({ key, sending: false, stopping: false, notice: '' })
-  if (panel.key !== key) setPanel({ key, sending: false, stopping: false, notice: '' })
+  const [panel, setPanel] = useState<ContinuationPanelState>({ key, sending: false, stopping: false })
+  if (panel.key !== key) setPanel({ key, sending: false, stopping: false })
   const activity = useRef<ContinuationActivity>(createContinuationActivity(key, visible))
   useLayoutEffect(() => {
     const state = activity.current
@@ -101,7 +100,6 @@ export const useChildContinuation = (scope: ResourceScope, resource: Continuatio
     editable: flags.continuable && !panel.sending && !pending,
     canSend: flags.canSend,
     canStop: flags.canStop,
-    notice: panel.notice,
     editText: (text): void => retain({ text }),
     editDelivery: (delivery): void => retain({ delivery }),
     send,

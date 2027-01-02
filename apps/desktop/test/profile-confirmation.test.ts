@@ -412,7 +412,7 @@ test('runtime-lost disconnect fails closed and recover restores confirmation for
     const dialogsWhileLost = main.dialogs.length
     assert.equal(await resources.confirmation!.confirm(request('while-lost')), false)
     assert.equal(main.dialogs.length, dialogsWhileLost)
-    await assert.rejects(controller.resume(), /recovery or shutdown retry/)
+    await assert.rejects(controller.resume(), /本机数据尚未就绪/)
 
     await controller.recover({ ...resources.scope })
     assert.equal(resources.confirmation?.available(), true, 'recover must rebind the retained window surface after runtime loss')

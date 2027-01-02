@@ -20,6 +20,7 @@ import {
   ScheduleHistoryRecordSchema,
   ScheduleHistoryUpdateInput,
 } from './schedule-history.js'
+import { NetworkAllowlistSchema } from '../tasks/network-policy.js'
 import { ScheduleInstantSchema } from './schedule-instant-schema.js'
 import { SchedulePolicySchema } from './schedule-policy.js'
 import { SCHEDULE_RUN_LIMIT, SchedulePendingLaunchSchema, ScheduleRunSchema } from './schedule-run.js'
@@ -39,6 +40,11 @@ export {
   ScheduleTargetSchema,
   ScheduleTargetWishSchema,
   ScheduleWorktreeSchema,
+  normalizeScheduleNetworkAllowlist,
+  normalizeScheduleTarget,
+  scheduleGroupTargetSignature,
+  scheduleTargetNetworkAllowlist,
+  snapshotScheduleTargetNetworkAllowlist,
   type ScheduleCommandTarget,
   type ScheduleExecutionPolicy,
   type ScheduleGroupTargetWish,
@@ -276,6 +282,7 @@ export const ScheduleToolTargetWishSchema = Type.Union([
       model: Type.Optional(ModelSelectionSchema),
       worktree: Type.Optional(ScheduleWorktreeSchema),
       executionPolicy: Type.Optional(ScheduleExecutionPolicySchema),
+      networkAllowlist: Type.Optional(NetworkAllowlistSchema),
     },
     exact,
   ),

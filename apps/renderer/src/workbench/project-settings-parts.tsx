@@ -1,213 +1,205 @@
 /**
  * Module: renderer/workbench/project-settings-parts
- * Responsibility: permission grants, directory snapshots, file inventory and draft controls for a local project.
- * Boundary: presentational project sections; draft state and save action come from the project controller.
+ * Responsibility: project permissions and directory grant controls for a local project.
+ * Boundary: presentational project sections; mutations go through the project controller.
  */
-import type { ReactElement } from 'react'
-import type { UseQueryResult } from '@tanstack/react-query'
-import { Skeleton } from '@workspace/ui/components/skeleton'
-import type { Draft } from '../app/session-draft.ts'
-import { type LocalOutput, type LocalProject, type LocalSnapshot } from '@workspace/shared/shell'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
+import { Ellipsis } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@workspace/ui/components/button'
-import { Field, FieldDescription, FieldLabel } from '@workspace/ui/components/field'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@workspace/ui/components/dropdown-menu'
+import { Switch } from '@workspace/ui/components/switch'
 import { Textarea } from '@workspace/ui/components/textarea'
-import { Disclosure } from '@workspace/ui/composites/disclosure'
-import { runLocal } from '../app/local-state.ts'
+import { type LocalProject, type LocalSnapshot } from '@workspace/shared/shell'
+import { runLocal, useLocalView } from '../app/local-state.ts'
+import { parseNetworkAllowlistText } from '../app/network-allowlist.ts'
 import { desktopClient } from '../app/clients/settings.ts'
 import type { ProjectCommitContext } from './project-settings-state.ts'
-import { SettingsDetails } from '../settings/settings-details.tsx'
-import { SettingsQuietButton, SettingsStatusLine, SettingsSwitchRow, SettingsTextButton } from '../settings/settings-feedback.tsx'
 
-const permissionFields = [
-  ['fileAccess', '文件访问', '允许读取授权目录中的项目文件'],
-  ['modelSend', '模型发送', '允许将选中的文件内容发送给模型'],
-  ['browserAccess', '浏览器访问', '允许访问真实网站并使用浏览器能力'],
-] as const
+const permissionFields = [['fileAccess', '文件访问']] as const
+const clearedNetworkDraftKey = '\u0000cleared'
 
-/** Independent file, model-send and browser permissions for a project. */
+/** File access permission for a project. */
 export const ProjectPermissionSection = ({ project, busy, context }: { project: LocalProject; busy: boolean; context: ProjectCommitContext }): ReactElement => (
-  <section aria-label="项目权限" className="settings-section">
-    <h3 className="settings-section-title">权限</h3>
-    {permissionFields.map(([permission, label, description]): ReactElement => (
-      <SettingsSwitchRow
-        key={permission}
-        id={`project-${project.id}-${permission}`}
-        label={label}
-        description={description}
-        descriptionId={`project-${project.id}-${permission}-description`}
-        checked={project.permissions[permission]}
-        disabled={busy}
-        onChange={(checked): void => {
-          void runLocal(async (): Promise<LocalSnapshot> => desktopClient.setLocalPermissions({ ...context, permissions: { ...project.permissions, [permission]: checked } }))
-        }}
-      />
-    ))}
-  </section>
-)
-
-/** Directory authorization action plus authorized grants with snapshot import and revocation actions. */
-export const ProjectGrantSection = ({ project, busy, context }: { project: LocalProject; busy: boolean; context: ProjectCommitContext }): ReactElement => (
-  <section aria-label="目录授权" className="settings-section">
-    <div className="settings-section-head">
-      <h3 className="settings-section-title">目录授权</h3>
-      <SettingsTextButton
-        disabled={busy}
-        onClick={(): void => {
-          void runLocal(async (): Promise<LocalSnapshot> => desktopClient.chooseDirectory(context))
-        }}
-      >
-        {project.folder ? '添加授权目录' : '选择项目文件夹'}
-      </SettingsTextButton>
+  <section aria-label="项目权限" className="project-settings-group">
+    <h3 className="project-settings-group-title">权限</h3>
+    <div className="project-settings-card">
+      {permissionFields.map(([permission, label]): ReactElement => (
+        <div key={permission} className="project-settings-row">
+          <label className="project-settings-row-label" htmlFor={`project-${project.id}-${permission}`}>
+            {label}
+          </label>
+          <Switch
+            id={`project-${project.id}-${permission}`}
+            aria-label={label}
+            checked={project.permissions[permission]}
+            disabled={busy}
+            onCheckedChange={(checked): void => {
+              void runLocal(async (): Promise<LocalSnapshot> => desktopClient.setLocalPermissions({ ...context, permissions: { ...project.permissions, [permission]: checked } }))
+            }}
+          />
+        </div>
+      ))}
     </div>
-    {!project.folder ? <p className="settings-status-line">尚未关联项目文件夹。</p> : null}
-    {project.grants.length ? (
-      project.grants.map((grant): ReactElement => (
-        <div key={grant.id} className="settings-item-row">
-          <span className="settings-item-copy">
-            <span className="settings-row-name">{grant.name}</span>
-            <span className="settings-row-meta">{grant.active ? '已授权' : '已撤销'}</span>
-          </span>
-          <span className="settings-row-actions">
-            <SettingsTextButton
-              disabled={busy || !grant.active || !project.permissions.fileAccess || project.files.some((file): boolean => file.grantId === grant.id && file.source === 'chat-image')}
-              onClick={(): void => {
-                void runLocal(async (): Promise<LocalSnapshot> => desktopClient.importDirectory({ ...context, grantId: grant.id }))
-              }}
-            >
-              导入快照
-            </SettingsTextButton>
-            <SettingsTextButton
-              disabled={busy || !grant.active}
-              onClick={(): void => {
-                void runLocal(async (): Promise<LocalSnapshot> => desktopClient.revokeDirectory({ ...context, grantId: grant.id }))
-              }}
-              danger
-            >
-              撤销授权
-            </SettingsTextButton>
-          </span>
-        </div>
-      ))
-    ) : (
-      <p className="settings-status-line">尚未添加授权目录。</p>
-    )}
   </section>
 )
 
-/** Read-only inventory of imported project files with checksum disclosure. */
-export const ProjectFileSection = ({ files }: { files: LocalProject['files'] }): ReactElement => (
-  <SettingsDetails summary={`项目文件（${files.length}）`}>
-    {files.length ? (
-      <div className="settings-list is-flush">
-        {files.map((file): ReactElement => (
-          <Disclosure
-            key={file.id}
-            className="settings-disclosure"
-            chevron="leading"
-            summary={
-              <>
-                <span className="settings-row-name">{file.name}</span>
-                <span className="settings-row-meta">
-                  {file.bytes.toLocaleString()} 字节 · {file.readable ? '本机不可变快照' : '访问已关闭'}
-                </span>
-              </>
-            }
-            contentClassName="settings-disclosure-body"
-          >
-            v{file.version} · SHA-256 {file.hash}
-          </Disclosure>
-        ))}
-      </div>
-    ) : (
-      <p className="settings-status-line">尚未导入项目文件快照。</p>
-    )}
-  </SettingsDetails>
-)
-
-/** Irreversible project deletion entry; the native confirmation and durable cleanup stay in main. */
-export const ProjectDangerSection = ({ busy, error, onRemove }: { busy: boolean; error?: string | null | undefined; onRemove: () => void }): ReactElement => (
-  <div className="settings-danger-zone">
-    <Button type="button" variant="ghost" className="settings-danger-link" disabled={busy} aria-busy={busy} onClick={onRemove}>
-      删除项目
-    </Button>
-    <p className="settings-status-line">将删除本项目的所有会话、任务、定时日程/脚本/命令/事件触发、运行历史、本地不可变产物和草稿；不会删除磁盘上的项目文件夹。</p>
-    {error ? <SettingsStatusLine error>{error}</SettingsStatusLine> : null}
-  </div>
-)
-
-type ProjectDraft = Draft<{ text: string; draftId: string | null }>
-
-/** Editable project draft textarea with loading and read-failure feedback. */
-export const ProjectDraftField = ({
-  project,
-  draft,
-  reading,
-  busy,
-}: {
-  project: LocalProject
-  draft: ProjectDraft
-  reading: UseQueryResult<LocalOutput<'loadDraft'>>
-  busy: boolean
-}): ReactElement => (
-  <Field className="settings-field">
-    <FieldLabel htmlFor={`draft-${project.id}`}>草稿内容</FieldLabel>
-    <Textarea
-      id={`draft-${project.id}`}
-      aria-label={`${project.name}草稿`}
-      value={draft.value.text}
-      disabled={!reading.data || busy}
-      maxLength={1000000}
-      onChange={(event): void => draft.change({ text: event.target.value })}
-    />
-    <FieldDescription>{project.draftId ? '已有已保存版本。保存会更新当前项目草稿。' : '尚未保存。保存后会创建项目草稿版本。'}</FieldDescription>
-    {reading.isError ? <p role="alert">草稿读取失败，输入已保留。</p> : !reading.data ? <Skeleton className="h-4 w-40" role="status" aria-busy="true" aria-label="正在读取草稿" /> : null}
-  </Field>
-)
-
-/** Conflict resolution, save and retry actions for the project draft. */
-export const ProjectDraftControls = ({
-  project,
-  draft,
-  reading,
-  busy,
-  conflict,
-  onSave,
-}: {
-  project: LocalProject
-  draft: ProjectDraft
-  reading: UseQueryResult<LocalOutput<'loadDraft'>>
-  busy: boolean
-  conflict: boolean
-  onSave: () => void
-}): ReactElement => (
-  <>
-    {conflict ? (
-      <div role="status">
-        <p className="settings-status-line">已保存版本发生变化，当前修改已保留。</p>
-        <div className="settings-inline-actions">
-          <SettingsTextButton disabled={!reading.data || busy} onClick={() => draft.reset()}>
-            载入最新内容
-          </SettingsTextButton>
-          <SettingsTextButton disabled={!reading.data || busy} onClick={() => draft.change({ draftId: project.draftId })}>
-            保留修改并采用最新版本
-          </SettingsTextButton>
+/** Project-scoped network allowlist; expansions require a native main-process confirmation. */
+export const ProjectNetworkAllowlistSection = ({ project, busy, context }: { project: LocalProject; busy: boolean; context: ProjectCommitContext }): ReactElement => {
+  const savedText = project.networkAllowlist.join('\n')
+  const savedKey = `${context.projectId}\u0000${context.generation}\u0000${savedText}`
+  const savedKeyRef = useRef(savedKey)
+  useLayoutEffect(() => {
+    savedKeyRef.current = savedKey
+  }, [savedKey])
+  const [draft, setDraft] = useState((): { key: string; text: string; error: string } => ({ key: savedKey, text: savedText, error: '' }))
+  const text = draft.key === savedKey ? draft.text : savedText
+  const error = draft.key === savedKey ? draft.error : ''
+  const hintId = `project-${project.id}-network-allowlist-hint`
+  const errorId = `project-${project.id}-network-allowlist-error`
+  const updateDraft = (change: { text?: string; error?: string }): void =>
+    setDraft((state) => ({
+      key: savedKey,
+      text: state.key === savedKey ? state.text : savedText,
+      error: state.key === savedKey ? state.error : '',
+      ...change,
+    }))
+  const save = (): void => {
+    if (busy) return
+    const startKey = savedKey
+    const startText = text
+    const parsed = parseNetworkAllowlistText(text)
+    if (parsed.error) {
+      updateDraft({ error: parsed.error })
+      return
+    }
+    updateDraft({ error: '' })
+    void runLocal(async (): Promise<LocalSnapshot> => desktopClient.setProjectNetworkAllowlist({ ...context, allowlist: parsed.allowlist })).then((saved): void => {
+      if (!saved) {
+        const message = useLocalView.getState().error ?? '网络白名单未保存，请刷新后重试。'
+        useLocalView.setState({ error: null })
+        if (savedKeyRef.current === startKey) setDraft({ key: startKey, text: startText, error: message })
+        toast.error(message, { id: 'project-network-allowlist' })
+        return
+      }
+      if (savedKeyRef.current === startKey) setDraft({ key: clearedNetworkDraftKey, text: '', error: '' })
+      toast.success('网络白名单已保存。', { id: 'project-network-allowlist' })
+    })
+  }
+  return (
+    <section aria-label="项目网络白名单" className="project-settings-group">
+      <h3 className="project-settings-group-title">网络白名单</h3>
+      <div className="project-settings-card project-settings-network">
+        <p className="project-settings-network-hint">受限模式默认断网；白名单仅允许列出的域名。配置由本机 main 保存，项目内文件不能修改；扩权保存需原生确认。</p>
+        <label className="project-settings-row-label" htmlFor={`project-${project.id}-network-allowlist`}>
+          网络白名单
+        </label>
+        <Textarea
+          id={`project-${project.id}-network-allowlist`}
+          rows={4}
+          value={text}
+          disabled={busy}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${hintId} ${errorId}` : hintId}
+          placeholder="每行一个域名，支持 *.example.com 和 host:port"
+          onChange={(event): void => updateDraft({ text: event.target.value, error: '' })}
+        />
+        <p id={hintId} className="project-settings-network-hint">
+          每行一个域名，支持 *.example.com 和 host:port（也可用逗号分隔）；留空表示拒绝全部网络。
+        </p>
+        {error ? (
+          <p id={errorId} role="alert" className="project-settings-error">
+            {error}
+          </p>
+        ) : null}
+        <div className="project-settings-network-actions">
+          <Button type="button" size="sm" disabled={busy} aria-busy={busy} onClick={save}>
+            {busy ? '保存中…' : '保存网络白名单'}
+          </Button>
         </div>
       </div>
-    ) : null}
-    <div className="settings-form-actions">
-      <Button disabled={busy || !reading.data || conflict || draft.value.text === reading.data.text} onClick={onSave}>
-        保存草稿
-      </Button>
-      {reading.isError ? (
-        <SettingsQuietButton
-          disabled={reading.isFetching}
-          onClick={() => {
-            void reading.refetch()
+    </section>
+  )
+}
+
+/** Directory authorization action plus authorized grants with revocation actions. */
+export const ProjectGrantSection = ({ project, busy, context }: { project: LocalProject; busy: boolean; context: ProjectCommitContext }): ReactElement => {
+  const addDirectoryRef = useRef<HTMLButtonElement>(null)
+  const revokeFocusId = useRef<string | null>(null)
+  useEffect(() => {
+    const grantId = revokeFocusId.current
+    if (!grantId || busy) return
+    const grant = project.grants.find((row) => row.id === grantId)
+    if (grant?.active) return
+    revokeFocusId.current = null
+    addDirectoryRef.current?.focus()
+  }, [busy, project.grants])
+  return (
+    <section aria-label="目录授权" className="project-settings-group">
+      <div className="project-settings-group-header">
+        <h3 className="project-settings-group-title">目录授权</h3>
+        <Button
+          ref={addDirectoryRef}
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="project-settings-link-action"
+          disabled={busy}
+          onClick={(): void => {
+            void runLocal(async (): Promise<LocalSnapshot> => desktopClient.chooseDirectory(context))
           }}
         >
-          重新读取草稿
-        </SettingsQuietButton>
-      ) : null}
-    </div>
-  </>
+          {project.folder ? '添加目录' : '选择项目文件夹'}
+        </Button>
+      </div>
+      {project.grants.length ? (
+        <div className="project-settings-card">
+          {project.grants.map((grant): ReactElement => (
+            <div key={grant.id} className={grant.active ? 'project-settings-row' : 'project-settings-row is-muted'}>
+              <span className="project-settings-row-label">{grant.name}</span>
+              <span className="project-settings-row-trailing">
+                <span className="project-settings-row-status">{grant.active ? '已授权' : '已撤销'}</span>
+                {grant.active ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button type="button" variant="ghost" size="icon-xs" className="project-settings-menu-trigger" aria-label={`${grant.name} 操作`}>
+                        <Ellipsis aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" sideOffset={6} className="project-settings-menu">
+                      <DropdownMenuItem
+                        variant="destructive"
+                        disabled={busy || !grant.active}
+                        onSelect={(): void => {
+                          revokeFocusId.current = grant.id
+                          void runLocal(async (): Promise<LocalSnapshot> => desktopClient.revokeDirectory({ ...context, grantId: grant.id })).then((saved): void => {
+                            if (!saved && revokeFocusId.current === grant.id) revokeFocusId.current = null
+                          })
+                        }}
+                      >
+                        撤销授权
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : null}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="project-settings-card">
+          <p className="project-settings-empty">尚未添加授权目录。</p>
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** Irreversible project deletion entry; the native confirmation and durable cleanup stay in main. */
+export const ProjectDangerSection = ({ busy, onRemove }: { busy: boolean; onRemove: () => void }): ReactElement => (
+  <div className="project-settings-danger">
+    <Button type="button" variant="destructive" size="sm" disabled={busy} aria-busy={busy} onClick={onRemove}>
+      删除项目
+    </Button>
+  </div>
 )

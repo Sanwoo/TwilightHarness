@@ -81,7 +81,7 @@ export const usePtcSettingsController = (bridge: BuiltinPluginBridge): PtcSettin
         draft.change({ revision: saved.revision })
       }
     },
-    'Node 程序设置读取失败。',
+    'Node 程序设置读取失败',
   )
   const resolved = resolvePtcSettings(config)
   const valid = isValidPtcSettings(resolved)
@@ -122,7 +122,7 @@ export const usePtcSettingsController = (bridge: BuiltinPluginBridge): PtcSettin
       reading.reload()
       toast.error(`保存冲突，正在重新读取最新设置，请确认后重新保存。${ipcErrorMessage(outcome.error, '')}`, { id: 'ptc-settings-save' })
     } else {
-      toast.error(`保存未确认，请重试。${ipcErrorMessage(outcome.error, '')}`, { id: 'ptc-settings-save' })
+      toast.error(`Node 程序设置未保存：${ipcErrorMessage(outcome.error, '请重试。')}`, { id: 'ptc-settings-save' })
     }
     setSaving(false)
   }

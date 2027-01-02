@@ -1,5 +1,6 @@
 import type { PluginManager } from './plugin-manager.ts'
 import { pluginExecutionSummary } from '../../kernel/policy/plugins.ts'
+import { pathLabel } from '../../kernel/policy/shared.ts'
 import { type PluginAction, PluginActionSchema, PluginReceiptSchema, type PluginInspection, type PluginRecord } from '@workspace/shared/capabilities'
 import type { OperationApprovalScope } from '@workspace/shared/tasks'
 import { canonicalJson } from '@workspace/shared/common'
@@ -14,21 +15,21 @@ const pluginManagementApproval = (args: PluginAction, binding?: PluginToolBindin
   const inspected = binding?.inspection
   const record = binding?.record
   const reason = [
-    '外部插件只提供 Skills、MCP servers、Hooks 与元数据，不会在 main 或 Renderer 内执行插件 JavaScript。MCP stdio server 与 command hook 等外部进程仍以当前用户权限运行，不受工作区沙箱隔离；Hooks 需显式审核信任后才执行。',
+    '插件不执行 JS；MCP/Hook 等外部进程以用户权限运行，不受工作区沙箱隔离；Hooks 需显式信任后执行。',
     ...(inspected
       ? [
           `目标插件：${inspected.manifest.name ?? inspected.manifest.id} · 包名：${inspected.packageName} · 版本：${inspected.manifest.version} · 格式：${inspected.manifest.format}${
-            inspected.contentDigest ? ` · 内容摘要：${inspected.contentDigest}` : ' · 来源包未提供内容摘要'
+            inspected.contentDigest ? ` · 内容摘要：${inspected.contentDigest}` : ' · 未提供内容摘要'
           }`,
           ...pluginExecutionSummary(inspected.manifest),
         ]
       : []),
-    ...(record ? [`当前已安装：${record.packageName}@${record.manifest.version}`, `当前格式：${record.manifest.format}`, ...pluginExecutionSummary(record.manifest)] : []),
-    ...(args.action === 'remove' ? [args.removeData === true ? '将删除插件的缓存与 PLUGIN_DATA 数据目录。' : '将删除插件的缓存；PLUGIN_DATA 数据目录默认保留。'] : []),
+    ...(record ? [`当前已安装：${record.packageName}@${record.manifest.version}`, ...pluginExecutionSummary(record.manifest)] : []),
+    ...(args.action === 'remove' ? [args.removeData === true ? '将删除插件缓存与数据目录。' : '保留数据目录。'] : []),
   ].join('；')
   return {
     operation: `插件管理 · ${args.action}`,
-    target: inspected ? `${inspected.packageName}@${inspected.manifest.version}（${inspected.source}）` : (args.source ?? args.pluginId ?? '当前 Profile 插件'),
+    target: inspected ? `${inspected.packageName}@${inspected.manifest.version}（${pathLabel(inspected.source)}）` : pathLabel(args.source ?? args.pluginId ?? '当前 Profile 插件'),
     scope: '当前本机 Profile 的全部 Session',
     permissions: ['plugin:manage'],
     reason: reason.slice(0, 2000),

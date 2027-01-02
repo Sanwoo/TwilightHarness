@@ -1,8 +1,10 @@
 import { act } from 'react'
 import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
+import { toast } from 'sonner'
 import type { AutomationApiView } from '@workspace/shared/shell'
 import type { ScheduleTask } from '@workspace/shared/schedules'
+import { AppToaster } from '../../src/app/app-toaster.tsx'
 import { SchedulesContent } from '../../src/automation/schedules-dialog.tsx'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { useWorkbench } from '../../src/workbench/workbench-state.ts'
@@ -45,10 +47,10 @@ const setSnapshot = (): void => {
           id: scope.projectId,
           name: 'Schedule Project',
           folder: { grantId: 'grant', name: 'Schedule Project', path: '/tmp/schedule-project' },
-          permissions: { fileAccess: true, modelSend: true, browserAccess: false },
+          permissions: { fileAccess: true },
+          networkAllowlist: [],
           files: [],
           grants: [{ id: 'grant', name: 'Schedule Project', active: true }],
-          draftId: null,
         },
       ],
     }),
@@ -61,11 +63,15 @@ const setSnapshot = (): void => {
 }
 const renderSchedules = async (fixture: ReturnType<typeof mountBrowserTest>): Promise<void> => {
   await settleBrowserTest(() => {
+    toast.dismiss()
     setSnapshot()
     fixture.root.render(
-      <MemoryRouter>
-        <SchedulesContent scope={scope} projectId={scope.projectId} close={() => {}} />
-      </MemoryRouter>,
+      <>
+        <MemoryRouter>
+          <SchedulesContent scope={scope} projectId={scope.projectId} close={() => {}} />
+        </MemoryRouter>
+        <AppToaster />
+      </>,
     )
   })
 }
@@ -114,7 +120,8 @@ test('schedule detail copies a loopback trigger command with ids, payload exampl
     })
     await settleBrowserTest()
     expect(copied).toEqual([code])
-    expect(body.textContent).toContain('已复制触发命令。')
+    await expect.poll(() => document.querySelector('[data-sonner-toast][data-type="success"]')?.textContent ?? '').toContain('已复制触发命令。')
+    expect([...body.querySelectorAll('p[role="status"]')].some((node) => node.textContent?.includes('已复制触发命令。'))).toBe(false)
     expect([...body.querySelectorAll('[role="alert"]')].some((node) => node.textContent?.includes('复制失败'))).toBe(false)
 
     clipboardFail = true
@@ -122,17 +129,18 @@ test('schedule detail copies a loopback trigger command with ids, payload exampl
       await document.querySelectorAll<HTMLButtonElement>('button[aria-label^="复制触发命令"]')[0]!.click()
     })
     await settleBrowserTest()
-    expect(body.textContent).toContain('复制失败，请手动选择命令并复制。')
-    expect([...body.querySelectorAll('[role="alert"]')].some((node) => node.textContent?.includes('复制失败，请手动选择命令并复制。'))).toBe(true)
+    await expect.poll(() => document.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('复制失败，请手动选择命令并复制。')
+    expect([...body.querySelectorAll('p[role="alert"]')].some((node) => node.textContent?.includes('复制失败，请手动选择命令并复制。'))).toBe(false)
 
     Reflect.deleteProperty(navigator, 'clipboard')
     await act(async () => {
       await document.querySelectorAll<HTMLButtonElement>('button[aria-label^="复制触发命令"]')[0]!.click()
     })
     await settleBrowserTest()
-    expect(body.textContent).toContain('复制失败，请手动选择命令并复制。')
-    expect([...body.querySelectorAll('[role="alert"]')].some((node) => node.textContent?.includes('复制失败，请手动选择命令并复制。'))).toBe(true)
+    await expect.poll(() => document.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('复制失败，请手动选择命令并复制。')
+    expect([...body.querySelectorAll('p[role="alert"]')].some((node) => node.textContent?.includes('复制失败，请手动选择命令并复制。'))).toBe(false)
   } finally {
+    toast.dismiss()
     if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard)
     else Reflect.deleteProperty(navigator, 'clipboard')
     await fixture.dispose()
