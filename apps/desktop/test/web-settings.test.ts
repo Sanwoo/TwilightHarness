@@ -177,106 +177,27 @@ test('web search keys persist as plaintext JSON, survive reopen, retain on blank
   assert.equal(persisted.snapshot.state.key, 'tavily-key')
 })
 
-test('web settings migrate legacy Messages config and discard old encrypted credentials without crypto', async (context): Promise<void> => {
+test('web settings reject legacy configs, missing keys and retired encrypted fields', async (context): Promise<void> => {
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-web-settings-legacy-'))
   context.after(async (): Promise<void> => {
     await rm(directory, { recursive: true, force: true })
   })
   const path = join(directory, 'web-search.json')
-  const legacyConfig = {
-    baseURL: 'https://legacy.invalid/v1',
-    credentialRef: 'LEGACY_KEY',
-    model: 'legacy-model',
-    maxTokens: 4096,
-    maxUses: 5,
-  }
-  const legacyState = { revision: 3, config: legacyConfig, encrypted: Buffer.from('legacy-key').toString('base64') }
-  await writeFile(path, JSON.stringify({ snapshot: { state: legacyState, version: 1 } }))
-  const opened = await openWebSettings(directory, () => {})
-  try {
-    const migrated = opened.view()
-    assert.equal(migrated.revision, 4)
-    assert.equal(migrated.config.kind, 'anthropic-messages')
-    if (migrated.config.kind !== 'anthropic-messages') throw new Error('expected anthropic provider')
-    assert.equal(migrated.config.baseURL, legacyConfig.baseURL)
-    assert.equal(migrated.activeMode, 'keyless')
-    assert.equal(migrated.hasKey, false)
-    assert.match(migrated.reason ?? '', /未配置可用搜索凭据/)
-    await assert.rejects(opened.resolve(), /未配置可用搜索凭据/)
-    const migratedRaw = JSON.parse(await readFile(path, 'utf8')) as { snapshot: { state: { key: string | null; encrypted?: unknown; config: { kind?: string } } } }
-    assert.equal(migratedRaw.snapshot.state.config.kind, 'anthropic-messages')
-    assert.equal(migratedRaw.snapshot.state.key, null)
-    assert.equal('encrypted' in migratedRaw.snapshot.state, false)
-
-    const savedLegacy = await opened.save({ ...scope, expectedRevision: migrated.revision, config: migrated.config, key: 'legacy-plaintext-key' })
-    assert.equal(savedLegacy.config.kind, 'anthropic-messages')
-    if (savedLegacy.config.kind !== 'anthropic-messages') throw new Error('expected anthropic provider')
-    assert.equal(savedLegacy.config.baseURL, legacyConfig.baseURL)
-    assert.equal(savedLegacy.activeMode, 'own')
-    assert.equal(savedLegacy.hasKey, true)
-    assert.equal((await opened.resolve()).key, 'legacy-plaintext-key')
-
-    const savedKeyless = await opened.save({ ...scope, expectedRevision: savedLegacy.revision, config: defaultWebSearchConfig(), clearKey: true })
-    assert.equal(savedKeyless.config.kind, 'keyless')
-    assert.equal(savedKeyless.activeMode, 'keyless')
-    assert.equal(savedKeyless.hasKey, false)
-    assert.equal((await opened.resolve()).key, null)
-
-    const savedOwn = await opened.save({ ...scope, expectedRevision: savedKeyless.revision, config: defaultOwnWebSearchConfig('tavily'), key: 'tavily-key' })
-    assert.equal(savedOwn.config.kind, 'tavily')
-    assert.equal(savedOwn.activeMode, 'own')
-    assert.equal(savedOwn.hasKey, true)
-    assert.equal((await opened.resolve()).key, 'tavily-key')
-
-    const savedNoAuth = await opened.save({
-      ...scope,
-      expectedRevision: savedOwn.revision,
-      config: { kind: 'custom-http', baseURL: 'https://custom.invalid/search', credentialRef: 'CUSTOM_SEARCH_KEY', auth: 'none' },
-      clearKey: true,
-    })
-    assert.equal(savedNoAuth.config.kind, 'custom-http')
-    assert.equal(savedNoAuth.hasKey, false)
-    assert.equal(savedNoAuth.activeMode, 'own')
-    assert.deepEqual(await opened.resolve(), {
-      config: { kind: 'custom-http', baseURL: 'https://custom.invalid/search', credentialRef: 'CUSTOM_SEARCH_KEY', auth: 'none' },
-      key: null,
-    })
-  } finally {
-    await opened.close()
-  }
-})
-
-test('web settings normalize non-legacy encrypted state to key null and clean it on first write', async (context): Promise<void> => {
-  const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-web-settings-encrypted-'))
-  context.after(async (): Promise<void> => {
-    await rm(directory, { recursive: true, force: true })
-  })
-  const path = join(directory, 'web-search.json')
-  await writeFile(
-    path,
-    JSON.stringify({
-      snapshot: {
-        state: { revision: 2, config: { kind: 'exa', credentialRef: 'EXA_API_KEY' }, encrypted: 'legacy-os-encrypted-key' },
-        version: 1,
-      },
-    }),
-  )
-  const opened = await openWebSettings(directory, () => {})
-  try {
-    const view = opened.view()
-    assert.equal(view.revision, 2)
-    assert.equal(view.config.kind, 'exa')
-    assert.equal(view.hasKey, false)
-    assert.equal(view.activeMode, 'keyless')
-    assert.match(view.reason ?? '', /未配置可用搜索凭据/)
-    const saved = await opened.save({ ...scope, expectedRevision: 2, config: { kind: 'exa', credentialRef: 'EXA_API_KEY' } })
-    assert.equal(saved.revision, 3)
-    assert.equal(saved.hasKey, false)
-    const raw = JSON.parse(await readFile(path, 'utf8')) as { snapshot: { state: { key: string | null; encrypted?: unknown } } }
-    assert.equal(raw.snapshot.state.key, null)
-    assert.equal('encrypted' in raw.snapshot.state, false)
-  } finally {
-    await opened.close()
+  const states = [
+    {
+      revision: 3,
+      config: { baseURL: 'https://legacy.invalid/v1', credentialRef: 'LEGACY_KEY', model: 'legacy-model', maxTokens: 4096, maxUses: 5 },
+      encrypted: Buffer.from('legacy-key').toString('base64'),
+    },
+    { revision: 2, config: { kind: 'exa', credentialRef: 'EXA_API_KEY' } },
+    { revision: 2, config: { kind: 'exa', credentialRef: 'EXA_API_KEY' }, key: null, encrypted: 'legacy-os-encrypted-key' },
+  ]
+  for (const state of states) {
+    await writeFile(path, JSON.stringify({ snapshot: { state, version: 1 } }))
+    await assert.rejects(
+      openWebSettings(directory, () => {}),
+      /Invalid request or response/,
+    )
   }
 })
 

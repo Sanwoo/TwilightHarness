@@ -511,8 +511,8 @@ test('third-party search saves its API key and shows the revoke action', async (
   }
 })
 
-test('legacy official search with a custom endpoint exposes Base URL and can restore the official endpoint', async (): Promise<void> => {
-  let saved = view({ kind: 'openai-responses', baseURL: 'https://legacy.invalid/v1', credentialRef: 'OPENAI_API_KEY', model: 'legacy-model', maxTokens: 4096 }, 1, true)
+test('hosted official search keeps the official endpoint without Base URL or restore controls', async (): Promise<void> => {
+  let saved = view({ kind: 'openai-responses', baseURL: 'https://api.openai.com/v1', credentialRef: 'OPENAI_API_KEY', model: 'gpt-6-luna', maxTokens: 4096 }, 1, true)
   const saves: Parameters<DesktopBridge['saveWebSettings']>[0][] = []
   const fixture = mountBrowserTest({
     getWebSettings: async () => saved,
@@ -524,29 +524,18 @@ test('legacy official search with a custom endpoint exposes Base URL and can res
   })
   try {
     await renderSettings(fixture)
-    expect(fixture.container.querySelector<HTMLInputElement>('#web-base-url')?.value).toBe('https://legacy.invalid/v1')
-    await expect.element(page.getByRole('button', { name: '恢复官方端点', exact: true })).toBeVisible()
-    expect(fixture.container.querySelector('#web-url')).toBeNull()
+    expect(fixture.container.querySelector('#web-model')).not.toBeNull()
+    expect(fixture.container.querySelector('#web-base-url')).toBeNull()
+    expect(fixture.container.querySelector('#web-endpoint')).toBeNull()
+    expect(fixture.container.querySelector('button[type="submit"]')!.textContent).toContain('保存')
+    expect(document.body.textContent).not.toContain('恢复官方端点')
     await act(async () => {
-      await page.getByLabelText('搜索模型', { exact: true }).fill('legacy-model-2')
+      await page.getByLabelText('搜索模型', { exact: true }).fill('gpt-next')
       fixture.container.querySelector('form')!.requestSubmit()
     })
     await settleBrowserTest()
     expect(saves).toHaveLength(1)
-    expect(saves[0]?.config).toMatchObject({ kind: 'openai-responses', baseURL: 'https://legacy.invalid/v1', model: 'legacy-model-2' })
-    expect(fixture.container.querySelector<HTMLInputElement>('#web-base-url')?.value).toBe('https://legacy.invalid/v1')
-
-    await act(async () => {
-      await page.getByRole('button', { name: '恢复官方端点', exact: true }).click()
-    })
-    expect(fixture.container.querySelector('#web-base-url')).toBeNull()
-    expect(fixture.container.querySelector<HTMLButtonElement>('button[type="submit"]')!.matches(':disabled')).toBe(false)
-    await act(async () => {
-      fixture.container.querySelector('form')!.requestSubmit()
-    })
-    await settleBrowserTest()
-    expect(saves).toHaveLength(2)
-    expect(saves[1]?.config).toMatchObject({ kind: 'openai-responses', baseURL: 'https://api.openai.com/v1', model: 'legacy-model-2' })
+    expect(saves[0]?.config).toMatchObject({ kind: 'openai-responses', baseURL: 'https://api.openai.com/v1', model: 'gpt-next' })
   } finally {
     toast.dismiss()
     await fixture.dispose()

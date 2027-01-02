@@ -2,7 +2,7 @@
  * MCP connection generation lifecycle: discovery refresh, retries, heartbeats and handshake negotiation.
  * A generation must close before its successor starts; one outage owns a bounded retry budget.
  */
-import { Client, SdkError, SdkErrorCode, type CallToolResult, type ClientOptions, type JSONRPCNotification, type MessageExtraInfo, type Tool } from '@modelcontextprotocol/client'
+import { Client, type CallToolResult, type ClientOptions, type JSONRPCNotification, type MessageExtraInfo, type Tool } from '@modelcontextprotocol/client'
 import { mcpLimits, type McpServer } from '@workspace/shared/capabilities'
 import type { ProcessHost } from '../../platform/process/process-host.ts'
 import { registryToolPin, ToolExecutionError, type ToolContext, type ToolRegistry } from '../../execution/tools/tool-registry.ts'
@@ -133,29 +133,8 @@ const completeHandshake = async (state: ConnectionState, current: Generation): P
   startHeartbeat(state, current)
 }
 
-const isLegacyProbeFailure = (config: McpServer, legacy: boolean, error: unknown): boolean =>
-  config.transport === 'stdio' &&
-  !legacy &&
-  error instanceof SdkError &&
-  error.code === SdkErrorCode.EraNegotiationFailed &&
-  error.message.includes('the connection closed during the server/discover probe')
-
-const handleConnectFailure = async (state: ConnectionState, legacy: boolean, generation: Generation | undefined, error: unknown): Promise<void> => {
+const handleConnectFailure = async (state: ConnectionState, generation: Generation | undefined, error: unknown): Promise<void> => {
   if (state.disposed) return
-  // SDK 2.2.0 custom stdio probes run in place. Its closed-probe legacy verdict
-  // needs a fresh supervised process, after the consumed generation is reaped.
-  if (generation && isLegacyProbeFailure(state.config, legacy, error)) {
-    try {
-      await generation.transport.close()
-    } catch {
-      await downGeneration(state, generation)
-      return
-    }
-    if (state.disposed || state.active !== generation) return
-    state.active = undefined
-    await connectGeneration(state, true)
-    return
-  }
   state.view.diagnostic = sanitizeConnectionError(state, error).message
   if (generation) await downGeneration(state, generation)
   else retryConnection(state)
@@ -177,10 +156,10 @@ type NotificationObserver = (method: unknown, params: unknown) => void
 class ObservedMcpClient extends Client {
   private readonly observe: NotificationObserver
 
-  constructor(legacy: boolean, onToolsChanged: () => void, observe: NotificationObserver) {
+  constructor(onToolsChanged: () => void, observe: NotificationObserver) {
     const options: ClientOptions = {
       capabilities: {},
-      versionNegotiation: { mode: legacy ? 'legacy' : 'auto', probe: { timeoutMs: 2000 } },
+      versionNegotiation: { mode: 'auto', probe: { timeoutMs: 2000 } },
       listMaxPages: 64,
       listChanged: {
         tools: {
@@ -200,9 +179,9 @@ class ObservedMcpClient extends Client {
   }
 }
 
-const createConnectionClient = (legacy: boolean, onToolsChanged: () => void, observe: NotificationObserver): Client => new ObservedMcpClient(legacy, onToolsChanged, observe)
+const createConnectionClient = (onToolsChanged: () => void, observe: NotificationObserver): Client => new ObservedMcpClient(onToolsChanged, observe)
 
-const connectGeneration = async (state: ConnectionState, legacy = false): Promise<void> => {
+const connectGeneration = async (state: ConnectionState): Promise<void> => {
   if (state.disposed) return
   state.view = { ...state.view, phase: state.attempts ? 'reconnecting' : 'connecting', retryAt: null }
   let generation: Generation | undefined
@@ -210,7 +189,6 @@ const connectGeneration = async (state: ConnectionState, legacy = false): Promis
     state.values = await state.settings.resolve(state.config)
     if (state.disposed) return
     const client = createConnectionClient(
-      legacy,
       () => {
         if (generation && !state.disposed && state.active === generation) void refreshGeneration(state, generation).catch((): void => {})
       },
@@ -236,7 +214,7 @@ const connectGeneration = async (state: ConnectionState, legacy = false): Promis
     await client.connect(transport, { signal: current.abort.signal, timeout: 10000 })
     await completeHandshake(state, current)
   } catch (error: unknown) {
-    await handleConnectFailure(state, legacy, generation, error)
+    await handleConnectFailure(state, generation, error)
   }
 }
 
