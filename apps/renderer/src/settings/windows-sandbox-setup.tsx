@@ -12,20 +12,13 @@ import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { SettingsStatusLine, SettingsTextButton } from './settings-feedback.tsx'
 
 type Pending = 'loading' | 'install' | 'uninstall' | null
-type OperationResult = 'success' | 'cancelled' | 'failed'
-
-const operationResultOf = (status: WindowsSandboxSetupStatus): OperationResult | undefined => {
-  const value = (status as WindowsSandboxSetupStatus & { operationResult?: unknown }).operationResult
-  return value === 'success' || value === 'cancelled' || value === 'failed' ? value : undefined
-}
-
 type MutationKind = 'install' | 'uninstall'
 
 const mutationFallback = (kind: MutationKind): string => (kind === 'install' ? '安装 Windows 沙箱组件失败，请重试。' : '卸载 Windows 沙箱组件失败，请重试。')
 
 const reportMutationResult = (kind: MutationKind, next: WindowsSandboxSetupStatus): void => {
   const fallback = mutationFallback(kind)
-  const result = operationResultOf(next)
+  const result = next.operationResult
   if (result === 'cancelled') {
     toast.info(next.message || (kind === 'install' ? '已取消安装 Windows 沙箱组件。' : '已取消卸载 Windows 沙箱组件。'), { id: 'windows-sandbox-setup' })
     return
@@ -35,9 +28,7 @@ const reportMutationResult = (kind: MutationKind, next: WindowsSandboxSetupStatu
     return
   }
   const succeeded = kind === 'install' ? next.installed && next.versionMatches : !next.installed
-  const legacyCancelled = result === undefined && next.message.includes('取消')
-  if (legacyCancelled) toast.info(next.message, { id: 'windows-sandbox-setup' })
-  else if (result === 'success' || result === undefined) {
+  if (result === 'success' || result === undefined) {
     if (succeeded) toast.success(kind === 'install' ? 'Windows 沙箱组件已安装。' : 'Windows 沙箱组件已卸载。', { id: 'windows-sandbox-setup' })
     else toast.error(next.message || fallback, { id: 'windows-sandbox-setup' })
   }
