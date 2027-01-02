@@ -255,8 +255,8 @@ export const auditPackage = async (root: string): Promise<void> => {
     entries.push([key, snapshot])
     snapshotsByName.set(name, entries)
   }
-  // Include nested node_modules copies (for example @anthropic-ai/sandbox-runtime/node_modules/zod)
-  // so every packaged package version is pinned against the lockfile and listed in the delivery manifest.
+  // Include nested node_modules copies so every packaged package version is pinned against the lockfile
+  // and listed in the delivery manifest.
   const manifests = [...files.filter((name): boolean => /^node_modules\/(?:@[^/]+\/)?[^/]+(?:\/node_modules\/(?:@[^/]+\/)?[^/]+)*\/package\.json$/.test(name)), 'node_modules/node-pty/package.json']
   const manifestEntries: PackagedManifest[] = []
   for (const file of manifests) {

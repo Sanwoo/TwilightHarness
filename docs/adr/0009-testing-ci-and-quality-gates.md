@@ -65,7 +65,7 @@
 
 - `.github/workflows/docs-check.yml` 仅在 `docs/**`、`README.md`、`AGENTS.md` 变化时以最小 Node 环境运行 `check:docs`；`.github/workflows/script-tests.yml` 仅在 `scripts/**` 变化时安装依赖并运行 `test:scripts`。使用 GitHub 原生 `paths:`，不引入额外 paths-filter action。
 - `.github/workflows/dependency-policy.yml` 仅在 `package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、`apps/*/package.json`、`packages/*/package.json` 变化时执行 `pnpm check:licenses`（含 `pnpm install --frozen-lockfile`）；不再在该 workflow 中运行 `check:audit`。
-- `.github/workflows/security.yml`：`dependency-review` 与 `gitleaks` 继续覆盖 PR；`codeql` 仅在 push `master`、定时与手动触发时运行；`check:audit` 保留在每周定时与手动触发中，PR 漏洞增量由 `dependency-review-action` 负责，避免与 `dependency-policy.yml` 或 `delivery.yml` 重复。
+- `.github/workflows/security.yml`：`dependency-review` 与 `gitleaks` 继续覆盖 PR；gitleaks 使用仓库根 `.gitleaks.toml` 扩展默认规则并仅将公开摘要清单 `apps/desktop/scripts/srt-vendor-manifest.json` 加入路径 allowlist；`codeql` 仅在 push `master`、定时与手动触发时运行；`check:audit` 保留在每周定时与手动触发中，PR 漏洞增量由 `dependency-review-action` 负责，避免与 `dependency-policy.yml` 或 `delivery.yml` 重复。
 - 不保留 `.github/workflows/nightly.yml`：`hygiene`（`check:unused`、`check:comments`、`check:maintainability`、`check:duplication`）、`performance` 与 `mutation` 不再定时运行，对应根命令、脚本、配置与基线文件保留为本地/发布前手动检查，文档明确标注为手动/发布前执行。维护性/重复度检查如需恢复为阻断门禁，应另行修订 ADR 并同步 allowlist 策略。
 
 ### 门禁历史与兼容说明

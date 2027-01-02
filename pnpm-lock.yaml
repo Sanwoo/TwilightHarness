@@ -296,6 +296,7 @@ overrides:
   vite@8.4.1>yaml: 2.9.1
   cross-spawn@<7.1.1: 7.1.2
   katex@<0.18.2: 0.19.1
+  '@anthropic-ai/sandbox-runtime>zod': 4.6.7
 
 patchedDependencies:
   '@vitest/browser-playwright@5.1.2':
@@ -6774,9 +6775,6 @@ packages:
     peerDependencies:
       zod: ^3.25.0 || ^4.0.0
 
-  zod@3.25.76:
-    resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
-
   zod@4.6.7:
     resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
@@ -6808,7 +6806,7 @@ snapshots:
       '@pondwader/socks5-server': 1.0.10
       commander: 12.1.0
       node-forge: 1.7.0
-      zod: 3.25.76
+      zod: 4.6.7
 
   '@anthropic-ai/sdk@0.129.0(zod@4.6.7)':
     dependencies:
@@ -13310,8 +13308,6 @@ snapshots:
   zod-validation-error@4.0.2(zod@4.6.7):
     dependencies:
       zod: 4.6.7
-
-  zod@3.25.76: {}
 
   zod@4.6.7: {}
 

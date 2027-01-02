@@ -1,6 +1,6 @@
 # Third-party notices
 
-Twilight distributes unmodified runtime dependencies from the pnpm lockfile, including top-level and nested copies (for example `@anthropic-ai/sandbox-runtime`'s nested `zod` 3.25.76):
+Twilight distributes unmodified runtime dependencies from the pnpm lockfile, including top-level and nested copies where multiple versions are required:
 
 - `agent-desktop` (Apache-2.0, vercel-labs/agent-desktop) — macOS accessibility CLI and bundled native helpers.
 - `@crowecawcaw/xa11y` (MIT) — native input simulator used for pointer drag fallback.
