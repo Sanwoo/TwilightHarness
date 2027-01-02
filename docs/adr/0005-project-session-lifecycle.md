@@ -31,10 +31,10 @@
 
 ### 按项目保存会话排序
 
-- `SessionCatalog` 新增可选字段 `projectSorts: Record<projectId, 'recent' | 'manual'>`；旧目录没有该字段时所有项目继承旧的全局 `sort`，不单独执行迁移写入，首次改动时再持久化。
-- `SessionDirectory` 返回同一可选的 `projectSorts`。共享辅助函数 `sessionSortFor` 读取项目排序并在缺省时回退；`sortSessionsByProject` 按项目分组、分别排序后保持首次出现的项目顺序。目录投影只返回当前 Profile 仍存在的项目覆盖，写入排序或移动时也会清理已失效项目键。
-- `manageSession` 的 `sort` 动作新增必填 `projectId`，只写该项目排序并校验项目可访问；`move` 完成手动调整后只把所属项目切换为 `manual`，保留全局 `sort` 作为旧项目默认值。
-- 共享 DTO 增加可选映射和 `SessionSort` 类型；既有测试夹具无需立刻加入该字段，真实目录始终返回 `projectSorts` 映射。
+- `SessionCatalog` 包含必填字段 `projectSorts: Record<projectId, 'recent' | 'manual'>`；缺少该字段的旧目录会被精确 `SessionCatalogSchema` 拒绝，不再继承全局 `sort` 或兼容读取。
+- `SessionDirectory` 返回同一必填 `projectSorts`。共享辅助函数 `sessionSortFor` 读取项目排序，项目无覆盖时继承目录默认 `sort`；`sortSessionsByProject` 按项目分组、分别排序后保持首次出现的项目顺序。目录投影只返回当前 Profile 仍存在的项目覆盖，写入排序或移动时也会清理已失效项目键。
+- `manageSession` 的 `sort` 动作新增必填 `projectId`，只写该项目排序并校验项目可访问；`move` 完成手动调整后只把所属项目切换为 `manual`，保留全局 `sort` 作为无项目覆盖时的默认值。
+- 共享 DTO 将 `projectSorts` 定为必填映射并新增 `SessionSort` 类型；真实目录与测试夹具均返回 `projectSorts` 映射，初始为 `{}`。
 
 ### 会话永久删除与延迟撤销
 
@@ -96,7 +96,7 @@
 - **为项目新增持久化根路径字段**：与首条普通目录授权语义重复且需要格式迁移，在本阶段不采用；现有目录授权已保存根路径与身份。
 - **继续只有一个全局 `sort`**：实现最小，但一个项目的手动排序会改掉所有项目，和入口位置不一致，放弃。
 - **只在 renderer 保存本地偏好**：无需改主进程，但不同 Profile/窗口无法一致恢复，刷新后也会与服务端顺序冲突，放弃。
-- **要求旧目录启动时批量回写**：会额外触发存储写入和并发复杂度；可选字段 + 运行时回退已能兼容旧数据，暂不需要。
+- **要求旧目录启动时批量回写**：会额外触发存储写入和并发复杂度；原可选字段 + 运行时回退方案已移除，当前要求 `projectSorts` 必填并拒绝缺失该字段的旧目录，新建目录初始为 `{}`。
 - **只保留归档或软删除回收站**：不能释放 Journal/Blob 空间，且与 OpenCode 删除语义不同，拒绝。
 - **删除时自动中断任务、取消 Job 和日程**：可能造成用户未预期的外部副作用，当前要求先停止处理，拒绝。
 - **按项目目录整体删除 artifacts**：会误删其他会话和项目文件共享对象，拒绝。
@@ -112,7 +112,7 @@
 
 - 正向：
   - 首次打开、侧边栏新增一致，项目天然绑定本地文件夹；权限仍经主进程原生确认并可审计。
-  - 侧栏项目级排序语义真实，旧目录无需迁移即可工作。
+  - 侧栏项目级排序语义真实；新建目录初始 `projectSorts: {}`，缺少该字段的旧目录由精确 schema 拒绝。
   - 用户可以永久清理静止会话及其独占数据，误删有 8 秒窗口，活动任务与外部副作用受保护，崩溃后可恢复完成。
   - 项目可通过 main 原生确认永久清理全部项目-owned 本地数据（含 counts 展示、ProfileConfirmation fail-closed/suspend abort、Journal actor/intent/fork 清理与残留 preferences 清理）；活动工作、确认漂移与错误 revision 在破坏前被拒绝；清理顺序支持失败后重试，不会留下指向已删除项目的 schedule history/任务/会话/artifacts/Journal 归属，备份收集不因 ownership 失败。
 - 成本：
@@ -122,7 +122,7 @@
   - 清理跨 projects/schedules/history/journal/preferences/artifacts 多个 store，无跨 store 事务与自动回滚，部分失败会保留已完成清理；需要依赖幂等重试与项目行最后删除。图片对象/来源收据为 profile-wide 设计，未引用数据会残留在磁盘上直到未来 profile 级清理。Job registry 中已终态的内存记录不做专项摘除（持久 Job 历史随 Journal 清理）。同计数会话身份替换只由 commit 预检/清理处理，确认文案仅展示 counts 与项目名，不展示逐条会话列表。
 - 不变量与代码锚点：
   - `openProjectFolder` 不接收路径；`project-folder.test.ts`、`local-files.test.ts`、`policy-confirmations.test.ts` 覆盖取消、原子创建、重复复用、重新启用、取消不改权限与确认期间漂移；`interaction-ownership.test.tsx`、`workbench-electron.ts` 覆盖界面入口与工作台流程。
-  - 置顶会话仍排在项目内最前；默认 `recent` 按 `updatedAt` 降序；`manual` 按 `order` 升序并以 id 稳定排序；项目无覆盖时继续继承旧全局 `sort`。
+  - 置顶会话仍排在项目内最前；默认 `recent` 按 `updatedAt` 降序；`manual` 按 `order` 升序并以 id 稳定排序；项目无覆盖时继承目录默认 `sort`。
   - `session-delete.test.ts` 覆盖级联清理、嵌套共享 artifact 保留、独立 Fork 保留、workflow 句柄关闭、活动任务拒绝与墓碑恢复；`session-delete.test.tsx` 覆盖隐藏、撤销、延迟发送、失败恢复、跨 scope 丢弃、多删除串行 revision 与退出等待在途删除；`session-manager.ts` 保持 `manageSession` 版本检查，`session-journal-delete.ts` 拒绝仍有写入句柄的日志。
   - `project-removal.ts` 预检/Journal 归属/清理顺序/最终校验、`privileged-actions/execution.ts` ProfileConfirmation/counts/scheduleDigest/binding/漂移、`local-ipc.ts` 唯一 `removeProject` 绑定、`kernel/policy/files.ts` 文案、`session-delete.ts` tombstone/孤儿幂等、`storage/project-state.ts` artifacts 路径 containment 与项目行移除、`ui-preferences.ts` 按会话/项目偏好移除、`schedule-service.ts` `projectActivity`/`removeProject`；`apps/desktop/test/project-removal.test.ts`、`policy-confirmations.test.ts`、`session-delete.test.ts`、`profile-confirmation.test.ts` 覆盖，Renderer 删除入口/请求与反馈由 `apps/renderer/test/browser/settings-project-delete.test.tsx` 覆盖（原生确认在 main `ProfileConfirmation`，Renderer 不弹本地确认，测试以 mock `removeProject` 抛错模拟主进程取消/失败）。
   - 会话管理/分支/删除与项目删除的已知权限、校验、冲突和确认漂移错误以明确中文 `LocalOperationError` 经任务/会话/本地 IPC 边界透传；Renderer 以 toast 或上下文 inline 显示具体原因并保留输入/对话框，通用 fallback 只覆盖未分类内部错误。
@@ -132,8 +132,8 @@
 - 项目入口：
   - `pnpm --filter @workspace/desktop test`（`project-folder.test.ts`、`local-files.test.ts`、`profile-storage.test.ts`）、`pnpm --filter @workspace/renderer test`、`pnpm test:workbench`、`pnpm lint`、`pnpm typecheck`、`pnpm build` 及相关质量门禁。
 - 按项目排序：
-  - `packages/shared/test/session-sort.test.ts`：单项目与按项目排序、旧默认回退。
-  - `apps/desktop/test/session-sort.test.ts`：旧 catalog 回退、项目 A 覆盖不影响 B、失效映射过滤与写入清理、手动移动只切所属项目、非法项目拒绝。
+  - `packages/shared/test/session-sort.test.ts`：单项目与按项目排序、无项目覆盖时继承目录默认。
+  - `apps/desktop/test/session-sort.test.ts`：无覆盖时继承默认且缺失 `projectSorts` 被拒绝、项目 A 覆盖不影响 B、失效映射过滤与写入清理、手动移动只切所属项目、非法项目拒绝。
   - `apps/renderer/test/browser/workspace-sidebar.test.tsx`：项目行排序入口提交带 `projectId` 的 `sort` 动作，切换项目 A 排序后项目 B 仍保持自己的模式。
   - 运行 `pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build` 与相关质量门禁。
 - 会话删除：
