@@ -66,7 +66,7 @@
 - 外部命令输出有界；原生/外部动作与系统权限请求经确认或系统授权校验；失败错误只暴露安全文案。
 - 搜索默认使用 OpenCode MIT keyless provider 链；填写自备搜索后优先自备，自备不可用或失败时自动降级免费搜索；自备支持 Anthropic Messages、OpenAI Responses、官方 provider Key 和自定义 HTTP，所有端点/Key 变更需确认。
 - MCP 手动与插件 server 保持隔离：手动 server 通过 exact `ManualMcpServerSchema`/`ManualMcpOAuthConfigSchema` 保存自己的 OAuth 配置，不能声明插件 `authScope` 或内部字段；旧手动配置中的插件字段加载时剥离；手动 OAuth 令牌/client/endpoints 绑定 `serverName+URL+OAuth 配置摘要`，保存边界在删除、URL/OAuth 配置变化、切离 OAuth 或传输变化时清除对应 refs，连接与状态查询按当前绑定身份校验，授权/清除 IPC 串行化并贯穿 AbortSignal；插件 OAuth/authScope 与插件 MCP 密钥继续由插件管理器管理，插件 OAuth 契约不变。
-- 进程都通过 `platform/process/process-host.ts` 管理，退出/取消有界；shell/Node 执行由每个信任域独立的 Sandbox Session Host 与 `@anthropic-ai/sandbox-runtime` 隔离，`ProcessWorker` 保留 PTY、取消、后台 Job 与进程树清理（fd 7 仅 macOS 已测，Linux 未启用控制通道/待后续真机方案，Windows 待真机验证），宿主/代理崩溃时任务失败并清理关联进程，不降级。旧 Windows ACL runner 与 `@deepseek-ai/dsh-sandbox-windows-acl` 依赖已移除；三平台后端、读写/网络策略、Windows 状态检测/安装卸载语义与 alpha 限制见 [ADR-0043](../adr/0043-sandbox-runtime-full-migration.md)。
+- 进程都通过 `platform/process/process-host.ts` 管理，退出/取消有界；shell/Node 执行由每个信任域独立的 Sandbox Session Host 与 `@anthropic-ai/sandbox-runtime` 隔离，`ProcessWorker` 保留 PTY、取消、后台 Job 与进程树清理（fd 7 仅 macOS 已测，Linux 未启用控制通道/待后续真机方案，Windows 待真机验证；Windows 受限模式因 srt-win 无控制台/TTY 且不转发 stdin 而拒绝 PTY 与非空 stdin，仅显式 `danger-full-access` 可用交互 PTY），宿主/代理崩溃时任务失败并清理关联进程，不降级。旧 Windows ACL runner 与 `@deepseek-ai/dsh-sandbox-windows-acl` 依赖已移除；三平台后端、读写/网络策略、Windows 状态检测/安装卸载语义与 alpha 限制见 [ADR-0043](../adr/0043-sandbox-runtime-full-migration.md)。
 
 ### 测试入口
 
