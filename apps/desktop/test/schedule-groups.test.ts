@@ -44,7 +44,7 @@ test('multi-project group creates independent copies atomically, runs copies ind
 
   // Invalid group shapes are rejected before any task is written.
   const beforeInvalid = f.resources.scheduleStore.read().tasks.length
-  await assert.rejects(f.schedules.createGroup({ projectIds: [f.project.id, second.id], target: { kind: 'session', sessionId: 's' }, request }), /新建会话/)
+  await assert.rejects(f.schedules.createGroup({ projectIds: [f.project.id, second.id], target: { kind: 'session', sessionId: 's' } as never, request }), /新建会话/)
   await assert.rejects(
     f.schedules.createGroup({ projectIds: [f.project.id, second.id], target: { kind: 'new-session', model: f.model, route: f.route(), worktree: { repository: f.folder, from: 'HEAD' } }, request }),
     /Worktree/,
@@ -395,20 +395,15 @@ test('group get/delete guards, divergence rejection, guarded model/policy update
     /多项目日程不能单独修改/,
   )
   await assert.rejects(
-    updateScheduleGuarded(
-      controller,
-      trusted,
-      {
-        ...f.resources.scope,
-        projectId: f.project.id,
-        request: {
-          id: currentSource.record.id,
-          expected: { record: currentSource.record, target: currentSource.target },
-          target: { kind: 'new-session', model: f.model, executionPolicy: { permissionPreset: 'workspace-write', approvalPolicy: 'never' } },
-        },
+    updateScheduleGuarded(controller, trusted, {
+      ...f.resources.scope,
+      projectId: f.project.id,
+      request: {
+        id: currentSource.record.id,
+        expected: { record: currentSource.record, target: currentSource.target },
+        target: { kind: 'new-session', model: f.model, executionPolicy: { permissionPreset: 'workspace-write', approvalPolicy: 'never' } },
       },
-      { allowFakeModel: true },
-    ),
+    }),
     /多项目日程不能单独修改/,
   )
   assert.equal(requests.length, beforeDiverged)
@@ -484,21 +479,15 @@ test('single-replica group update, pause, reconfirm and delete are rejected whil
   const { reconfirmScheduleGuarded, updateScheduleGuarded } = await import('../src/app/privileged-actions/index.ts')
   const beforeRequests = requests.length
   await assert.rejects(
-    updateScheduleGuarded(
-      controller,
-      trusted,
-      { ...f.resources.scope, projectId: f.project.id, request: { id: source.record.id, expected: { record: source.record, target: source.target }, policy: { jitterSeconds: 3 } } },
-      { allowFakeModel: true },
-    ),
+    updateScheduleGuarded(controller, trusted, {
+      ...f.resources.scope,
+      projectId: f.project.id,
+      request: { id: source.record.id, expected: { record: source.record, target: source.target }, policy: { jitterSeconds: 3 } },
+    }),
     /多项目日程.*组/,
   )
   await assert.rejects(
-    reconfirmScheduleGuarded(
-      controller,
-      trusted,
-      { ...f.resources.scope, projectId: f.project.id, request: { id: source.record.id, expected: { record: source.record, target: source.target } } },
-      { allowFakeModel: true },
-    ),
+    reconfirmScheduleGuarded(controller, trusted, { ...f.resources.scope, projectId: f.project.id, request: { id: source.record.id, expected: { record: source.record, target: source.target } } }),
     /多项目日程.*组/,
   )
   assert.equal(requests.length, beforeRequests, 'locked single-replica actions reject before confirmation')

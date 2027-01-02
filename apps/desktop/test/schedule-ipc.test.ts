@@ -7,7 +7,7 @@ test('schedule IPC registers every contract method including group/history/updat
   const electron = createFakeIpcMain()
   const fake = createFakeWindow('file:///app/index.html')
   const module = await loadMainIpcBundle('automation/schedules/schedule-ipc.ts', { ipcMain: electron.ipcMain })
-  const registerScheduleIpc = module.registerScheduleIpc as (controller: unknown, window: unknown, url: string, trusted: unknown, options?: { allowFakeModel?: boolean }) => () => void
+  const registerScheduleIpc = module.registerScheduleIpc as (controller: unknown, window: unknown, url: string, trusted: unknown) => () => void
   const project = { id: 'project-1', name: 'Project One', permissions: { fileAccess: true }, grants: [], files: [] }
   const calls: { method: string; input: unknown }[] = []
   const scheduleRecord = { id: 'sched-1', title: 'Paused', prompt: 'Prompt', kind: 'at' as const, scheduledAt: '2026-01-01T00:00:00.000Z' }
@@ -28,10 +28,11 @@ test('schedule IPC registers every contract method including group/history/updat
     projectSnapshot: (id: string) => (id === project.id ? project : undefined),
     revision: (): number => 3,
     conversations: { identities: () => [{ id: 'session-1', projectId: project.id, rootTaskId: 'task-1', latestTaskId: 'task-1' }] },
+    executionPolicy: { allowFakeModel: true },
     schedules: {
       list: (input: unknown) => {
         calls.push({ method: 'list', input })
-        return { revision: 1, tasks: [] }
+        return { revision: 1, tasks: [], eventTriggers: [] }
       },
       delete: async (binding: unknown, id: unknown) => {
         calls.push({ method: 'delete', input: { binding, id } })
@@ -73,7 +74,7 @@ test('schedule IPC registers every contract method including group/history/updat
   }
   const controller = { use: async <T>(operation: (value: typeof resources) => T | Promise<T>): Promise<T> => operation(resources) }
   const { trusted } = createTrustedRecorder(() => true)
-  const dispose = registerScheduleIpc(controller, fake.window, 'file:///app/index.html', trusted, { allowFakeModel: true })
+  const dispose = registerScheduleIpc(controller, fake.window, 'file:///app/index.html', trusted)
   const invoke = async (method: keyof typeof scheduleMethods, input: unknown): Promise<unknown> => {
     const handler = electron.handlers.get(scheduleMethods[method].channel)
     assert.ok(handler, `handler registered for ${method}`)

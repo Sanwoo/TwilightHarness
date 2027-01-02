@@ -149,7 +149,7 @@ test('runScheduleGuarded confirms target, project, prompt, route and drift; canc
   )
   const before = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === periodic.id)!.record.scheduledAt
   const historySource = f.resources.schedules!
-  const run = await runScheduleGuarded(controller, trusted, { ...f.resources.scope, projectId: f.project.id, id: periodic.id }, { allowFakeModel: true })
+  const run = await runScheduleGuarded(controller, trusted, { ...f.resources.scope, projectId: f.project.id, id: periodic.id })
   assert.equal(run.status, 'launched')
   assert.equal(run.source, 'manual')
   assert.equal(requests.at(-1)?.title, '立即运行日程')
@@ -165,7 +165,7 @@ test('runScheduleGuarded confirms target, project, prompt, route and drift; canc
   assert.equal(records.records.find((record) => record.scheduleId === periodic.id)?.source, 'manual')
 
   const beforeTasks = f.schedules.list({ projectId: f.project.id }).tasks.length
-  await assert.rejects(runScheduleGuarded(controller, { confirm: async () => false }, { ...f.resources.scope, projectId: f.project.id, id: periodic.id }, { allowFakeModel: true }), /取消/)
+  await assert.rejects(runScheduleGuarded(controller, { confirm: async () => false }, { ...f.resources.scope, projectId: f.project.id, id: periodic.id }), /取消/)
   assert.equal(f.schedules.list({ projectId: f.project.id }).tasks.length, beforeTasks)
 
   const drifting: { confirm: (request: unknown) => Promise<boolean> } = {
@@ -174,7 +174,7 @@ test('runScheduleGuarded confirms target, project, prompt, route and drift; canc
       return true
     },
   }
-  await assert.rejects(runScheduleGuarded(controller, drifting as never, { ...f.resources.scope, projectId: f.project.id, id: periodic.id }, { allowFakeModel: true }), /已变化/)
+  await assert.rejects(runScheduleGuarded(controller, drifting as never, { ...f.resources.scope, projectId: f.project.id, id: periodic.id }), /已变化/)
   await f.setProvider('https://local.invalid/v1')
 })
 
@@ -228,7 +228,7 @@ test('manual one-shot new-session overlap consumes the schedule and guarded conf
   )
   await profile.setProvider('https://second.invalid/v1')
   const { requests, trusted } = createTrustedRecorder(() => false)
-  await assert.rejects(runScheduleGuarded(controller, trusted, { ...profile.resources.scope, projectId: profile.project.id, id: schedule.id }, { allowFakeModel: true }), /取消/)
+  await assert.rejects(runScheduleGuarded(controller, trusted, { ...profile.resources.scope, projectId: profile.project.id, id: schedule.id }), /取消/)
   assert.match(requests.at(-1)?.detail ?? '', /https:\/\/second\.invalid\/v1/)
   assert.doesNotMatch(requests.at(-1)?.detail ?? '', /local\.invalid/)
   const unchanged = profile.schedules.list({ projectId: profile.project.id }).tasks.find((task) => task.record.id === schedule.id)!
@@ -240,7 +240,7 @@ test('manual one-shot new-session overlap consumes the schedule and guarded conf
       return true
     },
   }
-  await assert.rejects(runScheduleGuarded(controller, drifting as never, { ...profile.resources.scope, projectId: profile.project.id, id: schedule.id }, { allowFakeModel: true }), /已变化/)
+  await assert.rejects(runScheduleGuarded(controller, drifting as never, { ...profile.resources.scope, projectId: profile.project.id, id: schedule.id }), /已变化/)
   await profile.setProvider('https://local.invalid/v1')
   assert.equal(profile.schedules.list({ projectId: profile.project.id }).tasks.find((task) => task.record.id === schedule.id)!.runs.length, 0)
 })

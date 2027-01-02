@@ -10,7 +10,7 @@ import { createScheduleService } from '../src/automation/schedules/schedule-serv
 import { scheduleClock } from '../src/automation/schedules/schedule-runtime.ts'
 import { collectBackup } from '../src/storage/local-backup-collect.ts'
 
-test('legacy schedules.json normalizes sessionId on read without writing and first real write stores the new target structure', async () => {
+test('schedules.json rejects legacy sessionId records and reads current targets without rewriting disk', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-schedule-storage-'))
   const legacyState = {
     revision: 2,
@@ -24,16 +24,37 @@ test('legacy schedules.json normalizes sessionId on read without writing and fir
         earlierRecordsPruned: false,
       },
     ],
+    eventTriggers: [],
   }
-  const legacyBytes = Buffer.from(JSON.stringify(snapshotEnvelope(1, legacyState)))
-  await writeFile(join(directory, 'schedules.json'), legacyBytes)
+  await writeFile(join(directory, 'schedules.json'), Buffer.from(JSON.stringify(snapshotEnvelope(1, legacyState))))
+  await assert.rejects(
+    openScheduleStorage(directory, () => {}),
+    /Invalid request/,
+  )
+  const currentState = {
+    revision: 2,
+    tasks: [
+      {
+        projectId: 'project',
+        target: { kind: 'session', sessionId: 'session' },
+        record: { id: 'current', title: 'Current', prompt: 'Prompt', kind: 'every', everySeconds: 60, scheduledAt: '2026-02-01T00:00:00.000Z' },
+        completedRuns: 0,
+        status: 'active',
+        deliveries: [],
+        earlierRecordsPruned: false,
+        runs: [],
+      },
+    ],
+    eventTriggers: [],
+  }
+  const currentBytes = Buffer.from(JSON.stringify(snapshotEnvelope(1, currentState)))
+  await writeFile(join(directory, 'schedules.json'), currentBytes)
   const store = await openScheduleStorage(directory, () => {})
   try {
     const normalized = store.read()
     assert.deepEqual(normalized.tasks[0]!.target, { kind: 'session', sessionId: 'session' })
     assert.deepEqual(normalized.tasks[0]!.runs, [])
-    assert.equal('sessionId' in normalized.tasks[0]!, false)
-    assert.deepEqual(await readFile(join(directory, 'schedules.json')), legacyBytes, 'read normalization must not rewrite disk')
+    assert.deepEqual(await readFile(join(directory, 'schedules.json')), currentBytes, 'read normalization must not rewrite disk')
     const schedules = createScheduleService(store, {
       guard: () => {},
       assertTarget: () => {},
@@ -50,6 +71,7 @@ test('legacy schedules.json normalizes sessionId on read without writing and fir
     for (const task of saved.snapshot.state.tasks) {
       assert.equal('sessionId' in task, false)
       assert.ok('target' in task)
+      assert.equal(typeof task.completedRuns, 'number')
       assert.ok(Array.isArray(task.runs))
     }
   } finally {
@@ -58,7 +80,7 @@ test('legacy schedules.json normalizes sessionId on read without writing and fir
   }
 })
 
-test('schedules.json backup validation accepts old sessionId records and recurring worktree while rejecting named worktree schedules', async () => {
+test('schedules.json backup validation rejects old sessionId records and accepts recurring worktree while rejecting named worktree schedules', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-schedule-backup-'))
   const legacyState = {
     revision: 1,
@@ -72,26 +94,33 @@ test('schedules.json backup validation accepts old sessionId records and recurri
         earlierRecordsPruned: false,
       },
     ],
+    eventTriggers: [],
   }
   const canonical = realpathSync.native(directory)
   await writeFile(join(canonical, 'schedules.json'), Buffer.from(JSON.stringify(snapshotEnvelope(1, legacyState))))
   try {
-    assert.ok(collectBackup(canonical).has('schedules.json'))
+    assert.throws(() => collectBackup(canonical), /Invalid request/)
     const recurringWorktree = {
       revision: 1,
       tasks: [
         {
-          ...legacyState.tasks[0],
-          sessionId: undefined,
+          projectId: 'project',
           target: {
             kind: 'new-session',
             model: { provider: 'p', model: 'm' },
             route: { provider: 'p', model: 'm', baseURL: 'https://example.invalid/v1', api: 'openai-completions', summary: { provider: 'p', model: 'm' } },
             worktree: { repository: '/repo', from: 'HEAD' },
+            networkAllowlist: [],
           },
+          record: { id: 'current', title: 'Current', prompt: 'Prompt', kind: 'every', everySeconds: 60, scheduledAt: '2026-02-01T00:00:00.000Z' },
+          completedRuns: 0,
+          status: 'active',
+          deliveries: [],
+          earlierRecordsPruned: false,
           runs: [],
         },
       ],
+      eventTriggers: [],
     }
     await writeFile(join(canonical, 'schedules.json'), Buffer.from(JSON.stringify(snapshotEnvelope(1, recurringWorktree))))
     assert.ok(collectBackup(canonical).has('schedules.json'))
@@ -130,11 +159,12 @@ test('schedule-history.json backup validates bounded state and round-trips throu
     finishedAt: '2026-01-01T00:00:02.000Z',
     status: 'launched',
     command: { exitCode: 0, output: 'command output', durationMs: 12, timedOut: false, truncated: false },
+    executionKind: 'command' as const,
   }
   const writeState = async (state: unknown): Promise<void> => {
     await writeFile(join(canonical, 'schedule-history.json'), Buffer.from(JSON.stringify(snapshotEnvelope(1, state))))
   }
-  const project = { id: 'project', name: 'Project', permissions: { fileAccess: false }, grants: [], files: [] }
+  const project = { id: 'project', name: 'Project', permissions: { fileAccess: false }, networkAllowlist: [], grants: [], files: [] }
   try {
     await writeFile(join(canonical, 'projects.json'), Buffer.from(JSON.stringify(snapshotEnvelope(2, { revision: 0, sequence: 0, projects: [project] }))))
     await writeState({ revision: 2, records: [record] })

@@ -74,8 +74,9 @@ const session: SessionEntry = {
 }
 const task = (id: string, title: string, status: 'active' | 'inactive', projectId = scope.projectId): ScheduleTask => ({
   projectId,
-  target: { kind: 'new-session', model: { provider: 'local', model: 'm1' }, route },
+  target: { kind: 'new-session', model: { provider: 'local', model: 'm1' }, route, networkAllowlist: [] },
   record: { id, title, prompt: 'Hidden prompt', kind: 'every', everySeconds: 3600, scheduledAt: '2026-02-01T00:00:00.000Z' },
+  completedRuns: 0,
   status,
   deliveries: [],
   earlierRecordsPruned: false,
@@ -92,14 +93,14 @@ const setWorkbench = (sessions: SessionEntry[] = [session], projectId = scope.pr
         { id: 'project-a', name: '项目一' },
         { id: 'project-b', name: '项目二' },
       ],
-      sessions: { revision: 1, sort: 'recent', entries: sessions },
+      sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: sessions },
     },
     projectId,
   })
 }
 
 test('schedule editor offers presets, three future occurrences, collapsed policy fields and correct target defaults', async () => {
-  const fixture = mountBrowserTest({ getSchedules: async () => ({ revision: 1, tasks: [], unreadCount: 0 }) })
+  const fixture = mountBrowserTest({ getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [], unreadCount: 0 }) })
   try {
     await settleBrowserTest(() => {
       setLocal()
@@ -133,7 +134,7 @@ test('schedule editor offers presets, three future occurrences, collapsed policy
     clearWorkbench()
   }
 
-  const sessionFixture = mountBrowserTest({ getSchedules: async () => ({ revision: 1, tasks: [], unreadCount: 0 }) })
+  const sessionFixture = mountBrowserTest({ getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [], unreadCount: 0 }) })
   try {
     await settleBrowserTest(() => {
       setLocal()
@@ -160,6 +161,7 @@ test('scheduled management page selects projects and separates active, paused, e
       calls.push(input.projectId)
       return {
         revision: 1,
+        eventTriggers: [],
         unreadCount: 3,
         tasks:
           input.projectId === 'project-b'
@@ -215,7 +217,7 @@ test('scheduled management page selects projects and separates active, paused, e
 
 test('new schedule drafts are isolated by selected project when the management page remounts', async () => {
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [], unreadCount: 0 }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [], unreadCount: 0 }),
   })
   const renderProject = (projectId: string): Promise<void> =>
     settleBrowserTest(() => {
@@ -248,7 +250,7 @@ test('new schedule drafts are isolated by selected project when the management p
 
 test('sidebar schedule entry links to the management page and displays unread counts', async () => {
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [], unreadCount: 12 }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [], unreadCount: 12 }),
   })
   try {
     await settleBrowserTest(() => {

@@ -98,7 +98,7 @@ const session: SessionEntry = {
   needsAttention: false,
 }
 const turn: ConversationTurnDisplay = { id: 'turn', taskId: scope.taskId, taskVersion: 1, attempt: 1, revision: 1, order: 0, phase: 'completed', elapsedMs: 0, toolCount: 0, completedTools: 0 }
-const snapshot = () => ({ ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent' as const, entries: [session] } })
+const snapshot = () => ({ ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent' as const, projectSorts: {}, entries: [session] } })
 const flush = async (milliseconds = 350): Promise<void> => {
   await act(async () => {
     await new Promise<void>((resolve) => setTimeout(resolve, milliseconds))
@@ -601,7 +601,7 @@ test('fork failures keep the dialog open and retry the same request identity thr
 })
 
 test('nested schedule cancellation and Escape return focus through both dialog layers', async () => {
-  const fixture = mountBrowserTest({ getSchedules: async () => ({ revision: 1, tasks: [] }) })
+  const fixture = mountBrowserTest({ getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }) })
   try {
     await settleBrowserTest(() => {
       useWorkbench.setState({ snapshot: snapshot() })
@@ -1050,7 +1050,7 @@ test('session opening failure shows the concrete error with retry', async () => 
     await settleBrowserTest(() => {
       useLocalView.setState({ snapshot: local, error: null, busy: false })
       useWorkbench.setState({
-        snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [] } },
+        snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [] } },
         projectId: scope.projectId,
         taskId: '',
       })

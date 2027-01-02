@@ -45,7 +45,10 @@ test('relative previews describe save time and unchanged intervals retain the or
   const fixture = mountBrowserTest({
     getSchedules: async () => ({
       revision: 1,
-      tasks: [{ projectId: scope.projectId, target: { kind: 'session', sessionId: scope.conversationId }, record, status: 'active', deliveries: [], earlierRecordsPruned: false, runs: [] }],
+      eventTriggers: [],
+      tasks: [
+        { projectId: scope.projectId, target: { kind: 'session', sessionId: scope.conversationId }, record, completedRuns: 0, status: 'active', deliveries: [], earlierRecordsPruned: false, runs: [] },
+      ],
     }),
     updateSchedule: async ({ request }) => {
       updates.push(request)
@@ -54,7 +57,7 @@ test('relative previews describe save time and unchanged intervals retain the or
   })
   try {
     await settleBrowserTest(() => {
-      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [session] } } })
       fixture.root.render(
         <MemoryRouter>
           <SchedulesContent scope={scope} sessionId={scope.conversationId} close={() => {}} />
@@ -109,7 +112,10 @@ test('editing the description of the second New York 01:30 keeps the saved insta
   const fixture = mountBrowserTest({
     getSchedules: async () => ({
       revision: 1,
-      tasks: [{ projectId: scope.projectId, target: { kind: 'session', sessionId: scope.conversationId }, record, status: 'active', deliveries: [], earlierRecordsPruned: false, runs: [] }],
+      eventTriggers: [],
+      tasks: [
+        { projectId: scope.projectId, target: { kind: 'session', sessionId: scope.conversationId }, record, completedRuns: 0, status: 'active', deliveries: [], earlierRecordsPruned: false, runs: [] },
+      ],
     }),
     updateSchedule: async ({ request }) => {
       updates.push(request)
@@ -119,7 +125,7 @@ test('editing the description of the second New York 01:30 keeps the saved insta
   try {
     await cdp().send('Emulation.setTimezoneOverride', { timezoneId: 'America/New_York' })
     await settleBrowserTest(() => {
-      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [session] } } })
       fixture.root.render(
         <MemoryRouter>
           <SchedulesContent scope={scope} sessionId={scope.conversationId} close={() => {}} />
@@ -146,7 +152,7 @@ test('editing the description of the second New York 01:30 keeps the saved insta
 test('calendar previews pause while hidden, resume with current time and revalidate a queued submission', async () => {
   let writes = 0
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     createSchedule: async () => {
       writes++
       throw new Error('Expired input must not reach IPC')
@@ -162,7 +168,7 @@ test('calendar previews pause while hidden, resume with current time and revalid
     )
   try {
     await settleBrowserTest(() => {
-      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [session] } } })
       render(true)
     })
     await clickButton('新建日程')
@@ -216,12 +222,15 @@ test('new schedules use the local IANA zone and existing schedules retain their 
   const fixture = mountBrowserTest({
     getSchedules: async () => ({
       revision: 1,
-      tasks: [{ projectId: scope.projectId, target: { kind: 'session', sessionId: scope.conversationId }, record, status: 'active', deliveries: [], earlierRecordsPruned: false, runs: [] }],
+      eventTriggers: [],
+      tasks: [
+        { projectId: scope.projectId, target: { kind: 'session', sessionId: scope.conversationId }, record, completedRuns: 0, status: 'active', deliveries: [], earlierRecordsPruned: false, runs: [] },
+      ],
     }),
   })
   try {
     await settleBrowserTest(() => {
-      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [session] } } })
       fixture.root.render(
         <MemoryRouter>
           <SchedulesContent scope={scope} sessionId={scope.conversationId} close={() => {}} />

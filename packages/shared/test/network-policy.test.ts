@@ -118,25 +118,24 @@ test('NetworkAllowlistSchema enforces bounded string arrays', () => {
   )
 })
 
-test('schedule target schemas and validation accept optional target allowlists compatibly', () => {
+test('schedule persisted targets require explicit allowlists while wish schemas keep them optional', () => {
+  const route = {
+    provider: 'p',
+    model: 'm',
+    baseURL: 'https://example.invalid/v1',
+    api: 'openai-completions',
+    summary: { provider: 'p', model: 'm', baseURL: 'https://example.invalid/v1', api: 'openai-completions' },
+  }
   const command = { kind: 'command', timeoutSeconds: 30, permissionPreset: 'read-only', networkAllowlist: ['API.example.com'] }
   const script = { kind: 'script', timeoutSeconds: 30, permissionPreset: 'workspace-write', networkAllowlist: [] }
   const executionPolicy = { permissionPreset: 'workspace-write', approvalPolicy: 'never', networkAllowlist: ['api.example.com'] }
-  const target = {
-    kind: 'new-session',
-    model: { provider: 'p', model: 'm' },
-    route: {
-      provider: 'p',
-      model: 'm',
-      baseURL: 'https://example.invalid/v1',
-      api: 'openai-completions',
-      summary: { provider: 'p', model: 'm', baseURL: 'https://example.invalid/v1', api: 'openai-completions' },
-    },
-    executionPolicy,
-  }
+  const target = { kind: 'new-session', model: { provider: 'p', model: 'm' }, route, executionPolicy, networkAllowlist: ['api.example.com'] }
   assert.doesNotThrow(() => parseDto(ScheduleCommandTargetSchema, command))
   assert.doesNotThrow(() => parseDto(ScheduleScriptTargetSchema, script))
   assert.doesNotThrow(() => parseDto(ScheduleNewSessionTargetSchema, target))
+  assert.throws(() => parseDto(ScheduleCommandTargetSchema, { kind: 'command', timeoutSeconds: 30, permissionPreset: 'read-only' }))
+  assert.throws(() => parseDto(ScheduleScriptTargetSchema, { kind: 'script', timeoutSeconds: 30, permissionPreset: 'workspace-write' }))
+  assert.throws(() => parseDto(ScheduleNewSessionTargetSchema, { kind: 'new-session', model: { provider: 'p', model: 'm' }, route, executionPolicy }))
   assert.doesNotThrow(() => parseDto(ScheduleNewSessionTargetWishSchema, { kind: 'new-session', model: { provider: 'p', model: 'm' }, networkAllowlist: ['api.example.com'] }))
   assert.doesNotThrow(() => parseDto(ScheduleGroupTargetWishSchema, { kind: 'new-session', model: { provider: 'p', model: 'm' }, networkAllowlist: ['api.example.com'] }))
   assert.doesNotThrow(() => parseDto(ScheduleExecutionPolicySchema, { permissionPreset: 'read-only', approvalPolicy: 'never' }))

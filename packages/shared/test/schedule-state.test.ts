@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SCHEDULE_RUN_LIMIT, appendScheduleRun, normalizeScheduleState, validateScheduleState, type ScheduleTask } from '@workspace/shared/schedules'
+import { SCHEDULE_RUN_LIMIT, appendScheduleRun, parseScheduleState, validateScheduleState, type ScheduleTask } from '@workspace/shared/schedules'
 
 const legacyTask = {
   projectId: 'project',
@@ -24,8 +24,10 @@ const newSessionTask = (overrides: Partial<ScheduleTask> = {}): ScheduleTask => 
       summary: { provider: 'p', model: 'm', baseURL: 'https://example.invalid/v1', api: 'openai-completions' },
     },
     worktree: { repository: '/repo', from: 'HEAD' },
+    networkAllowlist: [],
   },
   record: { id: 'sched-new', title: 'New', prompt: 'Prompt', kind: 'at', scheduledAt: '2026-01-01T00:00:00.000Z' },
+  completedRuns: 0,
   status: 'active',
   deliveries: [],
   earlierRecordsPruned: false,
@@ -41,51 +43,57 @@ const newSessionRoute = {
   summary: { provider: 'p', model: 'm', baseURL: 'https://example.invalid/v1', api: 'openai-completions' as const },
 }
 
-test('legacy sessionId disk tasks normalize to session targets without rewriting storage', () => {
-  const disk = { revision: 3, tasks: [legacyTask] }
-  const normalized = normalizeScheduleState(disk)
+test('legacy sessionId disk tasks are rejected while current targets stay idempotent', () => {
+  const disk = { revision: 3, tasks: [legacyTask], eventTriggers: [] }
+  assert.throws(() => parseScheduleState(disk), /Invalid request/)
+  const current = newSessionTask({
+    target: { kind: 'session', sessionId: 'session' },
+    runs: [],
+  })
+  const normalized = parseScheduleState({ revision: 3, tasks: [current], eventTriggers: [] })
   assert.deepEqual(normalized.tasks[0]!.target, { kind: 'session', sessionId: 'session' })
-  assert.deepEqual(normalized.tasks[0]!.runs, [])
-  assert.equal(normalized.tasks[0]!.completedRuns, 0)
   assert.deepEqual(normalized.eventTriggers, [])
-  assert.equal('sessionId' in normalized.tasks[0]!, false)
-  assert.deepEqual(validateScheduleState(disk), normalized)
   assert.deepEqual(validateScheduleState(normalized), normalized, 'normalization is idempotent')
 })
 
-test('old pending launches default source to timer and stay idempotent', () => {
-  const pendingTask = {
+test('pending launches require an explicit source and stay idempotent', () => {
+  const missingSource = {
     ...newSessionTask(),
     pendingLaunch: { runId: 'run-pending', occurrenceAt: '2026-01-01T00:00:00.000Z', startedAt: '2026-01-01T00:00:01.000Z' },
   }
-  const normalized = validateScheduleState({ revision: 1, tasks: [pendingTask] })
-  assert.equal(normalized.tasks[0]!.pendingLaunch?.source, 'timer')
-  assert.deepEqual(validateScheduleState(normalized), normalized)
+  assert.throws(() => validateScheduleState({ revision: 1, tasks: [missingSource], eventTriggers: [] }), /Invalid request/)
+  const timerPending = {
+    ...newSessionTask(),
+    pendingLaunch: { runId: 'run-pending-timer', source: 'timer' as const, occurrenceAt: '2026-01-01T00:00:00.000Z', startedAt: '2026-01-01T00:00:01.000Z' },
+  }
+  const withTimerSource = validateScheduleState({ revision: 1, tasks: [timerPending], eventTriggers: [] })
+  assert.equal(withTimerSource.tasks[0]!.pendingLaunch?.source, 'timer')
+  assert.deepEqual(validateScheduleState(withTimerSource), withTimerSource)
   const apiPending = {
     ...newSessionTask(),
     pendingLaunch: { runId: 'run-pending-api', source: 'api' as const, occurrenceAt: '2026-01-01T00:00:00.000Z', startedAt: '2026-01-01T00:00:01.000Z' },
   }
-  const withApiSource = validateScheduleState({ revision: 1, tasks: [apiPending] })
+  const withApiSource = validateScheduleState({ revision: 1, tasks: [apiPending], eventTriggers: [] })
   assert.equal(withApiSource.tasks[0]!.pendingLaunch?.source, 'api')
   assert.deepEqual(validateScheduleState(withApiSource), withApiSource)
 })
 
 test('worktree is allowed on recurring new-session schedules and enforces cleanup bounds', () => {
   const recurring = newSessionTask({ record: { id: 'sched-new', title: 'New', prompt: 'Prompt', kind: 'every', everySeconds: 60, scheduledAt: '2026-01-01T00:00:00.000Z' } })
-  assert.equal(validateScheduleState({ revision: 1, tasks: [recurring] }).tasks.length, 1)
+  assert.equal(validateScheduleState({ revision: 1, tasks: [recurring], eventTriggers: [] }).tasks.length, 1)
   const withCleanup = newSessionTask({
     ...{},
     target: { ...newSessionTask().target, worktree: { repository: '/repo', from: 'HEAD', cleanupAfterDays: 90 } } as ScheduleTask['target'],
   })
-  assert.equal(validateScheduleState({ revision: 1, tasks: [withCleanup] }).tasks.length, 1)
+  assert.equal(validateScheduleState({ revision: 1, tasks: [withCleanup], eventTriggers: [] }).tasks.length, 1)
   const invalidCleanup = newSessionTask({
     target: { ...newSessionTask().target, worktree: { repository: '/repo', from: 'HEAD', cleanupAfterDays: 91 } } as ScheduleTask['target'],
   })
-  assert.throws(() => validateScheduleState({ revision: 1, tasks: [invalidCleanup] }), /Invalid request/)
+  assert.throws(() => validateScheduleState({ revision: 1, tasks: [invalidCleanup], eventTriggers: [] }), /Invalid request/)
   const namedWorktree = newSessionTask({
     target: { ...newSessionTask().target, worktree: { repository: '/repo', from: 'HEAD', name: 'feature' } } as never,
   })
-  assert.throws(() => validateScheduleState({ revision: 1, tasks: [namedWorktree] }), /Invalid request|Worktree/)
+  assert.throws(() => validateScheduleState({ revision: 1, tasks: [namedWorktree], eventTriggers: [] }), /Invalid request|Worktree/)
   const invalidRoute = newSessionTask()
   assert.throws(
     () =>
@@ -106,6 +114,7 @@ test('worktree is allowed on recurring new-session schedules and enforces cleanu
             },
           },
         ],
+        eventTriggers: [],
       }),
     /Invalid request/,
   )
@@ -117,11 +126,12 @@ test('executionPolicy is restricted to unattended safe presets and new-session t
     model: { provider: 'p', model: 'm' },
     route: newSessionRoute,
     executionPolicy: { permissionPreset: 'workspace-write' as const, approvalPolicy: 'never' as const },
+    networkAllowlist: [],
   }
   const valid = newSessionTask({ target: validTarget, record: { id: 'sched-exec', title: 'Exec', prompt: 'Prompt', kind: 'at', scheduledAt: '2026-01-01T00:00:00.000Z' } })
-  assert.equal(validateScheduleState({ revision: 1, tasks: [valid] }).tasks.length, 1)
+  assert.equal(validateScheduleState({ revision: 1, tasks: [valid], eventTriggers: [] }).tasks.length, 1)
   const readOnly = newSessionTask({ target: { ...validTarget, executionPolicy: { permissionPreset: 'read-only', approvalPolicy: 'never' } } })
-  assert.equal(validateScheduleState({ revision: 1, tasks: [readOnly] }).tasks.length, 1)
+  assert.equal(validateScheduleState({ revision: 1, tasks: [readOnly], eventTriggers: [] }).tasks.length, 1)
   const writableWorktree = newSessionTask({
     target: {
       kind: 'new-session',
@@ -129,9 +139,10 @@ test('executionPolicy is restricted to unattended safe presets and new-session t
       route: newSessionRoute,
       worktree: { repository: '/repo', from: 'HEAD' },
       executionPolicy: { permissionPreset: 'workspace-write', approvalPolicy: 'never' },
+      networkAllowlist: [],
     },
   })
-  assert.equal(validateScheduleState({ revision: 1, tasks: [writableWorktree] }).tasks.length, 1)
+  assert.equal(validateScheduleState({ revision: 1, tasks: [writableWorktree], eventTriggers: [] }).tasks.length, 1)
   const readonlyWorktree = newSessionTask({
     target: {
       kind: 'new-session',
@@ -139,19 +150,20 @@ test('executionPolicy is restricted to unattended safe presets and new-session t
       route: newSessionRoute,
       worktree: { repository: '/repo', from: 'HEAD' },
       executionPolicy: { permissionPreset: 'read-only', approvalPolicy: 'never' },
+      networkAllowlist: [],
     },
   })
-  assert.throws(() => validateScheduleState({ revision: 1, tasks: [readonlyWorktree] }), /read-only|只读|Worktree/)
+  assert.throws(() => validateScheduleState({ revision: 1, tasks: [readonlyWorktree], eventTriggers: [] }), /read-only|只读|Worktree/)
   for (const policy of [
     { permissionPreset: 'danger-full-access', approvalPolicy: 'never' },
     { permissionPreset: 'workspace-write', approvalPolicy: 'ask' },
     { permissionPreset: 'read-only', approvalPolicy: 'never', extra: true },
   ]) {
     const task = newSessionTask({ target: { ...validTarget, executionPolicy: policy } as never })
-    assert.throws(() => validateScheduleState({ revision: 1, tasks: [task] }), /Invalid request/)
+    assert.throws(() => validateScheduleState({ revision: 1, tasks: [task], eventTriggers: [] }), /Invalid request/)
   }
   const sessionPolicy = newSessionTask({ target: { kind: 'session', sessionId: 'session', executionPolicy: validTarget.executionPolicy } as never })
-  assert.throws(() => validateScheduleState({ revision: 1, tasks: [sessionPolicy] }), /Invalid request/)
+  assert.throws(() => validateScheduleState({ revision: 1, tasks: [sessionPolicy], eventTriggers: [] }), /Invalid request/)
 })
 
 test('policy, completedRuns and retryState validate canonical instants, ranges and ordering', () => {
@@ -170,7 +182,7 @@ test('policy, completedRuns and retryState validate canonical instants, ranges a
     completedRuns: 2,
     retryState: { occurrenceAt: '2026-01-01T09:00:00.000Z', attempts: 2, dueAt: '2026-01-01T09:02:00.000Z' },
   })
-  const validated = validateScheduleState({ revision: 1, tasks: [task] })
+  const validated = validateScheduleState({ revision: 1, tasks: [task], eventTriggers: [] })
   assert.equal(validated.tasks[0]!.completedRuns, 2)
   assert.equal(validated.tasks[0]!.policy?.jitterSeconds, 30)
   assert.equal(validated.tasks[0]!.policy?.overlap, 'skip')
@@ -179,15 +191,15 @@ test('policy, completedRuns and retryState validate canonical instants, ranges a
     record: { ...record, id: 'sched-max-attempts' },
     retryState: { occurrenceAt: '2026-01-01T09:00:00.000Z', attempts: 5, dueAt: '2026-01-01T09:05:00.000Z' },
   })
-  assert.equal(validateScheduleState({ revision: 1, tasks: [maxAttempts] }).tasks[0]!.retryState?.attempts, 5)
+  assert.equal(validateScheduleState({ revision: 1, tasks: [maxAttempts], eventTriggers: [] }).tasks[0]!.retryState?.attempts, 5)
   const emptyPolicy = newSessionTask({ target: sessionTarget, record: { ...record, id: 'sched-empty-policy' }, policy: {} })
-  assert.deepEqual(validateScheduleState({ revision: 1, tasks: [emptyPolicy] }).tasks[0]!.policy, {})
+  assert.deepEqual(validateScheduleState({ revision: 1, tasks: [emptyPolicy], eventTriggers: [] }).tasks[0]!.policy, {})
   for (const policy of [{ jitterSeconds: 3601 }, { maxRuns: 0 }, { expiresAt: '2026-02-30T00:00:00.000Z' }, { retry: { maxRetries: 6, backoffSeconds: 60 } }]) {
     const badPolicy = newSessionTask({ target: sessionTarget, record: { ...record, id: 'sched-bad-policy' }, policy: policy as never })
-    assert.throws(() => validateScheduleState({ revision: 1, tasks: [badPolicy] }), /Invalid request|policy expiresAt/)
+    assert.throws(() => validateScheduleState({ revision: 1, tasks: [badPolicy], eventTriggers: [] }), /Invalid request|policy expiresAt/)
   }
   const badCompleted = newSessionTask({ target: sessionTarget, record: { ...record, id: 'sched-bad-count' }, completedRuns: -1 })
-  assert.throws(() => validateScheduleState({ revision: 1, tasks: [badCompleted] }), /Invalid request|completedRuns/)
+  assert.throws(() => validateScheduleState({ revision: 1, tasks: [badCompleted], eventTriggers: [] }), /Invalid request|completedRuns/)
   for (const retryState of [
     { occurrenceAt: '2026-02-30T00:00:00.000Z', attempts: 1, dueAt: '2026-01-01T09:02:00.000Z' },
     { occurrenceAt: '2026-01-01T09:00:00.000Z', attempts: 6, dueAt: '2026-01-01T09:02:00.000Z' },
@@ -196,15 +208,15 @@ test('policy, completedRuns and retryState validate canonical instants, ranges a
     { occurrenceAt: '2026-01-01T09:00:00.000Z', attempts: 1, dueAt: '2025-12-31T09:00:00.000Z' },
   ]) {
     const badRetry = newSessionTask({ target: sessionTarget, record: { ...record, id: 'sched-bad-retry' }, retryState: retryState as never })
-    assert.throws(() => validateScheduleState({ revision: 1, tasks: [badRetry] }), /Invalid request|instant|retryState|retry/)
+    assert.throws(() => validateScheduleState({ revision: 1, tasks: [badRetry], eventTriggers: [] }), /Invalid request|instant|retryState|retry/)
   }
 })
 
 test('groupId accepts local ids and rejects malformed values', () => {
   const grouped = newSessionTask({ groupId: 'group_1-A' })
-  assert.equal(validateScheduleState({ revision: 1, tasks: [grouped] }).tasks[0]!.groupId, 'group_1-A')
+  assert.equal(validateScheduleState({ revision: 1, tasks: [grouped], eventTriggers: [] }).tasks[0]!.groupId, 'group_1-A')
   const invalid = newSessionTask({ groupId: 'bad id!' })
-  assert.throws(() => validateScheduleState({ revision: 1, tasks: [invalid] }), /Invalid request|group id/)
+  assert.throws(() => validateScheduleState({ revision: 1, tasks: [invalid], eventTriggers: [] }), /Invalid request|group id/)
 })
 
 test('run summaries accept all sources, optional message ids, unique ids, canonical instants and stay bounded', () => {
@@ -215,18 +227,19 @@ test('run summaries accept all sources, optional message ids, unique ids, canoni
     startedAt: '2026-01-01T00:00:01.000Z',
     status: 'launched' as const,
   }
-  assert.equal(validateScheduleState({ revision: 1, tasks: [newSessionTask({ runs: [run] })] }).tasks[0]!.runs.length, 1)
+  assert.equal(validateScheduleState({ revision: 1, tasks: [newSessionTask({ runs: [run] })], eventTriggers: [] }).tasks[0]!.runs.length, 1)
   for (const source of ['manual', 'mcp-event', 'api'] as const) {
     const task = newSessionTask({ runs: [{ ...run, runId: `run-${source}`, source, messageId: 'message-1' }] })
-    assert.equal(validateScheduleState({ revision: 1, tasks: [task] }).tasks[0]!.runs[0]!.source, source)
+    assert.equal(validateScheduleState({ revision: 1, tasks: [task], eventTriggers: [] }).tasks[0]!.runs[0]!.source, source)
   }
-  assert.throws(() => validateScheduleState({ revision: 1, tasks: [newSessionTask({ runs: [{ ...run, source: 'other' as never }] })] }), /Invalid request|source/)
-  assert.throws(() => validateScheduleState({ revision: 1, tasks: [newSessionTask({ runs: [run, run] })] }), /run identity/)
+  assert.throws(() => validateScheduleState({ revision: 1, tasks: [newSessionTask({ runs: [{ ...run, source: 'other' as never }] })], eventTriggers: [] }), /Invalid request|source/)
+  assert.throws(() => validateScheduleState({ revision: 1, tasks: [newSessionTask({ runs: [run, run] })], eventTriggers: [] }), /run identity/)
   assert.throws(
     () =>
       validateScheduleState({
         revision: 1,
         tasks: [newSessionTask({ runs: [{ ...run, startedAt: '0000-01-01T00:00:01.000Z' }] })],
+        eventTriggers: [],
       }),
     /Invalid request|instant|pattern/,
   )
@@ -249,13 +262,13 @@ test('rrule schedule records validate canonical expressions, zones and dtstart o
     scheduledAt: '2026-01-05T09:00:00.000Z',
   }
   const task = newSessionTask({ target: { kind: 'session', sessionId: 'session' }, record })
-  assert.equal(validateScheduleState({ revision: 1, tasks: [task] }).tasks.length, 1)
+  assert.equal(validateScheduleState({ revision: 1, tasks: [task], eventTriggers: [] }).tasks.length, 1)
   const lower = newSessionTask({ record: { ...record, expression: 'freq=weekly;byday=MO,WE' } })
-  assert.throws(() => validateScheduleState({ revision: 1, tasks: [lower] }), /Noncanonical Schedule rrule/)
+  assert.throws(() => validateScheduleState({ revision: 1, tasks: [lower], eventTriggers: [] }), /Noncanonical Schedule rrule/)
   const zone = newSessionTask({ record: { ...record, timeZone: 'Etc/UTC' } })
-  assert.throws(() => validateScheduleState({ revision: 1, tasks: [zone] }), /Noncanonical Schedule rrule time zone/)
+  assert.throws(() => validateScheduleState({ revision: 1, tasks: [zone], eventTriggers: [] }), /Noncanonical Schedule rrule time zone/)
   const beforeStart = newSessionTask({ record: { ...record, scheduledAt: '2026-01-01T00:00:00.000Z' } })
-  assert.throws(() => validateScheduleState({ revision: 1, tasks: [beforeStart] }), /must not precede dtstart/)
+  assert.throws(() => validateScheduleState({ revision: 1, tasks: [beforeStart], eventTriggers: [] }), /must not precede dtstart/)
   const unsupported = newSessionTask({ record: { ...record, expression: 'FREQ=WEEKLY;BYDAY=MO;BYSETPOS=1' } })
-  assert.throws(() => validateScheduleState({ revision: 1, tasks: [unsupported] }), /not supported/)
+  assert.throws(() => validateScheduleState({ revision: 1, tasks: [unsupported], eventTriggers: [] }), /not supported/)
 })

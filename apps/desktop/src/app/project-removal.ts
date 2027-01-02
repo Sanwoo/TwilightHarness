@@ -9,7 +9,7 @@ import type { LocalInput, LocalSnapshot } from '@workspace/shared/shell'
 import { hasUnknownPiEffects } from '../execution/agent/pi-recovery.ts'
 import { operationApprovals } from '../execution/approvals/operation-approvals.ts'
 import { assertProjectSessionsDeletable, deleteProjectSessions } from '../sessions/session-delete.ts'
-import { LocalOperationError } from '../storage/local-error.ts'
+import { LocalOperationError } from '../kernel/errors/domain-error.ts'
 import type { ProfileResources } from './profile-resources.ts'
 
 const terminalTaskPhase = (phase: string): boolean => phase === 'completed' || phase === 'cancelled'
@@ -219,7 +219,7 @@ export const assertProjectRemovable = (resources: ProfileResources, projectId: s
   assertProjectSessionsDeletable(resources, projectId)
   const state = resources.scheduleStore.read()
   const tasks = state.tasks.filter((row): boolean => row.projectId === projectId)
-  const triggers = (state.eventTriggers ?? []).filter((row): boolean => row.projectId === projectId)
+  const triggers = state.eventTriggers.filter((row): boolean => row.projectId === projectId)
   const activity = resources.schedules?.projectActivity?.(projectId)
   if (tasks.some((row): boolean => row.pendingLaunch !== undefined) || triggers.some((row): boolean => row.pendingLaunch !== undefined) || activity?.pendingLaunch === true)
     throw new LocalOperationError('项目仍有启动中的日程或事件触发器，请等待完成或恢复对账后再删除项目。')
@@ -235,7 +235,7 @@ export const assertProjectRemovable = (resources: ProfileResources, projectId: s
 const clearProjectScheduleStores = async (resources: ProfileResources, projectId: string): Promise<void> => {
   const state = resources.scheduleStore.read()
   const tasks = state.tasks.some((row): boolean => row.projectId === projectId)
-  const triggers = (state.eventTriggers ?? []).some((row): boolean => row.projectId === projectId)
+  const triggers = state.eventTriggers.some((row): boolean => row.projectId === projectId)
   if (tasks || triggers) {
     await resources.scheduleStore.commit(
       state.revision,
@@ -244,7 +244,7 @@ const clearProjectScheduleStores = async (resources: ProfileResources, projectId
         ...saved,
         revision: saved.revision + 1,
         tasks: saved.tasks.filter((row): boolean => row.projectId !== projectId),
-        ...(saved.eventTriggers ? { eventTriggers: saved.eventTriggers.filter((row): boolean => row.projectId !== projectId) } : {}),
+        eventTriggers: saved.eventTriggers.filter((row): boolean => row.projectId !== projectId),
       }),
     )
   }

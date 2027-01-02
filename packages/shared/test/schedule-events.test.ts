@@ -13,7 +13,7 @@ import {
   ScheduleEventTriggerUpdateInput,
   ScheduleInputError,
   matchesScheduleEventFilter,
-  normalizeScheduleState,
+  parseScheduleState,
   scheduleMethods,
   validateScheduleEventTrigger,
   validateScheduleState,
@@ -37,6 +37,7 @@ const trigger = (overrides: Partial<ScheduleEventTrigger> = {}): ScheduleEventTr
   serverName: 'mcp-server',
   method: 'notifications/tools/list_changed',
   status: 'active',
+  completedRuns: 0,
   runs: [],
   ...overrides,
 })
@@ -49,17 +50,18 @@ const run = {
   status: 'launched' as const,
 }
 
-test('event triggers normalize absent legacy state fields to an empty list idempotently', () => {
-  const old = { revision: 1, tasks: [] }
-  const normalized = normalizeScheduleState(old)
-  assert.deepEqual(normalized.eventTriggers, [])
-  assert.deepEqual(validateScheduleState(old), normalized)
-  assert.deepEqual(validateScheduleState(normalized), normalized)
+test('schedule state requires an explicit event trigger array', () => {
+  const missing = { revision: 1, tasks: [] }
+  assert.throws(() => parseScheduleState(missing), /Invalid request/)
+  assert.throws(() => validateScheduleState(missing), /Invalid request/)
+  const state = { revision: 1, tasks: [], eventTriggers: [] }
+  assert.deepEqual(parseScheduleState(state), state)
+  assert.deepEqual(validateScheduleState(state), state)
   const withTriggers = { revision: 1, tasks: [], eventTriggers: [trigger()] }
-  assert.equal(validateScheduleState(withTriggers).eventTriggers?.length, 1)
+  assert.equal(validateScheduleState(withTriggers).eventTriggers.length, 1)
 })
 
-test('event triggers accept safe targets, JSON filters, bounded runs and default pending source', () => {
+test('event triggers accept safe targets, JSON filters, bounded runs and explicit pending source', () => {
   const valid = trigger({
     target: {
       kind: 'new-session',
@@ -67,9 +69,10 @@ test('event triggers accept safe targets, JSON filters, bounded runs and default
       route,
       worktree: { repository: '/repo', from: 'HEAD', cleanupAfterDays: 7 },
       executionPolicy: { permissionPreset: 'workspace-write', approvalPolicy: 'never' },
+      networkAllowlist: [],
     },
     filter: { nested: [true, null, 'x'] },
-    pendingLaunch: { runId: 'pending-run', occurrenceAt: '2026-01-01T00:00:00.000Z', startedAt: '2026-01-01T00:00:01.000Z' },
+    pendingLaunch: { runId: 'pending-run', source: 'mcp-event', occurrenceAt: '2026-01-01T00:00:00.000Z', startedAt: '2026-01-01T00:00:01.000Z' },
     runs: [run],
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:02.000Z',
@@ -95,14 +98,14 @@ test('event triggers accept safe targets, JSON filters, bounded runs and default
 
 test('event triggers reject unsafe targets, wrong run sources and duplicate identities', () => {
   const unsafePolicy = trigger({
-    target: { kind: 'new-session', model: { provider: 'p', model: 'm' }, route, executionPolicy: { permissionPreset: 'danger-full-access', approvalPolicy: 'never' } } as never,
+    target: { kind: 'new-session', model: { provider: 'p', model: 'm' }, route, executionPolicy: { permissionPreset: 'danger-full-access', approvalPolicy: 'never' }, networkAllowlist: [] } as never,
   })
   assert.throws(
     () => validateScheduleEventTrigger(unsafePolicy),
     (error: unknown) => error instanceof ValidationError,
   )
   const namedWorktree = trigger({
-    target: { kind: 'new-session', model: { provider: 'p', model: 'm' }, route, worktree: { repository: '/repo', from: 'HEAD', name: 'x' } } as never,
+    target: { kind: 'new-session', model: { provider: 'p', model: 'm' }, route, worktree: { repository: '/repo', from: 'HEAD', name: 'x' }, networkAllowlist: [] } as never,
   })
   assert.throws(
     () => validateScheduleEventTrigger(namedWorktree),
@@ -120,6 +123,7 @@ test('event triggers reject unsafe targets, wrong run sources and duplicate iden
       route,
       worktree: { repository: '/repo', from: 'HEAD' },
       executionPolicy: { permissionPreset: 'read-only', approvalPolicy: 'never' },
+      networkAllowlist: [],
     },
   })
   assert.throws(
@@ -138,6 +142,14 @@ test('event triggers reject unsafe targets, wrong run sources and duplicate iden
     () => validateScheduleEventTrigger(trigger({ pendingLaunch: { runId: 'pending', source: 'timer', occurrenceAt: '2026-01-01T00:00:00.000Z', startedAt: '2026-01-01T00:00:01.000Z' } })),
     /pending source/,
   )
+  assert.throws(
+    () => validateScheduleEventTrigger(trigger({ pendingLaunch: { runId: 'pending', occurrenceAt: '2026-01-01T00:00:00.000Z', startedAt: '2026-01-01T00:00:01.000Z' } as never })),
+    (error: unknown) => error instanceof ValidationError,
+  )
+  assert.throws(
+    () => validateScheduleEventTrigger(trigger({ completedRuns: undefined as never })),
+    (error: unknown) => error instanceof ValidationError,
+  )
   assert.throws(() => validateScheduleEventTrigger(trigger({ serverName: ' mcp-server' })), /server name/)
   assert.throws(() => validateScheduleEventTrigger(trigger({ method: 'notifications/tools ' })), /method/)
   assert.throws(() => validateScheduleState({ revision: 1, tasks: [], eventTriggers: [trigger(), trigger()] }), /event trigger identity/)
@@ -145,8 +157,8 @@ test('event triggers reject unsafe targets, wrong run sources and duplicate iden
 
 test('event trigger targets accept session, new-session, command and script with shared rules', () => {
   const scope = { scopeId: 'scope', generation: 'gen' }
-  const commandTarget = { kind: 'command', timeoutSeconds: 60, permissionPreset: 'read-only' }
-  const scriptTarget = { kind: 'script', timeoutSeconds: 30, permissionPreset: 'workspace-write' }
+  const commandTarget = { kind: 'command', timeoutSeconds: 60, permissionPreset: 'read-only', networkAllowlist: [] }
+  const scriptTarget = { kind: 'script', timeoutSeconds: 30, permissionPreset: 'workspace-write', networkAllowlist: [] }
   assert.doesNotThrow(() => parseDto(ScheduleEventTargetSchema, commandTarget))
   assert.doesNotThrow(() => parseDto(ScheduleEventTargetWishSchema, commandTarget))
   assert.doesNotThrow(() => parseDto(ScheduleEventTargetSchema, scriptTarget))
@@ -158,6 +170,7 @@ test('event trigger targets accept session, new-session, command and script with
       route,
       worktree: { repository: '/repo', from: 'HEAD', cleanupAfterDays: 7 },
       executionPolicy: { permissionPreset: 'workspace-write', approvalPolicy: 'never' },
+      networkAllowlist: [],
     }),
   )
   assert.doesNotThrow(() =>

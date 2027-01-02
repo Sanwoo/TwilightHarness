@@ -9,9 +9,11 @@ import { SchedulePolicySchema, validateSchedulePolicy, type SchedulePolicy } fro
 import { SCHEDULE_RUN_LIMIT, SchedulePendingLaunchSchema, ScheduleRunSchema, type ScheduleRun } from './schedule-run.js'
 import {
   ScheduleCommandTargetSchema,
+  ScheduleCommandTargetWishSchema,
   ScheduleNewSessionTargetSchema,
   ScheduleNewSessionTargetWishSchema,
   ScheduleScriptTargetSchema,
+  ScheduleScriptTargetWishSchema,
   ScheduleSessionTargetSchema,
   ScheduleSessionTargetWishSchema,
   assertScheduleTarget,
@@ -25,7 +27,7 @@ const method = Type.String({ minLength: 1, maxLength: 256 })
 /** Event triggers allow session, new-session, command and script targets with their shared target rules. */
 export const ScheduleEventTargetSchema = Type.Union([ScheduleSessionTargetSchema, ScheduleNewSessionTargetSchema, ScheduleCommandTargetSchema, ScheduleScriptTargetSchema])
 export type ScheduleEventTarget = Static<typeof ScheduleEventTargetSchema>
-export const ScheduleEventTargetWishSchema = Type.Union([ScheduleSessionTargetWishSchema, ScheduleNewSessionTargetWishSchema, ScheduleCommandTargetSchema, ScheduleScriptTargetSchema])
+export const ScheduleEventTargetWishSchema = Type.Union([ScheduleSessionTargetWishSchema, ScheduleNewSessionTargetWishSchema, ScheduleCommandTargetWishSchema, ScheduleScriptTargetWishSchema])
 export type ScheduleEventTargetWish = Static<typeof ScheduleEventTargetWishSchema>
 
 /** Shared MCP event trigger contract; runs/pending launch reuse bounded schedule run summaries. */
@@ -40,7 +42,7 @@ export const ScheduleEventTriggerSchema = Type.Object(
     method,
     filter: Type.Optional(JsonValueSchema),
     policy: Type.Optional(SchedulePolicySchema),
-    completedRuns: Type.Optional(Type.Integer({ minimum: 0 })),
+    completedRuns: Type.Integer({ minimum: 0 }),
     status: Type.Enum(['active', 'inactive']),
     pendingLaunch: Type.Optional(SchedulePendingLaunchSchema),
     runs: Type.Array(ScheduleRunSchema, { maxItems: SCHEDULE_RUN_LIMIT }),
@@ -125,7 +127,7 @@ export const validateScheduleEventTrigger = (value: unknown): ScheduleEventTrigg
     throw new Error('事件过滤条件过长。')
   }
   if (trigger.policy !== undefined) validateScheduleEventPolicy(trigger.policy)
-  if (trigger.completedRuns !== undefined && (!Number.isSafeInteger(trigger.completedRuns) || trigger.completedRuns < 0)) {
+  if (!Number.isSafeInteger(trigger.completedRuns) || trigger.completedRuns < 0) {
     throw new Error('Invalid Schedule event trigger completedRuns')
   }
   const promptValid = trigger.prompt.trim().length > 0 && trigger.prompt === trigger.prompt.trim()
@@ -144,7 +146,7 @@ export const validateScheduleEventTrigger = (value: unknown): ScheduleEventTrigg
   if (trigger.pendingLaunch !== undefined) {
     if (!canonicalScheduleInstant(trigger.pendingLaunch.occurrenceAt)) throw new Error('Invalid Schedule event trigger pending occurrence instant')
     if (!canonicalScheduleInstant(trigger.pendingLaunch.startedAt)) throw new Error('Invalid Schedule event trigger pending start instant')
-    if (trigger.pendingLaunch.source !== undefined && trigger.pendingLaunch.source !== 'mcp-event') throw new Error('Invalid Schedule event trigger pending source')
+    if (trigger.pendingLaunch.source !== 'mcp-event') throw new Error('Invalid Schedule event trigger pending source')
     if (trigger.runs.some((run) => run.runId === trigger.pendingLaunch!.runId)) throw new Error('Duplicate Schedule event trigger pending launch identity')
   }
   return trigger

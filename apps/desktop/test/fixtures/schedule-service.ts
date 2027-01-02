@@ -28,7 +28,7 @@ export const scheduleRoute = {
   api: 'openai-completions' as const,
   summary: { provider: 'p', model: 'm', baseURL: 'https://example.invalid/v1', api: 'openai-completions' as const },
 }
-export const scheduleNewSessionTarget = { kind: 'new-session' as const, model: scheduleModel, route: scheduleRoute }
+export const scheduleNewSessionTarget = { kind: 'new-session' as const, model: scheduleModel, route: scheduleRoute, networkAllowlist: [] }
 export const scheduleSessionTarget = { kind: 'session' as const, sessionId: 'session-1' }
 
 export interface ScheduleRuntimeDoubles {
@@ -66,7 +66,7 @@ export const openScheduleServiceFixture = async (
     directory,
     name: 'schedules',
     limit: 2 * 1024 * 1024,
-    initial: options.initial ?? { revision: 0, tasks: [] },
+    initial: options.initial ?? { revision: 0, tasks: [], eventTriggers: [] },
     validate: validateSchedules,
   })
   if (options.historyInitial) await writeFile(join(directory, 'schedule-history.json'), Buffer.from(JSON.stringify(snapshotEnvelope(1, options.historyInitial))))
@@ -162,7 +162,7 @@ export const openScheduleServiceFixture = async (
       return row
     },
     trigger: (id?: string): ScheduleEventTrigger => {
-      const row: ScheduleEventTrigger | undefined = (store.read().eventTriggers ?? []).find((entry) => (id ? entry.id === id : true)) ?? (store.read().eventTriggers ?? [])[0]
+      const row: ScheduleEventTrigger | undefined = store.read().eventTriggers.find((entry) => (id ? entry.id === id : true)) ?? store.read().eventTriggers[0]
       if (!row) throw new Error('Missing event trigger')
       return row
     },

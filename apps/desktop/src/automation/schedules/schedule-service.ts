@@ -2,15 +2,16 @@ import type { ModelRouteState } from '@workspace/shared/capabilities'
 import {
   type ScheduleCreate,
   type ScheduleDirectory,
-  type ScheduleEventTarget,
   type ScheduleEventTrigger,
   type ScheduleEventTriggerDirectory,
   type ScheduleHistoryListOutput,
   type ScheduleHistoryRecord,
   type ScheduleHistoryState,
   type ScheduleNewSessionTarget,
+  type ScheduleNewSessionTargetWish,
   type SchedulePolicy,
   type ScheduleRecord,
+  type ScheduleResolvedTargetWish,
   type ScheduleRun,
   type ScheduleState,
   type ScheduleTarget,
@@ -29,6 +30,7 @@ import {
   assertScheduleTargetRecord,
   createScheduleRecord,
   isRecurringScheduleRecord,
+  normalizeScheduleNetworkAllowlist,
   normalizeScheduleTarget,
   renewRecurringScheduleRecord,
   resolveScheduleTiming,
@@ -40,7 +42,7 @@ import {
 import { canonicalJson, createSerialQueue, type JsonValue } from '@workspace/shared/common'
 import { randomUUID } from 'node:crypto'
 import type { DurableStore } from '../../storage/durable-store.ts'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 import {
   createScheduleRuntime,
   scheduleClock,
@@ -63,7 +65,7 @@ interface ScheduleProjectBinding {
   projectId: string
 }
 interface ScheduleCreateBinding extends ScheduleProjectBinding {
-  target: ScheduleTarget
+  target: ScheduleResolvedTargetWish
 }
 interface ScheduleUpdateOptions {
   route?: ModelRouteState | undefined
@@ -75,10 +77,11 @@ interface ScheduleRunOptions {
   input?: string | undefined
   signal?: AbortSignal | undefined
 }
+type ScheduleNewSessionResolvedWish = ScheduleNewSessionTargetWish & { route: ModelRouteState }
 interface ScheduleReconfirmRequest {
   id: string
   expected: ScheduleTaskExpectation
-  target?: ScheduleNewSessionTarget | undefined
+  target?: ScheduleNewSessionResolvedWish | undefined
 }
 type ScheduleHistoryListRequest = Omit<SharedHistoryListRequest, 'scopeId' | 'generation'>
 type ScheduleHistoryUpdateRequest = Omit<SharedHistoryUpdateRequest, 'scopeId' | 'generation'>
@@ -89,7 +92,7 @@ interface ScheduleGroupBinding {
 }
 interface ScheduleGroupCreateRequest {
   projectIds: string[]
-  target: ScheduleTarget
+  target: ScheduleNewSessionResolvedWish
   request: ScheduleCreate
   /** Per-project allowlist snapshots resolved by main from trusted project state. */
   projectAllowlists?: Record<string, readonly string[]>
@@ -99,12 +102,10 @@ interface ScheduleGroupUpdateRequest {
   groupId: string
   request: ScheduleUpdate
   route?: ModelRouteState | undefined
-  /** Legacy per-project snapshots; group updates preserve existing replica snapshots or explicit requested lists. */
-  projectAllowlists?: Record<string, readonly string[]>
 }
 interface ScheduleEventTriggerCreateRequest {
   projectId: string
-  target: ScheduleEventTarget
+  target: ScheduleResolvedTargetWish
   title: string
   prompt: string
   serverName: string
@@ -117,7 +118,7 @@ interface ScheduleEventTriggerUpdateRequest {
   id: string
   title?: string | undefined
   prompt?: string | undefined
-  target?: ScheduleEventTarget | undefined
+  target?: ScheduleResolvedTargetWish | undefined
   serverName?: string | undefined
   method?: string | undefined
   filter?: JsonValue | undefined
@@ -240,6 +241,7 @@ const pruneHistory = (records: ScheduleHistoryRecord[], sizeCache?: Map<string, 
 const directoryOf = (state: ScheduleState): ScheduleDirectory => ({
   revision: state.revision,
   tasks: [...state.tasks].sort((a, b) => a.record.scheduledAt.localeCompare(b.record.scheduledAt) || a.record.id.localeCompare(b.record.id)),
+  eventTriggers: state.eventTriggers,
 })
 
 const listSchedules = (context: ScheduleServiceContext, binding: Partial<ScheduleSessionBinding>): ScheduleDirectory => {
@@ -259,7 +261,7 @@ const listSchedules = (context: ScheduleServiceContext, binding: Partial<Schedul
         return !binding.sessionId || record.sessionId === binding.sessionId
       }).length
     : 0
-  return { revision: state.revision, tasks, unreadCount }
+  return { revision: state.revision, tasks, eventTriggers: state.eventTriggers, unreadCount }
 }
 
 const createSchedule = (context: ScheduleServiceContext, binding: ScheduleCreateBinding, request: ScheduleCreate, signal?: AbortSignal, guard?: () => void): Promise<ScheduleRecord> =>
@@ -317,7 +319,7 @@ const updateSchedule = (
     const policy = applyPolicyUpdate(task.policy, request.policy, now)
     const existingAllowlist = task.target.kind === 'session' ? undefined : scheduleTargetNetworkAllowlist(task.target)
     const requestedAllowlist = request.target ? scheduleTargetNetworkAllowlist(request.target) : undefined
-    let target: ScheduleTarget = task.target
+    let draft: ScheduleResolvedTargetWish = task.target
     if (request.target) {
       if (task.target.kind === 'session') {
         if (request.target.kind !== 'session' || request.target.sessionId !== task.target.sessionId) throw new LocalOperationError('已有会话日程不能更改投递目标。')
@@ -326,7 +328,7 @@ const updateSchedule = (
         const route = options.route ?? (canonicalJson(request.target.model) === canonicalJson(task.target.model) ? task.target.route : undefined)
         if (!route) throw new LocalOperationError('模型路由未确认，请重新选择模型并保存后重试。')
         if (route.provider !== request.target.model.provider || route.model !== request.target.model.model) throw new ScheduleInputError('invalid_rule', '模型路由与目标模型不一致。')
-        target = {
+        draft = {
           kind: 'new-session',
           model: request.target.model,
           route,
@@ -336,7 +338,7 @@ const updateSchedule = (
         }
       } else if (task.target.kind === 'command') {
         if (request.target.kind !== 'command') throw new LocalOperationError('日程目标类型不能切换。')
-        target = {
+        draft = {
           kind: 'command',
           ...(request.target.cwd !== undefined ? { cwd: request.target.cwd } : {}),
           timeoutSeconds: request.target.timeoutSeconds,
@@ -345,7 +347,7 @@ const updateSchedule = (
         }
       } else {
         if (request.target.kind !== 'script') throw new LocalOperationError('日程目标类型不能切换。')
-        target = {
+        draft = {
           kind: 'script',
           timeoutSeconds: request.target.timeoutSeconds,
           permissionPreset: request.target.permissionPreset,
@@ -354,9 +356,9 @@ const updateSchedule = (
       }
     } else if (task.target.kind === 'new-session' && options.route) {
       if (options.route.provider !== task.target.model.provider || options.route.model !== task.target.model.model) throw new ScheduleInputError('invalid_rule', '模型路由与目标模型不一致。')
-      target = { ...task.target, route: options.route }
+      draft = { ...task.target, route: options.route }
     }
-    target = snapshotScheduleTargetNetworkAllowlist(normalizeScheduleTarget(target), requestedAllowlist ?? existingAllowlist ?? [])
+    const target: ScheduleTarget = snapshotScheduleTargetNetworkAllowlist(normalizeScheduleTarget(draft), requestedAllowlist ?? existingAllowlist ?? [])
     if (task.groupId && canonicalJson(target) !== canonicalJson(task.target)) throw new ScheduleInputError('invalid_rule', '多项目日程不能单独修改目标，请使用组更新。')
     assertScheduleTargetRecord(record, target)
     assertProcessTargetPolicy(target, policy)
@@ -452,25 +454,25 @@ const reconfirmSchedule = (context: ScheduleServiceContext, binding: SchedulePro
     if (task.pendingLaunch) throw new LocalOperationError('仍有启动中的运行，请稍后再试。')
     const now = context.clock.now()
     if (task.policy?.expiresAt !== undefined && Date.parse(task.policy.expiresAt) <= now) throw new ScheduleInputError('invalid_rule', '日程已过期，不能重新确认；请编辑或新建日程。')
-    if (task.policy?.maxRuns !== undefined && (task.completedRuns ?? 0) >= task.policy.maxRuns) throw new ScheduleInputError('invalid_rule', '日程已达最大运行次数，不能重新确认；请编辑或新建日程。')
+    if (task.policy?.maxRuns !== undefined && task.completedRuns >= task.policy.maxRuns) throw new ScheduleInputError('invalid_rule', '日程已达最大运行次数，不能重新确认；请编辑或新建日程。')
     const record = renewRecurringScheduleRecord(task.record, now)
-    let target: ScheduleTarget = task.target
+    let resolved: ScheduleResolvedTargetWish = task.target
     if (task.target.kind === 'session') {
       context.options.assertTarget({ projectId: binding.projectId, sessionId: task.target.sessionId })
     } else if (task.target.kind === 'new-session') {
       if (!input.target || input.target.kind !== 'new-session') throw new LocalOperationError('模型路由未确认，请刷新日程并重新确认后再试。')
       if (canonicalJson(input.target.model) !== canonicalJson(task.target.model)) throw new LocalOperationError('恢复日程不能更换模型。')
       if (input.target.route.provider !== task.target.model.provider || input.target.route.model !== task.target.model.model) throw new ScheduleInputError('invalid_rule', '模型路由与目标模型不一致。')
-      target = {
+      resolved = {
         kind: 'new-session',
         model: task.target.model,
         route: input.target.route,
         ...(task.target.worktree ? { worktree: task.target.worktree } : {}),
         ...(task.target.executionPolicy ? { executionPolicy: task.target.executionPolicy } : {}),
-        ...(task.target.networkAllowlist !== undefined ? { networkAllowlist: task.target.networkAllowlist } : {}),
+        networkAllowlist: task.target.networkAllowlist,
       }
     }
-    target = snapshotScheduleTargetNetworkAllowlist(normalizeScheduleTarget(target), [])
+    const target = snapshotScheduleTargetNetworkAllowlist(normalizeScheduleTarget(resolved), [])
     assertScheduleTargetRecord(record, target)
     assertProcessTargetPolicy(target, task.policy)
     signal?.throwIfAborted()
@@ -493,7 +495,6 @@ const createGroup = (context: ScheduleServiceContext, input: ScheduleGroupCreate
     if (input.target.kind !== 'new-session') throw new ScheduleInputError('invalid_rule', '多项目日程仅支持新建会话目标。')
     if (input.target.worktree) throw new ScheduleInputError('invalid_rule', '多项目日程不能使用 Worktree。')
     const baseTarget = normalizeScheduleTarget(input.target)
-    assertScheduleTarget(baseTarget)
     const now = context.clock.now()
     const policy = normalizeSchedulePolicyInput(input.request.policy, now)
     const groupId = randomUUID()
@@ -546,6 +547,7 @@ const getGroup = (context: ScheduleServiceContext, input: ScheduleGroupBinding):
     return {
       revision: state.revision,
       tasks: [...groupTasks].sort((a, b) => a.record.scheduledAt.localeCompare(b.record.scheduledAt) || a.record.id.localeCompare(b.record.id)),
+      eventTriggers: state.eventTriggers,
     }
   })
 
@@ -584,7 +586,7 @@ const updateGroup = (context: ScheduleServiceContext, input: ScheduleGroupUpdate
         const route = input.route ?? (canonicalJson(requestedTarget.model) === canonicalJson(currentTarget.model) ? currentTarget.route : undefined)
         if (!route) throw new LocalOperationError('模型路由未确认，请重新选择模型并保存后重试。')
         if (route.provider !== requestedTarget.model.provider || route.model !== requestedTarget.model.model) throw new LocalOperationError('模型路由与目标模型不一致。')
-        const base: ScheduleNewSessionTarget = {
+        const base: ScheduleNewSessionResolvedWish = {
           kind: 'new-session',
           model: requestedTarget.model,
           route,
@@ -593,13 +595,13 @@ const updateGroup = (context: ScheduleServiceContext, input: ScheduleGroupUpdate
             ? { executionPolicy: { permissionPreset: requestedTarget.executionPolicy.permissionPreset, approvalPolicy: requestedTarget.executionPolicy.approvalPolicy } }
             : {}),
         }
-        const fallback = requestedAllowlist ?? scheduleTargetNetworkAllowlist(currentTarget) ?? []
+        const fallback = requestedAllowlist ?? normalizeScheduleNetworkAllowlist(currentTarget.networkAllowlist)
         target = snapshotScheduleTargetNetworkAllowlist(normalizeScheduleTarget(base), fallback)
       } else if (input.route) {
         if (input.route.provider !== currentTarget.model.provider || input.route.model !== currentTarget.model.model) throw new LocalOperationError('模型路由与目标模型不一致。')
-        target = snapshotScheduleTargetNetworkAllowlist(normalizeScheduleTarget({ ...currentTarget, route: input.route }), scheduleTargetNetworkAllowlist(currentTarget) ?? [])
+        target = snapshotScheduleTargetNetworkAllowlist(normalizeScheduleTarget({ ...currentTarget, route: input.route }), normalizeScheduleNetworkAllowlist(currentTarget.networkAllowlist))
       } else {
-        target = snapshotScheduleTargetNetworkAllowlist(normalizeScheduleTarget(currentTarget), scheduleTargetNetworkAllowlist(currentTarget) ?? [])
+        target = snapshotScheduleTargetNetworkAllowlist(normalizeScheduleTarget(currentTarget), normalizeScheduleNetworkAllowlist(currentTarget.networkAllowlist))
       }
       assertScheduleTargetRecord(record, target)
       const { policy: _policy, retryState: _retry, ...rest } = row
@@ -655,7 +657,7 @@ const removeProjectData = (context: ScheduleServiceContext, projectId: string): 
   context.serial(async () => {
     const state = context.store.read()
     const tasks = state.tasks.filter((row) => row.projectId === projectId)
-    const triggers = (state.eventTriggers ?? []).filter((row) => row.projectId === projectId)
+    const triggers = state.eventTriggers.filter((row) => row.projectId === projectId)
     if (tasks.some((row) => row.pendingLaunch) || triggers.some((row) => row.pendingLaunch)) throw new LocalOperationError('仍有启动中的运行，请稍后再试。')
     if (tasks.some((row) => context.runtime.isScheduleDeliveryActive(row.record.id)) || triggers.some((row) => context.runtime.isEventDeliveryActive(row.id)))
       throw new LocalOperationError('仍有投递中的日程或事件触发器，请稍后再试。')
@@ -663,7 +665,7 @@ const removeProjectData = (context: ScheduleServiceContext, projectId: string): 
       await context.save((saved) => ({
         ...saved,
         tasks: saved.tasks.filter((row) => row.projectId !== projectId),
-        ...(saved.eventTriggers ? { eventTriggers: saved.eventTriggers.filter((row) => row.projectId !== projectId) } : {}),
+        eventTriggers: saved.eventTriggers.filter((row) => row.projectId !== projectId),
       }))
     let historyCount = 0
     if (context.history) {
@@ -682,7 +684,8 @@ const removeProjectData = (context: ScheduleServiceContext, projectId: string): 
     return tasks.length + triggers.length + historyCount
   })
 
-const validateEventTrigger = (context: ScheduleServiceContext, value: ScheduleEventTrigger): ScheduleEventTrigger => {
+type ScheduleEventTriggerDraft = Omit<ScheduleEventTrigger, 'target'> & { target: ScheduleResolvedTargetWish }
+const validateEventTrigger = (context: ScheduleServiceContext, value: ScheduleEventTriggerDraft): ScheduleEventTrigger => {
   if (context.options.eventServerExists && !context.options.eventServerExists(value.serverName)) throw new ScheduleInputError('invalid_rule', 'MCP 服务器不存在或未启用。')
   if (value.filter !== undefined && canonicalJson(value.filter).length > SCHEDULE_EVENT_FILTER_MAX_LENGTH) throw new ScheduleInputError('invalid_rule', '事件过滤条件过长。')
   const target = snapshotScheduleTargetNetworkAllowlist(normalizeScheduleTarget(value.target), [])
@@ -696,9 +699,7 @@ const listEventTriggers = (context: ScheduleServiceContext, binding: SchedulePro
   const state = context.store.read()
   return {
     revision: state.revision,
-    eventTriggers: (state.eventTriggers ?? [])
-      .filter((trigger) => !binding?.projectId || trigger.projectId === binding.projectId)
-      .map((trigger) => ({ ...trigger, completedRuns: trigger.completedRuns ?? 0 })),
+    eventTriggers: state.eventTriggers.filter((trigger) => !binding?.projectId || trigger.projectId === binding.projectId),
   }
 }
 
@@ -725,14 +726,14 @@ const createEventTrigger = (context: ScheduleServiceContext, input: ScheduleEven
       createdAt: now,
       updatedAt: now,
     })
-    await context.save((state) => ({ ...state, eventTriggers: [...(state.eventTriggers ?? []), trigger] }))
+    await context.save((state) => ({ ...state, eventTriggers: [...state.eventTriggers, trigger] }))
     return trigger
   })
 
 const updateEventTrigger = (context: ScheduleServiceContext, input: ScheduleEventTriggerUpdateRequest): Promise<ScheduleEventTrigger> =>
   context.serial(async () => {
     context.options.assertProject?.(input.projectId)
-    const current = (context.store.read().eventTriggers ?? []).find((row) => row.id === input.id && row.projectId === input.projectId)
+    const current = context.store.read().eventTriggers.find((row) => row.id === input.id && row.projectId === input.projectId)
     if (!current) throw new LocalOperationError('事件触发器不存在。')
     if (current.pendingLaunch) throw new LocalOperationError('仍有启动中的运行，请稍后再试。')
     if (context.runtime.isEventDeliveryActive(input.id)) throw new LocalOperationError('事件触发器正在投递中，请稍后再试。')
@@ -755,13 +756,13 @@ const updateEventTrigger = (context: ScheduleServiceContext, input: ScheduleEven
       ...(input.method !== undefined ? { method: input.method } : {}),
       ...(nextFilter !== undefined ? { filter: nextFilter } : {}),
       ...(nextPolicy !== undefined ? { policy: nextPolicy } : {}),
-      completedRuns: current.completedRuns ?? 0,
+      completedRuns: current.completedRuns,
       ...(input.status !== undefined ? { status: input.status } : {}),
       updatedAt: new Date(nowMs).toISOString(),
     })
     await context.save((state) => ({
       ...state,
-      eventTriggers: (state.eventTriggers ?? []).map((row) => (row.id === next.id ? next : row)),
+      eventTriggers: state.eventTriggers.map((row) => (row.id === next.id ? next : row)),
     }))
     return next
   })
@@ -769,13 +770,13 @@ const updateEventTrigger = (context: ScheduleServiceContext, input: ScheduleEven
 const deleteEventTrigger = (context: ScheduleServiceContext, binding: ScheduleProjectBinding, id: string): Promise<boolean> =>
   context.serial(async () => {
     const state = context.store.read()
-    const current = (state.eventTriggers ?? []).find((row) => row.id === id && row.projectId === binding.projectId)
+    const current = state.eventTriggers.find((row) => row.id === id && row.projectId === binding.projectId)
     if (!current) return false
     if (current.pendingLaunch) throw new LocalOperationError('仍有启动中的运行，请稍后再试。')
     if (context.runtime.isEventDeliveryActive(id)) throw new LocalOperationError('事件触发器正在投递中，请稍后再试。')
     await context.save((saved) => ({
       ...saved,
-      eventTriggers: (saved.eventTriggers ?? []).filter((row) => !(row.id === id && row.projectId === binding.projectId)),
+      eventTriggers: saved.eventTriggers.filter((row) => !(row.id === id && row.projectId === binding.projectId)),
     }))
     return true
   })
@@ -1002,7 +1003,7 @@ export const createScheduleService = (store: DurableStore<ScheduleState>, option
     : undefined
   const runtime = createScheduleRuntime({
     tasks: () => store.read().tasks,
-    eventTriggers: () => store.read().eventTriggers ?? [],
+    eventTriggers: () => store.read().eventTriggers,
     transact: serial,
     resolve: options.resolve,
     newSession: options.newSession,
@@ -1015,7 +1016,7 @@ export const createScheduleService = (store: DurableStore<ScheduleState>, option
       await save((state) => ({ ...state, tasks: state.tasks.map((row) => (row.record.id === task.record.id ? task : row)) }))
     },
     commitEvent: async (trigger): Promise<void> => {
-      await save((state) => ({ ...state, eventTriggers: (state.eventTriggers ?? []).map((row) => (row.id === trigger.id ? trigger : row)) }))
+      await save((state) => ({ ...state, eventTriggers: state.eventTriggers.map((row) => (row.id === trigger.id ? trigger : row)) }))
     },
     ...(historyRuntime ? { history: historyRuntime } : {}),
     ...(options.notifications ? { notifications: options.notifications } : {}),
@@ -1051,7 +1052,7 @@ export const createScheduleService = (store: DurableStore<ScheduleState>, option
       context.options.guard()
       const state = context.store.read()
       const tasks = state.tasks.filter((row) => row.projectId === projectId)
-      const triggers = (state.eventTriggers ?? []).filter((row) => row.projectId === projectId)
+      const triggers = state.eventTriggers.filter((row) => row.projectId === projectId)
       return {
         taskCount: tasks.length,
         eventTriggerCount: triggers.length,

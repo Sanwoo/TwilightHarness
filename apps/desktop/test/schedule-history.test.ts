@@ -22,6 +22,7 @@ const pendingTask = (id: string, runId: string): ScheduleTask => ({
   projectId: 'project',
   target: scheduleNewSessionTarget,
   record: { id, title: 'Pending', prompt: 'Prompt', kind: 'every', everySeconds: 60, scheduledAt: '2026-01-01T01:00:00.000Z' },
+  completedRuns: 0,
   status: 'active',
   deliveries: [],
   earlierRecordsPruned: false,
@@ -131,6 +132,7 @@ test('startup recovery and reconciliation backfill pending launches and legacy r
     serverName: 'mcp',
     method: 'notifications/tools/list_changed',
     status: 'active',
+    completedRuns: 0,
     pendingLaunch: { runId: 'trigger-run', source: 'mcp-event', occurrenceAt: '2026-01-01T00:00:00.000Z', startedAt: '2026-01-01T00:00:01.000Z' },
     runs: [],
   }
@@ -306,12 +308,12 @@ test('removeProject deletes schedules, event triggers and history for that proje
     false,
   )
   assert.equal(
-    (f.store.read().eventTriggers ?? []).some((trigger) => trigger.projectId === 'project-a'),
+    f.store.read().eventTriggers.some((trigger) => trigger.projectId === 'project-a'),
     false,
   )
   assert.equal(f.records('project-a').length, 0)
   assert.ok(f.store.read().tasks.some((task) => task.projectId === 'project-b'))
-  assert.ok((f.store.read().eventTriggers ?? []).some((trigger) => trigger.projectId === 'project-b'))
+  assert.ok(f.store.read().eventTriggers.some((trigger) => trigger.projectId === 'project-b'))
   assert.ok(f.records('project-b').length > 0)
 })
 
@@ -422,7 +424,7 @@ test('history upsert for the same runId preserves read/archive and worktree clea
   const task = pendingTask('metadata', 'run-meta')
   const f = await openScheduleServiceFixture(context, {
     history: true,
-    initial: { revision: 1, tasks: [task] },
+    initial: { revision: 1, tasks: [task], eventTriggers: [] },
     historyInitial: { revision: 1, records: [metadata] },
   })
   f.doubles.inspect = () => ({ exists: false })

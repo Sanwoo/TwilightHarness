@@ -128,22 +128,22 @@ const ScheduleTaskCard = ({
   const pending = !!task.pendingLaunch
   const nowIso = new Date().toISOString()
   const expired = task.policy?.expiresAt !== undefined && task.policy.expiresAt <= nowIso
-  const maxRunsReached = task.policy?.maxRuns !== undefined && (task.completedRuns ?? 0) >= task.policy.maxRuns
+  const maxRunsReached = task.policy?.maxRuns !== undefined && task.completedRuns >= task.policy.maxRuns
   const reconfirmBlocked = recurring && inactivated && (expired || maxRunsReached)
   const sessionTargetId = target.kind === 'session' ? target.sessionId : undefined
   const policyParts: string[] = []
   if (task.policy) {
     if (task.policy.jitterSeconds !== undefined) policyParts.push(`随机延迟 ${task.policy.jitterSeconds} 秒`)
     if (task.policy.expiresAt) policyParts.push(`过期 ${timeText(task.policy.expiresAt)}`)
-    if (task.policy.maxRuns !== undefined) policyParts.push(`最大自动执行 ${task.policy.maxRuns} 次（已完成 ${task.completedRuns ?? 0} 次）`)
-    else if ((task.completedRuns ?? 0) > 0) policyParts.push(`已完成自动执行 ${task.completedRuns} 次`)
+    if (task.policy.maxRuns !== undefined) policyParts.push(`最大自动执行 ${task.policy.maxRuns} 次（已完成 ${task.completedRuns} 次）`)
+    else if (task.completedRuns > 0) policyParts.push(`已完成自动执行 ${task.completedRuns} 次`)
     if (target.kind !== 'command' && target.kind !== 'script' && task.policy.overlap !== undefined) {
       policyParts.push(task.policy.overlap === 'parallel' ? '重叠允许并行' : '重叠跳过')
     }
     if (target.kind !== 'command' && target.kind !== 'script' && task.policy.retry) {
       policyParts.push(`重试 ${task.policy.retry.maxRetries} 次 · 退避 ${task.policy.retry.backoffSeconds} 秒`)
     }
-  } else if ((task.completedRuns ?? 0) > 0) {
+  } else if (task.completedRuns > 0) {
     policyParts.push(`已完成自动执行 ${task.completedRuns} 次`)
   }
   return (

@@ -9,7 +9,7 @@ import type { createSerialQueue } from '@workspace/shared/common'
 import type { LocalIdentity } from '../profile/directory.ts'
 import { localDirectory } from '../profile/directory.ts'
 import { actorActivations } from '../execution/agent/actor-activations.ts'
-import { LocalOperationError, PROFILE_SCOPE_EXPIRED_MESSAGE } from '../storage/local-error.ts'
+import { LocalOperationError, PROFILE_SCOPE_EXPIRED_MESSAGE } from '../kernel/errors/domain-error.ts'
 import type { ProfileControllerContext, ProfileSerial, ProfileServiceTable } from './profile-controller-types.ts'
 import { activateProfile, assembleProfile, detachProfile, retireProfileRuntime } from './profile-controller-lifecycle.ts'
 import { openProfileResources, type ProfileResources } from './profile-resources.ts'
@@ -56,7 +56,7 @@ export const createReadTransientAction = (context: ProfileControllerContext, ser
 export const createActiveScheduleCountAction = (context: ProfileControllerContext): (() => number) => {
   return (): number => {
     const state = context.current?.resources.scheduleStore.read()
-    return state ? state.tasks.filter((task) => task.status === 'active').length + (state.eventTriggers ?? []).filter((trigger) => trigger.status === 'active').length : 0
+    return state ? state.tasks.filter((task) => task.status === 'active').length + state.eventTriggers.filter((trigger) => trigger.status === 'active').length : 0
   }
 }
 

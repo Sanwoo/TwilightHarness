@@ -29,6 +29,7 @@ test('suspend during the final transact cannot arm a stale timer or re-enter dri
     projectId: 'project',
     target: { kind: 'session' as const, sessionId: 'session-1' },
     record: { id: 'task-1', title: 'Timer race', prompt: 'Prompt', kind: 'every' as const, everySeconds: 3600, scheduledAt: '2026-01-01T01:00:00.000Z' },
+    completedRuns: 0,
     status: 'active' as const,
     deliveries: [],
     earlierRecordsPruned: false,
@@ -142,6 +143,7 @@ test('reconcile backfills session timer run summaries stored on task.runs', asyn
         projectId: 'project',
         target: { kind: 'session' as const, sessionId: 'session-1' },
         record: { id: 'session-legacy', title: 'Legacy session', prompt: 'Prompt', kind: 'every' as const, everySeconds: 60, scheduledAt: '2026-01-01T01:00:00.000Z' },
+        completedRuns: 0,
         status: 'active' as const,
         deliveries: [{ scheduledAt: '2026-01-01T00:00:00.000Z', deliveredAt: '2026-01-01T00:00:01.000Z', messageId: 'message-1', prompt: 'Prompt' }],
         earlierRecordsPruned: false,
@@ -158,6 +160,7 @@ test('reconcile backfills session timer run summaries stored on task.runs', asyn
         ],
       },
     ],
+    eventTriggers: [],
   }
   const f = await openScheduleServiceFixture(context, { history: true, initial })
   f.schedules.requestDrive()
@@ -903,14 +906,17 @@ test('missing newSession runtime marks due new-session schedules failed once and
               api: 'openai-completions',
               summary: { provider: 'p', model: 'm', baseURL: 'https://example.invalid/v1', api: 'openai-completions' },
             },
+            networkAllowlist: [],
           },
           record: { id: 'no-runtime', title: 'No runtime', prompt: 'Prompt', kind: 'every', everySeconds: 60, scheduledAt },
+          completedRuns: 0,
           status: 'active',
           deliveries: [],
           earlierRecordsPruned: false,
           runs: [],
         },
       ],
+      eventTriggers: [],
     },
   })
   f.setNow(Date.parse(scheduledAt))

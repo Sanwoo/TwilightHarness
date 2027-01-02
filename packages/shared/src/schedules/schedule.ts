@@ -30,11 +30,13 @@ export { ScheduleInstantSchema } from './schedule-instant-schema.js'
 export { SCHEDULE_RUN_LIMIT, SchedulePendingLaunchSchema, ScheduleRunSchema, ScheduleRunSourceSchema, type SchedulePendingLaunch, type ScheduleRun, type ScheduleRunSource } from './schedule-run.js'
 export {
   ScheduleCommandTargetSchema,
+  ScheduleCommandTargetWishSchema,
   ScheduleExecutionPolicySchema,
   ScheduleGroupTargetWishSchema,
   ScheduleNewSessionTargetSchema,
   ScheduleNewSessionTargetWishSchema,
   ScheduleScriptTargetSchema,
+  ScheduleScriptTargetWishSchema,
   ScheduleSessionTargetSchema,
   ScheduleSessionTargetWishSchema,
   ScheduleTargetSchema,
@@ -45,13 +47,18 @@ export {
   scheduleGroupTargetSignature,
   scheduleTargetNetworkAllowlist,
   snapshotScheduleTargetNetworkAllowlist,
+  type PersistedScheduleTarget,
   type ScheduleCommandTarget,
+  type ScheduleCommandTargetWish,
   type ScheduleExecutionPolicy,
   type ScheduleGroupTargetWish,
   type ScheduleNewSessionTarget,
   type ScheduleNewSessionTargetWish,
+  type ScheduleResolvedTargetWish,
   type ScheduleScriptTarget,
+  type ScheduleScriptTargetWish,
   type ScheduleSessionTarget,
+  type ScheduleSessionTargetWish,
   type ScheduleTarget,
   type ScheduleTargetWish,
   type ScheduleWorktree,
@@ -158,7 +165,7 @@ export const ScheduleTaskSchema = Type.Object(
     target: ScheduleTargetSchema,
     record: ScheduleRecordSchema,
     policy: Type.Optional(SchedulePolicySchema),
-    completedRuns: Type.Optional(Type.Integer({ minimum: 0 })),
+    completedRuns: Type.Integer({ minimum: 0 }),
     retryState: Type.Optional(ScheduleRetryStateSchema),
     status: Type.Enum(['active', 'inactive']),
     deliveries: Type.Array(ScheduleDeliverySchema, { maxItems: 200 }),
@@ -169,25 +176,11 @@ export const ScheduleTaskSchema = Type.Object(
   exact,
 )
 export type ScheduleTask = Static<typeof ScheduleTaskSchema>
-export const LegacyScheduleTaskSchema = Type.Object(
-  {
-    projectId: LocalId,
-    sessionId: LocalId,
-    record: ScheduleRecordSchema,
-    status: Type.Enum(['active', 'inactive']),
-    deliveries: Type.Array(ScheduleDeliverySchema, { maxItems: 200 }),
-    earlierRecordsPruned: Type.Boolean(),
-  },
-  exact,
-)
-export type LegacyScheduleTask = Static<typeof LegacyScheduleTaskSchema>
-export const ScheduleDiskTaskSchema = Type.Union([LegacyScheduleTaskSchema, ScheduleTaskSchema])
-export type ScheduleDiskTask = Static<typeof ScheduleDiskTaskSchema>
 export const ScheduleStateSchema = Type.Object(
   {
     revision: Revision,
     tasks: Type.Array(ScheduleTaskSchema),
-    eventTriggers: Type.Optional(Type.Array(ScheduleEventTriggerSchema)),
+    eventTriggers: Type.Array(ScheduleEventTriggerSchema),
   },
   exact,
 )
@@ -195,8 +188,8 @@ export type ScheduleState = Static<typeof ScheduleStateSchema>
 export const ScheduleDiskStateSchema = Type.Object(
   {
     revision: Revision,
-    tasks: Type.Array(ScheduleDiskTaskSchema),
-    eventTriggers: Type.Optional(Type.Array(ScheduleEventTriggerSchema)),
+    tasks: Type.Array(ScheduleTaskSchema),
+    eventTriggers: Type.Array(ScheduleEventTriggerSchema),
   },
   exact,
 )
@@ -266,7 +259,7 @@ export const ScheduleDirectorySchema = Type.Object(
   {
     revision: Revision,
     tasks: Type.Array(ScheduleTaskSchema),
-    eventTriggers: Type.Optional(Type.Array(ScheduleEventTriggerSchema)),
+    eventTriggers: Type.Array(ScheduleEventTriggerSchema),
     unreadCount: Type.Optional(Type.Integer({ minimum: 0 })),
   },
   exact,

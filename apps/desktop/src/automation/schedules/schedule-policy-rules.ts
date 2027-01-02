@@ -118,14 +118,14 @@ export const taskTimerDeadlineMs = (task: ScheduleTask): number => {
 
 export const policySkipReason = (task: ScheduleTask, now: number): 'expired' | 'maxRuns' | undefined => {
   if (task.policy?.expiresAt !== undefined && now >= Date.parse(task.policy.expiresAt)) return 'expired'
-  if (task.policy?.maxRuns !== undefined && (task.completedRuns ?? 0) >= task.policy.maxRuns) return 'maxRuns'
+  if (task.policy?.maxRuns !== undefined && task.completedRuns >= task.policy.maxRuns) return 'maxRuns'
   return undefined
 }
 
 /** Manual runs execute immediately and ignore jitter; expiry and maxRuns still gate them. */
 export const manualPolicySkipReason = (task: ScheduleTask, now: number): 'expired' | 'maxRuns' | undefined => {
   if (task.policy?.expiresAt !== undefined && now >= Date.parse(task.policy.expiresAt)) return 'expired'
-  if (task.policy?.maxRuns !== undefined && (task.completedRuns ?? 0) >= task.policy.maxRuns) return 'maxRuns'
+  if (task.policy?.maxRuns !== undefined && task.completedRuns >= task.policy.maxRuns) return 'maxRuns'
   return undefined
 }
 
@@ -144,7 +144,7 @@ export const taskOccurrence = (task: ScheduleTask, now: number): { occurrenceAt:
 
 export const acceptTimerRun = (task: ScheduleTask, next?: string): ScheduleTask => {
   if (task.pendingLaunch) throw new Error('Cannot accept a timer run while pendingLaunch already exists.')
-  const completedRuns = (task.completedRuns ?? 0) + 1
+  const completedRuns = task.completedRuns + 1
   const maxReached = task.policy?.maxRuns !== undefined && completedRuns >= task.policy.maxRuns
   return {
     ...(withoutRetryState(task) as ScheduleTask),

@@ -12,7 +12,7 @@ import {
   ScheduleHistoryRecordSchema,
   ScheduleHistoryStateSchema,
   ScheduleHistoryUpdateInput,
-  normalizeScheduleHistoryState,
+  parseScheduleHistoryState,
   scheduleMethods,
   validateScheduleHistoryState,
   type ScheduleHistoryRecord,
@@ -51,10 +51,11 @@ test('history state validates unique run ids, canonical instants, origins and wo
     sessionId: 'session-1',
     messageId: 'message-1',
     worktree,
+    command,
+    executionKind: 'command',
     worktreeCleanupState: 'blocked',
     worktreeCleanupReason: 'still dirty',
     worktreeCleanupCheckedAt: '2026-01-01T00:00:05.000Z',
-    command,
     readAt: '2026-01-01T00:00:03.000Z',
     archivedAt: '2026-01-01T00:00:04.000Z',
   })
@@ -62,7 +63,7 @@ test('history state validates unique run ids, canonical instants, origins and wo
   const eventRecord: ScheduleHistoryRecord = { ...eventBase, runId: 'run-trigger', originKind: 'event-trigger', eventTriggerId: 'trigger-1' }
   const state = { revision: 2, records: [full, eventRecord] }
   assert.deepEqual(validateScheduleHistoryState(state), state)
-  assert.deepEqual(validateScheduleHistoryState(normalizeScheduleHistoryState(state)), state)
+  assert.deepEqual(validateScheduleHistoryState(parseScheduleHistoryState(state)), state)
   assert.doesNotThrow(() => parseDto(ScheduleHistoryCommandSchema, { exitCode: null, output: '', durationMs: 0, timedOut: true, truncated: true }))
   assert.doesNotThrow(() => parseDto(ScheduleHistoryCommandSchema, command))
   assert.doesNotThrow(() =>
@@ -71,9 +72,9 @@ test('history state validates unique run ids, canonical instants, origins and wo
       records: [record({ command, executionKind: 'command' }), record({ runId: 'run-script', command: { ...command, output: 'done' }, executionKind: 'script' })],
     }),
   )
-  assert.doesNotThrow(() => validateScheduleHistoryState({ revision: 1, records: [record({ command })] }))
+  assert.throws(() => validateScheduleHistoryState({ revision: 1, records: [record({ command })] }), /Invalid request|command without executionKind/)
   assert.doesNotThrow(() => validateScheduleHistoryState({ revision: 1, records: [record({ runId: 'run-api', source: 'api' })] }))
-  assert.throws(() => validateScheduleHistoryState({ revision: 1, records: [record({ executionKind: 'script' })] }), /executionKind without command/)
+  assert.throws(() => validateScheduleHistoryState({ revision: 1, records: [record({ executionKind: 'script' })] }), /Invalid request|executionKind without command/)
   assert.throws(
     () => validateScheduleHistoryState({ revision: 1, records: [record({ executionKind: 'other' as never, command })] }),
     (error: unknown) => error instanceof ValidationError,
@@ -138,6 +139,14 @@ test('history state validates unique run ids, canonical instants, origins and wo
     (error: unknown) => error instanceof ValidationError,
   )
   assert.equal(parseDto(ScheduleHistoryRecordSchema, record()).runId, 'run-1')
+  assert.throws(
+    () => parseDto(ScheduleHistoryRecordSchema, record({ command })),
+    (error: unknown) => error instanceof ValidationError,
+  )
+  assert.throws(
+    () => parseDto(ScheduleHistoryRecordSchema, record({ executionKind: 'command' })),
+    (error: unknown) => error instanceof ValidationError,
+  )
 })
 
 test('history retention and page bounds stay constant-backed', () => {

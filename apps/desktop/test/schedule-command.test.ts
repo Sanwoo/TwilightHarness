@@ -754,37 +754,27 @@ test('host command preflight authorizes cwd/preset/timeout, guarded confirmation
 
   const beforeInvalidRequests = requests.length
   await assert.rejects(
-    createScheduleGuarded(
-      controller,
-      trusted,
-      {
-        ...f.resources.scope,
-        projectId: f.project.id,
-        target: commandTarget({ timeoutSeconds: 301 }),
-        request: { title: 'Too long guarded', prompt: 'echo too long', after_seconds: 60 },
-      },
-      { allowFakeModel: true },
-    ),
+    createScheduleGuarded(controller, trusted, {
+      ...f.resources.scope,
+      projectId: f.project.id,
+      target: commandTarget({ timeoutSeconds: 301 }),
+      request: { title: 'Too long guarded', prompt: 'echo too long', after_seconds: 60 },
+    }),
     /1-300|timeoutSeconds/,
   )
   assert.equal(requests.length, beforeInvalidRequests, 'invalid command timeout is rejected before confirmation')
 
-  const created = await createScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      target: commandTarget({ cwd: 'scripts', timeoutSeconds: 20, permissionPreset: 'read-only' }),
-      request: {
-        title: 'Host command',
-        prompt: 'echo host',
-        every_seconds: 60,
-        policy: { jitterSeconds: 4, expiresAt, maxRuns: 3 },
-      },
+  const created = await createScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    target: commandTarget({ cwd: 'scripts', timeoutSeconds: 20, permissionPreset: 'read-only' }),
+    request: {
+      title: 'Host command',
+      prompt: 'echo host',
+      every_seconds: 60,
+      policy: { jitterSeconds: 4, expiresAt, maxRuns: 3 },
     },
-    { allowFakeModel: true },
-  )
+  })
   const createDetail = requests.at(-1)?.detail ?? ''
   assert.match(createDetail, /目标：Shell 命令 · scripts/)
   assert.match(createDetail, /命令："echo host"/)
@@ -812,22 +802,17 @@ test('host command preflight authorizes cwd/preset/timeout, guarded confirmation
   assert.equal(record.command?.output, 'host ok')
 
   const current = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!
-  await updateScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      request: {
-        id: created.id,
-        expected: { record: current.record, target: current.target },
-        prompt: 'echo updated host',
-        target: { kind: 'command', cwd: 'scripts', timeoutSeconds: 15, permissionPreset: 'workspace-write' },
-        policy: { maxRuns: 5 },
-      },
+  await updateScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    request: {
+      id: created.id,
+      expected: { record: current.record, target: current.target },
+      prompt: 'echo updated host',
+      target: { kind: 'command', cwd: 'scripts', timeoutSeconds: 15, permissionPreset: 'workspace-write' },
+      policy: { maxRuns: 5 },
     },
-    { allowFakeModel: true },
-  )
+  })
   const updateDetail = requests.at(-1)?.detail ?? ''
   assert.match(updateDetail, /命令："echo host" → "echo updated host"/)
   assert.match(updateDetail, /超时：20s → 15s · 沙箱 read-only → workspace-write/)
@@ -839,19 +824,18 @@ test('host command preflight authorizes cwd/preset/timeout, guarded confirmation
 
   await f.schedules.pause({ projectId: f.project.id }, created.id)
   const paused = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!
-  const reconfirmed = await reconfirmScheduleGuarded(
-    controller,
-    trusted,
-    { ...f.resources.scope, projectId: f.project.id, request: { id: created.id, expected: { record: paused.record, target: paused.target } } },
-    { allowFakeModel: true },
-  )
+  const reconfirmed = await reconfirmScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    request: { id: created.id, expected: { record: paused.record, target: paused.target } },
+  })
   assert.equal(requests.at(-1)?.title, '重新确认并启用固定 Shell 命令日程')
   assert.match(requests.at(-1)?.detail ?? '', /命令："echo updated host"/)
   assert.match(requests.at(-1)?.detail ?? '', /沙箱 workspace-write/)
   assert.equal(reconfirmed.id, created.id)
   assert.equal(f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!.status, 'active')
 
-  const run = await runScheduleGuarded(controller, trusted, { ...f.resources.scope, projectId: f.project.id, id: created.id }, { allowFakeModel: true })
+  const run = await runScheduleGuarded(controller, trusted, { ...f.resources.scope, projectId: f.project.id, id: created.id })
   assert.equal(run.status, 'launched')
   assert.equal(requests.at(-1)?.title, '立即运行固定 Shell 命令日程')
   assert.match(requests.at(-1)?.detail ?? '', /目标：Shell 命令 · scripts/)
@@ -879,34 +863,24 @@ test('host rejects missing processHost and missing file access for command targe
   const { createScheduleGuarded } = await import('../src/app/privileged-actions/index.ts')
   const { trusted } = createTrustedRecorder(() => true)
   await assert.rejects(
-    createScheduleGuarded(
-      controller,
-      trusted,
-      {
-        ...f.resources.scope,
-        projectId: f.project.id,
-        target: commandTarget(),
-        request: { title: 'No host', prompt: 'echo no', after_seconds: 60 },
-      },
-      { allowFakeModel: true },
-    ),
+    createScheduleGuarded(controller, trusted, {
+      ...f.resources.scope,
+      projectId: f.project.id,
+      target: commandTarget(),
+      request: { title: 'No host', prompt: 'echo no', after_seconds: 60 },
+    }),
     /进程执行宿主不可用/,
   )
   const snapshot = f.resources.snapshot()
   const permissions = snapshot.projects.find((row) => row.id === f.project.id)!.permissions
   await f.resources.permissions({ ...f.resources.scope, projectId: f.project.id, expectedRevision: snapshot.revision, permissions: { ...permissions, fileAccess: false } })
   await assert.rejects(
-    createScheduleGuarded(
-      controller,
-      trusted,
-      {
-        ...f.resources.scope,
-        projectId: f.project.id,
-        target: commandTarget(),
-        request: { title: 'No file access', prompt: 'echo no', after_seconds: 60 },
-      },
-      { allowFakeModel: true },
-    ),
+    createScheduleGuarded(controller, trusted, {
+      ...f.resources.scope,
+      projectId: f.project.id,
+      target: commandTarget(),
+      request: { title: 'No file access', prompt: 'echo no', after_seconds: 60 },
+    }),
     /文件访问权限未授权/,
   )
 })

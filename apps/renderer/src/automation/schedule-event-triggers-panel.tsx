@@ -142,7 +142,7 @@ export const ScheduleEventTriggersPanel = ({
           const pending = !!trigger.pendingLaunch
           const targetSession = target.kind === 'session' ? sessionsById.get(target.sessionId) : undefined
           const projectName = projectsById.get(trigger.projectId)?.name ?? trigger.projectId.slice(0, 8)
-          const completedRuns = trigger.completedRuns ?? 0
+          const completedRuns = trigger.completedRuns
           const policyParts: string[] = []
           if (trigger.policy?.expiresAt) policyParts.push(`过期 ${timeText(trigger.policy.expiresAt)}`)
           if (trigger.policy?.maxRuns !== undefined) policyParts.push(`最大自动执行 ${trigger.policy.maxRuns} 次（已完成 ${completedRuns} 次）`)
@@ -215,10 +215,10 @@ export const ScheduleEventTriggersPanel = ({
               ) : null}
               <ScheduleRuns task={trigger} executionKind={executionKind} sessionsById={sessionsById} onOpenSession={openSession} />
               {latestRecord ? (
-                latestRecord.command ? (
+                latestRecord.command && latestRecord.executionKind ? (
                   <div className="grid gap-1">
                     <p className="text-muted-foreground text-xs">最近执行输出</p>
-                    <ScheduleCommandOutput executionKind={latestRecord.executionKind ?? (target.kind === 'script' ? 'script' : 'command')} command={latestRecord.command} />
+                    <ScheduleCommandOutput executionKind={latestRecord.executionKind} command={latestRecord.command} />
                   </div>
                 ) : (
                   <p className="text-muted-foreground text-xs">
