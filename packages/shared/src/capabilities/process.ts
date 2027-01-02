@@ -1,11 +1,22 @@
 import { Type, type Static } from 'typebox'
 import { PermissionPresetSchema } from '../tasks/execution-settings.js'
+import { NetworkAllowlistSchema } from '../tasks/network-policy.js'
 import type { IpcMethod, IpcMethodsBridge } from '../common/ipc-contract.js'
 import { exact, LocalId, Revision } from '../common/identity.js'
 import { ScopeInput } from '../common/ipc-contract.js'
 
 const path = Type.String({ minLength: 1, maxLength: 32768 })
-export const ProcessPolicySchema = Type.Object({ mode: PermissionPresetSchema, workspaceRoot: path, additionalWritableRoots: Type.Array(path, { maxItems: 16 }) }, exact)
+export const ProcessPolicySchema = Type.Object(
+  {
+    mode: PermissionPresetSchema,
+    workspaceRoot: path,
+    additionalWritableRoots: Type.Array(path, { maxItems: 16 }),
+    networkAllowlist: Type.Optional(NetworkAllowlistSchema),
+    readDenyPaths: Type.Optional(Type.Array(path, { maxItems: 64 })),
+    readAllowPaths: Type.Optional(Type.Array(path, { maxItems: 16 })),
+  },
+  exact,
+)
 export type ProcessPolicy = Static<typeof ProcessPolicySchema>
 export const ProcessLaunchSchema = Type.Object(
   {
@@ -34,7 +45,7 @@ export const ProcessResultSchema = Type.Object(
     id: LocalId,
     pid: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()]),
     status: Type.Enum(['completed', 'failed', 'cancelled', 'sandbox-unavailable', 'runner-failed', 'policy-denied']),
-    runner: Type.Enum(['seatbelt', 'bwrap', 'landlock', 'windows-acl', 'unrestricted', 'unavailable']),
+    runner: Type.Enum(['sandbox-runtime', 'seatbelt', 'bwrap', 'landlock', 'windows-acl', 'unrestricted', 'unavailable']),
     enforcement: Type.Enum(['full', 'partial', 'none']),
     exitCode: Type.Union([Type.Integer(), Type.Null()]),
     signal: Type.Union([Type.String({ maxLength: 64 }), Type.Null()]),
@@ -78,10 +89,32 @@ export const SandboxSupportSchema = Type.Object(
 export type SandboxSupport = Static<typeof SandboxSupportSchema>
 export const ProcessReadInput = Type.Object({ ...ScopeInput.properties, projectId: LocalId, taskId: LocalId, taskVersion: Revision, toolId: LocalId, cursor: Revision }, exact)
 export type ProcessRead = Static<typeof ProcessReadInput>
-export const processChannels = { support: 'harness:process:support', read: 'harness:process:read' } as const
+export const WindowsSandboxSetupStatusSchema = Type.Object(
+  {
+    required: Type.Boolean(),
+    installed: Type.Boolean(),
+    versionMatches: Type.Boolean(),
+    message: Type.String({ maxLength: 300 }),
+    operationResult: Type.Optional(Type.Enum(['success', 'cancelled', 'failed'])),
+  },
+  exact,
+)
+export type WindowsSandboxSetupStatus = Static<typeof WindowsSandboxSetupStatusSchema>
+export const processChannels = {
+  support: 'harness:process:support',
+  read: 'harness:process:read',
+  windowsSandboxSetup: 'harness:process:windows-sandbox-setup',
+  installWindowsSandbox: 'harness:process:windows-sandbox-install',
+  uninstallWindowsSandbox: 'harness:process:windows-sandbox-uninstall',
+} as const
 export type ProcessBridge = IpcMethodsBridge<typeof processMethods>
 
+const noInput = Type.Object({}, exact)
+
 export const processMethods = {
-  getSandboxSupport: { channel: processChannels.support, input: Type.Object({}, exact), output: SandboxSupportSchema, noInput: true },
+  getSandboxSupport: { channel: processChannels.support, input: noInput, output: SandboxSupportSchema, noInput: true },
   getProcessOutput: { channel: processChannels.read, input: ProcessReadInput, output: Type.Union([ProcessOutputSchema, Type.Null()]) },
+  getWindowsSandboxSetup: { channel: processChannels.windowsSandboxSetup, input: noInput, output: WindowsSandboxSetupStatusSchema, noInput: true },
+  installWindowsSandbox: { channel: processChannels.installWindowsSandbox, input: noInput, output: WindowsSandboxSetupStatusSchema, noInput: true },
+  uninstallWindowsSandbox: { channel: processChannels.uninstallWindowsSandbox, input: noInput, output: WindowsSandboxSetupStatusSchema, noInput: true },
 } as const satisfies Record<string, IpcMethod>

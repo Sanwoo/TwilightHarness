@@ -4,6 +4,7 @@ import { CapabilityStateSchema } from '../capabilities/capability-state.js'
 import { ModelSelectionSchema, RecordedModelRouteSchema } from '../capabilities/models.js'
 import { BlobRefSchema } from '../common/blob.js'
 import { exact, LocalId, Revision } from '../common/identity.js'
+import { parseDto } from '../common/validation.js'
 import { PresentedEventSchema } from '../resources/presented-files.js'
 import { WorkspaceChangesIndexSchema } from '../resources/workspace-changes.js'
 import { PermissionsSchema } from '../shell/local.js'
@@ -222,3 +223,6 @@ export const TaskStateSchema = Type.Object(
   exact,
 )
 export type TaskState = Static<typeof TaskStateSchema>
+
+/** Parse a task record into the exact current authority shape. */
+export const parseTaskState = (value: unknown): TaskState => parseDto(TaskStateSchema, value)

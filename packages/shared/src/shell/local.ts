@@ -3,6 +3,7 @@ import { Value } from 'typebox/value'
 import { ModelSettingsSchema } from '../capabilities/models.js'
 import { normalizeResourceLayout, SessionResourceLayoutSchema } from '../resources/resource-layout.js'
 import { ExecutionSettingsSchema, ExecutionSettingsStateSchema } from '../tasks/execution-settings.js'
+import { NetworkAllowlistSchema } from '../tasks/network-policy.js'
 import { Sha256Schema } from '../common/hash.js'
 import { exact, LocalId, LocalName, Revision } from '../common/identity.js'
 import { CommitInput, ScopeInput, type IpcMethod, type IpcMethodsBridge } from '../common/ipc-contract.js'
@@ -32,7 +33,8 @@ export const UiPreferencesSchema = Type.Object(
   exact,
 )
 export const UiPreferencesViewSchema = Type.Object({ ...ScopeInput.properties, revision: Revision, preferences: UiPreferencesSchema }, exact)
-export const PermissionsSchema = Type.Object({ fileAccess: Type.Boolean(), modelSend: Type.Boolean(), browserAccess: Type.Boolean() }, exact)
+export const PermissionsSchema = Type.Object({ fileAccess: Type.Boolean() }, exact)
+export type Permissions = Static<typeof PermissionsSchema>
 export const LocalFileSchema = Type.Object(
   {
     id: LocalId,
@@ -61,9 +63,9 @@ export const LocalProjectSchema = Type.Object(
     name: LocalName,
     folder: Type.Union([ProjectFolderSchema, Type.Null()]),
     permissions: PermissionsSchema,
+    networkAllowlist: NetworkAllowlistSchema,
     files: Type.Array(LocalFileSchema, { maxItems: 100 }),
     grants: Type.Array(Type.Object({ id: LocalId, name: LocalName, active: Type.Boolean() }, exact), { maxItems: 100 }),
-    draftId: Type.Union([LocalId, Type.Null()]),
   },
   exact,
 )
@@ -113,15 +115,9 @@ export const localMethods = {
   checkLocalSequence: { channel: 'local:sequence', input: Type.Object({ ...ScopeInput.properties, after: Revision }, exact), output: LocalSequenceSchema },
   openProjectFolder: { channel: 'local:open-project-folder', input: CommitInput, output: OpenLocalProjectResultSchema },
   chooseDirectory: { channel: 'local:choose-directory', input: ProjectCommitInput, output: LocalSnapshotSchema },
-  importDirectory: { channel: 'local:import-directory', input: Type.Object({ ...ProjectCommitInput.properties, grantId: LocalId }, exact), output: LocalSnapshotSchema },
   revokeDirectory: { channel: 'local:revoke-directory', input: Type.Object({ ...ProjectCommitInput.properties, grantId: LocalId }, exact), output: LocalSnapshotSchema },
   setLocalPermissions: { channel: 'local:permissions', input: Type.Object({ ...ProjectCommitInput.properties, permissions: PermissionsSchema }, exact), output: LocalSnapshotSchema },
-  saveDraft: { channel: 'local:draft', input: Type.Object({ ...ProjectCommitInput.properties, text: Type.String({ maxLength: 1_000_000 }) }, exact), output: LocalSnapshotSchema },
-  loadDraft: {
-    channel: 'local:load-draft',
-    input: Type.Object({ ...ScopeInput.properties, projectId: LocalId }, exact),
-    output: Type.Object({ revision: Revision, draftId: Type.Union([LocalId, Type.Null()]), text: Type.String({ maxLength: 1_000_000 }) }, exact),
-  },
+  setProjectNetworkAllowlist: { channel: 'local:network-allowlist', input: Type.Object({ ...ProjectCommitInput.properties, allowlist: NetworkAllowlistSchema }, exact), output: LocalSnapshotSchema },
   saveExecutionSettings: { channel: 'local:execution-settings', input: Type.Object({ ...CommitInput.properties, settings: ExecutionSettingsSchema }, exact), output: ExecutionSettingsStateSchema },
   loadUiPreferences: { channel: 'local:load-ui-preferences', input: ScopeInput, output: UiPreferencesViewSchema },
   saveUiPreferences: { channel: 'local:save-ui-preferences', input: Type.Object({ ...CommitInput.properties, preferences: UiPreferencesSchema }, exact), output: UiPreferencesViewSchema },

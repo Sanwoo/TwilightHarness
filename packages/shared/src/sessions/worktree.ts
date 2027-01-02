@@ -30,7 +30,7 @@ export const ProjectWorktreeOptionsInput = Type.Object({ ...ScopeInput.propertie
 export type ProjectWorktreeOptionsRequest = Static<typeof ProjectWorktreeOptionsInput>
 export const ProjectWorktreeOptionsSchema = Type.Object(
   {
-    available: Type.Boolean(),
+    status: Type.Enum(['available', 'not-applicable', 'failed']),
     reason: Type.String(),
     repository: Type.Union([path, Type.Null()]),
     currentBranch: Type.Union([Type.String({ minLength: 1, maxLength: 1024 }), Type.Null()]),
