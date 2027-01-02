@@ -116,7 +116,7 @@ const requestCleanup = (session: Session, id: number): Promise<void> =>
     })
   })
 
-const wrapLaunch = async (state: SandboxState, session: Session, launch: ProcessLaunch, privateTempDir: string | undefined): Promise<ConfinedProcess> => {
+const wrapLaunch = async (state: SandboxState, session: Session, launch: ProcessLaunch, privateTempDir: string | undefined, env: Record<string, string> | undefined): Promise<ConfinedProcess> => {
   if (!session.initialized || session.failed) throw unavailable(SANDBOX_FAILURE_MESSAGE)
   const invocation = buildSandboxInvocation(launch.executable, launch.args)
   const wrapId = session.nextId++
@@ -127,6 +127,7 @@ const wrapLaunch = async (state: SandboxState, session: Session, launch: Process
     binShell: invocation.binShell,
     cwd: launch.cwd,
     ...(privateTempDir ? { privateTempDir } : {}),
+    ...(env ? { env } : {}),
   })
   if (!argv.length) throw unavailable('Sandbox wrapper returned an empty argv')
   session.leases += 1
@@ -143,15 +144,16 @@ const wrapLaunch = async (state: SandboxState, session: Session, launch: Process
   }
 }
 
-const confineWorkspaceWrite = async (state: SandboxState, launch: ProcessLaunch, nodePath: string, path: string, privateTempDir: string | undefined): Promise<ConfinedProcess> => {
+const confineWorkspaceWrite = async (state: SandboxState, launch: ProcessLaunch, nodePath: string, path: string, confineOptions: ConfineOptions): Promise<ConfinedProcess> => {
   const key = sandboxSessionKey(launch.policy)
   retainTempRoot(state, key)
   try {
     const sessionRoot = await tempRootFor(state, launch.policy)
+    const privateTempDir = confineOptions.privateTempDir
     if (!privateTempDir || !isPathInside(sessionRoot, privateTempDir)) throw new ToolExecutionError('SANDBOX_INVALID_ROOT', 'Process temp directory must be inside the sandbox temp root')
     await mkdir(privateTempDir, { recursive: true, mode: 0o700 })
     const session = await ensureSession(state, launch.policy, nodePath, path, sessionRoot)
-    const wrapped = await wrapLaunch(state, session, launch, privateTempDir)
+    const wrapped = await wrapLaunch(state, session, launch, privateTempDir, confineOptions.env)
     return wrapped
   } finally {
     releaseTempRoot(state, key)
@@ -164,9 +166,9 @@ const confineProcess = async (state: SandboxState, launch: ProcessLaunch, nodePa
   await validateLaunchRoots(launch)
   if (process.platform !== 'darwin' && process.platform !== 'linux' && process.platform !== 'win32') throw unavailable('platform is unsupported')
   const path = mergeSessionPath(confineOptions.path)
-  if (launch.policy.mode === 'workspace-write') return confineWorkspaceWrite(state, launch, nodePath, path, confineOptions.privateTempDir)
+  if (launch.policy.mode === 'workspace-write') return confineWorkspaceWrite(state, launch, nodePath, path, confineOptions)
   const session = await ensureSession(state, launch.policy, nodePath, path, '')
-  return wrapLaunch(state, session, launch, confineOptions.privateTempDir)
+  return wrapLaunch(state, session, launch, confineOptions.privateTempDir, confineOptions.env)
 }
 
 const closeSandboxWork = async (state: SandboxState): Promise<void> => {

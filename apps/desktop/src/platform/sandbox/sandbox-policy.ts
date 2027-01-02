@@ -50,7 +50,8 @@ export const createSandboxConfig = ({ policy, sessionTempRoot, home = homedir(),
   // the restricted child runs as srt-sandbox with that shared machine-level account profile instead of
   // process-launch's HOME/TEMP.
   const allowWrite = policy.mode === 'workspace-write' ? unique([policy.workspaceRoot, ...policy.additionalWritableRoots, ...(platform === 'win32' ? [sessionTempRoot!] : [])]) : []
-  const allowRead = unique(policy.readAllowPaths ?? [])
+  // Windows srt-win has no profile read grant in Twilight installs; read-only still needs its authorized roots readable.
+  const allowRead = unique([...(policy.readAllowPaths ?? []), ...(platform === 'win32' && policy.mode === 'read-only' ? [policy.workspaceRoot, ...policy.additionalWritableRoots] : [])])
   return {
     network: {
       allowedDomains: unique(policy.networkAllowlist ?? []),

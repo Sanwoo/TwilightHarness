@@ -437,8 +437,9 @@ const packagedAudits: Record<'search' | 'images' | 'pty', PackagedAudit> = {
     env: () => auditEnv(),
     script: (resources) => `
     const assert = require('node:assert/strict');
+    const { readdirSync, readFileSync } = require('node:fs');
     const { createRequire } = require('node:module');
-    const { mkdtemp, realpath, rm } = require('node:fs/promises');
+    const { mkdtemp, realpath, rm, writeFile } = require('node:fs/promises');
     const { tmpdir } = require('node:os');
     const { join } = require('node:path');
     const resources = ${JSON.stringify(resources)};
@@ -454,26 +455,41 @@ const packagedAudits: Record<'search' | 'images' | 'pty', PackagedAudit> = {
     const host = createProcessHost({ resolve: async () => paths });
     (async () => {
       const cwd = await realpath(await mkdtemp(join(tmpdir(), 'TwilightHarness-packaged-pty-')));
+      let failure;
       try {
         const support = await host.support();
         assert.equal(support.shells.pty, true);
         assert.equal(support.available, true);
         const policy = { mode: 'read-only', workspaceRoot: cwd, additionalWritableRoots: [] };
-        const start = (program, output) => host.start({ executable: paths.node, args: ['-e', program], cwd, policy, timeoutMs: 10000, pty: true }, new AbortController().signal, undefined, undefined, output);
-        const interactive = await start("const assert=require('node:assert/strict'); assert.equal(process.stdin.isTTY,true); assert.equal(process.stdout.isTTY,true); assert.equal(process.stdout.columns,100); assert.equal(process.stdout.rows,30); assert.equal(process.env.TERM,'xterm-256color'); const rl=require('node:readline').createInterface({input:process.stdin}); rl.once('line',line=>process.stdout.write('ANSWER:'+line+' CWD:'+process.cwd(),()=>process.exit(7)));");
+        const launch = (program, options = {}) => ({ executable: paths.node, args: ['-e', program], cwd, policy, timeoutMs: 10000, pty: true, ...options });
+        const start = (program, output, options) => host.start(launch(program, options), new AbortController().signal, undefined, undefined, output);
+        if (process.platform === 'win32') {
+          await writeFile(join(cwd, 'probe.txt'), 'probe');
+          await assert.rejects(start("process.stdout.write('SHOULD_NOT_RUN')"), error => error && error.code === 'PROCESS_UNSUPPORTED_MODE');
+          const restricted = await start("const assert=require('node:assert/strict'); const fs=require('node:fs'); assert.equal(fs.readFileSync('probe.txt','utf8'),'probe'); process.stdout.write('RESTRICTED_OK')", undefined, { pty: false });
+          const restrictedResult = await restricted.result;
+          assert.equal(restrictedResult.exitCode, 0, JSON.stringify(restrictedResult));
+          assert.equal(restrictedResult.runner, support.runner);
+          assert.equal(restrictedResult.enforcement, support.enforcement);
+          assert.ok(restrictedResult.stdout.includes('RESTRICTED_OK'), JSON.stringify(restrictedResult));
+        }
+        const ptyPolicy = process.platform === 'win32' ? { ...policy, mode: 'danger-full-access' } : policy;
+        const startPty = (program, output) => start(program, output, { policy: ptyPolicy });
+        const interactive = await startPty("const assert=require('node:assert/strict'); assert.equal(process.stdin.isTTY,true); assert.equal(process.stdout.isTTY,true); assert.equal(process.stdout.columns,100); assert.equal(process.stdout.rows,30); assert.equal(process.env.TERM,'xterm-256color'); const rl=require('node:readline').createInterface({input:process.stdin}); rl.once('line',line=>process.stdout.write('ANSWER:'+line+' CWD:'+process.cwd(),()=>process.exit(7)));");
         interactive.input('中文🙂\\n');
         const result = await interactive.result;
         assert.equal(result.exitCode, 7, JSON.stringify(result));
-        assert.equal(result.runner, support.runner);
+        assert.equal(result.runner, ptyPolicy.mode === 'danger-full-access' ? 'unrestricted' : support.runner);
         assert.ok(result.stdout.includes('ANSWER:中文🙂 CWD:' + cwd), JSON.stringify(result));
-        const flood = await start("process.stdout.write('x'.repeat(1048576)+'PTY_TAIL')");
+        const flood = await startPty("process.stdout.write('x'.repeat(1048576)+'PTY_TAIL')");
         const tail = await flood.result;
         assert.equal(tail.exitCode, 0, JSON.stringify(tail.error));
         assert.equal(tail.truncated, true);
         assert.ok(tail.stdout.endsWith('PTY_TAIL'));
+        const marker = 'TwilightHarness-pty-descendant-' + process.pid + '-' + Date.now();
         const ready = Promise.withResolvers();
         let output = '';
-        const waiting = await start("const child=require('node:child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'}); console.log('CHILD_PID:'+child.pid); setInterval(()=>{},1000)", chunk => {
+        const waiting = await startPty("const child=require('node:child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'," + JSON.stringify(marker) + "],{stdio:'ignore'}); console.log('CHILD_PID:'+child.pid); setInterval(()=>{},1000)", chunk => {
           output += chunk.text;
           const match = /CHILD_PID:(\\d+)/.exec(output);
           if (match) ready.resolve(Number(match[1]));
@@ -483,12 +499,32 @@ const packagedAudits: Record<'search' | 'images' | 'pty', PackagedAudit> = {
         assert.equal(cancelled.status, 'cancelled');
         assert.equal(cancelled.cancellationReason, 'package-audit');
         await new Promise(resolve => setTimeout(resolve, 100));
-        for (const pid of [cancelled.pid, descendant]) assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
-        console.log('PACKAGED_PTY_OK ' + process.platform + '/' + process.arch + ', stock node-pty, sandbox, Unicode, exit, bounded output and tree cancellation');
-      } finally {
-        await host.close();
-        await rm(cwd, { recursive: true, force: true });
+        assert.throws(() => process.kill(cancelled.pid, 0), { code: 'ESRCH' });
+        if (process.platform === 'linux') {
+          const survivors = readdirSync('/proc').filter(entry => /^\\d+$/.test(entry)).filter(pid => {
+            try { return readFileSync('/proc/' + pid + '/cmdline', 'utf8').includes(marker); } catch { return false; }
+          });
+          assert.deepEqual(survivors, []);
+        } else {
+          assert.throws(() => process.kill(descendant, 0), { code: 'ESRCH' });
+        }
+      } catch (error) {
+        failure = error;
       }
+      try {
+        await host.close();
+      } catch (error) {
+        console.error('Packaged PTY host close failed:', error);
+        failure ??= error;
+      }
+      try {
+        await rm(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      } catch (error) {
+        console.error('Packaged PTY temp cleanup failed:', error);
+        failure ??= error;
+      }
+      if (failure) throw failure;
+      console.log('PACKAGED_PTY_OK ' + process.platform + '/' + process.arch + ', stock node-pty, ' + (process.platform === 'win32' ? 'explicit danger-full-access PTY, restricted srt-win non-PTY' : 'sandbox') + ', Unicode, exit, bounded output and tree cancellation');
     })().catch(error => { console.error(error); process.exitCode = 1; });
   `,
   },

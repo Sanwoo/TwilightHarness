@@ -51,3 +51,12 @@ export const replaceWrapperTmpdir = (wrapped: string, tempDir: string, platform:
   if (platform === 'linux') return replaceFirst(wrapped, '--setenv TMPDIR /tmp/claude', `--setenv TMPDIR ${quoted}`)
   return wrapped
 }
+
+/** Append `--env NAME=VALUE` overlay arguments to an srt-win argv before its `--` command separator. */
+export const appendWindowsSandboxEnvironment = (argv: readonly string[], env: Readonly<Record<string, string>> | undefined): string[] => {
+  const entries = Object.entries(env ?? {}).filter(([name, value]) => name.length > 0 && !name.includes('=') && !name.includes('\0') && !value.includes('\0'))
+  if (!entries.length) return [...argv]
+  const separator = argv.indexOf('--')
+  if (separator < 0) throw new Error('Windows sandbox argv is missing the command separator')
+  return [...argv.slice(0, separator), ...entries.flatMap(([name, value]) => ['--env', `${name}=${value}`]), ...argv.slice(separator)]
+}
