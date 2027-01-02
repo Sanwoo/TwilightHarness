@@ -1,7 +1,9 @@
 import { act, useRef, type ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
+import { toast } from 'sonner'
 import { page, userEvent } from 'vitest/browser'
+import { AppToaster } from '../../src/app/app-toaster.tsx'
 import type { ConversationTurnDisplay, SubagentDirectory } from '@workspace/shared/resources'
 import { type DesktopBridge, type LocalSnapshot, defaultPreferences } from '@workspace/shared/shell'
 import type { ForgeView, McpSettings, NativeSessionView } from '@workspace/shared/capabilities'
@@ -19,7 +21,7 @@ import { HomePage } from '../../src/workbench/workbench-page.tsx'
 import { ConversationComposer } from '../../src/workbench/conversation/conversation-composer.tsx'
 import { useTaskSubmission } from '../../src/workbench/execution/use-task-submission.ts'
 import type { TaskViewRow } from '@workspace/shared/tasks'
-import { hydratePreferences } from '../../src/settings/preferences.ts'
+import { clearPreferences, hydratePreferences } from '../../src/settings/preferences.ts'
 import { WorkspaceSidebar } from '../../src/workbench/workspace-sidebar.tsx'
 import { ConversationReadMarker } from '../../src/workbench/conversation/conversation-read-marker.tsx'
 import { ReadingVisibility } from '../../src/hooks/reading-visibility.ts'
@@ -43,10 +45,10 @@ const local = localSnapshot(scope, {
       id: scope.projectId,
       name: '示例项目',
       folder: { grantId: 'grant', name: '示例项目', path: '/workspace/示例项目' },
-      permissions: { fileAccess: true, modelSend: true, browserAccess: true },
+      permissions: { fileAccess: true },
+      networkAllowlist: [],
       files: [],
       grants: [{ id: 'grant', name: '示例项目', active: true }],
-      draftId: null,
     },
   ],
 })
@@ -528,7 +530,7 @@ test('Forge file selection and commit identity retire old text and failures', as
 test('goal and externally opened file dialogs restore the actual keyboard opener', async () => {
   const fixture = mountBrowserTest({ readResource: async () => ({ kind: 'file', name: 'note.txt', text: 'content', offset: 0, total: 7, next: null }) })
   try {
-    await settleBrowserTest(() => fixture.root.render(<GoalControls scope={scope} sessionId={scope.conversationId} disabled={false} message="" error={false} send={async () => false} />))
+    await settleBrowserTest(() => fixture.root.render(<GoalControls scope={scope} sessionId={scope.conversationId} disabled={false} send={async () => false} />))
     const goal = fixture.container.querySelector('button')!
     goal.focus()
     await act(async () => {
@@ -558,6 +560,42 @@ test('goal and externally opened file dialogs restore the actual keyboard opener
     await flush()
     await expect.poll(() => document.activeElement).toBe(trigger)
   } finally {
+    await fixture.dispose()
+  }
+})
+
+test('fork failures keep the dialog open and retry the same request identity through toast feedback', async () => {
+  const requests: Parameters<DesktopBridge['forkSession']>[0][] = []
+  const fixture = mountBrowserTest({
+    forkSession: async (input) => {
+      requests.push(input)
+      throw new Error('分支未确认，请重试。')
+    },
+    getWorkbenchSnapshot: async () => snapshot(),
+  })
+  try {
+    toast.dismiss()
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      fixture.root.render(
+        <>
+          <MemoryRouter>
+            <ForkSessionButton scope={scope} projectId={scope.projectId} conversationId={scope.conversationId} turn={turn} />
+          </MemoryRouter>
+          <AppToaster />
+        </>,
+      )
+    })
+    await click('从此轮创建分支')
+    await click('创建分支')
+    await expect.poll(() => fixture.container.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('分支未确认，请重试。')
+    await expect.element(page.getByRole('dialog', { name: '从最近完成轮次创建分支', exact: true })).toBeVisible()
+    expect(document.querySelector('[role="dialog"] [role="alert"]')).toBeNull()
+    await click('创建分支')
+    expect(requests).toHaveLength(2)
+    expect(requests[1]!.requestId).toBe(requests[0]!.requestId)
+  } finally {
+    toast.dismiss()
     await fixture.dispose()
   }
 })
@@ -692,10 +730,10 @@ test('opening a folder creates one project and retries its session without creat
     id: scope.projectId,
     name: '示例项目',
     folder: { grantId: 'grant', name: '示例项目', path: '/workspace/示例项目' },
-    permissions: { fileAccess: true, modelSend: false, browserAccess: false },
+    permissions: { fileAccess: true },
+    networkAllowlist: [],
     files: [],
     grants: [{ id: 'grant', name: '示例项目', active: true }],
-    draftId: null,
   }
   const fixture = mountBrowserTest({
     openProjectFolder: async () => {
@@ -726,13 +764,17 @@ test('opening a folder creates one project and retries its session without creat
   }
 })
 
-test('welcome shows a folder action instead of a project-name form', async () => {
+test('empty workspace home keeps a single folder action with busy feedback and neutral errors', async () => {
+  const pending = Promise.withResolvers<Awaited<ReturnType<DesktopBridge['openProjectFolder']>>>()
   let requests = 0
-  let result: NonNullable<Awaited<ReturnType<typeof openProjectFolder>>> = { outcome: 'cancelled', snapshot: { ...local, projects: [] } }
+  let mode: 'pending' | 'cancelled' | 'error' = 'pending'
+  const emptyLocal = { ...local, projects: [] }
   const fixture = mountBrowserTest({
     openProjectFolder: async () => {
       requests++
-      return result
+      if (mode === 'error') throw new Error('未能打开文件夹，请重试。')
+      if (mode === 'pending') return pending.promise
+      return { outcome: 'cancelled', snapshot: emptyLocal }
     },
     listSessions: async () => snapshot().sessions,
     createSession: async () => ({ ...session, draft: true, blank: true }),
@@ -740,8 +782,81 @@ test('welcome shows a folder action instead of a project-name form', async () =>
   })
   try {
     await settleBrowserTest(() => {
-      useLocalView.setState({ snapshot: { ...local, projects: [] } })
+      useLocalView.setState({ snapshot: emptyLocal, busy: false, error: null })
       useWorkspaceShell.setState({ creating: true, sessionId: undefined, draft: '' })
+      toast.dismiss()
+      fixture.root.render(
+        <>
+          <MemoryRouter>
+            <SidebarProvider>
+              <HomePage />
+            </SidebarProvider>
+          </MemoryRouter>
+          <AppToaster />
+        </>,
+      )
+    })
+    expect(fixture.container.querySelector('#project-name')).toBeNull()
+    expect(fixture.container.querySelector('.project-folder-card')).toBeNull()
+    expect(fixture.container.querySelector('.project-start h1')?.textContent).toBe('打开一个文件夹')
+    expect(fixture.container.querySelector('.project-start')?.textContent).not.toContain('项目名称取自文件夹名')
+    expect(fixture.container.querySelector('.project-start-mark-light')?.getAttribute('width')).toBe('72')
+    expect(fixture.container.querySelector('.project-start-mark-dark')?.getAttribute('width')).toBe('72')
+    const toolbar = fixture.container.querySelector<HTMLElement>('header.workspace-toolbar')!
+    expect(toolbar.querySelector('.workspace-toolbar-title')?.textContent).toBe('Twilight Harness')
+    expect(toolbar.querySelector('.workspace-breadcrumb')).toBeNull()
+    expect(toolbar.querySelector('#results-trigger')).toBeNull()
+    expect(toolbar.querySelector('#execution-details-trigger')).toBeNull()
+    expect(toolbar.querySelector('[aria-label="刷新工作台"]')).not.toBeNull()
+    const idleButton = page.getByRole('button', { name: '选择文件夹…', exact: true })
+    await expect.element(idleButton).toBeVisible()
+    await act(async () => {
+      await idleButton.click()
+    })
+    await settleBrowserTest()
+    expect(requests).toBe(1)
+    const busyButton = page.getByRole('button', { name: '正在打开…', exact: true })
+    await expect.element(busyButton).toBeDisabled()
+    expect(busyButton.element().getAttribute('aria-busy')).toBe('true')
+    expect(fixture.container.querySelector('.project-start-spinner')).not.toBeNull()
+    await act(async () => {
+      pending.resolve({ outcome: 'cancelled', snapshot: emptyLocal })
+    })
+    await settleBrowserTest()
+    expect(requests).toBe(1)
+    expect(useLocalView.getState().error).toBeNull()
+    await expect.element(page.getByRole('button', { name: '选择文件夹…', exact: true })).toBeEnabled()
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+    mode = 'error'
+    await act(async () => {
+      await page.getByRole('button', { name: '选择文件夹…', exact: true }).click()
+    })
+    await settleBrowserTest()
+    expect(requests).toBe(2)
+    await expect.poll(() => fixture.container.querySelector('[role="alert"].app-toast')?.textContent ?? '').toContain('未能打开文件夹，请重试。')
+    expect(fixture.container.querySelector('.project-start-notice')).toBeNull()
+    expect(fixture.container.querySelectorAll('[role="alert"].app-toast')).toHaveLength(1)
+    await expect.element(page.getByRole('button', { name: '选择文件夹…', exact: true })).toBeEnabled()
+  } finally {
+    toast.dismiss()
+    await fixture.dispose()
+  }
+})
+
+test('project workspace keeps the full toolbar with breadcrumb and resource actions', async () => {
+  const fixture = mountBrowserTest({
+    getWorkbenchSnapshot: async () => snapshot(),
+    loadUiPreferences: async () => ({ ...local, preferences: defaultPreferences() }),
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      useWorkbench.setState({
+        snapshot: { ...workbenchSnapshot(scope, 1), projects: [{ id: scope.projectId, name: '示例项目' }] },
+        projectId: scope.projectId,
+        taskId: '',
+      })
+      useWorkspaceShell.setState({ creating: false, sessionId: undefined, draft: '' })
       fixture.root.render(
         <MemoryRouter>
           <SidebarProvider>
@@ -750,22 +865,12 @@ test('welcome shows a folder action instead of a project-name form', async () =>
         </MemoryRouter>,
       )
     })
-    expect(fixture.container.querySelector('#project-name')).toBeNull()
-    const button = page.getByRole('button', { name: '打开文件夹', exact: true })
-    await expect.element(button).toBeVisible()
-    await act(async () => {
-      await button.click()
-    })
-    await settleBrowserTest()
-    expect(requests).toBe(1)
-    expect(useLocalView.getState().error).toBeNull()
-    result = { outcome: 'existing', projectId: scope.projectId, snapshot: { ...local, projects: [] } }
-    await act(async () => {
-      await button.click()
-    })
-    await settleBrowserTest()
-    expect(requests).toBe(2)
-    expect(fixture.container.querySelector('.project-folder-notice')).toBeNull()
+    const toolbar = fixture.container.querySelector<HTMLElement>('header.workspace-toolbar')!
+    expect(toolbar.querySelector('.workspace-toolbar-title')).toBeNull()
+    expect(toolbar.querySelector('.workspace-breadcrumb')?.textContent).toContain('示例项目')
+    expect(toolbar.querySelector('.workspace-breadcrumb')?.textContent).toContain('新会话')
+    expect(toolbar.querySelector('#results-trigger')).not.toBeNull()
+    expect(toolbar.querySelector('[aria-label="刷新工作台"]')).not.toBeNull()
   } finally {
     await fixture.dispose()
   }
@@ -825,9 +930,10 @@ test('sidebar folder picker actions use the same folder picker', async () => {
         </MemoryRouter>,
       )
     })
-    await click('打开项目文件夹')
+    expect(fixture.container.textContent ?? '').not.toContain('暂无项目')
+    await click('打开文件夹')
     expect(requests).toBe(2)
-    expect(creates).toBe(0)
+    expect(creates).toBe(1)
     expect(fixture.container.textContent ?? '').not.toContain('该文件夹已关联现有项目')
   } finally {
     await fixture.dispose()
@@ -909,6 +1015,65 @@ test('only the persisted session accepts edits and receives the project-start pr
     await expect.element(page.getByRole('textbox', { name: '任务要求' })).toHaveTextContent('项目首条要求')
     expect(loaded).toEqual([session.id])
   } finally {
+    await fixture.dispose()
+  }
+})
+
+test('workspace loading fallback shows the concrete read error with retry', async () => {
+  const fixture = mountBrowserTest({ loadUiPreferences: async () => ({ ...local, preferences: defaultPreferences() }) })
+  try {
+    await hydratePreferences(scope)
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: null, error: '本机存储无响应。', busy: false })
+      fixture.root.render(
+        <MemoryRouter>
+          <SidebarProvider>
+            <HomePage />
+          </SidebarProvider>
+        </MemoryRouter>,
+      )
+    })
+    const alert = fixture.container.querySelector<HTMLElement>('[role="alert"]')
+    expect(alert?.textContent).toContain('工作区读取失败：本机存储无响应。')
+    await expect.element(page.getByRole('button', { name: '重试读取', exact: true })).toBeVisible()
+  } finally {
+    clearPreferences()
+    useLocalView.setState({ snapshot: local, error: null, busy: false })
+    await fixture.dispose()
+  }
+})
+
+test('session opening failure shows the concrete error with retry', async () => {
+  const fixture = mountBrowserTest({ loadUiPreferences: async () => ({ ...local, preferences: defaultPreferences() }) })
+  try {
+    await hydratePreferences(scope)
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local, error: null, busy: false })
+      useWorkbench.setState({
+        snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [] } },
+        projectId: scope.projectId,
+        taskId: '',
+      })
+      useWorkspaceShell.setState({
+        creating: false,
+        sessionId: undefined,
+        draft: '',
+        sessionError: '会话目录恢复未确认，请点击“新会话”重试。原选择和草稿已保留。',
+      })
+      fixture.root.render(
+        <MemoryRouter>
+          <SidebarProvider>
+            <HomePage />
+          </SidebarProvider>
+        </MemoryRouter>,
+      )
+    })
+    const alert = fixture.container.querySelector<HTMLElement>('[role="alert"]')
+    expect(alert?.textContent).toContain('无法打开会话：会话目录恢复未确认，请点击“新会话”重试。原选择和草稿已保留。')
+    await expect.element(page.getByRole('button', { name: '重试打开会话', exact: true })).toBeVisible()
+  } finally {
+    clearPreferences()
+    useLocalView.setState({ snapshot: local, error: null, busy: false })
     await fixture.dispose()
   }
 })

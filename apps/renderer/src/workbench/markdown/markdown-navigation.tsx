@@ -2,6 +2,7 @@ import { type Resource, type ResourceContent, type ResourceList, type ResourceSc
 import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ReactElement } from 'react'
 import { startResourceRead } from '../resources/resource-read.ts'
 import { desktopClient } from '../../app/clients/sessions.ts'
+import { ipcErrorMessage } from '../../app/ipc-error.ts'
 
 import { Button } from '@workspace/ui/components/button'
 import { TooltipHint } from '@workspace/ui/composites/tooltip-hint'
@@ -40,8 +41,14 @@ interface MarkdownOpenParams {
 const openMarkdownDestination = async ({ scope, file, target, destination, image, key, active, cancelRead, setResult }: MarkdownOpenParams): Promise<void> => {
   if (!scope || !target || (image && target.kind !== 'resource')) return
   setResult({ key, busy: true, error: '', content: null })
-  const fail = (): void => {
-    if (active.current === key) setResult({ key, busy: false, error: target.kind === 'web' ? '网页未能打开，请重试。' : '资源未获授权、已失效或无法打开，请检查资源工作区后重试。', content: null })
+  const fail = (error?: unknown): void => {
+    if (active.current === key)
+      setResult({
+        key,
+        busy: false,
+        error: target.kind === 'web' ? ipcErrorMessage(error, '网页未能打开，请检查链接与授权后重试。') : ipcErrorMessage(error, '资源未获授权、已失效或无法打开，请检查资源工作区后重试。'),
+        content: null,
+      })
   }
   try {
     if (target.kind === 'web') {
@@ -50,7 +57,7 @@ const openMarkdownDestination = async ({ scope, file, target, destination, image
       const catalog = await desktopClient.listResources(scope)
       if (active.current !== key) return
       const resource = resolveMarkdownResource(file, destination, catalog, target.value)
-      if (!resource) throw new Error('Unavailable resource')
+      if (!resource) throw new Error('目标资源不在当前已授权资源列表中，请检查链接或刷新资源目录。')
       if (image) {
         cancelRead.current = startResourceRead(scope, {
           lifetime: 'once',
@@ -72,8 +79,8 @@ const openMarkdownDestination = async ({ scope, file, target, destination, image
       }
     }
     if (active.current === key) setResult({ key, busy: false, error: '', content: null })
-  } catch {
-    fail()
+  } catch (error: unknown) {
+    fail(error)
   }
 }
 

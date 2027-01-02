@@ -11,6 +11,7 @@ import { AppToaster } from '../../src/app/app-toaster.tsx'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { PluginProvider } from '../../src/plugins/plugin-runtime.tsx'
 import { appRoutes } from '../../src/app/routes.tsx'
+import { PluginManagerDetail } from '../../src/plugins/plugin-manager-detail.tsx'
 import { PluginManagerPanel } from '../../src/plugins/plugin-manager.tsx'
 import { PluginsPage } from '../../src/plugins/plugin-page.tsx'
 import { SettingsBreadcrumbProvider } from '../../src/settings/settings-detail-breadcrumb.tsx'
@@ -303,7 +304,8 @@ test('add menu inspects sources, previews components and returns to the director
     await act(async () => {
       await page.getByRole('button', { name: '检查来源', exact: true }).click()
     })
-    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent).toContain('来源不可读')
+    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent ?? '').toContain('来源不可读')
+    expect(fixture.container.querySelector('[data-sonner-toast][data-type="error"]')).toBeNull()
     await clickButton('插件')
     expect(fixture.container.textContent).not.toContain('来源不可读')
     await act(async () => {
@@ -413,8 +415,11 @@ test('built-in capability detail hosts the general browser and skills setting sl
     await settleBrowserTest()
     await expect.poll(() => writes.length).toBe(1)
     expect(writes[0]).toMatchObject({ id: 'browser', expectedRevision: 1, value: false })
-    await expect.poll(() => fixture.container.textContent).toContain('已关闭并清理本机浏览器')
-
+    await expect.poll(() => fixture.container.querySelector('[data-sonner-toast][data-type="success"]')?.textContent ?? '').toContain('已关闭并清理本机浏览器')
+    await act(async () => {
+      toast.dismiss()
+    })
+    await settleBrowserTest()
     await clickButton('插件')
     await act(async () => {
       await page.getByRole('button', { name: /^Skills/u }).click()
@@ -779,7 +784,7 @@ test('legacy plugin settings URLs redirect to the top-level plugin route while p
   }
 })
 
-test('plugin detail action errors stay scoped to the plugin that raised them', async () => {
+test('plugin detail action failures use toast feedback without inline status errors', async () => {
   const alpha = record('alpha')
   const beta = record('beta')
   let currentView = viewOf([alpha, beta], [activeEntry('alpha@local'), activeEntry('beta@local')], [])
@@ -810,17 +815,19 @@ test('plugin detail action errors stay scoped to the plugin that raised them', a
     await act(async () => {
       await page.getByRole('button', { name: '更新', exact: true }).click()
     })
-    await expect.poll(() => fixture.container.querySelector('[role="alert"]')?.textContent).toContain('更新 alpha 失败')
+    await expect.poll(() => fixture.container.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('更新插件失败：更新 alpha 失败')
+    expect(fixture.container.querySelector('.plugin-status-region [role="alert"]')).toBeNull()
     await clickButton('插件')
     await clickSectionRow(fixture.container, '已安装', 'beta')
     await settleBrowserTest()
     expect(fixture.container.querySelector('[data-plugin-heading]')?.textContent).toBe('beta')
     expect(fixture.container.querySelector('.plugin-status-region')).toBeNull()
-    expect(fixture.container.querySelector('[role="alert"]')?.textContent ?? '').not.toContain('更新 alpha 失败')
+    expect(fixture.container.querySelectorAll('[data-sonner-toast][data-type="error"]')).toHaveLength(1)
     await clickButton('插件')
     await clickSectionRow(fixture.container, '已安装', 'alpha')
     await settleBrowserTest()
-    expect(fixture.container.querySelector('.plugin-status-region [role="alert"]')?.textContent).toContain('更新 alpha 失败')
+    expect(fixture.container.querySelector('.plugin-status-region')).toBeNull()
+    expect(fixture.container.querySelectorAll('[data-sonner-toast][data-type="error"]')).toHaveLength(1)
   } finally {
     await fixture.dispose()
   }
@@ -877,7 +884,7 @@ test('install completion does not redirect when the user opened another plugin w
     await act(async () => {
       await page.getByRole('button', { name: '安装插件', exact: true }).click()
     })
-    await expect.poll(() => fixture.container.textContent).toContain('正在处理插件操作')
+    await expect.poll(() => fixture.container.textContent).toContain('正在安装插件')
     await clickButton('插件')
     await clickSectionRow(fixture.container, '已安装', 'alpha')
     await settleBrowserTest()
@@ -1008,6 +1015,90 @@ test('plugin detail exposes Hooks trust controls with Windows command and sends 
     })
     await expect.poll(() => actions.some((action) => action.action === 'trust-hooks' && action.pluginId === 'hooked@local')).toBe(true)
   } finally {
+    await fixture.dispose()
+  }
+})
+
+test('plugin MCP secret and OAuth write failures use toast while connection status stays inline', async () => {
+  const base = record('mcp-demo')
+  const mcpRecord: PluginRecord = {
+    ...base,
+    contentDigest: 'a'.repeat(64),
+    mcpSecretKeys: ['tools.TOKEN'],
+    manifest: {
+      ...base.manifest,
+      mcpServers: [
+        { serverName: 'tools', transport: 'stdio', command: 'node', args: ['server.js'], env: { TOKEN: 'public-literal' } },
+        { serverName: 'oauth', transport: 'streamable-http', url: 'https://oauth.example.com/mcp', oauth: { discovery: true, client: { mode: 'dcr' } } },
+      ],
+    },
+  }
+  const calls: string[] = []
+  const fixture = mountBrowserTest({
+    getMcpSettings: async () => ({
+      revision: 1,
+      servers: [],
+      secretRefs: [],
+      protectedStorage: true,
+      connections: [],
+      pluginConnections: [
+        { serverName: 'tools', phase: 'connected', attempt: 0, retryAt: null, diagnostic: null, tools: [] },
+        { serverName: 'oauth', phase: 'failed', attempt: 0, retryAt: null, diagnostic: 'OAuth 授权已过期', tools: [] },
+      ],
+    }),
+    setPluginMcpSecret: async () => {
+      calls.push('secret')
+      throw new Error("Error invoking remote method 'plugins:secret': Error: 秘密写入失败。")
+    },
+    authorizePluginMcp: async () => {
+      calls.push('authorize')
+      throw new Error("Error invoking remote method 'plugins:oauth': Error: OAuth 授权未完成。")
+    },
+    clearPluginMcpAuth: async () => {
+      calls.push('clear')
+      throw new Error("Error invoking remote method 'plugins:oauth:clear': Error: OAuth 清除未完成。")
+    },
+  })
+  try {
+    toast.dismiss()
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: local })
+      fixture.root.render(
+        <>
+          <PluginManagerDetail record={mcpRecord} active={undefined} restartRequired={false} disabled={false} onAction={async () => null} onUpdate={() => {}} onBack={() => {}} onRemoved={() => {}} />
+          <AppToaster />
+        </>,
+      )
+    })
+    await expect.poll(() => fixture.container.textContent).toContain('OAuth 授权已过期')
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+    const passwordInputs = [...fixture.container.querySelectorAll<HTMLInputElement>('input[type="password"]')]
+    expect(passwordInputs).toHaveLength(2)
+    await act(async () => {
+      await page.getByLabelText(/TOKEN/u).fill('rotated-secret')
+    })
+    await settleBrowserTest()
+    await act(async () => {
+      await page.getByRole('button', { name: '保存秘密', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await expect.poll(() => fixture.container.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('秘密写入失败。')
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+    await act(async () => {
+      await page.getByRole('button', { name: '授权连接', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await expect.poll(() => fixture.container.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('OAuth 授权未完成。')
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+    await act(async () => {
+      await page.getByRole('button', { name: '清除授权', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await expect.poll(() => fixture.container.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('OAuth 清除未完成。')
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+    expect(calls).toEqual(['secret', 'authorize', 'clear'])
+  } finally {
+    toast.dismiss()
     await fixture.dispose()
   }
 })

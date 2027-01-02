@@ -33,7 +33,7 @@ const readForgeSide = async ({ file, fileKey, target, bindingId, snapshot, side,
     const value = await desktopClient.readForgeFile({ ...target, bindingId, headSha: snapshot.headSha, path: file.path, side, commit })
     if (fileRequest.current === request) setFileText({ key: identity, label: `${side === 'head' ? file.path : (file.previousPath ?? file.path)} @ ${commit}`, value })
   } catch (error: unknown) {
-    if (fileRequest.current === request) setFileRead((saved) => ({ ...saved, error: ipcErrorMessage(error, 'Forge 请求未完成，请刷新。') }))
+    if (fileRequest.current === request) setFileRead((saved) => ({ ...saved, error: ipcErrorMessage(error, '读取 PR 文件内容失败，请刷新后重试。') }))
   } finally {
     if (fileRequest.current === request) {
       fileRequest.current = null

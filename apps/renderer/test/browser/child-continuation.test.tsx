@@ -3,6 +3,8 @@ import { type DesktopBridge } from '@workspace/shared/shell'
 import { type TaskInput, type TaskReceipt, type TaskView } from '@workspace/shared/tasks'
 import { act } from 'react'
 import { expect, test } from 'vitest'
+import { toast } from 'sonner'
+import { AppToaster } from '../../src/app/app-toaster.tsx'
 import { clearLocalView, useLocalView } from '../../src/app/local-state.ts'
 import { SubagentConversation } from '../../src/workbench/conversation/subagent-conversation.tsx'
 import { loadResourceSession, openResource, resourceViewKey, saveResourceView } from '../../src/workbench/resources/resource-state.ts'
@@ -59,7 +61,13 @@ const mountChild = async (bridge: Partial<DesktopBridge> = {}): Promise<ReturnTy
     await loadResourceSession(scope)
     openResource(scope, resource)
     saveResourceView(resourceViewKey(scope, resource), { text: 'Continue the original work' })
-    fixture.root.render(<SubagentConversation scope={scope} resource={resource} />)
+    toast.dismiss()
+    fixture.root.render(
+      <>
+        <SubagentConversation scope={scope} resource={resource} />
+        <AppToaster />
+      </>,
+    )
   })
   await settleBrowserTest()
   return fixture
@@ -82,18 +90,27 @@ test('an uncertain continuation survives remount and retries its original comman
   try {
     await settleBrowserTest(() => [...fixture.container.querySelectorAll('button')].find((button) => button.textContent === '发送给子代理')!.click())
     expect(sent).toHaveLength(1)
-    expect(fixture.container.textContent).toContain('提交未确认')
+    await expect.poll(() => fixture.container.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('提交未确认')
+    expect(fixture.container.querySelector('.conversation-dock .conversation-note')).toBeNull()
     expect(fixture.container.querySelector('textarea')!.readOnly).toBe(true)
     await settleBrowserTest(() => fixture.root.render(null))
     available = false
-    await settleBrowserTest(() => fixture.root.render(<SubagentConversation scope={scope} resource={resource} />))
+    await settleBrowserTest(() =>
+      fixture.root.render(
+        <>
+          <SubagentConversation scope={scope} resource={resource} />
+          <AppToaster />
+        </>,
+      ),
+    )
     await settleBrowserTest(() => [...fixture.container.querySelectorAll('button')].find((button) => button.textContent === '重试同一续接命令')!.click())
     await settleBrowserTest()
     expect(sent).toHaveLength(2)
     expect(sent[1]).toEqual(sent[0])
     expect(fixture.container.querySelector('textarea')!.value).toBe('')
-    expect(fixture.container.textContent).toContain('续接已确认')
+    await expect.poll(() => fixture.container.querySelector('[data-sonner-toast][data-type="success"]')?.textContent ?? '').toContain('续接已确认')
   } finally {
+    toast.dismiss()
     await fixture.dispose()
   }
 })

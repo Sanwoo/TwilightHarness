@@ -1,7 +1,9 @@
 import { act } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { toast } from 'sonner'
 import { cdp, page } from 'vitest/browser'
+import { AppToaster } from '../../src/app/app-toaster.tsx'
 import type { ScheduleDirectory, ScheduleEventTargetWish, ScheduleEventTrigger, ScheduleHistoryRecord, ScheduleNewSessionTarget, SchedulePolicy, ScheduleTask } from '@workspace/shared/schedules'
 import { formatScheduleLocalDateTime } from '@workspace/shared/schedules'
 import type { SessionEntry } from '@workspace/shared/sessions'
@@ -58,10 +60,10 @@ const projectRow = (id: string, name: string, path: string) => ({
   id,
   name,
   folder: { grantId: `grant-${id}`, name, path },
-  permissions: { fileAccess: true, modelSend: true, browserAccess: false },
+  permissions: { fileAccess: true },
+  networkAllowlist: [],
   files: [],
   grants: [{ id: `grant-${id}`, name, active: true }],
-  draftId: null,
 })
 const modelCatalog = (ids: string[]) => {
   const models = ids.map((id) => ({ id, name: id.toUpperCase(), contextWindow: 100000, maxTokens: 1024, input: ['text' as const], reasoning: false }))
@@ -160,11 +162,21 @@ const submitDialog = async (): Promise<void> => {
   })
   await waitUntil(() => document.querySelector('[role="dialog"]') === null, '编辑器对话框关闭')
 }
-const renderApp = (fixture: ReturnType<typeof mountBrowserTest>, options: { sessionId?: string } = {}): void => {
-  fixture.root.render(
+const renderApp = (fixture: ReturnType<typeof mountBrowserTest>, options: { sessionId?: string; withToaster?: boolean } = {}): void => {
+  const content = (
     <MemoryRouter>
       <SchedulesContent scope={scope} projectId={scope.projectId} sessionId={options.sessionId} close={() => {}} />
-    </MemoryRouter>,
+    </MemoryRouter>
+  )
+  fixture.root.render(
+    options.withToaster ? (
+      <>
+        {content}
+        <AppToaster />
+      </>
+    ) : (
+      content
+    ),
   )
 }
 const openHistory = async (): Promise<void> => clickTab('收件箱 / 运行历史')
@@ -1026,9 +1038,10 @@ test('worktree cleanup false refreshes history and shows the recorded blocked re
   })
   try {
     await settleBrowserTest(() => {
+      toast.dismiss()
       setSessions([session])
       setLocalSnapshot([projectRow(scope.projectId, 'Schedule Project', '/tmp/schedule-project')])
-      renderApp(fixture)
+      renderApp(fixture, { withToaster: true })
     })
     await openHistory()
     await act(async () => {
@@ -1044,11 +1057,13 @@ test('worktree cleanup false refreshes history and shows the recorded blocked re
     await act(async () => {
       await expect.poll(() => document.body.textContent).toContain('工作区清理受阻：目录被占用')
     })
-    expect(document.body.textContent).toContain('工作区清理未完成，请查看受阻原因。')
+    await expect.poll(() => document.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('工作区未清理，请查看运行记录中的受阻原因。')
+    expect([...document.querySelectorAll('[role="alert"]')].some((node) => node.textContent?.includes('工作区未清理'))).toBe(false)
     expect(document.querySelector('[data-schedule-run-id="cleanup-blocked"]')).not.toBeNull()
     expect(listInputs.length).toBeGreaterThan(callsBefore)
     expect(buttonsWithin('[data-schedule-run-id="cleanup-blocked"]').some((button) => button.textContent?.trim() === '清理工作区')).toBe(true)
   } finally {
+    toast.dismiss()
     await fixture.dispose()
     clearWorkbench()
   }
@@ -2308,11 +2323,6 @@ test('multi-project schedule groups load every copy from getScheduleGroup, edit 
           expected: { record: groupFirst.record, target: groupFirst.target },
           title: 'Group Renamed',
           prompt: 'Group prompt',
-          target: {
-            kind: 'new-session',
-            model: { provider: 'local', model: 'm1' },
-            executionPolicy: { permissionPreset: 'read-only', approvalPolicy: 'never' },
-          },
         },
       },
     ])
@@ -3386,6 +3396,133 @@ test('multi-project group editor updates policy and clears it with an empty poli
     expect(updates[1]).toMatchObject({ sourceProjectId: projectOne.id, groupId: 'group-policy', request: { id: 'gp1', policy: {} } })
     expect((updates[1] as { request: Record<string, unknown> }).request.policy).toEqual({})
   } finally {
+    await fixture.dispose()
+    clearWorkbench()
+  }
+})
+
+test('schedule editor save failures use toast while validation stays inline', async () => {
+  let saves = 0
+  const fixture = mountBrowserTest({
+    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    createSchedule: async () => {
+      saves++
+      throw new Error('保存未确认，请刷新后重试。')
+    },
+  })
+  try {
+    await settleBrowserTest(() => {
+      toast.dismiss()
+      setSessions([session])
+      setLocalSnapshot([projectRow(scope.projectId, 'Schedule Project', '/tmp/schedule-project')])
+      renderApp(fixture, { withToaster: true })
+    })
+    await clickButton('新建日程')
+    await fill('日程名称', 'Failing Schedule')
+    await fill('投递内容', 'Prompt')
+    await expect.element(page.getByRole('button', { name: '保存日程', exact: true })).toBeEnabled()
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click()
+    })
+    await expect.poll(() => document.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('保存未确认，请刷新后重试。')
+    expect(saves).toBe(1)
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(document.querySelector('[role="dialog"] [role="alert"]')).toBeNull()
+  } finally {
+    toast.dismiss()
+    await fixture.dispose()
+    clearWorkbench()
+  }
+})
+
+test('event trigger save failures use toast while validation stays inline', async () => {
+  let creates = 0
+  const fixture = mountBrowserTest({
+    createScheduleEventTrigger: async () => {
+      creates++
+      throw new Error('触发器保存未确认。')
+    },
+  })
+  try {
+    await settleBrowserTest(() => {
+      toast.dismiss()
+      setSessions([session])
+      setLocalSnapshot([projectRow(scope.projectId, 'Schedule Project', '/tmp/schedule-project')])
+      fixture.root.render(
+        <>
+          <MemoryRouter>
+            <ScheduleEventTriggerEditor scope={scope} projectId={scope.projectId} sessions={[session]} enabledServers={['mcp-one']} serverCatalogReady done={() => {}} close={() => {}} />
+          </MemoryRouter>
+          <AppToaster />
+        </>,
+      )
+    })
+    await fill('触发器标题', 'Failing Trigger')
+    await fill('提示词', 'Prompt')
+    await fill('MCP 服务器名称', 'mcp-one')
+    await fill('可选过滤 JSON', '{')
+    await settleBrowserTest()
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('过滤 JSON 无效')
+    await expect.element(page.getByRole('button', { name: '保存触发器', exact: true })).toBeDisabled()
+    await fill('可选过滤 JSON', '')
+    await settleBrowserTest()
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('button[type="submit"]')!.click()
+    })
+    await expect.poll(() => document.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('触发器保存未确认。')
+    expect(creates).toBe(1)
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+  } finally {
+    toast.dismiss()
+    await fixture.dispose()
+    clearWorkbench()
+  }
+})
+
+test('schedule actions and history mutations use toast feedback while read errors stay inline', async () => {
+  const activeTask = sessionTask({ id: 'pause-fail', title: 'Pause Fail', prompt: 'Prompt', kind: 'every', everySeconds: 60, scheduledAt: '2026-02-01T00:00:00.000Z' })
+  let pauseCalls = 0
+  let updateCalls = 0
+  const fixture = mountBrowserTest({
+    getSchedules: async () => ({ revision: 1, tasks: [activeTask] }),
+    pauseSchedule: async () => {
+      pauseCalls++
+      throw new Error('暂停未确认。')
+    },
+    listScheduleRuns: async () => ({
+      revision: 1,
+      records: [historyRecord({ runId: 'action-fail', title: 'Action Fail' })],
+      unreadCount: 1,
+    }),
+    updateScheduleRun: async () => {
+      updateCalls++
+      throw new Error('更新未确认。')
+    },
+  })
+  try {
+    await settleBrowserTest(() => {
+      toast.dismiss()
+      setSessions([session])
+      setLocalSnapshot([projectRow(scope.projectId, 'Schedule Project', '/tmp/schedule-project')])
+      renderApp(fixture, { withToaster: true })
+    })
+    await waitUntil(() => document.querySelector('[data-schedule-id="pause-fail"]') !== null, '日程卡片加载')
+    await clickWithin('[data-schedule-id="pause-fail"]', '暂停日程')
+    await expect.poll(() => document.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('暂停未确认。')
+    expect(pauseCalls).toBe(1)
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+
+    await clickTab('收件箱 / 运行历史')
+    await act(async () => {
+      await expect.poll(() => document.querySelector('[data-schedule-run-id="action-fail"]')).not.toBeNull()
+    })
+    await clickWithin('[data-schedule-run-id="action-fail"]', '标为已读')
+    await expect.poll(() => document.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('更新未确认。')
+    expect(updateCalls).toBe(1)
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+  } finally {
+    toast.dismiss()
     await fixture.dispose()
     clearWorkbench()
   }

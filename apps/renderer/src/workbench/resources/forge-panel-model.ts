@@ -83,7 +83,7 @@ const useForgeWatch = ({
         setReadError('')
       } else if (result.isError) {
         setView(null)
-        setReadError(ipcErrorMessage(result.error, 'Forge 请求未完成，请刷新。'))
+        setReadError(ipcErrorMessage(result.error, '读取 PR 状态失败，请刷新后重试。'))
       }
     })
     const read = (): void => refreshLocalQuery(observer.getCurrentQuery())
@@ -137,7 +137,7 @@ export const useForgePanelModel = (scope: ResourceScope, visible: boolean, acces
     update({ busy: true, error: '' })
     void action()
       .catch((error: unknown) => {
-        if (binding === lastBinding.current) update({ error: ipcErrorMessage(error, 'Forge 请求未完成，请刷新。') })
+        if (binding === lastBinding.current) update({ error: ipcErrorMessage(error, 'PR 操作失败，请刷新状态后重试。') })
       })
       .finally(() => update({ busy: false }))
   }

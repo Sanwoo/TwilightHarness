@@ -9,6 +9,7 @@ import { useLocalView } from '../../../app/local-state.ts'
 import { workbenchNavigation } from '../../workbench-state.ts'
 import { changeStructuredDraft, currentStructuredDraft, currentStructuredDraftIdentity } from '../editor/structured-drafts.ts'
 import { desktopClient } from '../../../app/clients/sessions.ts'
+import { ipcErrorMessage } from '../../../app/ipc-error.ts'
 import { beginSpeechCapture, currentSpeechCapture, releaseSpeechCapture, retainSpeechTranscript, useSpeechView } from './speech-state.ts'
 
 interface SpeechTargetSnapshot {
@@ -100,7 +101,7 @@ const finishSpeechCapture = async ({ entry, scope, origin, navigation, draftIden
     retainSpeechTranscript({ id: entry.taskId, scope, text: result.text })
     useSpeechView.setState({ message: '草稿或会话已变化，转写结果已保留。可显式插入当前草稿。' })
   } catch (error: unknown) {
-    if (!entry.cancelled) useSpeechView.setState({ status: null, message: error instanceof Error ? error.message : '本地模型转写失败，请在语音设置中重试准备。' })
+    if (!entry.cancelled) useSpeechView.setState({ status: null, message: ipcErrorMessage(error, '本地语音转写失败，请在语音设置中重试准备。') })
   } finally {
     releaseSpeechCapture(entry)
     if (!entry.cancelled) useSpeechView.setState({ phase: 'idle' })
@@ -109,8 +110,7 @@ const finishSpeechCapture = async ({ entry, scope, origin, navigation, draftIden
 
 const speechStartErrorMessage = (error: unknown): string => {
   if (error instanceof DOMException && error.name === 'NotAllowedError') return '麦克风许可被拒绝。请在系统隐私设置中允许麦克风后重试。'
-  if (error instanceof Error) return error.message
-  return '无法开启麦克风，请检查设备后重试。'
+  return ipcErrorMessage(error, '无法开启麦克风，请检查系统权限与设备后重试。')
 }
 
 interface SpeechStartFlow {
@@ -150,7 +150,7 @@ export const startSpeechFlow = async (flow: SpeechStartFlow): Promise<void> => {
     entry.wake = desktopClient.wakeSpeech({ ...scope, id: entry.wakeId })
     // Attach immediately; permission and native startup are independent of the eventual Stop click.
     void entry.wake.catch((error: unknown): void => {
-      if (!entry.cancelled) useSpeechView.setState({ status: null, message: `模型加载失败：${error instanceof Error ? error.message : '请在语音设置中重试准备。'}` })
+      if (!entry.cancelled) useSpeechView.setState({ status: null, message: `语音模型加载失败：${ipcErrorMessage(error, '请在语音设置中重试准备。')}` })
     })
   } catch (error: unknown) {
     await entry.recording.dispose()

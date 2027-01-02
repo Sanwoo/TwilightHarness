@@ -91,14 +91,14 @@ const AutomationApiSettingsForm = ({ scopeId, generation }: LocalScopeInput): Re
             ? '令牌已轮换，旧令牌已失效。'
             : '令牌已轮换，本机触发接口已停用。旧令牌已失效。'
           : outcome.value.token
-            ? '已启用并生成新令牌。'
+            ? '本机触发接口已启用并生成新令牌。'
             : outcome.value.view.enabled
-              ? '已保存。'
-              : '已停用。',
+              ? '本机触发接口设置已保存。'
+              : '本机触发接口已停用并保存。',
         { id: 'automation-api-save' },
       )
     } else {
-      toast.error(ipcErrorMessage(outcome.error, '保存未确认，请重试。'), { id: 'automation-api-save' })
+      toast.error(`本机触发接口设置未保存：${ipcErrorMessage(outcome.error, '请重试。')}`, { id: 'automation-api-save' })
     }
     setBusy(false)
   }

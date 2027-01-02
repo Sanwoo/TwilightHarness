@@ -36,7 +36,7 @@ export const createSessionSearchController = (
         try {
           const result = await read({ ...scope, query, ...(range !== undefined ? { range } : {}) })
           if (current !== epoch) return
-          if (result.scopeId !== scope.scopeId || result.generation !== scope.generation || result.query !== query) throw new Error('Search identity changed')
+          if (result.scopeId !== scope.scopeId || result.generation !== scope.generation || result.query !== query) throw new Error('会话搜索结果已过期，请重新搜索。')
           publish({ ...state, results: result.results, unavailable: result.unavailable, limited: result.hasMore, busy: false })
         } catch {
           if (current === epoch) publish({ ...state, busy: false, error: true })

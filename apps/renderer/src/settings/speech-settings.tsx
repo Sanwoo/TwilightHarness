@@ -24,7 +24,7 @@ const rebaseDraft =
 /** A static settings slot shows the download and destination before explicit preparation. */
 export const SpeechSettings = ({ onBack }: { onBack?: () => void }): ReactElement => {
   const controller = useSpeechSettingsController()
-  const { status, error, message, draft, config, conflict, setConfig, run, preparing } = controller
+  const { status, error, draft, config, conflict, setConfig, run, preparing } = controller
   const loading = !!getDesktopBridge() && !status && !error
   const disabled = conflict || preparing || !status || status.phase === 'unsupported'
   const rebase = rebaseDraft(draft, status?.revision)
@@ -70,7 +70,7 @@ export const SpeechSettings = ({ onBack }: { onBack?: () => void }): ReactElemen
             <SpeechDownloadProgress status={status} />
           </section>
           <SpeechActions controller={controller} />
-          <SpeechErrorNotice error={error} message={message} statusError={status?.error} />
+          <SpeechErrorNotice error={error} statusError={status?.error} />
         </>
       )}
     </section>

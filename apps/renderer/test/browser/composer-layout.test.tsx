@@ -1,11 +1,13 @@
 import { act, type ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, test, vi } from 'vitest'
+import { toast } from 'sonner'
 import { page, userEvent } from 'vitest/browser'
 import type { SpeechStatus, SpeechTranscript } from '@workspace/shared/capabilities'
 import { chatDocument, type ChatAttachment, type ChatDocument } from '@workspace/shared/sessions'
 import type { TaskCommand, TaskViewRow } from '@workspace/shared/tasks'
 import type { DesktopBridge, LocalSnapshot } from '@workspace/shared/shell'
+import { AppToaster } from '../../src/app/app-toaster.tsx'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { acknowledgeStructuredDraft, clearStructuredDrafts, currentStructuredDraft, restoreStructuredDraft } from '../../src/workbench/conversation/editor/structured-drafts.ts'
 import { sendTaskAction, type TaskSubmissionRuntime } from '../../src/workbench/execution/task-submission-operations.ts'
@@ -172,6 +174,7 @@ const resetSpeech = (): void => {
 afterEach(() => {
   resetSpeech()
   clearStructuredDrafts()
+  toast.dismiss()
 })
 
 test('new-task composer holds a single-line toolbar at 720, 480 and 320px cards and wraps inside a real 320px viewport', async () => {
@@ -180,7 +183,7 @@ test('new-task composer holds a single-line toolbar at 720, 480 and 320px cards 
     getModelCatalog: async (): Promise<never> => {
       throw new Error('not used')
     },
-    worktreeOptions: async () => ({ available: false, reason: '', repository: null, currentBranch: null, branches: [], worktrees: [] }),
+    worktreeOptions: async () => ({ status: 'not-applicable', reason: '', repository: null, currentBranch: null, branches: [], worktrees: [] }),
     loadChatDraft: async () => ({ revision: 1, document: chatDocument(), issues: [] }),
     saveChatDraft: async ({ document, expectedRevision }) => ({ revision: expectedRevision + 1, document, issues: [] }),
     getSpeechStatus: speechStatus,
@@ -791,7 +794,7 @@ test('narrow new-task model picker truncates cleanly and shows a visible keyboar
     getModelCatalog: async (): Promise<never> => {
       throw new Error('not used')
     },
-    worktreeOptions: async () => ({ available: false, reason: '', repository: null, currentBranch: null, branches: [], worktrees: [] }),
+    worktreeOptions: async () => ({ status: 'not-applicable', reason: '', repository: null, currentBranch: null, branches: [], worktrees: [] }),
     loadChatDraft: async () => ({ revision: 1, document: chatDocument(), issues: [] }),
     saveChatDraft: async ({ document, expectedRevision }) => ({ revision: expectedRevision + 1, document, issues: [] }),
     getSpeechStatus: speechStatus,
@@ -858,7 +861,7 @@ test('worktree triggers and pickers stay inside 720, 480 and 320px viewports', a
       throw new Error('not used')
     },
     worktreeOptions: async () => ({
-      available: true,
+      status: 'available',
       reason: '',
       repository,
       currentBranch: 'feature/a-very-long-current-branch-name',
@@ -1783,6 +1786,48 @@ test('home composer skeleton matches the real input card footprint without capti
     expect(style.paddingLeft).toBe('16px')
     expect(Math.round(rectOf(skeletonCard.querySelector<HTMLElement>('.composer-toolbar')!).height)).toBe(44)
   } finally {
+    await fixture.dispose()
+  }
+})
+
+test('canceling speech capture reports IPC failures via toast without inline error state', async () => {
+  const standby: SpeechStatus = { ...(await speechStatus()), phase: 'standby' }
+  const fixture = mountConversation(conversationDocument(), {
+    getSpeechStatus: async () => standby,
+    wakeSpeech: async () => {},
+    cancelSpeech: async () => {
+      throw new Error("Error invoking remote method 'speech:cancel': Error: 取消确认失败。")
+    },
+  })
+  try {
+    await page.viewport(1024, 900)
+    await settleBrowserTest(() => {
+      toast.dismiss()
+      useLocalView.setState({ snapshot: localSnapshot(conversationScope) })
+      resetSpeech()
+      useSpeechView.setState({ status: standby })
+      fixture.root.render(
+        <>
+          <ConversationLayout width={480} />
+          <AppToaster />
+        </>,
+      )
+    })
+    await act(async () => {
+      await page.getByRole('button', { name: '语音输入', exact: true }).click()
+    })
+    await expect.poll(() => useSpeechView.getState().phase).toBe('recording')
+    await act(async () => {
+      await page.getByRole('button', { name: '取消语音', exact: true }).click()
+    })
+    await expect.poll(() => useSpeechView.getState().phase).toBe('idle')
+    await expect.poll(() => fixture.container.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('取消确认失败。')
+    const toastText = fixture.container.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? ''
+    expect(toastText).not.toContain('Error invoking remote method')
+    expect(useSpeechView.getState().error).toBe('')
+    expect(fixture.container.querySelector('.speech-preview')?.textContent ?? '').not.toContain('取消确认失败')
+  } finally {
+    toast.dismiss()
     await fixture.dispose()
   }
 })

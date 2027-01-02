@@ -492,7 +492,7 @@ test('stale rejected prepare and cancel responses do not write action errors', a
     })
     const preparing = fixture.container.querySelector<HTMLElement>('[role="status"].app-toast')
     expect(preparing?.textContent).toContain('正在复制运行资源…')
-    expect(preparing?.textContent).not.toContain('无法启动修复。')
+    expect(preparing?.textContent).not.toContain('运行环境修复未能启动')
 
     await clickButton('取消准备')
     await act(async () => emit!(resources({ phase: 'preparing', progress: '正在核对复制内容…' })))
@@ -502,7 +502,7 @@ test('stale rejected prepare and cancel responses do not write action errors', a
     })
     const next = fixture.container.querySelector<HTMLElement>('[role="status"].app-toast')
     expect(next?.textContent).toContain('正在核对复制内容…')
-    expect(next?.textContent).not.toContain('取消失败。')
+    expect(next?.textContent).not.toContain('取消运行环境准备失败')
     expect(next?.querySelector<HTMLButtonElement>('button')?.disabled).toBe(false)
   } finally {
     await fixture.dispose()
@@ -692,7 +692,7 @@ test('cancel preparation failure stays visible inside the preparing status', asy
     await clickButton('取消准备')
     const status = fixture.container.querySelector<HTMLElement>('[role="status"].app-toast')
     expect(status?.textContent).toContain('正在准备运行环境…')
-    expect(status?.textContent).toContain('取消失败。')
+    expect(status?.textContent).toContain('取消运行环境准备失败：offline')
     expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
     expect([...fixture.container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === '取消准备')?.disabled).toBe(false)
   } finally {
@@ -718,20 +718,20 @@ test('previous action errors do not stick to a new failure or after dismissal', 
   try {
     await renderToast(fixture)
     await clickButton('修复')
-    expect(fixture.container.querySelector('[role="alert"].app-toast')?.textContent).toContain('无法启动修复。')
+    expect(fixture.container.querySelector('[role="alert"].app-toast')?.textContent).toContain('运行环境修复未能启动：offline')
 
     await act(async () => emit!(failed('故障乙', true)))
     const nextAlert = fixture.container.querySelector<HTMLElement>('[role="alert"].app-toast')
     expect(nextAlert?.textContent).toContain('故障乙')
-    expect(nextAlert?.textContent).not.toContain('无法启动修复')
+    expect(nextAlert?.textContent).not.toContain('运行环境修复未能启动')
 
     await clickButton('修复')
-    expect(fixture.container.querySelector('[role="alert"].app-toast')?.textContent).toContain('无法启动修复。')
+    expect(fixture.container.querySelector('[role="alert"].app-toast')?.textContent).toContain('运行环境修复未能启动：offline')
     const nonRetryable = failed('故障丙。请重装应用。', false, 'missing')
     await act(async () => emit!(nonRetryable))
     const dismissedAlert = fixture.container.querySelector<HTMLElement>('[role="alert"].app-toast')
     expect(dismissedAlert?.textContent).toContain('故障丙')
-    expect(dismissedAlert?.textContent).not.toContain('无法启动修复')
+    expect(dismissedAlert?.textContent).not.toContain('运行环境修复未能启动')
     await clickButton('稍后处理')
     await waitFor(() => fixture.container.querySelector('.app-toast') === null, '稍后处理后 toast 消失')
     await act(async () => emit!(nonRetryable))
@@ -742,7 +742,7 @@ test('previous action errors do not stick to a new failure or after dismissal', 
     await waitFor(() => fixture.container.querySelector('[role="alert"].app-toast') !== null, '新故障 toast 出现')
     const reopened = fixture.container.querySelector<HTMLElement>('[role="alert"].app-toast')
     expect(reopened?.textContent).toContain('故障丙')
-    expect(reopened?.textContent).not.toContain('无法启动修复')
+    expect(reopened?.textContent).not.toContain('运行环境修复未能启动')
   } finally {
     await fixture.dispose()
   }

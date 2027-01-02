@@ -2,8 +2,10 @@ import { useEffect } from 'react'
 import { create } from 'zustand'
 import type { ChatScope } from '@workspace/shared/sessions'
 import type { SpeechStatus } from '@workspace/shared/capabilities'
+import { toast } from 'sonner'
 import { SpeechRecording } from './speech-recording.ts'
 import { desktopClient, getDesktopBridge } from '../../../app/clients/sessions.ts'
+import { ipcErrorMessage } from '../../../app/ipc-error.ts'
 
 interface PendingTranscript {
   id: string
@@ -35,7 +37,7 @@ const attachSpeechStatus = (bridge: NonNullable<ReturnType<typeof getDesktopBrid
         if (epoch === statusEpoch && !updated) useSpeechView.setState({ status, error: '' })
       },
       (error: unknown): void => {
-        if (epoch === statusEpoch && !updated) useSpeechView.setState({ error: error instanceof Error ? error.message : '语音状态读取失败。' })
+        if (epoch === statusEpoch && !updated) useSpeechView.setState({ error: ipcErrorMessage(error, '语音资源状态读取失败，请刷新后重试。') })
       },
     )
   }
@@ -74,8 +76,8 @@ export const cancelSpeechCapture = async (): Promise<void> => {
   await entry.recording.dispose()
   try {
     await Promise.all([desktopClient.cancelSpeech({ ...entry.scope, id: entry.wakeId }), desktopClient.cancelSpeech({ ...entry.scope, id: entry.taskId })])
-  } catch {
-    useSpeechView.setState({ error: '取消确认失败，请退出应用以关闭本地语音进程。' })
+  } catch (error: unknown) {
+    toast.error(ipcErrorMessage(error, '取消确认失败，请退出应用以关闭本地语音进程。'), { id: 'speech-capture-cancel' })
   } finally {
     releaseSpeechCapture(entry)
     useSpeechView.setState({ phase: 'idle', message: '语音已取消。' })

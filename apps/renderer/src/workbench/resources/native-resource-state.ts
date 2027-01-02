@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import type { NativeSessionView, NativeToolInput } from '@workspace/shared/capabilities'
 import type { ResourceScope } from '@workspace/shared/resources'
 import { desktopClient } from '../../app/clients/resources.ts'
+import { ipcErrorMessage } from '../../app/ipc-error.ts'
 import { settleAsync } from '../../app/async-result.ts'
 
 /** Action labels for the native AX operation selector. */
@@ -42,7 +43,7 @@ const useNativeSession = (scope: ResourceScope, visible: boolean) => {
           }
         })
         .catch((error: unknown): void => {
-          if (active && id === reads.value) setReadError(String(error))
+          if (active && id === reads.value) setReadError(ipcErrorMessage(error, '读取本机会话资源视图失败，请重试。'))
         })
     }
     const unsubscribe = desktopClient.onNativeChanged(refresh)
@@ -70,7 +71,7 @@ const useNativeCommand = (scope: ResourceScope, session: ReturnType<typeof useNa
     if (outcome.ok) {
       if (input.method === 'getApp') setWindowId('')
     } else {
-      setError(outcome.error instanceof Error ? outcome.error.message : '原生操作失败。')
+      setError(ipcErrorMessage(outcome.error, '原生操作失败，请刷新后重试。'))
       if (input.method === 'getState') setWindowId('')
     }
     const id = nextNativeRead(sequence)
@@ -80,7 +81,7 @@ const useNativeCommand = (scope: ResourceScope, session: ReturnType<typeof useNa
         setView(viewOutcome.value)
         setReadError('')
       } else {
-        setReadError(viewOutcome.error instanceof Error ? viewOutcome.error.message : '会话资源已失效。')
+        setReadError(ipcErrorMessage(viewOutcome.error, '读取本机会话资源视图失败，请刷新后重试。'))
       }
     }
     setBusy(false)

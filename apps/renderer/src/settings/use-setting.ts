@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useState } from 'react'
+import { ipcErrorMessage } from '../app/ipc-error.ts'
 import type { BuiltinPluginBridge, BuiltinSettingResults } from '../plugins/builtin-plugin-types.ts'
 
 /** Read a plugin setting without coupling the editor's save or conflict policy to its lifecycle. */
@@ -19,8 +20,8 @@ export const useSetting = <Id extends keyof BuiltinSettingResults>(
         loaded(value)
         setResult({ attempt, bridge, id, error: '' })
       },
-      (): void => {
-        if (active) setResult({ attempt, bridge, id, error: failure })
+      (error: unknown): void => {
+        if (active) setResult({ attempt, bridge, id, error: `${failure}：${ipcErrorMessage(error, '请重试。')}` })
       },
     )
     return (): void => {

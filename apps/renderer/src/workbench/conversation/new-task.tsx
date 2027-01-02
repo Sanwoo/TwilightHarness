@@ -9,6 +9,7 @@ import { DraftFeedback } from './draft-feedback.tsx'
 import { attachmentSubmitState, useChatAttachments } from './editor/chat-attachment-state.ts'
 
 import { useEffect, useEffectEvent, useRef, useState, type ReactElement } from 'react'
+import { toast } from 'sonner'
 import { settleAsync } from '../../app/async-result.ts'
 import { ChatAttachmentButton, ChatAttachmentList, ChatFilePreview } from './editor/chat-attachments.tsx'
 import { useStructuredDraft } from './editor/structured-drafts.ts'
@@ -18,15 +19,9 @@ import { useLocalView } from '../../app/local-state.ts'
 import { ipcErrorMessage } from '../../app/ipc-error.ts'
 import { useWorkbench } from '../workbench-state.ts'
 import { useWorkspaceShell } from '../workspace-shell.ts'
-import { useMergeState } from '../../hooks/use-merge-state.ts'
 import { createSessionDraft } from '../../app/session-draft.ts'
 import { createNewTask } from '../execution/task-submission-operations.ts'
 import { TaskComposer } from './task-composer.tsx'
-
-interface NewTaskState {
-  busy: boolean
-  message: string
-}
 
 interface NewTaskPanelProps {
   chatScope: ChatScope
@@ -39,7 +34,6 @@ interface NewTaskPanelProps {
   disabled: boolean
   modelReady: boolean
   models: LocalSnapshot['models'] | undefined
-  message: string
   worktree: CreateWorktree | undefined
   worktreeReady: boolean
   onCreate: () => void
@@ -93,11 +87,6 @@ const NewTaskPanel = (props: NewTaskPanelProps): ReactElement => {
           />
           <DraftFeedback imageNotice={props.imageNotice} draft={props.draft} />
           <ChatFilePreview key={props.preview?.id ?? 'closed'} scope={props.chatScope} reference={props.preview} onClose={(): void => props.onPreview(null)} />
-          {props.message ? (
-            <p role="alert" className="text-destructive text-sm">
-              {props.message}
-            </p>
-          ) : null}
         </>
       ) : (
         <ModelOnboardingCard models={props.models} />
@@ -113,10 +102,7 @@ export const NewTask = ({ scope, projectId, sessionId, onCreated }: { sessionId:
   const harnessTask = isTestHarness()
   const models = useLocalView((state) => state.snapshot?.models)
   const modelReady = harnessTask || hasAvailableModel(models)
-  const [{ busy, message }, setPanel] = useMergeState((): NewTaskState => ({
-    busy: false,
-    message: '',
-  }))
+  const [busy, setBusy] = useState(false)
   const chatScope = { ...scope, projectId, conversationId: sessionId }
   const draft = useStructuredDraft(chatScope)
   const attachments = useChatAttachments(chatScope, busy || !draft.ready)
@@ -128,19 +114,32 @@ export const NewTask = ({ scope, projectId, sessionId, onCreated }: { sessionId:
   const lock = useRef(false)
   const draftReady = draft.ready
   useSeedTaskDraft(draft, draftReady, initialPrompt)
-  /** Serialize setup actions while retaining the draft and exposing failures in this panel. */
+  /** Serialize setup actions while retaining the draft; failures surface as toast feedback. */
   const run = async (operation: () => Promise<void>): Promise<void> => {
     if (lock.current) return
     lock.current = true
-    setPanel({ busy: true, message: '' })
+    setBusy(true)
     const outcome = await settleAsync(operation)
-    if (!outcome.ok) setPanel({ message: ipcErrorMessage(outcome.error, '操作未完成，内容已保留。请检查模型配置、授权和本机存储。') })
+    if (!outcome.ok) toast.error(ipcErrorMessage(outcome.error, '新建任务失败，输入已保留。请检查模型配置、项目权限或本机存储后重试。'), { id: 'new-task-error' })
     lock.current = false
-    setPanel({ busy: false })
+    setBusy(false)
   }
   const createTask = (): Promise<void> =>
     run(async (): Promise<void> => {
-      await createNewTask({ scope, projectId, sessionId, draft, harnessTask, worktree, worktreeReady, workspace, setPanel, onCreated })
+      await createNewTask({
+        scope,
+        projectId,
+        sessionId,
+        draft,
+        harnessTask,
+        worktree,
+        worktreeReady,
+        workspace,
+        setPanel: ({ message }): void => {
+          toast.error(message, { id: 'new-task-error' })
+        },
+        onCreated,
+      })
     })
   return (
     <NewTaskPanel
@@ -154,7 +153,6 @@ export const NewTask = ({ scope, projectId, sessionId, onCreated }: { sessionId:
       disabled={attachmentsPending}
       modelReady={modelReady}
       models={models}
-      message={message}
       worktree={worktree}
       worktreeReady={worktreeReady}
       onCreate={(): void => {

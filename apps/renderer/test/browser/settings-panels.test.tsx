@@ -12,7 +12,7 @@ import type { BuiltinPluginBridge, BuiltinSettingResults } from '../../src/plugi
 import { PtcSettingsPanel } from '../../src/settings/ptc-settings.tsx'
 import { McpSettingsPanel } from '../../src/settings/mcp-settings.tsx'
 import { SettingsPage } from '../../src/settings/settings-page.tsx'
-import { clickButton, mountBrowserTest, settleBrowserTest, localSnapshot } from './fixture.tsx'
+import { clearBrowserToasts, clickButton, mountBrowserTest, settleBrowserTest, localSnapshot } from './fixture.tsx'
 import '../../src/styles/globals.css'
 
 const local = localSnapshot({ scopeId: 'optimizations', generation: 'one' })
@@ -104,6 +104,7 @@ const renderPtc = (fixture: ReturnType<typeof mountBrowserTest>, bridge: Builtin
   })
 }
 const choosePtcMode = async (name: string): Promise<void> => {
+  await clearBrowserToasts()
   await act(async () => {
     await page.getByRole('combobox', { name: '调用模式', exact: true }).click()
   })
@@ -163,8 +164,9 @@ test('PTC save failures can be retried without a reload action', async () => {
     expect(hasButton(fixture, '重新读取设置')).toBe(false)
     await choosePtcMode('会话 REPL')
     await clickButton('保存')
-    expect(fixture.container.textContent).toContain('保存未确认，请重试。Write failed')
+    expect(fixture.container.textContent).toContain('Node 程序设置未保存：Write failed')
     expect(hasButton(fixture, '重新读取设置')).toBe(false)
+    await clearBrowserToasts()
     failWrite = false
     await clickButton('保存')
     expect(fixture.container.textContent).not.toContain('Write failed')
@@ -200,6 +202,7 @@ test('PTC revision conflicts reload latest settings and keep edits on rebase', a
     await clickButton('保存')
     await expect.poll(() => fixture.container.textContent).toContain('已保存版本发生变化，当前修改已保留。')
     expect(saveDisabled(fixture)).toBe(true)
+    await clearBrowserToasts()
     await clickButton('保留修改并采用最新版本')
     expect(saveDisabled(fixture)).toBe(false)
     await clickButton('保存')
@@ -212,6 +215,7 @@ test('PTC revision conflicts reload latest settings and keep edits on rebase', a
     await clickButton('保存')
     await expect.poll(() => fixture.container.textContent).toContain('已保存版本发生变化，当前修改已保留。')
     expect(writes).toEqual([1, 2, 3])
+    await clearBrowserToasts()
     await clickButton('载入最新内容')
     await expect.poll(() => fixture.container.textContent).not.toContain('已保存版本发生变化，当前修改已保留。')
     expect(fixture.container.querySelector('#ptc-persistence')?.getAttribute('aria-checked')).toBe('true')
@@ -247,15 +251,16 @@ test('PTC conflict reload failure keeps the draft and only discards it after a s
     await choosePtcMode('会话 REPL')
     await clickButton('保存')
     await expect.poll(() => fixture.container.textContent).toContain('已保存版本发生变化，当前修改已保留。')
-    expect(fixture.container.textContent).toContain('Node 程序设置读取失败。')
+    expect(fixture.container.textContent).toContain('Node 程序设置读取失败：temporary read failure')
     expect(hasButton(fixture, '重新读取设置')).toBe(false)
     expect(saveDisabled(fixture)).toBe(true)
     const modeTrigger = (): HTMLButtonElement => fixture.container.querySelector<HTMLButtonElement>('#ptc-mode')!
     expect(modeTrigger().textContent).toContain('会话 REPL')
     expect(modeTrigger().disabled).toBe(true)
 
+    await clearBrowserToasts()
     await clickButton('载入最新内容')
-    await expect.poll(() => fixture.container.textContent).toContain('Node 程序设置读取失败。')
+    await expect.poll(() => fixture.container.textContent).toContain('Node 程序设置读取失败：temporary read failure')
     expect(modeTrigger().textContent).toContain('会话 REPL')
     expect(saveDisabled(fixture)).toBe(true)
     expect(hasButton(fixture, '重新读取设置')).toBe(false)
@@ -301,9 +306,10 @@ test('PTC rebase after a failed conflict reload waits for fresh state before ena
     await choosePtcMode('会话 REPL')
     await clickButton('保存')
     await expect.poll(() => fixture.container.textContent).toContain('已保存版本发生变化，当前修改已保留。')
-    expect(fixture.container.textContent).toContain('Node 程序设置读取失败。')
+    expect(fixture.container.textContent).toContain('Node 程序设置读取失败：temporary read failure')
+    await clearBrowserToasts()
     await clickButton('保留修改并采用最新版本')
-    await expect.poll(() => fixture.container.textContent).toContain('Node 程序设置读取失败。')
+    await expect.poll(() => fixture.container.textContent).toContain('Node 程序设置读取失败：temporary read failure')
     expect(fixture.container.textContent).toContain('已保存版本发生变化，当前修改已保留。')
     expect(saveDisabled(fixture)).toBe(true)
     expect(fixture.container.querySelector('#ptc-mode')?.textContent).toContain('会话 REPL')
@@ -598,7 +604,7 @@ test('initial PTC read failures can be retried in place', async () => {
       throw new Error('temporary IPC failure')
     }
     await settleBrowserTest(() => fixture.root.render(<PtcSettingsPanel bridge={{ readSetting: unavailable, readResource: unavailable, writeSetting: unavailable }} />))
-    expect(fixture.container.textContent).toContain('Node 程序设置读取失败。')
+    expect(fixture.container.textContent).toContain('Node 程序设置读取失败：temporary IPC failure')
     const buttons = [...fixture.container.querySelectorAll('button')]
     expect(buttons.some((button) => /重试|重新读取/.test(button.textContent ?? ''))).toBe(true)
     await act(async () => {
@@ -624,6 +630,7 @@ const renderMcp = async (fixture: ReturnType<typeof mountBrowserTest>): Promise<
   )
 }
 const openMcpRow = async (pattern: RegExp): Promise<void> => {
+  await clearBrowserToasts()
   await act(async () => {
     await page.getByRole('button', { name: pattern }).click()
   })

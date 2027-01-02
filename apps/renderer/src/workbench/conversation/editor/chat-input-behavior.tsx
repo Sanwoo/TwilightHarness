@@ -4,6 +4,7 @@
  * Boundary: renders inside Lexical composer; main owns authorization checks.
  */
 import { desktopClient } from '../../../app/clients/sessions.ts'
+import { ipcErrorMessage } from '../../../app/ipc-error.ts'
 import { LexicalTypeaheadMenuPlugin, type TriggerFn } from '@lexical/react/LexicalTypeaheadMenuPlugin'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
@@ -57,10 +58,10 @@ const useReferenceLookup = (props: ChatInputProps, trigger: Trigger | null, quer
           })
         }
       })
-      .catch((): void => {
+      .catch((error: unknown): void => {
         if (isCurrent()) {
           setResult({ key: queryKey, choices: [] })
-          setNotice('候选读取失败，请重新输入 @ 重试。')
+          setNotice(ipcErrorMessage(error, '已授权引用候选读取失败，请重新输入 @ 重试。'))
         }
       })
   })

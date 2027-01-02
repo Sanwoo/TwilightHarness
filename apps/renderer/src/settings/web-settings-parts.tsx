@@ -8,6 +8,7 @@ import type { WebSettings } from '@workspace/shared/capabilities'
 import { Alert, AlertDescription } from '@workspace/ui/components/alert'
 import { Button } from '@workspace/ui/components/button'
 import { DraftConflict } from '../app/draft-conflict.tsx'
+import { ipcErrorMessage } from '../app/ipc-error.ts'
 import type { WebSettingsController } from './web-settings-state.ts'
 export { WebServiceField } from './web-settings-provider-fields.tsx'
 export { WebConnectionFields } from './web-settings-connection-fields.tsx'
@@ -58,7 +59,7 @@ export const WebSettingsProblems = ({ controller }: { controller: WebSettingsCon
       {reading.isError ? (
         <Alert variant="destructive" className="settings-notice">
           <AlertDescription>
-            网页检索配置读取失败。
+            网页检索配置读取失败：{ipcErrorMessage(reading.error, '请检查本机存储后重试。')}
             <Button
               type="button"
               variant="outline"

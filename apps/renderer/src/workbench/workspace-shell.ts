@@ -4,6 +4,7 @@ import type { LocalSnapshot, OpenLocalProjectResult } from '@workspace/shared/sh
 import { runLocal, useLocalView } from '../app/local-state.ts'
 import { selectWorkbench, useWorkbench, workbenchNavigation } from './workbench-state.ts'
 import { getDesktopBridge } from '../app/clients/sessions.ts'
+import { ipcErrorMessage } from '../app/ipc-error.ts'
 
 interface WorkspaceShell {
   creating: boolean
@@ -58,10 +59,10 @@ export const newConversation = async (projectId?: string): Promise<boolean> => {
     pending = bridge
       .listSessions(scope)
       .catch((error: unknown): never => {
-        throw new Error('会话目录恢复未确认，请点击“新会话”重试。原选择和草稿已保留。', { cause: error })
+        throw new Error(`${ipcErrorMessage(error, '读取会话目录失败')}。请点击“新会话”重试；原选择和草稿已保留。`, { cause: error })
       })
       .then(async (directory): Promise<SessionEntry> => {
-        if (!inScope()) throw new Error('会话 Profile 已改变，请重新打开工作区。')
+        if (!inScope()) throw new Error('会话所属工作区已变化，请重新打开工作区。')
         const candidate = directory.entries.find((entry) => entry.projectId === project && entry.blank && !entry.archived)
         return bridge.createSession({ ...scope, projectId: project, ...(candidate ? { sessionId: candidate.id } : {}) })
       })
@@ -77,7 +78,7 @@ export const newConversation = async (projectId?: string): Promise<boolean> => {
     openWorkspaceSession(entry, initialDraft)
     return true
   } catch (error: unknown) {
-    if (current()) useWorkspaceShell.setState({ sessionError: error instanceof Error ? error.message : '新会话未创建，请重试。原内容已保留。' })
+    if (current()) useWorkspaceShell.setState({ sessionError: ipcErrorMessage(error, '新会话未创建，请重试；原选择和草稿已保留。') })
     return false
   } finally {
     if (token === intent) useWorkspaceShell.setState({ creatingSession: false })

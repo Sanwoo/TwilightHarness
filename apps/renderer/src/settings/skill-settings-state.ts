@@ -8,6 +8,7 @@ import type { BuiltinPluginBridge } from '../plugins/builtin-plugin-types.ts'
 import { useLocalView } from '../app/local-state.ts'
 import type { Catalog, Loaded } from './skill-settings-types.ts'
 import { desktopClient, getDesktopBridge } from '../app/clients/settings.ts'
+import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { useSkillSettingsDraft, type SkillDraft, type SkillSelection } from './skill-settings-draft.ts'
 
 interface SkillSyncOptions {
@@ -41,8 +42,8 @@ const useSkillSettingsSync = ({ bridge, scopeId, generation, projectId, catalogK
             setFailure(null)
           }
         })
-        .catch((): void => {
-          if (active && reads.value === request) setFailure({ key: catalogKey, message: 'Skills 读取失败，请刷新重试。' })
+        .catch((error: unknown): void => {
+          if (active && reads.value === request) setFailure({ key: catalogKey, message: `Skills 设置或目录读取失败：${ipcErrorMessage(error, '请刷新重试。')}` })
         })
     }
     refresh()
@@ -105,8 +106,8 @@ const useSkillSettingsLoadActions = ({
       setLoadedKey(catalogKey)
       setSettings(value)
       setCatalog(next)
-    } catch {
-      if (sequenceRef.current.value === request) setFailure({ key: catalogKey, message: 'Skills 刷新失败，请检查根设置后重试。' })
+    } catch (error: unknown) {
+      if (sequenceRef.current.value === request) setFailure({ key: catalogKey, message: `Skills 刷新失败：${ipcErrorMessage(error, '请检查根设置后重试。')}` })
     } finally {
       setBusy(false)
     }
@@ -121,8 +122,8 @@ const useSkillSettingsLoadActions = ({
         file: await desktopClient.readSkill({ scopeId: local.scopeId, generation: local.generation, ...(projectId ? { projectId } : {}), name, ...(file ? { file } : {}) }),
       })
       setFile('')
-    } catch {
-      setError('Skill 已变化、不可用或引用超出授权范围，请刷新目录。')
+    } catch (error: unknown) {
+      setError(`Skill 读取失败：${ipcErrorMessage(error, '可能已变化、不可用或引用超出授权范围，请刷新目录。')}`)
     } finally {
       setBusy(false)
     }
@@ -135,7 +136,6 @@ interface SkillSaveOptions {
   bridge: BuiltinPluginBridge
   setSettings: (value: SkillSettings) => void
   setBusy: (busy: boolean) => void
-  setError: (error: string) => void
   draft: SkillDraft
   selection: SkillSelection
   editing: string | null
@@ -147,16 +147,15 @@ interface SkillSaveOptions {
 }
 
 /** Persist root changes and submit the current root form against the draft revision. */
-const useSkillSettingsSaveActions = ({ settings, bridge, setSettings, setBusy, setError, draft, selection, editing, path, scope, projectId, conflict, setLoadedFile }: SkillSaveOptions) => {
+const useSkillSettingsSaveActions = ({ settings, bridge, setSettings, setBusy, draft, selection, editing, path, scope, projectId, conflict, setLoadedFile }: SkillSaveOptions) => {
   const save = async (roots: SkillRoot[], revision = settings?.revision): Promise<boolean> => {
     if (revision === undefined) return false
     setBusy(true)
-    setError('')
     try {
       setSettings(await bridge.writeSetting('skills', revision, roots))
       return true
-    } catch {
-      setError('根设置未保存，请刷新后重试。路径必须为绝对路径，工作区须已选择。')
+    } catch (error: unknown) {
+      toast.error(`Skill 根设置未保存：${ipcErrorMessage(error, '请检查路径、工作区与权限后重试。')}`, { id: 'skill-root-save' })
       return false
     } finally {
       setBusy(false)
@@ -254,7 +253,6 @@ export const useSkillSettingsController = (bridge: BuiltinPluginBridge) => {
     bridge,
     setSettings,
     setBusy,
-    setError,
     draft: draft.draft,
     selection: draft.selection,
     editing: draft.editing,

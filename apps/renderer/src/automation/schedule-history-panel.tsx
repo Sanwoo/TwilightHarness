@@ -7,6 +7,7 @@ import { Field, FieldLabel } from '@workspace/ui/components/field'
 import { Skeleton } from '@workspace/ui/components/skeleton'
 import { SelectControl } from '@workspace/ui/composites/select-control'
 import { useEffect, useRef, useState, type ReactElement } from 'react'
+import { toast } from 'sonner'
 import { desktopClient } from '../app/clients/automation.ts'
 import { settleAsync } from '../app/async-result.ts'
 import { ScheduleCommandOutput } from './schedule-command-output.tsx'
@@ -17,6 +18,13 @@ const historyPageSize = 30
 type ArchivedMode = 'active' | 'archived'
 type UnreadMode = 'all' | 'unread' | 'read'
 type StatusMode = 'all' | 'launched' | 'failed' | 'skipped'
+
+const historyActionLabels: Record<ScheduleHistoryUpdateRequest['action'], string> = {
+  read: '标记运行记录已读',
+  unread: '标记运行记录未读',
+  archive: '归档运行记录',
+  unarchive: '取消归档运行记录',
+}
 
 interface HistoryState {
   records: ScheduleHistoryRecord[]
@@ -62,7 +70,6 @@ export const ScheduleHistoryPanel = ({
   })
   const [busyRunId, setBusyRunId] = useState('')
   const [bulkBusy, setBulkBusy] = useState(false)
-  const [actionError, setActionError] = useState<{ message: string; queryKey: string } | null>(null)
   const requestGeneration = useRef(0)
   const archived = archivedMode === 'archived'
   const unreadFilter = unreadMode === 'all' ? undefined : unreadMode === 'unread'
@@ -77,7 +84,6 @@ export const ScheduleHistoryPanel = ({
   const records = currentQuery ? history.records : []
   const unreadCount = currentQuery ? history.unreadCount : 0
   const historyError = history.errorKey === requestKey ? history.error : ''
-  const visibleActionError = actionError?.queryKey === queryKey ? actionError.message : ''
   const refreshing = loading && records.length > 0
 
   useEffect(() => {
@@ -126,7 +132,13 @@ export const ScheduleHistoryPanel = ({
       })
       .catch((error: unknown): void => {
         if (!active || requestGeneration.current !== generationId) return
-        setHistory((current) => ({ ...current, loadedKey: requestKey, loadingMore: false, error: errorText(error), errorKey: requestKey }))
+        setHistory((current) => ({
+          ...current,
+          loadedKey: requestKey,
+          loadingMore: false,
+          error: errorText(error, '运行历史读取失败，请重试。'),
+          errorKey: requestKey,
+        }))
       })
     return () => {
       active = false
@@ -139,7 +151,6 @@ export const ScheduleHistoryPanel = ({
   }
   const changeFilter = (apply: () => void): void => {
     clearHistoryFeedback()
-    setActionError(null)
     apply()
   }
   const refresh = (): void => {
@@ -173,17 +184,17 @@ export const ScheduleHistoryPanel = ({
   }
   const updateRecord = async (record: ScheduleHistoryRecord, action: ScheduleHistoryUpdateRequest['action']): Promise<void> => {
     setBusyRunId(record.runId)
-    setActionError(null)
     const sourceQueryKey = queryKey
     const outcome = await settleAsync(() => desktopClient.updateScheduleRun({ scopeId, generation, projectId, runId: record.runId, action }))
     if (outcome.ok) replaceRecord(outcome.value, sourceQueryKey)
-    else setActionError({ message: errorText(outcome.error), queryKey: sourceQueryKey })
+    else
+      toast.error(errorText(outcome.error, `${historyActionLabels[action]}失败，请刷新后重试。`), {
+        id: 'schedule-history-operation',
+      })
     setBusyRunId('')
   }
   const markAllRead = async (): Promise<void> => {
     setBulkBusy(true)
-    setActionError(null)
-    const sourceQueryKey = queryKey
     const outcome = await settleAsync(() =>
       desktopClient.markAllScheduleRunsRead({
         scopeId,
@@ -194,7 +205,7 @@ export const ScheduleHistoryPanel = ({
       }),
     )
     if (outcome.ok) refresh()
-    else setActionError({ message: errorText(outcome.error), queryKey: sourceQueryKey })
+    else toast.error(errorText(outcome.error, '标记全部已读失败，请刷新后重试。'), { id: 'schedule-history-operation' })
     setBulkBusy(false)
   }
   const loadMore = async (): Promise<void> => {
@@ -232,13 +243,13 @@ export const ScheduleHistoryPanel = ({
         }
       })
     } else {
-      setHistory((current) => (current.loadedKey !== capturedKey ? current : { ...current, loadingMore: false, error: errorText(outcome.error), errorKey: capturedKey }))
+      setHistory((current) =>
+        current.loadedKey !== capturedKey ? current : { ...current, loadingMore: false, error: errorText(outcome.error, '加载更多运行历史失败，请重试。'), errorKey: capturedKey },
+      )
     }
   }
   const cleanupWorktree = async (record: ScheduleHistoryRecord): Promise<void> => {
     setBusyRunId(record.runId)
-    setActionError(null)
-    const sourceQueryKey = queryKey
     const outcome = await settleAsync(() =>
       desktopClient.cleanupScheduleWorktree({
         scopeId,
@@ -248,8 +259,8 @@ export const ScheduleHistoryPanel = ({
         ...(record.taskId ? { taskId: record.taskId } : {}),
       }),
     )
-    if (!outcome.ok) setActionError({ message: errorText(outcome.error), queryKey: sourceQueryKey })
-    else if (!outcome.value) setActionError({ message: '工作区清理未完成，请查看受阻原因。', queryKey: sourceQueryKey })
+    if (!outcome.ok) toast.error(errorText(outcome.error, '清理日程 Worktree 失败，请刷新后重试。'), { id: 'schedule-history-operation' })
+    else if (!outcome.value) toast.error('工作区未清理，请查看运行记录中的受阻原因。', { id: 'schedule-history-operation' })
     refresh()
     setBusyRunId('')
   }
@@ -338,11 +349,6 @@ export const ScheduleHistoryPanel = ({
         </div>
       </div>
       <p className="text-muted-foreground text-xs">“全部已读”作用于当前项目及所选日程/触发器范围内的全部未读记录（包含已归档记录）；已归档视图、仅已读或状态筛选下已禁用，避免误清隐藏未读。</p>
-      {visibleActionError ? (
-        <p role="alert" className="text-destructive text-sm">
-          {visibleActionError}
-        </p>
-      ) : null}
       {historyError ? (
         <div role="alert" className="text-destructive flex flex-wrap items-center gap-2 text-sm">
           <span>{historyError}</span>

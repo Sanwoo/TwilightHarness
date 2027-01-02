@@ -1,10 +1,12 @@
 import { act, type ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
+import { toast } from 'sonner'
 import { page, userEvent } from 'vitest/browser'
 import type { DesktopBridge } from '@workspace/shared/shell'
 import type { SessionEntry } from '@workspace/shared/sessions'
 import { SidebarProvider, SidebarTrigger } from '@workspace/ui/components/sidebar'
+import { AppToaster } from '../../src/app/app-toaster.tsx'
 import { WorkspaceSidebar } from '../../src/workbench/workspace-sidebar.tsx'
 import { useLocalView } from '../../src/app/local-state.ts'
 import { useWorkbench } from '../../src/workbench/workbench-state.ts'
@@ -17,10 +19,10 @@ const projectA = {
   id: 'project-a',
   name: '项目一',
   folder: { grantId: 'grant-a', name: '项目一', path: '/workspace/项目一' },
-  permissions: { fileAccess: true, modelSend: true, browserAccess: true },
+  permissions: { fileAccess: true },
+  networkAllowlist: [],
   files: [],
   grants: [{ id: 'grant-a', name: '项目一', active: true }],
-  draftId: null,
 }
 const projectB = {
   ...projectA,
@@ -137,6 +139,83 @@ test('sidebar commands open the search palette and move session range into more'
   }
 })
 
+test('sidebar does not offer open folder before the local snapshot is ready', async (): Promise<void> => {
+  let requests = 0
+  const emptyLocal = localSnapshot(scope, { projects: [] })
+  const fixture = mountBrowserTest({
+    openProjectFolder: async () => {
+      requests++
+      return { outcome: 'cancelled', snapshot: emptyLocal }
+    },
+    searchSessions: async (input) => ({ ...input, results: [], hasMore: false, unavailable: 0 }),
+  })
+  try {
+    await page.viewport(1280, 900)
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: null, busy: false, error: null })
+      useWorkspaceShell.setState({ creating: false, sessionId: undefined })
+      fixture.root.render(<View />)
+    })
+    expect([...fixture.container.querySelectorAll('.sidebar-commands > *')].map((node) => node.textContent?.trim())).toEqual(['新会话', '搜索', '插件', '更多'])
+    const loadingPrimary = fixture.container.querySelector<HTMLButtonElement>('.sidebar-commands > button')!
+    expect(loadingPrimary.disabled).toBe(true)
+    expect(loadingPrimary.getAttribute('aria-busy')).toBe('true')
+    expect(fixture.container.querySelector('.sidebar-commands')?.textContent).not.toContain('打开文件夹')
+    await settleBrowserTest(() => useLocalView.setState({ snapshot: emptyLocal }))
+    const primary = fixture.container.querySelector<HTMLButtonElement>('.sidebar-commands > button')!
+    expect(primary.disabled).toBe(false)
+    expect(primary.textContent?.trim()).toBe('打开文件夹')
+    await act(async () => {
+      await page.getByRole('button', { name: '打开文件夹', exact: true }).click()
+    })
+    await settleBrowserTest()
+    expect(requests).toBe(1)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('sidebar no-project state uses open folder as the primary command and disables it while busy', async (): Promise<void> => {
+  const pending = Promise.withResolvers<Awaited<ReturnType<DesktopBridge['openProjectFolder']>>>()
+  let requests = 0
+  const emptyLocal = localSnapshot(scope, { projects: [] })
+  const fixture = mountBrowserTest({
+    openProjectFolder: async () => {
+      requests++
+      return pending.promise
+    },
+    searchSessions: async (input) => ({ ...input, results: [], hasMore: false, unavailable: 0 }),
+  })
+  try {
+    await page.viewport(1280, 900)
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: emptyLocal })
+      useWorkspaceShell.setState({ creating: false, sessionId: undefined })
+      fixture.root.render(<View />)
+    })
+    expect([...fixture.container.querySelectorAll('.sidebar-commands > *')].map((node) => node.textContent?.trim())).toEqual(['打开文件夹', '搜索', '插件', '更多'])
+    expect(fixture.container.textContent).not.toContain('暂无项目')
+    expect(fixture.container.querySelector('.sidebar-empty-projects')).toBeNull()
+    const primary = fixture.container.querySelector<HTMLButtonElement>('.sidebar-commands > button')!
+    expect(primary.querySelector('.lucide-folder-open')).not.toBeNull()
+    expect(primary.disabled).toBe(false)
+    await act(async () => {
+      await page.getByRole('button', { name: '打开文件夹', exact: true }).click()
+    })
+    await settleBrowserTest()
+    expect(requests).toBe(1)
+    expect(primary.disabled).toBe(true)
+    expect(primary.getAttribute('aria-busy')).toBe('true')
+    await act(async () => {
+      pending.resolve({ outcome: 'cancelled', snapshot: emptyLocal })
+    })
+    await settleBrowserTest()
+    expect(fixture.container.querySelector<HTMLButtonElement>('.sidebar-commands > button')?.disabled).toBe(false)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 test('sidebar keeps the plugin entry active for matched plugin route variants', async (): Promise<void> => {
   const fixture = mountBrowserTest()
   try {
@@ -242,10 +321,53 @@ test('project rows expose hover actions and sort only the selected project', asy
   }
 })
 
-test('project settings button opens an accessible dialog and returns focus when closed', async (): Promise<void> => {
+test('project sort failures use toast feedback without an inline sidebar hint', async (): Promise<void> => {
   const fixture = mountBrowserTest({
-    loadDraft: async () => ({ revision: 1, draftId: null, text: '' }),
+    listSessions: async () => ({ revision: 1, sort: 'recent', entries: [] }),
+    manageSession: async () => {
+      throw new Error('排序未保存')
+    },
+    getWorkbenchSnapshot: async () => useWorkbench.getState().snapshot!,
   })
+  try {
+    await page.viewport(1280, 900)
+    await settleBrowserTest(() => {
+      toast.dismiss()
+      useLocalView.setState({ snapshot: local })
+      useWorkbench.setState({
+        snapshot: {
+          ...workbenchSnapshot(scope, 1),
+          projects: [{ id: 'project-a', name: '项目一' }],
+          sessions: { revision: 1, sort: 'recent', projectSorts: { 'project-a': 'recent' }, entries: [] },
+        },
+      })
+      useWorkspaceShell.setState({ creating: false, sessionId: undefined })
+      fixture.root.render(
+        <>
+          <View />
+          <AppToaster />
+        </>,
+      )
+    })
+    await act(async () => {
+      await page.getByRole('button', { name: '项目一', exact: true }).hover()
+      await page.getByRole('button', { name: '排序 项目一 的会话', exact: true }).click()
+    })
+    await act(async () => {
+      await page.getByRole('menuitemradio', { name: '手动排序', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await expect.poll(() => fixture.container.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('排序未保存')
+    expect(fixture.container.querySelector('.sidebar-hint')).toBeNull()
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+  } finally {
+    toast.dismiss()
+    await fixture.dispose()
+  }
+})
+
+test('project settings button opens an accessible dialog and returns focus when closed', async (): Promise<void> => {
+  const fixture = mountBrowserTest({})
   try {
     await page.viewport(1280, 900)
     await settleBrowserTest(() => {
@@ -279,7 +401,8 @@ test('project settings button opens an accessible dialog and returns focus when 
     const dialog = page.getByRole('dialog', { name: '项目设置 · 项目一', exact: true })
     await expect.element(dialog).toBeVisible()
     expect(dialog.element().getAttribute('data-slot')).toBe('dialog-content')
-    expect(dialog.element().textContent).toContain('/workspace/项目一 · 已授权')
+    expect(dialog.element().textContent).toContain('/workspace/项目一')
+    expect(dialog.element().textContent).not.toContain('/workspace/项目一 · 已授权')
     expect(dialog.element().querySelector('[data-slot="breadcrumb"]')).toBeNull()
     expect(dialog.element().textContent).toContain('删除项目')
     await act(async () => {
@@ -294,9 +417,7 @@ test('project settings button opens an accessible dialog and returns focus when 
 })
 
 test('project settings closes and clears its selection when the project leaves the snapshot', async (): Promise<void> => {
-  const fixture = mountBrowserTest({
-    loadDraft: async () => ({ revision: 1, draftId: null, text: '' }),
-  })
+  const fixture = mountBrowserTest({})
   try {
     await page.viewport(1280, 900)
     await settleBrowserTest(() => {
@@ -327,9 +448,7 @@ test('project settings closes and clears its selection when the project leaves t
 })
 
 test('mobile drawer closes when opening project settings while the dialog stays mounted and escapes to workspace main', async (): Promise<void> => {
-  const fixture = mountBrowserTest({
-    loadDraft: async () => ({ revision: 1, draftId: null, text: '' }),
-  })
+  const fixture = mountBrowserTest({})
   try {
     await page.viewport(390, 844)
     await settleBrowserTest(() => {
@@ -617,7 +736,7 @@ test('search palette shows body-search progress, snippets, limited and unavailab
     await act(async () => {
       await page.getByRole('combobox', { name: '搜索会话', exact: true }).fill('失败')
     })
-    await expect.element(page.getByRole('alert')).toHaveTextContent('正文搜索未完成，请修改查询重试。')
+    await expect.element(page.getByRole('alert')).toHaveTextContent('正文搜索失败，请修改查询后重试。')
     await expect.element(page.getByText('没有找到匹配结果', { exact: true })).toBeVisible()
   } finally {
     await fixture.dispose()

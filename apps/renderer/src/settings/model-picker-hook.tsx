@@ -62,7 +62,7 @@ export const useModelPicker = (task?: { task_id: string; model?: ModelSelection 
   const providerIds = refreshableProviderIds(models)
   const activeScopeId = enabled ? scopeId : undefined
   const activeGeneration = enabled ? generation : undefined
-  const { error, normalizeError, pending, clearNormalizeError, select, normalize } = useModelSelectionChooser(task, activeScopeId, activeGeneration)
+  const { normalizeError, pending, clearNormalizeError, select, normalize } = useModelSelectionChooser(task, activeScopeId, activeGeneration)
   const {
     error: catalogError,
     clearError: clearCatalogError,
@@ -128,6 +128,6 @@ export const useModelPicker = (task?: { task_id: string; model?: ModelSelection 
         onChoose={select}
       />
     ),
-    notices: <ModelPickerNotices selected={selected} unavailable={!available} catalogError={catalogError} error={error} normalizeError={normalizeError} onRetryNormalization={retryNormalization} />,
+    notices: <ModelPickerNotices selected={selected} unavailable={!available} catalogError={catalogError} normalizeError={normalizeError} onRetryNormalization={retryNormalization} />,
   }
 }

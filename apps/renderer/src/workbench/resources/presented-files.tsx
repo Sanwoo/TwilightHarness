@@ -1,4 +1,5 @@
 import { useContext, useState, type ReactElement } from 'react'
+import { toast } from 'sonner'
 import type { LocalScopeInput } from '@workspace/shared/shell'
 import { type Resource, type ResourceList, type ResourceScope, resourceKey } from '@workspace/shared/resources'
 import { Button } from '@workspace/ui/components/button'
@@ -15,17 +16,18 @@ import { settleAsync } from '../../app/async-result.ts'
 /** Opening always goes through main; copying a registered path grants no filesystem access. */
 export const PresentedFileActions = ({ scope, resource, path, preview: previewInput }: { scope: ResourceScope; resource: Resource; path: string; preview?: boolean }): ReactElement => {
   const preview = previewInput === undefined ? false : previewInput
-  const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const act = async (action: 'copy' | 'open'): Promise<void> => {
     setBusy(true)
-    setNotice('')
     const outcome = await settleAsync(async () => {
       if (action === 'copy') await desktopClient.copyMessage({ text: path })
       else await desktopClient.openSourceFile({ ...scope, resource })
     })
-    if (outcome.ok) setNotice(action === 'copy' ? '路径已复制' : '已用系统应用打开')
-    else setNotice(resourceFailureMessage(outcome.error))
+    if (outcome.ok) toast.success(action === 'copy' ? '路径已复制。' : '已用系统应用打开文件。', { id: 'presented-file-action' })
+    else
+      toast.error(resourceFailureMessage(outcome.error, action === 'copy' ? '复制路径失败，请手动选择路径复制。' : '用系统应用打开文件失败，请检查文件位置与系统默认应用。'), {
+        id: 'presented-file-action',
+      })
     setBusy(false)
   }
   return (
@@ -55,18 +57,13 @@ export const PresentedFileActions = ({ scope, resource, path, preview: previewIn
       >
         用系统应用打开
       </Button>
-      {notice ? (
-        <span role="status" className="text-muted-foreground text-xs">
-          {notice}
-        </span>
-      ) : null}
     </div>
   )
 }
 
-const PresentedFilesError = ({ onRetry }: { onRetry: () => void }): ReactElement => (
+const PresentedFilesError = ({ error, onRetry }: { error: string; onRetry: () => void }): ReactElement => (
   <p role="status">
-    文件登记读取失败。
+    会话文件登记读取失败：{error}
     <Button size="sm" variant="ghost" onClick={onRetry}>
       重试
     </Button>
@@ -106,7 +103,7 @@ export const PresentedFiles = ({ scope, projectId, taskId, turnId }: { scope: Lo
     placeholderData: (previous, query) => (query?.queryKey[3] === key ? previous : undefined),
   })
   if (!input) return null
-  if (result.isError) return <PresentedFilesError onRetry={(): void => void result.refetch()} />
+  if (result.isError) return <PresentedFilesError error={resourceFailureMessage(result.error, '请重试或刷新会话。')} onRetry={(): void => void result.refetch()} />
   const files = result.data?.find((group) => group.turnId === turnId)?.files
   if (!files?.length) return null
   const openingScope: ResourceScope = { ...scope, projectId, conversationId: input.conversationId, taskId }

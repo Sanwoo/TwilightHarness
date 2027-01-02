@@ -2,6 +2,7 @@ import type { DesktopBridge, LocalSnapshot } from '@workspace/shared/shell'
 import type { SpeechStatus } from '@workspace/shared/capabilities'
 import type { ResourceScope, WorkbenchSnapshot } from '@workspace/shared/resources'
 import { act } from 'react'
+import { toast } from 'sonner'
 import { page } from 'vitest/browser'
 import { createRoot, type Root } from 'react-dom/client'
 import { clearLocalView } from '../../src/app/local-state.ts'
@@ -37,6 +38,9 @@ export const mountBrowserTest = (
       assets: [],
     }),
     onSpeechChanged: () => (): void => {},
+    getWindowsSandboxSetup: async () => ({ required: false, installed: true, versionMatches: true, message: '当前平台不需要 Windows 沙箱安装' }),
+    installWindowsSandbox: async () => ({ required: false, installed: true, versionMatches: true, message: '当前平台不需要 Windows 沙箱安装' }),
+    uninstallWindowsSandbox: async () => ({ required: false, installed: true, versionMatches: true, message: '当前平台不需要 Windows 沙箱安装' }),
     ...bridge,
   } satisfies Partial<DesktopBridge>
   if (bridge) Object.defineProperty(window, 'harness', { value: harness, configurable: true })
@@ -50,6 +54,9 @@ export const mountBrowserTest = (
       try {
         await act(async (): Promise<void> => {
           root.unmount()
+        })
+        await act(async (): Promise<void> => {
+          toast.dismiss()
         })
       } finally {
         clearLocalView()
@@ -106,4 +113,17 @@ export const clickButton = async (name: string | RegExp): Promise<void> => {
     await page.getByRole('button', { name, ...(typeof name === 'string' ? { exact: true } : {}) }).click()
   })
   await settleBrowserTest()
+}
+
+/** Clear Sonner transient state and wait out the exit animation before the next click in tests. */
+export const clearBrowserToasts = async (): Promise<void> => {
+  await act(async (): Promise<void> => {
+    toast.dismiss()
+  })
+  const deadline = Date.now() + 2000
+  while (document.querySelector('[data-sonner-toast]') !== null && Date.now() < deadline) {
+    await act(async (): Promise<void> => {
+      await delayBrowserTest(20)
+    })
+  }
 }

@@ -122,7 +122,7 @@ const loadSelectedDetails = async (pending: RefreshBatch, target: DetailTarget):
   if (!pending.reloadDetails && key === detailKey) return
   const details = await desktopClient.getWorkbenchDetails(selected)
   if (!isCurrentBatch(pending) || !sameSelection(selected, resolveWorkbenchSelection(snapshot, useWorkbench.getState()))) return
-  if (!sameSelection(selected, details)) throw new Error('Workspace response changed')
+  if (!sameSelection(selected, details)) throw new Error('工作区详情已变化，请刷新后重试。')
   detailKey = key
   detailAccess = access
   useWorkbench.setState({ details: replaceEqualDeep(useWorkbench.getState().details, details) })
@@ -133,7 +133,7 @@ const markBatchFailure = (accessChanged: boolean): void => {
   if (accessChanged) useWorkbench.setState({ details: null })
   useWorkbench.setState((state: WorkbenchView): Pick<WorkbenchView, 'snapshot' | 'error'> => ({
     snapshot: state.snapshot ? { ...state.snapshot, connected: false } : null,
-    error: '连接未确认。已显示的内容保留，请重试；执行状态以原电脑确认结果为准。',
+    error: '本机连接异常，已显示的内容保留；请重试刷新，执行状态以本机确认结果为准。',
   }))
 }
 

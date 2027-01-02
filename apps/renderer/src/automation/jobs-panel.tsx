@@ -4,6 +4,7 @@ import { useBackgroundActivity } from './background-activity.ts'
 import { ReadingVisibility, useReadingVisible } from '../hooks/reading-visibility.ts'
 import { useVisiblePolling } from '../hooks/use-visible-polling.ts'
 import { desktopClient } from '../app/clients/automation.ts'
+import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { Disclosure } from '@workspace/ui/composites/disclosure'
 import { JobDirectorySection } from './jobs-panel-entries.tsx'
 
@@ -28,9 +29,9 @@ export const JobsPanel = ({ input, readOnly: readOnlyInput }: { input: JobListRe
       setDirectory(value)
       setError('')
     },
-    () => {
+    (failure: unknown) => {
       setDirectory(null)
-      setError('无法读取后台 Job。')
+      setError(ipcErrorMessage(failure, '后台 Job 列表读取失败，请重试。'))
     },
     open && visible && !activity.loading,
   )

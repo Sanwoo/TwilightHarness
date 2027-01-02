@@ -2,6 +2,7 @@ import { chatText, type ChatScope } from '@workspace/shared/sessions'
 import { type LocalScopeInput } from '@workspace/shared/shell'
 import { type TaskCommand, type TaskReceipt, type TaskViewRow } from '@workspace/shared/tasks'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { useWorkbench } from '../workbench-state.ts'
 import { currentStructuredDraft, restoreStructuredDraft, useStructuredDraftReady } from '../conversation/editor/structured-drafts.ts'
 import { useMergeState } from '../../hooks/use-merge-state.ts'
@@ -44,6 +45,9 @@ export const useTaskSubmission = (scope: LocalScopeInput, row: TaskViewRow): Tas
   useEffect((): void => {
     restorePending()
   }, [pending, draftReady])
+  useEffect((): void => {
+    if (panel.error && panel.message) toast.error(panel.message, { id: `task-submission-error:${task.task_id}` })
+  }, [panel.error, panel.message, task.task_id])
   const runtime: TaskSubmissionRuntime = { scope, task, chatScope, draftReady, pending, sendLock, submit, acknowledged, setPanel }
   const send = (action: TaskCommand['action']): Promise<boolean> => sendTaskAction(runtime, action)
   return { ...panel, draftReady, chatScope, send, restore }

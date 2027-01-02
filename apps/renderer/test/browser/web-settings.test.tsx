@@ -680,14 +680,14 @@ test('initial web settings read failures can be retried in place', async (): Pro
   })
   try {
     await renderSettings(fixture)
-    expect(fixture.container.textContent).toContain('网页检索配置读取失败。')
+    expect(fixture.container.textContent).toContain('网页检索配置读取失败：Offline')
     expect([...fixture.container.querySelectorAll('button')].map((button) => button.textContent?.trim())).toEqual(['重新读取'])
     await act(async () => {
       await page.getByRole('button', { name: '重新读取', exact: true }).click()
     })
     await settleBrowserTest()
     expect(reads).toBe(2)
-    expect(fixture.container.textContent).not.toContain('网页检索配置读取失败。')
+    expect(fixture.container.textContent).not.toContain('网页检索配置读取失败')
     await expect.element(page.getByRole('combobox', { name: '搜索服务', exact: true })).toHaveTextContent('免费搜索（默认）')
   } finally {
     await fixture.dispose()

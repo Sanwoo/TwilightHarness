@@ -51,7 +51,7 @@ const usePreviewRead = (scope: ResourceScope, resource: Resource, access: string
       lifetime: 'preview',
       read: (input) => desktopClient.readResource({ ...input, resource, offset, format }),
       onSuccess: (content) => setResult({ query, content }),
-      onError: (error) => setResult({ query, error: resourceFailureMessage(error) }),
+      onError: (error) => setResult({ query, error: resourceFailureMessage(error, '资源预览读取失败，请重试。') }),
     })
     cancelRef.current = stop
     return (): void => {

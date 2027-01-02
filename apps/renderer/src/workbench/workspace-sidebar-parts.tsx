@@ -2,7 +2,9 @@
 
 import type { ReactElement } from 'react'
 import { matchPath, NavLink } from 'react-router'
-import { ChevronDown, FolderOpen, ListFilter, Plus, Settings } from 'lucide-react'
+import { toast } from 'sonner'
+import { ipcErrorMessage } from '../app/ipc-error.ts'
+import { ChevronDown, ListFilter, Plus, Settings } from 'lucide-react'
 import { Button } from '@workspace/ui/components/button'
 import { TooltipHint } from '@workspace/ui/composites/tooltip-hint'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@workspace/ui/components/dropdown-menu'
@@ -20,11 +22,13 @@ type SessionProject = NonNullable<SessionSidebarController['local']>['projects']
 
 /** Header commands, search palette, plugins shortcut and more menu. */
 export const WorkspaceSidebarHeaderSection = ({ controller }: { controller: SessionSidebarController }): ReactElement => {
-  const { pathname, setQuery, searchOpen, setSearchOpen, creatingSession, projectId, busy, openProject, showWorkspace, range, setRange, managementError, setOpenMobile } = controller
+  const { pathname, local, setQuery, searchOpen, setSearchOpen, creatingSession, projectId, projects, busy, openProject, showWorkspace, range, setRange, setOpenMobile } = controller
   const pluginsActive = matchPath({ path: '/plugins', end: true }, pathname) !== null
   return (
     <>
       <WorkspaceSidebarHeader
+        projectsLoaded={local !== null}
+        hasProjects={projects.length > 0}
         searchOpen={searchOpen}
         onSearchOpen={(): void => setSearchOpen(true)}
         onSearchClose={(): void => {
@@ -50,7 +54,6 @@ export const WorkspaceSidebarHeaderSection = ({ controller }: { controller: Sess
           setOpenMobile(false)
           void openProject(false)
         }}
-        managementError={managementError}
         closeMobile={(): void => setOpenMobile(false)}
       />
       <WorkspaceSearchPalette controller={controller} />
@@ -123,7 +126,6 @@ const SessionProjectItem = ({ controller, project }: { controller: SessionSideba
     projectId,
     creatingSession,
     setExpanded,
-    setManagementError,
     setProjectSettingsId,
     setOpenMobile,
     showWorkspace,
@@ -160,8 +162,9 @@ const SessionProjectItem = ({ controller, project }: { controller: SessionSideba
           })
         }}
         onSort={(value): void => {
-          setManagementError('')
-          void act({ kind: 'sort', projectId: project.id, value }).catch((error: unknown): void => setManagementError(error instanceof Error ? error.message : '排序未保存'))
+          void act({ kind: 'sort', projectId: project.id, value }).catch((error: unknown): void => {
+            toast.error(ipcErrorMessage(error, '项目排序未保存，请刷新后重试。'), { id: 'sidebar-project-sort' })
+          })
         }}
         onSettings={(): void => {
           setProjectSettingsId(project.id)
@@ -217,9 +220,9 @@ const SessionProjectSessions = ({
   )
 }
 
-/** Workspace project tree and no-project hint. */
+/** Workspace project tree. */
 export const WorkspaceSidebarProjects = ({ controller }: { controller: SessionSidebarController }): ReactElement => {
-  const { projects, busy, openProject, setOpenMobile } = controller
+  const { projects } = controller
   return (
     <SidebarContent className="overflow-x-hidden">
       <SidebarGroup className="sidebar-projects px-3">
@@ -228,23 +231,6 @@ export const WorkspaceSidebarProjects = ({ controller }: { controller: SessionSi
             <SessionProjectItem key={project.id} controller={controller} project={project} />
           ))}
         </SidebarMenu>
-        {!projects.length ? (
-          <div className="sidebar-empty-projects">
-            <p>暂无项目</p>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              onClick={(): void => {
-                setOpenMobile(false)
-                void openProject(false)
-              }}
-            >
-              <FolderOpen aria-hidden="true" />
-              打开项目文件夹
-            </Button>
-          </div>
-        ) : null}
       </SidebarGroup>
     </SidebarContent>
   )

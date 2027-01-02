@@ -1,6 +1,7 @@
 import { ipcErrorMessage } from '../../app/ipc-error.ts'
 import { settleAsync } from '../../app/async-result.ts'
 import { type ReactElement, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import type { SessionAction, SessionEntry } from '@workspace/shared/sessions'
 import { SessionActionDialog, SessionActionsMenu } from './session-actions-parts.tsx'
 
@@ -8,7 +9,6 @@ interface SessionActionHandlers {
   dialog: 'rename' | 'archive' | 'delete' | null
   title: string
   busy: boolean
-  error: string
   trigger: { current: HTMLButtonElement | null }
   composingRef: { current: boolean }
   submit: (action: SessionAction) => Promise<void>
@@ -20,46 +20,49 @@ interface SessionActionHandlers {
   closeDialog: () => void
 }
 
+const sessionActionLabels: Record<SessionAction['kind'], string> = {
+  rename: '重命名会话',
+  pin: '更新会话置顶',
+  archive: '更新会话归档',
+  delete: '删除会话',
+  move: '移动会话',
+  seen: '更新会话已读状态',
+  sort: '保存项目排序',
+}
+
 const useSessionActionHandlers = (entry: SessionEntry, act: (action: SessionAction) => Promise<void>, onDelete: () => void): SessionActionHandlers => {
   const [dialog, setDialog] = useState<'rename' | 'archive' | 'delete' | null>(null)
   const [title, setTitle] = useState(entry.title)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
   const trigger = useRef<HTMLButtonElement>(null)
   const composingRef = useRef(false)
   const submit = async (action: SessionAction): Promise<void> => {
     setBusy(true)
-    setError('')
     const outcome = await settleAsync(() => act(action))
     if (outcome.ok) setDialog(null)
-    else setError(ipcErrorMessage(outcome.error, '操作未确认，请刷新后重试。'))
+    else toast.error(ipcErrorMessage(outcome.error, `${sessionActionLabels[action.kind]}失败，请刷新后重试。`), { id: `session-action:${entry.id}` })
     setBusy(false)
   }
   const closeDialog = (): void => {
     setDialog(null)
-    setError('')
   }
   const openRename = (): void => {
     setTitle(entry.title)
-    setError('')
     setDialog('rename')
   }
   const openArchive = (): void => {
-    setError('')
     if (entry.archived) void submit({ kind: 'archive', id: entry.id, value: false })
     else setDialog('archive')
   }
   const openDelete = (): void => {
-    setError('')
     setDialog('delete')
   }
   const confirmDelete = (): void => {
     if (busy) return
     setDialog(null)
-    setError('')
     onDelete()
   }
-  return { dialog, title, busy, error, trigger, composingRef, submit, setTitle, openRename, openArchive, openDelete, confirmDelete, closeDialog }
+  return { dialog, title, busy, trigger, composingRef, submit, setTitle, openRename, openArchive, openDelete, confirmDelete, closeDialog }
 }
 
 /** Provide keyboard-accessible management actions, retaining the dialog and input on a rejected commit. */
@@ -73,7 +76,6 @@ export const SessionActions = ({ entry, act, onDelete }: { entry: SessionEntry; 
         dialog={state.dialog}
         title={state.title}
         busy={state.busy}
-        error={state.error}
         trigger={state.trigger}
         composingRef={state.composingRef}
         submit={state.submit}
@@ -81,11 +83,6 @@ export const SessionActions = ({ entry, act, onDelete }: { entry: SessionEntry; 
         onClose={state.closeDialog}
         onTitleChange={state.setTitle}
       />
-      {state.error && !state.dialog ? (
-        <p role="alert" className="sidebar-hint">
-          {state.error}
-        </p>
-      ) : null}
     </>
   )
 }

@@ -1,7 +1,8 @@
 import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { useMutation } from '@tanstack/react-query'
 import { Alert, AlertDescription } from '@workspace/ui/components/alert'
-import { useState, type ReactElement } from 'react'
+import { type ReactElement } from 'react'
+import { toast } from 'sonner'
 import { localQueries } from '../app/query-client.ts'
 import { getDesktopBridge } from '../app/clients/settings.ts'
 import { NativePermissionsSection } from './native-settings-parts.tsx'
@@ -10,18 +11,19 @@ import { SettingsTextButton } from './settings-feedback.tsx'
 import { SettingsPageHeader } from './settings-page-header.tsx'
 
 const useNativeMutation = () => {
-  const [error, setError] = useState('')
   const { isPending: busy, mutate: run } = useMutation(
     {
       mutationFn: (operation: () => Promise<void>): Promise<void> => operation(),
-      onMutate: (): void => setError(''),
-      onError: (error: unknown): void => setError(ipcErrorMessage(error, '原生权限设置失败。')),
+      onError: (error: unknown): void => {
+        const message = ipcErrorMessage(error, '请刷新状态后重试。')
+        toast.error(message === '操作已取消。' ? '原生权限操作已取消。' : `原生权限操作失败：${message}`, { id: 'native-settings-operation' })
+      },
       retry: false,
       networkMode: 'always',
     },
     localQueries,
   )
-  return { error, busy, run }
+  return { busy, run }
 }
 
 const NativeNotice = ({ message }: { message: string }): ReactElement | null =>
@@ -34,7 +36,7 @@ const NativeNotice = ({ message }: { message: string }): ReactElement | null =>
 /** Native control depends only on macOS system permissions. */
 export const NativeSettings = (): ReactElement => {
   const { status, setStatus, error: readError, refreshStatus, refreshing } = useNativeStatusState()
-  const { error, busy, run } = useNativeMutation()
+  const { busy, run } = useNativeMutation()
   const bridge = getDesktopBridge()
   const ready = !!bridge && status?.phase === 'ready'
   const loading = !!bridge && !status && (refreshing || !readError)
@@ -50,7 +52,7 @@ export const NativeSettings = (): ReactElement => {
           }
         />
         <NativePermissionsSection status={status} loading={loading} refreshing={refreshing} ready={ready} busy={busy} run={run} setStatus={setStatus} />
-        <NativeNotice message={error || readError} />
+        <NativeNotice message={readError} />
       </section>
     </div>
   )

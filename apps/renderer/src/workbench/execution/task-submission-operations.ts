@@ -8,6 +8,7 @@ import { attachmentSubmitState, hasPendingNativeSelection } from '../conversatio
 import { acknowledgeStructuredDraft, currentStructuredDraft, prepareStructuredDraft } from '../conversation/editor/structured-drafts.ts'
 import { createTaskCommand, submissionFeedback } from './task-submission.ts'
 import { desktopClient } from '../../app/clients/sessions.ts'
+import { ipcErrorMessage } from '../../app/ipc-error.ts'
 import { hasUsableModel, unavailableModelReason } from '../../settings/model-readiness.ts'
 import type { Draft } from '../../app/session-draft.ts'
 
@@ -106,7 +107,7 @@ const prepareSubmission = async (runtime: TaskSubmissionRuntime, action: TaskCom
   if (attachmentSubmitState(document).pending) throw new Error('附件尚未准备完成。')
   const prepared = await prepareStructuredDraft(runtime.chatScope)
   const current = await desktopClient.getLocalSnapshot()
-  if (current.scopeId !== runtime.scope.scopeId || current.generation !== runtime.scope.generation) throw new Error('Submission scope changed')
+  if (current.scopeId !== runtime.scope.scopeId || current.generation !== runtime.scope.generation) throw new Error('提交所属的工作区已变化，请刷新后重试。')
   return { action: { ...action, text: prepared.text, chatInputId: prepared.id, project_version: current.revision }, sentDocument: prepared.document }
 }
 
@@ -142,7 +143,8 @@ export const sendTaskAction = async (runtime: TaskSubmissionRuntime, action: Tas
     })
     return await finalizeSubmission(runtime, prepared, receipt)
   } catch (error: unknown) {
-    runtime.setPanel({ error: true, message: `${error instanceof Error ? error.message : '提交未确认'}。输入已保留，请刷新状态后重试。` })
+    const reason = ipcErrorMessage(error, '请求未提交').replace(/[。！？.!?]+$/u, '')
+    runtime.setPanel({ error: true, message: `${reason}。输入已保留。` })
     return false
   } finally {
     runtime.sendLock.current = false

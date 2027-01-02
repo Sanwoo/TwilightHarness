@@ -4,9 +4,11 @@
  * Boundary: owns speech IPC reads and mutations; speech settings controls live in speech-settings-parts.
  */
 import { useMutation } from '@tanstack/react-query'
-import { useRef, useState, type MutableRefObject } from 'react'
+import { useRef, type MutableRefObject } from 'react'
+import { toast } from 'sonner'
 import { useShallow } from 'zustand/react/shallow'
 import type { SpeechConfig, SpeechStatus } from '@workspace/shared/capabilities'
+import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { localQueries } from '../app/query-client.ts'
 import { useSpeechStatus, useSpeechView } from '../workbench/conversation/speech/speech-state.ts'
 import { createSessionDraft, type Draft } from '../app/session-draft.ts'
@@ -17,8 +19,6 @@ import { desktopClient } from '../app/clients/settings.ts'
 export interface SpeechSettingsController {
   status: SpeechStatus | null
   error: string
-  message: string
-  setMessage: (message: string) => void
   draft: Draft<{ revision: number; config: SpeechConfig }>
   config: SpeechConfig
   conflict: boolean
@@ -54,7 +54,6 @@ export const speechStatusSummary = (status: SpeechStatus): string => {
 export const useSpeechSettingsController = (): SpeechSettingsController => {
   useSpeechStatus()
   const { status, error } = useSpeechView(useShallow((state) => ({ status: state.status, error: state.error })))
-  const [message, setMessage] = useState('')
   const scope = useLocalView((state) => state.snapshot)
   const draft = speechDrafts.useDraft(scope, 'speech', { revision: status?.revision ?? -1, config: status?.config ?? { source: 'huggingface', offlineDirectory: '', language: 'auto' } })
   const { config } = draft.value
@@ -64,8 +63,9 @@ export const useSpeechSettingsController = (): SpeechSettingsController => {
   const { isPending: busy, mutate: run } = useMutation(
     {
       mutationFn: (action: () => Promise<unknown>): Promise<unknown> => action(),
-      onMutate: (): void => setMessage(''),
-      onError: (error: unknown): void => setMessage(error instanceof Error ? error.message : '语音操作失败，请重试。'),
+      onError: (error: unknown): void => {
+        toast.error(ipcErrorMessage(error, '语音设置操作失败，请刷新资源状态后重试。'), { id: 'speech-settings-operation' })
+      },
       retry: false,
       networkMode: 'always',
     },
@@ -76,5 +76,5 @@ export const useSpeechSettingsController = (): SpeechSettingsController => {
     await desktopClient.configureSpeech({ expectedRevision: draft.value.revision, config })
     draft.reset(draft.value)
   }
-  return { status, error, message, setMessage, draft, config, conflict, setConfig, cancelledRef, run, busy, preparing, save }
+  return { status, error, draft, config, conflict, setConfig, cancelledRef, run, busy, preparing, save }
 }

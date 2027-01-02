@@ -38,12 +38,12 @@ export const hydratePreferences = async (scope: LocalScopeInput): Promise<void> 
   clearPreferences()
   const ownedEpoch = epoch
   const bridge = getDesktopBridge()
-  if (!bridge) throw new Error('Desktop bridge unavailable')
+  if (!bridge) throw new Error('桌面桥不可用，请在本机应用中重试。')
   let revision = 0
   let latestOptimistic = 0
   const queue = createSerialQueue()
   const guard = (): void => {
-    if (ownedEpoch !== epoch) throw new Error('Preference scope expired')
+    if (ownedEpoch !== epoch) throw new Error('偏好设置所属工作区已变化，请刷新后重试。')
   }
   const load = async (): Promise<Preferences> => {
     guard()
@@ -63,7 +63,7 @@ export const hydratePreferences = async (scope: LocalScopeInput): Promise<void> 
       usePreferenceView.setState({ candidate: optimistic })
       const task = queue.run(async (): Promise<void> => {
         guard()
-        if (!usePreferenceView.getState().ready) throw new Error('Preference recovery required')
+        if (!usePreferenceView.getState().ready) throw new Error('偏好设置尚未恢复，请重新加载本机数据后重试。')
         const candidate = parsePreferences(update(usePreferenceView.getState().preferences))
         try {
           const result = await bridge.saveUiPreferences({ ...scope, expectedRevision: revision, preferences: candidate })
@@ -93,6 +93,6 @@ export const hydratePreferences = async (scope: LocalScopeInput): Promise<void> 
 
 /** Save an update against the latest confirmed preferences in the hydrated current scope. */
 export const savePreferences = async (update: PreferencesUpdater): Promise<void> => {
-  if (!current || !usePreferenceView.getState().ready) throw new Error('Preferences not hydrated')
+  if (!current || !usePreferenceView.getState().ready) throw new Error('偏好设置尚未读取，请稍后重试。')
   await current.save(update)
 }
