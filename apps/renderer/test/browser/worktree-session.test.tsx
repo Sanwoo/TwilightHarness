@@ -77,7 +77,7 @@ const sessionEntry = (overrides: Partial<SessionEntry> = {}): SessionEntry => ({
 })
 
 const options = (overrides: Partial<ProjectWorktreeOptions> = {}): ProjectWorktreeOptions => ({
-  available: true,
+  status: 'available',
   reason: '',
   repository: '/workspace/repo',
   currentBranch: 'main',
@@ -85,6 +85,11 @@ const options = (overrides: Partial<ProjectWorktreeOptions> = {}): ProjectWorktr
   worktrees: [],
   ...overrides,
 })
+
+const notApplicableOptions = (reason = '此文件夹不是 Git 仓库，仅使用原工作目录。'): ProjectWorktreeOptions =>
+  options({ status: 'not-applicable', reason, repository: null, currentBranch: null, branches: [], worktrees: [] })
+
+const failedOptions = (reason = '项目文件访问未授权。'): ProjectWorktreeOptions => options({ status: 'failed', reason, repository: null, currentBranch: null, branches: [], worktrees: [] })
 
 const buttonNamed = (container: HTMLElement, name: string): HTMLButtonElement | undefined => Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.trim() === name)
 
@@ -372,29 +377,33 @@ const SelectionHarness = ({
   )
 }
 
-test('worktree options expose loading, failure, retry, availability changes, branch fallback and zero inventory', async () => {
+test('worktree options hide loading until available, clear stale drafts and preserve branch selection across scopes', async () => {
   const scope = { scopeId: 'selection', generation: 'one', projectId: 'project' }
   const nextScope = { ...scope, scopeId: 'selection-two' }
   const preservedScope = { ...scope, scopeId: 'selection-preserved' }
   const detachedScope = { ...scope, scopeId: 'selection-three' }
   const unauthorizedScope = { ...scope, scopeId: 'selection-four' }
+  const plainScope = { ...scope, scopeId: 'selection-five' }
   const calls: ProjectWorktreeOptionsRequest[] = []
   const firstFailure = Promise.withResolvers<ProjectWorktreeOptions>()
+  const retryRead = Promise.withResolvers<ProjectWorktreeOptions>()
   const available: boolean[] = []
   const control = createRef<SelectionControl>()
   const changes: (CreateWorktree | undefined)[] = []
-  const seen: string[] = []
   const fixture = mountBrowserTest({
     worktreeOptions: async (input) => {
       calls.push({ scopeId: input.scopeId, generation: input.generation, projectId: input.projectId })
       if (input.scopeId === scope.scopeId) {
-        if (calls.filter((call) => call.scopeId === scope.scopeId).length === 1) return firstFailure.promise
+        const attempt = calls.filter((call) => call.scopeId === scope.scopeId).length
+        if (attempt === 1) return firstFailure.promise
+        if (attempt === 2) return retryRead.promise
         return options()
       }
       if (input.scopeId === nextScope.scopeId) return options({ repository: '/workspace/repository-b', currentBranch: null, branches: ['release'] })
       if (input.scopeId === preservedScope.scopeId) return options({ repository: '/workspace/repository-preserved', currentBranch: 'main', branches: ['main', 'feature/kept'] })
       if (input.scopeId === detachedScope.scopeId) return options({ repository: '/workspace/repository-c', currentBranch: null, branches: [] })
-      return options({ available: false, reason: '项目文件访问未授权。', repository: null, currentBranch: null, branches: [], worktrees: [] })
+      if (input.scopeId === unauthorizedScope.scopeId) return failedOptions()
+      return notApplicableOptions()
     },
   })
   const value = (): string => fixture.container.querySelector('output')?.textContent ?? ''
@@ -409,7 +418,6 @@ test('worktree options expose loading, failure, retry, availability changes, bra
           }}
           onValue={(changed): void => {
             changes.push(changed)
-            seen.push(`${changed?.repository ?? ''}|${changed?.from ?? ''}|${changed?.name ?? ''}`)
           }}
         />,
       )
@@ -419,17 +427,25 @@ test('worktree options expose loading, failure, retry, availability changes, bra
     await renderScope(scope)
     expect(calls).toHaveLength(1)
     expect(value()).toBe('none')
-    await chooseNewWorktree()
-    await expect.poll(() => getComputedStyle(document.body).pointerEvents).toBe('auto')
-    await expect.poll(() => fixture.container.querySelector('[data-aria-hidden="true"]')).toBeNull()
-    expect(calls).toHaveLength(1)
+    expect(fixture.container.querySelector('.worktree-selection')).toBeNull()
+    expect(fixture.container.textContent).not.toMatch(/git|worktree|正在读取/i)
+    expect(available.at(-1)).toBe(false)
+
+    await settleBrowserTest(() => control.current!.setValue({ repository: '', from: '' }))
     expect(fixture.container.textContent).toContain('正在读取项目 Git 信息…')
-    expect(buttonNamed(fixture.container, '选择起点分支')?.disabled).toBe(true)
+    expect(fixture.container.querySelector('button[aria-haspopup="listbox"]')).toBeNull()
     expect(available.at(-1)).toBe(false)
 
     await settleBrowserTest(() => firstFailure.reject(new Error('Git 读取失败')))
-    expect(fixture.container.querySelector('[role="alert"]')?.textContent).toBe('Git 读取失败')
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+    const failedHint = fixture.container.querySelector('.worktree-location-hint')
+    expect(failedHint?.getAttribute('role')).toBe('status')
+    expect(failedHint?.textContent).toContain('Git Worktree 暂不可用，仍可在原文件夹中新建会话。')
+    expect(failedHint?.textContent).toContain('Git 读取失败')
     expect(buttonNamed(fixture.container, '重试')).toBeDefined()
+    expect(fixture.container.querySelector('button[aria-haspopup="listbox"]')).toBeNull()
+    expect(value()).toBe('none')
+    expect(changes.at(-1)).toBeUndefined()
     expect(available.at(-1)).toBe(false)
 
     await act(async () => {
@@ -437,9 +453,21 @@ test('worktree options expose loading, failure, retry, availability changes, bra
     })
     await settleBrowserTest()
     expect(calls).toHaveLength(2)
-    expect(fixture.container.textContent).toContain('从 main')
-    expect(value()).toBe('/workspace/repo|main|')
+    const retryingButton = page.getByRole('button', { name: '正在重试…', exact: true })
+    await expect.element(retryingButton).toBeVisible()
+    expect(retryingButton.element().getAttribute('aria-busy')).toBe('true')
+    expect(fixture.container.querySelector('.worktree-location-hint')?.textContent).toBe('正在重试读取项目 Git 信息…')
+    expect(fixture.container.querySelector('.worktree-selection')).not.toBeNull()
+    expect(document.activeElement).toBe(retryingButton.element())
+    expect(available.at(-1)).toBe(false)
+    await settleBrowserTest(() => retryRead.resolve(options()))
     expect(available.at(-1)).toBe(true)
+    await expect.element(page.getByRole('button', { name: '会话工作区 原工作目录', exact: true })).toBeVisible()
+    expect(document.activeElement).toBe(fixture.container.querySelector('button[aria-haspopup="listbox"]'))
+    await chooseNewWorktree()
+    expect(value()).toBe('/workspace/repo|main|')
+    expect(fixture.container.textContent).toContain('从 main')
+    expect(fixture.container.textContent).not.toContain('请先在项目设置授权项目文件夹')
     await openWorkspacePicker()
     expect(document.body.textContent).toContain('/workspace/repo · 当前分支 main')
     expect(document.body.textContent).toContain('已有 Worktree：0 个')
@@ -493,11 +521,28 @@ test('worktree options expose loading, failure, retry, availability changes, bra
       control.current!.setValue({ name: 'kept-name', repository: '/stale', from: 'stale-branch' })
     })
     await renderScope(unauthorizedScope)
-    expect(fixture.container.querySelector('[role="alert"]')?.textContent).toBe('项目文件访问未授权。')
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+    expect(fixture.container.querySelector('.worktree-location-hint')?.textContent).toContain('项目文件访问未授权。')
     expect(buttonNamed(fixture.container, '重试')).toBeDefined()
-    expect(value()).toBe('||kept-name')
+    expect(value()).toBe('none')
+    expect(changes.at(-1)).toBeUndefined()
     expect(available.at(-1)).toBe(false)
-    expect(seen.at(-1)).toBe('||kept-name')
+    const changesAfterFailed = changes.length
+    await settleBrowserTest()
+    expect(changes).toHaveLength(changesAfterFailed)
+
+    await act(async () => {
+      control.current!.setValue({ name: 'kept-name', repository: '/stale', from: 'stale-branch' })
+    })
+    await renderScope(plainScope)
+    await expect.poll(() => value()).toBe('none')
+    expect(fixture.container.querySelector('.worktree-selection')).toBeNull()
+    expect(fixture.container.textContent).not.toMatch(/git|worktree|正在读取/i)
+    expect(changes.at(-1)).toBeUndefined()
+    expect(available.at(-1)).toBe(false)
+    const changesAfterPlain = changes.length
+    await settleBrowserTest()
+    expect(changes).toHaveLength(changesAfterPlain)
   } finally {
     await fixture.dispose()
   }
@@ -549,6 +594,7 @@ test('worktree options ignore an older out-of-order response after the scope cha
   const nextScope = { scopeId: 'race-two', generation: 'one', projectId: 'project' }
   const first = Promise.withResolvers<ProjectWorktreeOptions>()
   const calls: string[] = []
+  const control = createRef<SelectionControl>()
   const fixture = mountBrowserTest({
     worktreeOptions: async (input) => {
       calls.push(input.scopeId)
@@ -557,14 +603,17 @@ test('worktree options ignore an older out-of-order response after the scope cha
     },
   })
   const render = (active: typeof scope): void => {
-    fixture.root.render(<SelectionHarness scope={active} onAvailable={() => {}} onValue={() => {}} />)
+    fixture.root.render(<SelectionHarness scope={active} control={control} onAvailable={() => {}} onValue={() => {}} />)
   }
   try {
     await settleBrowserTest(() => render(scope))
-    await chooseNewWorktree()
     expect(calls).toEqual(['race-one'])
+    expect(fixture.container.querySelector('.worktree-selection')).toBeNull()
+    await settleBrowserTest(() => control.current!.setValue({ repository: '', from: '' }))
+    expect(fixture.container.textContent).toContain('正在读取项目 Git 信息…')
     await settleBrowserTest(() => render(nextScope))
     expect(calls).toEqual(['race-one', 'race-two'])
+    await expect.poll(() => fixture.container.querySelector('output')?.textContent).toBe('/workspace/repository-new|new-main|')
     expect(fixture.container.textContent).toContain('从 new-main')
     await openWorkspacePicker()
     expect(document.body.textContent).toContain('/workspace/repository-new · 当前分支 new-main')
@@ -574,6 +623,31 @@ test('worktree options ignore an older out-of-order response after the scope cha
     expect(fixture.container.textContent).not.toContain('从 old-main')
     expect(fixture.container.querySelector('output')?.textContent).toBe('/workspace/repository-new|new-main|')
     await openWorkspacePicker()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('not-applicable project options render no worktree UI, Git text, alert or retry', async () => {
+  const scopes = [
+    { scope: { scopeId: 'plain-folder', generation: 'one', projectId: 'project' }, reason: '此文件夹不是 Git 仓库，仅使用原工作目录。' },
+    { scope: { scopeId: 'repo-subfolder', generation: 'one', projectId: 'project' }, reason: 'Git Worktree 仅支持以仓库根目录打开的项目。' },
+  ]
+  const available: boolean[] = []
+  const fixture = mountBrowserTest({
+    worktreeOptions: async (input) => notApplicableOptions(scopes.find((entry) => entry.scope.scopeId === input.scopeId)?.reason ?? ''),
+  })
+  try {
+    for (const entry of scopes) {
+      await settleBrowserTest(() => {
+        fixture.root.render(<SelectionHarness scope={entry.scope} onAvailable={(next) => available.push(next)} onValue={() => {}} />)
+      })
+      expect(fixture.container.querySelector('.worktree-selection')).toBeNull()
+      expect(fixture.container.textContent).not.toMatch(/git|worktree|正在读取/i)
+      expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+      expect(buttonNamed(fixture.container, '重试')).toBeUndefined()
+      expect(available.at(-1)).toBe(false)
+    }
   } finally {
     await fixture.dispose()
   }
@@ -873,15 +947,16 @@ test('choosing the current original location again does not emit a redundant cha
   }
 })
 
-test('worktree options loading, failure and unavailability stay visible for the default location with distinct subtitles', async () => {
+test('worktree options keep non-Git entries silent and show neutral retry states before becoming available', async () => {
   const scope = { scopeId: 'selection-default-failure', generation: 'one', projectId: 'project' }
   const first = Promise.withResolvers<ProjectWorktreeOptions>()
+  const available: boolean[] = []
   let call = 0
   const fixture = mountBrowserTest({
     worktreeOptions: async () => {
       call += 1
       if (call === 1) return first.promise
-      if (call === 2) return options({ available: false, reason: '项目文件访问未授权。', repository: null, currentBranch: null, branches: [], worktrees: [] })
+      if (call === 2) return failedOptions()
       return options({ repository: '/workspace/ready-repo', currentBranch: 'main', branches: ['main'] })
     },
   })
@@ -893,34 +968,35 @@ test('worktree options loading, failure and unavailability stay visible for the 
   }
   try {
     await settleBrowserTest(() => {
-      fixture.root.render(<SelectionHarness scope={scope} onAvailable={() => {}} onValue={() => {}} />)
+      fixture.root.render(<SelectionHarness scope={scope} onAvailable={(next) => available.push(next)} onValue={() => {}} />)
     })
+    expect(call).toBe(1)
     expect(fixture.container.querySelector('output')?.textContent).toBe('none')
-    await openWorkspacePicker()
-    expect(document.body.textContent).toContain('正在读取项目 Git 信息…')
-    await closePopover()
+    expect(fixture.container.querySelector('.worktree-selection')).toBeNull()
+    expect(fixture.container.textContent).not.toMatch(/git|worktree|正在读取/i)
+    expect(available.at(-1)).toBe(false)
 
     await settleBrowserTest(() => first.reject(new Error('Git 读取失败')))
-    expect(fixture.container.querySelector('[role="alert"]')?.textContent).toBe('Git 读取失败')
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+    const readFailedHint = fixture.container.querySelector('.worktree-location-hint')
+    expect(readFailedHint?.getAttribute('role')).toBe('status')
+    expect(readFailedHint?.textContent).toContain('Git Worktree 暂不可用，仍可在原文件夹中新建会话。')
+    expect(readFailedHint?.textContent).toContain('Git 读取失败')
     expect(buttonNamed(fixture.container, '重试')).toBeDefined()
+    expect(fixture.container.querySelector('button[aria-haspopup="listbox"]')).toBeNull()
     expect(fixture.container.querySelector('output')?.textContent).toBe('none')
-    await openWorkspacePicker()
-    expect(document.body.textContent).toContain('项目 Git 信息读取失败：Git 读取失败')
-    expect(document.body.textContent).not.toContain('项目当前检出，保留本地修改')
-    await closePopover()
+    expect(available.at(-1)).toBe(false)
 
     await act(async () => {
       await page.getByRole('button', { name: '重试', exact: true }).click()
     })
     await settleBrowserTest()
-    expect(fixture.container.querySelector('[role="alert"]')?.textContent).toBe('项目文件访问未授权。')
+    expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
+    expect(fixture.container.querySelector('.worktree-location-hint')?.textContent).toContain('项目文件访问未授权。')
     expect(buttonNamed(fixture.container, '重试')).toBeDefined()
+    expect(fixture.container.querySelector('button[aria-haspopup="listbox"]')).toBeNull()
     expect(fixture.container.querySelector('output')?.textContent).toBe('none')
-    await openWorkspacePicker()
-    expect(document.body.textContent).toContain('项目 Git 信息不可用：项目文件访问未授权。')
-    expect(document.body.textContent).not.toContain('项目当前检出，保留本地修改')
-    expect(document.body.querySelector('[aria-label="位置列表"] [role="option"]')?.getAttribute('aria-current')).toBe('true')
-    await closePopover()
+    expect(available.at(-1)).toBe(false)
 
     await act(async () => {
       await page.getByRole('button', { name: '重试', exact: true }).click()
@@ -928,7 +1004,10 @@ test('worktree options loading, failure and unavailability stay visible for the 
     await settleBrowserTest()
     expect(fixture.container.querySelector('[role="alert"]')).toBeNull()
     expect(buttonNamed(fixture.container, '重试')).toBeUndefined()
+    expect(fixture.container.querySelector('.worktree-location-hint')).toBeNull()
     expect(fixture.container.querySelector('output')?.textContent).toBe('none')
+    expect(available.at(-1)).toBe(true)
+    await expect.element(page.getByRole('button', { name: '会话工作区 原工作目录', exact: true })).toBeVisible()
     await openWorkspacePicker()
     expect(document.body.textContent).toContain('/workspace/ready-repo · 当前分支 main')
     await closePopover()

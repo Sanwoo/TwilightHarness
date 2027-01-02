@@ -192,7 +192,7 @@ const fixture = async (context: TestContext): Promise<WorktreePolicyFixture> => 
     ...resources.scope,
     projectId: project.id,
     expectedRevision: resources.revision(),
-    permissions: { ...current.permissions, fileAccess: true, modelSend: true, browserAccess: false },
+    permissions: { ...current.permissions, fileAccess: true },
   })
   const model = { provider: 'local', model: 'm1' }
   const provider = {

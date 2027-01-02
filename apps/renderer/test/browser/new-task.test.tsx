@@ -1,6 +1,7 @@
 import { act, type ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
+import { toast } from 'sonner'
 import { page, userEvent } from 'vitest/browser'
 import { chatDocument, type ChatAttachment, type ChatDocument, type ProjectWorktreeOptions, type SessionEntry } from '@workspace/shared/sessions'
 import type { ModelSelection, SpeechStatus } from '@workspace/shared/capabilities'
@@ -12,6 +13,7 @@ import { acknowledgeStructuredDraft, currentStructuredDraft } from '../../src/wo
 import { hasPendingNativeSelection } from '../../src/workbench/conversation/editor/chat-attachment-state.ts'
 import { useWorkbench } from '../../src/workbench/workbench-state.ts'
 import { useWorkspaceShell } from '../../src/workbench/workspace-shell.ts'
+import { AppToaster } from '../../src/app/app-toaster.tsx'
 import { mountBrowserTest, settleBrowserTest, workbenchSnapshot, localSnapshot } from './fixture.tsx'
 import '../../src/styles/globals.css'
 
@@ -75,7 +77,7 @@ test('worktree selection derives project checkout, picks a searched branch and s
     saveChatDraft: async ({ document }) => ({ revision: 2, document, issues: [] }),
     getSpeechStatus: speechStatus,
     worktreeOptions: async () => ({
-      available: true,
+      status: 'available',
       reason: '',
       repository: '/workspace/repository',
       currentBranch: 'main',
@@ -161,25 +163,17 @@ test('worktree selection derives project checkout, picks a searched branch and s
 test('worktree session creation waits for available project options and submits repository and selected branch', async () => {
   const created: Parameters<DesktopBridge['createLocalTask']>[0][] = []
   let optionCalls = 0
-  let markStarted!: () => void
-  const started = new Promise<void>((resolve) => {
-    markStarted = resolve
-  })
-  let rejectFirst!: (error: Error) => void
+  let delayed = false
+  const pendingOptions = Promise.withResolvers<ProjectWorktreeOptions>()
   const fixture = mountBrowserTest({
     getModelCatalog: async (): Promise<never> => {
       throw new Error('not used')
     },
     worktreeOptions: async (): Promise<ProjectWorktreeOptions> => {
       optionCalls += 1
-      if (optionCalls === 1) {
-        markStarted()
-        return new Promise<ProjectWorktreeOptions>((_resolve, reject) => {
-          rejectFirst = reject
-        })
-      }
+      if (delayed) return pendingOptions.promise
       return {
-        available: true,
+        status: 'available',
         reason: '',
         repository: '/workspace/repository',
         currentBranch: 'main',
@@ -202,36 +196,15 @@ test('worktree session creation waits for available project options and submits 
       useWorkspaceShell.setState({ sessionId: scope.conversationId })
       fixture.root.render(<NewTaskView />)
     })
+    await expect.element(page.getByRole('button', { name: /^会话工作区 / })).toBeVisible()
     await act(async () => {
       await page.getByRole('button', { name: /^会话工作区 / }).click()
     })
     await act(async () => {
       await page.getByRole('option', { name: /新 Git worktree/ }).click()
     })
-    await started
     await settleBrowserTest()
-    await expect.poll(() => getComputedStyle(document.body).pointerEvents).toBe('auto')
-    await expect.poll(() => fixture.container.querySelector('[data-aria-hidden="true"]')).toBeNull()
-    expect(fixture.container.textContent).toContain('正在读取项目 Git 信息…')
-    await expect.element(page.getByRole('button', { name: '创建本机任务', exact: true })).toBeDisabled()
-    expect(Array.from(fixture.container.querySelectorAll('button')).find((button) => button.textContent?.trim() === '选择起点分支')?.disabled).toBe(true)
-    expect(page.getByRole('textbox', { name: '任务要求', exact: true }).element().getAttribute('aria-disabled')).toBe('true')
-    expect((page.getByRole('button', { name: '语音输入', exact: true }).element() as HTMLButtonElement).disabled).toBe(true)
-
-    await settleBrowserTest(() => rejectFirst(new Error('Git 信息读取失败')))
-    expect(fixture.container.querySelector('[role="alert"]')?.textContent).toBe('Git 信息读取失败')
-    await expect.element(page.getByRole('button', { name: '创建本机任务', exact: true })).toBeDisabled()
-    expect(page.getByRole('textbox', { name: '任务要求', exact: true }).element().getAttribute('aria-disabled')).toBe('true')
-    expect((page.getByRole('button', { name: '语音输入', exact: true }).element() as HTMLButtonElement).disabled).toBe(true)
-    await act(async () => {
-      await page.getByRole('button', { name: '重试', exact: true }).click()
-    })
-    await settleBrowserTest()
-    expect(optionCalls).toBe(2)
-    expect(fixture.container.textContent).toContain('从 main')
-    await expect.element(page.getByRole('button', { name: '创建本机任务', exact: true })).toBeEnabled()
-    expect(page.getByRole('textbox', { name: '任务要求', exact: true }).element().getAttribute('aria-disabled')).toBe('false')
-    expect((page.getByRole('button', { name: '语音输入', exact: true }).element() as HTMLButtonElement).disabled).toBe(false)
+    await expect.element(page.getByRole('button', { name: '起点分支 从 main', exact: true })).toBeVisible()
     await act(async () => {
       await page.getByRole('button', { name: /^起点分支 / }).click()
     })
@@ -242,7 +215,32 @@ test('worktree session creation waits for available project options and submits 
     await settleBrowserTest()
     await expect.poll(() => getComputedStyle(document.body).pointerEvents).toBe('auto')
     await expect.poll(() => fixture.container.querySelector('[data-aria-hidden="true"]')).toBeNull()
-    expect(fixture.container.textContent).toContain('从 feature/kept')
+    await settleBrowserTest(() => fixture.root.render(null))
+
+    delayed = true
+    await settleBrowserTest(() => fixture.root.render(<NewTaskView />))
+    await expect.poll(() => optionCalls).toBe(2)
+    expect(fixture.container.textContent).toContain('正在读取项目 Git 信息…')
+    expect(Array.from(fixture.container.querySelectorAll('button')).some((button) => /^(会话工作区|起点分支)/.test(button.textContent?.trim() ?? ''))).toBe(false)
+    await expect.element(page.getByRole('button', { name: '创建本机任务', exact: true })).toBeDisabled()
+    expect(page.getByRole('textbox', { name: '任务要求', exact: true }).element().getAttribute('aria-disabled')).toBe('true')
+    expect((page.getByRole('button', { name: '语音输入', exact: true }).element() as HTMLButtonElement).disabled).toBe(true)
+
+    await settleBrowserTest(() =>
+      pendingOptions.resolve({
+        status: 'available',
+        reason: '',
+        repository: '/workspace/repository',
+        currentBranch: 'main',
+        branches: ['main', 'feature/kept'],
+        worktrees: [],
+      }),
+    )
+    await expect.element(page.getByRole('button', { name: '起点分支 从 feature/kept', exact: true })).toBeVisible()
+    expect(fixture.container.textContent).not.toContain('正在读取项目 Git 信息…')
+    await expect.element(page.getByRole('button', { name: '创建本机任务', exact: true })).toBeEnabled()
+    expect(page.getByRole('textbox', { name: '任务要求', exact: true }).element().getAttribute('aria-disabled')).toBe('false')
+    expect((page.getByRole('button', { name: '语音输入', exact: true }).element() as HTMLButtonElement).disabled).toBe(false)
     await act(async () => {
       await page.getByRole('button', { name: '创建本机任务', exact: true }).click()
     })
@@ -257,12 +255,22 @@ test('worktree session creation waits for available project options and submits 
 
 test('original working directory sessions remain usable when project worktree options fail to load', async () => {
   const created: Parameters<DesktopBridge['createLocalTask']>[0][] = []
+  let optionCalls = 0
   const fixture = mountBrowserTest({
     getModelCatalog: async (): Promise<never> => {
       throw new Error('not used')
     },
     worktreeOptions: async (): Promise<ProjectWorktreeOptions> => {
-      throw new Error('Git 信息读取失败')
+      optionCalls += 1
+      if (optionCalls === 1) throw new Error('Git 信息读取失败')
+      return {
+        status: 'available',
+        reason: '',
+        repository: '/workspace/repository',
+        currentBranch: 'main',
+        branches: ['main'],
+        worktrees: [],
+      }
     },
     loadChatDraft: async () => ({ revision: 1, document: chatDocument('准备发送'), issues: [] }),
     saveChatDraft: async ({ document }) => ({ revision: 2, document, issues: [] }),
@@ -279,8 +287,12 @@ test('original working directory sessions remain usable when project worktree op
       useWorkspaceShell.setState({ sessionId: scope.conversationId })
       fixture.root.render(<NewTaskView />)
     })
-    await expect.element(page.getByRole('button', { name: '会话工作区 原工作目录', exact: true })).toBeVisible()
-    await expect.poll(() => fixture.container.querySelector('.worktree-location-alert')?.textContent).toBe('Git 信息读取失败')
+    await expect.poll(() => fixture.container.querySelector('.worktree-location-hint')?.textContent).toContain('Git 信息读取失败')
+    const hint = fixture.container.querySelector('.worktree-location-hint')
+    expect(hint?.getAttribute('role')).toBe('status')
+    expect(hint?.textContent).toContain('Git Worktree 暂不可用，仍可在原文件夹中新建会话。')
+    expect(fixture.container.querySelector('.worktree-selection [role="alert"]')).toBeNull()
+    expect(Array.from(fixture.container.querySelectorAll('button')).some((button) => /^会话工作区 /.test(button.textContent?.trim() ?? ''))).toBe(false)
     const create = page.getByRole('button', { name: '创建本机任务', exact: true })
     await expect.element(create).toBeEnabled()
     expect(page.getByRole('textbox', { name: '任务要求', exact: true }).element().getAttribute('aria-disabled')).toBe('false')
@@ -291,26 +303,38 @@ test('original working directory sessions remain usable when project worktree op
     await settleBrowserTest()
     expect(created).toHaveLength(1)
     expect('worktree' in created[0]!).toBe(false)
+    await act(async () => {
+      await page.getByRole('button', { name: '重试', exact: true }).click()
+    })
+    await settleBrowserTest()
+    expect(optionCalls).toBe(2)
+    await expect.element(page.getByRole('button', { name: '会话工作区 原工作目录', exact: true })).toBeVisible()
+    expect(fixture.container.querySelector('.worktree-location-hint')).toBeNull()
+    expect(Array.from(fixture.container.querySelectorAll('button')).find((button) => button.textContent?.trim() === '重试')).toBeUndefined()
   } finally {
     await fixture.dispose()
   }
 })
 
-test('unavailable project options explain the reason and block worktree session creation', async () => {
+test('non-Git project folders hide worktree UI and create sessions in the original folder', async () => {
   const created: Parameters<DesktopBridge['createLocalTask']>[0][] = []
+  let read = false
   const fixture = mountBrowserTest({
     getModelCatalog: async (): Promise<never> => {
       throw new Error('not used')
     },
-    worktreeOptions: async () => ({
-      available: false,
-      reason: '项目文件访问未授权。',
-      repository: null,
-      currentBranch: null,
-      branches: [],
-      worktrees: [],
-    }),
-    loadChatDraft: async () => ({ revision: 1, document: chatDocument('准备创建工作树'), issues: [] }),
+    worktreeOptions: async (): Promise<ProjectWorktreeOptions> => {
+      read = true
+      return {
+        status: 'not-applicable',
+        reason: '此文件夹不是 Git 仓库，仅使用原工作目录。',
+        repository: null,
+        currentBranch: null,
+        branches: [],
+        worktrees: [],
+      }
+    },
+    loadChatDraft: async () => ({ revision: 1, document: chatDocument('准备发送'), issues: [] }),
     saveChatDraft: async ({ document }) => ({ revision: 2, document, issues: [] }),
     prepareChatInput: async ({ id, document }) => ({ id, text: document.parts.map((part) => (part.kind === 'text' ? part.text : `@${part.label}`)).join('') }),
     createLocalTask: async (input) => {
@@ -325,19 +349,213 @@ test('unavailable project options explain the reason and block worktree session 
       useWorkspaceShell.setState({ sessionId: scope.conversationId })
       fixture.root.render(<NewTaskView />)
     })
+    await expect.poll(() => read).toBe(true)
+    await settleBrowserTest()
+    expect(fixture.container.querySelector('.worktree-selection')).toBeNull()
+    expect(fixture.container.textContent).not.toMatch(/git|worktree/i)
+    expect(fixture.container.textContent).not.toContain('正在读取项目 Git 信息…')
+    expect(fixture.container.textContent).not.toContain('会话工作区')
+    expect(Array.from(fixture.container.querySelectorAll('button')).find((button) => button.textContent?.trim() === '重试')).toBeUndefined()
+    await expect.element(page.getByRole('button', { name: /^模型：/ })).toBeVisible()
+    await expect.element(page.getByRole('button', { name: '创建本机任务', exact: true })).toBeEnabled()
+    expect(page.getByRole('textbox', { name: '任务要求', exact: true }).element().getAttribute('aria-disabled')).toBe('false')
     await act(async () => {
-      await page.getByRole('button', { name: /^会话工作区 / }).click()
+      await page.getByRole('button', { name: '创建本机任务', exact: true }).click()
+    })
+    await settleBrowserTest()
+    expect(created).toHaveLength(1)
+    expect('worktree' in created[0]!).toBe(false)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('repository subdirectory project options hide worktree UI without warning or retry', async () => {
+  let read = false
+  const fixture = mountBrowserTest({
+    getModelCatalog: async (): Promise<never> => {
+      throw new Error('not used')
+    },
+    worktreeOptions: async (): Promise<ProjectWorktreeOptions> => {
+      read = true
+      return {
+        status: 'not-applicable',
+        reason: 'Git Worktree 仅支持以仓库根目录打开的项目。',
+        repository: null,
+        currentBranch: null,
+        branches: [],
+        worktrees: [],
+      }
+    },
+    loadChatDraft: async () => ({ revision: 1, document: chatDocument('准备发送'), issues: [] }),
+    saveChatDraft: async ({ document }) => ({ revision: 2, document, issues: [] }),
+    prepareChatInput: async ({ id, document }) => ({ id, text: document.parts.map((part) => (part.kind === 'text' ? part.text : `@${part.label}`)).join('') }),
+    createLocalTask: async (input) => ({ taskId: 'task-created', projectId: input.projectId }),
+    getSpeechStatus: speechStatus,
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: readyModelSnapshot })
+      useWorkspaceShell.setState({ sessionId: scope.conversationId })
+      fixture.root.render(<NewTaskView />)
+    })
+    await expect.poll(() => read).toBe(true)
+    await settleBrowserTest()
+    expect(fixture.container.querySelector('.worktree-selection')).toBeNull()
+    expect(fixture.container.textContent).not.toMatch(/git|worktree/i)
+    expect(fixture.container.textContent).not.toContain('Git Worktree 仅支持以仓库根目录打开的项目。')
+    expect(Array.from(fixture.container.querySelectorAll('button')).find((button) => button.textContent?.trim() === '重试')).toBeUndefined()
+    await expect.element(page.getByRole('button', { name: '创建本机任务', exact: true })).toBeEnabled()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('failed project options show a neutral original-folder hint and allow creation without worktree', async () => {
+  const created: Parameters<DesktopBridge['createLocalTask']>[0][] = []
+  let optionCalls = 0
+  const fixture = mountBrowserTest({
+    getModelCatalog: async (): Promise<never> => {
+      throw new Error('not used')
+    },
+    worktreeOptions: async (): Promise<ProjectWorktreeOptions> => {
+      optionCalls += 1
+      if (optionCalls === 1) {
+        return {
+          status: 'failed',
+          reason: '项目文件访问未授权。',
+          repository: null,
+          currentBranch: null,
+          branches: [],
+          worktrees: [],
+        }
+      }
+      return {
+        status: 'available',
+        reason: '',
+        repository: '/workspace/repository',
+        currentBranch: 'main',
+        branches: ['main'],
+        worktrees: [],
+      }
+    },
+    loadChatDraft: async () => ({ revision: 1, document: chatDocument('准备发送'), issues: [] }),
+    saveChatDraft: async ({ document }) => ({ revision: 2, document, issues: [] }),
+    prepareChatInput: async ({ id, document }) => ({ id, text: document.parts.map((part) => (part.kind === 'text' ? part.text : `@${part.label}`)).join('') }),
+    createLocalTask: async (input) => {
+      created.push(input)
+      return { taskId: 'task-created', projectId: input.projectId }
+    },
+    getSpeechStatus: speechStatus,
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: readyModelSnapshot })
+      useWorkspaceShell.setState({ sessionId: scope.conversationId })
+      fixture.root.render(<NewTaskView />)
+    })
+    await expect.poll(() => fixture.container.querySelector('.worktree-location-hint')?.textContent).toContain('项目文件访问未授权。')
+    const hint = fixture.container.querySelector('.worktree-location-hint')
+    expect(hint?.getAttribute('role')).toBe('status')
+    expect(hint?.textContent).toContain('Git Worktree 暂不可用，仍可在原文件夹中新建会话。')
+    expect(fixture.container.querySelector('.worktree-selection [role="alert"]')).toBeNull()
+    expect(Array.from(fixture.container.querySelectorAll('button')).some((button) => /^会话工作区 /.test(button.textContent?.trim() ?? ''))).toBe(false)
+    const create = page.getByRole('button', { name: '创建本机任务', exact: true })
+    await expect.element(create).toBeEnabled()
+    expect(page.getByRole('textbox', { name: '任务要求', exact: true }).element().getAttribute('aria-disabled')).toBe('false')
+    await act(async () => {
+      await create.click()
+    })
+    await settleBrowserTest()
+    expect(created).toHaveLength(1)
+    expect('worktree' in created[0]!).toBe(false)
+    await act(async () => {
+      await page.getByRole('button', { name: '重试', exact: true }).click()
+    })
+    await settleBrowserTest()
+    expect(optionCalls).toBe(2)
+    await expect.element(page.getByRole('button', { name: '会话工作区 原工作目录', exact: true })).toBeVisible()
+    expect(fixture.container.querySelector('.worktree-location-hint')).toBeNull()
+    expect(Array.from(fixture.container.querySelectorAll('button')).find((button) => button.textContent?.trim() === '重试')).toBeUndefined()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('not-applicable worktree options clear a persisted worktree draft without blocking original-folder creation', async () => {
+  const created: Parameters<DesktopBridge['createLocalTask']>[0][] = []
+  let mode: 'available' | 'not-applicable' = 'available'
+  const fixture = mountBrowserTest({
+    getModelCatalog: async (): Promise<never> => {
+      throw new Error('not used')
+    },
+    worktreeOptions: async (): Promise<ProjectWorktreeOptions> =>
+      mode === 'available'
+        ? {
+            status: 'available',
+            reason: '',
+            repository: '/workspace/repository',
+            currentBranch: 'main',
+            branches: ['main'],
+            worktrees: [],
+          }
+        : {
+            status: 'not-applicable',
+            reason: '此文件夹不是 Git 仓库，仅使用原工作目录。',
+            repository: null,
+            currentBranch: null,
+            branches: [],
+            worktrees: [],
+          },
+    loadChatDraft: async () => ({ revision: 1, document: chatDocument('准备发送'), issues: [] }),
+    saveChatDraft: async ({ document }) => ({ revision: 2, document, issues: [] }),
+    prepareChatInput: async ({ id, document }) => ({ id, text: document.parts.map((part) => (part.kind === 'text' ? part.text : `@${part.label}`)).join('') }),
+    createLocalTask: async (input) => {
+      created.push(input)
+      return { taskId: 'task-created', projectId: input.projectId }
+    },
+    getSpeechStatus: speechStatus,
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: readyModelSnapshot })
+      useWorkspaceShell.setState({ sessionId: scope.conversationId })
+      fixture.root.render(<NewTaskView />)
+    })
+    await expect.element(page.getByRole('button', { name: '会话工作区 原工作目录', exact: true })).toBeVisible()
+    await act(async () => {
+      await page.getByRole('button', { name: '会话工作区 原工作目录', exact: true }).click()
     })
     await act(async () => {
       await page.getByRole('option', { name: /新 Git worktree/ }).click()
     })
     await settleBrowserTest()
-    await expect.poll(() => getComputedStyle(document.body).pointerEvents).toBe('auto')
-    await expect.poll(() => fixture.container.querySelector('[data-aria-hidden="true"]')).toBeNull()
-    expect(fixture.container.querySelector('[role="alert"]')?.textContent).toBe('项目文件访问未授权。')
-    expect(Array.from(fixture.container.querySelectorAll('button')).find((button) => button.textContent?.trim() === '选择起点分支')?.disabled).toBe(true)
-    await expect.element(page.getByRole('button', { name: '创建本机任务', exact: true })).toBeDisabled()
-    expect(created).toHaveLength(0)
+    await expect.element(page.getByRole('button', { name: '起点分支 从 main', exact: true })).toBeVisible()
+
+    await settleBrowserTest(() => fixture.root.render(null))
+    mode = 'not-applicable'
+    await settleBrowserTest(() => fixture.root.render(<NewTaskView />))
+    await expect.poll(() => fixture.container.querySelector('.worktree-selection')).toBeNull()
+    expect(fixture.container.textContent).not.toMatch(/git|worktree/i)
+    await expect.element(page.getByRole('button', { name: '创建本机任务', exact: true })).toBeEnabled()
+    expect(page.getByRole('textbox', { name: '任务要求', exact: true }).element().getAttribute('aria-disabled')).toBe('false')
+
+    await settleBrowserTest(() => fixture.root.render(null))
+    mode = 'available'
+    await settleBrowserTest(() => fixture.root.render(<NewTaskView />))
+    await expect.element(page.getByRole('button', { name: '会话工作区 原工作目录', exact: true })).toBeVisible()
+    expect(Array.from(fixture.container.querySelectorAll('button')).some((button) => /^起点分支 /.test(button.textContent?.trim() ?? ''))).toBe(false)
+
+    await settleBrowserTest(() => fixture.root.render(null))
+    mode = 'not-applicable'
+    await settleBrowserTest(() => fixture.root.render(<NewTaskView />))
+    await expect.element(page.getByRole('button', { name: '创建本机任务', exact: true })).toBeEnabled()
+    await act(async () => {
+      await page.getByRole('button', { name: '创建本机任务', exact: true }).click()
+    })
+    await settleBrowserTest()
+    expect(created).toHaveLength(1)
+    expect('worktree' in created[0]!).toBe(false)
   } finally {
     await fixture.dispose()
   }
@@ -448,7 +666,7 @@ test('configured provider without a default selection keeps the composer visible
     getLocalSnapshot: async () => current,
     checkLocalSequence: async () => ({ scopeId: current.scopeId, generation: current.generation, version: 1, sequence: current.sequence, resyncRequired: false }),
     loadUiPreferences: async () => ({ ...current, preferences: defaultPreferences() }),
-    worktreeOptions: async () => ({ available: true, reason: '', repository: '/workspace/repository', currentBranch: 'main', branches: ['main'], worktrees: [] }),
+    worktreeOptions: async () => ({ status: 'available', reason: '', repository: '/workspace/repository', currentBranch: 'main', branches: ['main'], worktrees: [] }),
     loadChatDraft: async () => ({ revision: 1, document: chatDocument('准备发送'), issues: [] }),
     saveChatDraft: async ({ document, expectedRevision }) => ({ revision: expectedRevision + 1, document, issues: [] }),
     prepareChatInput: async ({ id, document }) => ({ id, text: document.parts.map((part) => (part.kind === 'text' ? part.text : `@${part.label}`)).join('') }),
@@ -462,7 +680,12 @@ test('configured provider without a default selection keeps the composer visible
     await settleBrowserTest(() => {
       useLocalView.setState({ snapshot: current })
       useWorkspaceShell.setState({ sessionId: scope.conversationId })
-      fixture.root.render(<NewTaskView />)
+      fixture.root.render(
+        <>
+          <NewTaskView />
+          <AppToaster />
+        </>,
+      )
     })
     expect(fixture.container.querySelector('[aria-label="任务要求"]')).not.toBeNull()
     expect(fixture.container.textContent).not.toContain('配置模型后开始任务')
@@ -472,7 +695,11 @@ test('configured provider without a default selection keeps the composer visible
     })
     await settleBrowserTest()
     expect(created).toHaveLength(0)
-    expect([...fixture.container.querySelectorAll('[role="alert"]')].map((alert) => alert.textContent)).toContain('尚未选择模型，请在输入框选择可用模型。')
+    await expect.poll(() => document.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('尚未选择模型，请在输入框选择可用模型。')
+    expect(fixture.container.querySelector('.welcome-start')?.textContent ?? '').not.toContain('尚未选择模型')
+    await act(async () => {
+      toast.dismiss()
+    })
 
     await act(async () => {
       await page.getByRole('button', { name: '选择模型', exact: true }).click()
@@ -515,7 +742,7 @@ test('configured provider with an idle catalog refreshes its models instead of s
       reads.push(input)
       return { scopeId: input.scopeId, generation: input.generation, providerId: input.providerId, revision: 2, provider: readyProvider }
     },
-    worktreeOptions: async () => ({ available: true, reason: '', repository: '/workspace/repository', currentBranch: 'main', branches: ['main'], worktrees: [] }),
+    worktreeOptions: async () => ({ status: 'available', reason: '', repository: '/workspace/repository', currentBranch: 'main', branches: ['main'], worktrees: [] }),
     loadChatDraft: async () => ({ revision: 1, document: chatDocument(), issues: [] }),
     saveChatDraft: async ({ document }) => ({ revision: 2, document, issues: [] }),
     getSpeechStatus: speechStatus,
@@ -547,7 +774,7 @@ test('native attachment selection blocks new task creation until the selected fi
     getModelCatalog: async (): Promise<never> => {
       throw new Error('not used')
     },
-    worktreeOptions: async () => ({ available: true, reason: '', repository: '/workspace/repository', currentBranch: 'main', branches: ['main'], worktrees: [] }),
+    worktreeOptions: async () => ({ status: 'available', reason: '', repository: '/workspace/repository', currentBranch: 'main', branches: ['main'], worktrees: [] }),
     loadChatDraft: async () => ({ revision: 1, document: chatDocument('准备发送'), issues: [] }),
     saveChatDraft: async ({ document, expectedRevision }) => ({ revision: expectedRevision + 1, document, issues: [] }),
     prepareChatInput: async ({ id, document }) => ({ id, text: document.parts.map((part) => (part.kind === 'text' ? part.text : `@${part.label}`)).join('') }),
@@ -617,7 +844,7 @@ test('new task discards a late native attachment after the draft is cleared', as
     getModelCatalog: async (): Promise<never> => {
       throw new Error('not used')
     },
-    worktreeOptions: async () => ({ available: false, reason: '', repository: null, currentBranch: null, branches: [], worktrees: [] }),
+    worktreeOptions: async () => ({ status: 'not-applicable', reason: '', repository: null, currentBranch: null, branches: [], worktrees: [] }),
     loadChatDraft: async () => ({ revision: 1, document: chatDocument('准备发送'), issues: [] }),
     saveChatDraft: async ({ document, expectedRevision }) => ({ revision: expectedRevision + 1, document, issues: [] }),
     chooseChatFiles: () => {
@@ -673,7 +900,7 @@ test('createNewTask rejects pending native selection before preparing or creatin
     getModelCatalog: async (): Promise<never> => {
       throw new Error('not used')
     },
-    worktreeOptions: async () => ({ available: false, reason: '', repository: null, currentBranch: null, branches: [], worktrees: [] }),
+    worktreeOptions: async () => ({ status: 'not-applicable', reason: '', repository: null, currentBranch: null, branches: [], worktrees: [] }),
     loadChatDraft: async () => ({ revision: 1, document: chatDocument('准备发送'), issues: [] }),
     saveChatDraft: async ({ document, expectedRevision }) => ({ revision: expectedRevision + 1, document, issues: [] }),
     createLocalTask: async (input) => {
@@ -736,6 +963,47 @@ test('createNewTask rejects pending native selection before preparing or creatin
   }
 })
 
+test('new task errors surface the specific main-process reason as a toast and keep input', async () => {
+  const fixture = mountBrowserTest({
+    getModelCatalog: async (): Promise<never> => {
+      throw new Error('not used')
+    },
+    worktreeOptions: async () => ({ status: 'available', reason: '', repository: '/workspace/repository', currentBranch: 'main', branches: ['main'], worktrees: [] }),
+    loadChatDraft: async () => ({ revision: 1, document: chatDocument('准备发送'), issues: [] }),
+    saveChatDraft: async ({ document, expectedRevision }) => ({ revision: expectedRevision + 1, document, issues: [] }),
+    prepareChatInput: async ({ id, document }) => ({ id, text: document.parts.map((part) => (part.kind === 'text' ? part.text : `@${part.label}`)).join('') }),
+    createLocalTask: async () => {
+      throw new Error("Error invoking remote method 'control:create': Error: 所选模型尚未配置 Key。")
+    },
+    getSpeechStatus: speechStatus,
+  })
+  try {
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: readyModelSnapshot })
+      useWorkspaceShell.setState({ sessionId: scope.conversationId })
+      fixture.root.render(
+        <>
+          <NewTaskView />
+          <AppToaster />
+        </>,
+      )
+    })
+    await act(async () => {
+      await page.getByRole('button', { name: '创建本机任务', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await expect.poll(() => document.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('所选模型尚未配置 Key。')
+    expect(document.body.textContent ?? '').not.toContain('Error invoking remote method')
+    expect(fixture.container.querySelector('[contenteditable="true"]')?.textContent ?? '').toContain('准备发送')
+    await expect.element(page.getByRole('button', { name: '创建本机任务', exact: true })).toBeEnabled()
+    await act(async () => {
+      toast.dismiss()
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 test('harness sessions, including legacy fake branches, create tasks through the narrow test harness channel with no model configured', async () => {
   const harnessCreated: { projectId: string; sessionId?: string; confirmLocalInputs: true; agent: { prompt: string; chatInputId?: string; mode?: string } }[] = []
   let productCreates = 0
@@ -747,7 +1015,7 @@ test('harness sessions, including legacy fake branches, create tasks through the
         return { taskId: 'harness-fork-task', projectId: input.projectId }
       },
     },
-    worktreeOptions: async () => ({ available: true, reason: '', repository: '/workspace/repository', currentBranch: 'main', branches: ['main'], worktrees: [] }),
+    worktreeOptions: async () => ({ status: 'available', reason: '', repository: '/workspace/repository', currentBranch: 'main', branches: ['main'], worktrees: [] }),
     loadChatDraft: async () => ({ revision: 1, document: chatDocument('分支输入'), issues: [] }),
     saveChatDraft: async ({ document, expectedRevision }) => ({ revision: expectedRevision + 1, document, issues: [] }),
     prepareChatInput: async ({ id, document }) => ({ id, text: document.parts.map((part) => (part.kind === 'text' ? part.text : `@${part.label}`)).join('') }),
