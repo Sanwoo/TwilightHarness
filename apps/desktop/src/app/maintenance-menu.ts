@@ -1,3 +1,4 @@
+import { basename } from 'node:path'
 import { app, dialog, session, type MenuItemConstructorOptions } from 'electron'
 import type { ProfileController } from './profile-controller.ts'
 import { clearRebuildableCache, restoreBackup, writeBackup, UnsupportedBackupError } from '../storage/local-backup.ts'
@@ -11,13 +12,13 @@ export const maintenanceMenu = (controller: () => ProfileController | undefined)
       if (!local) throw new Error('Application unavailable')
       let source: string | undefined
       if (kind === 'restore') {
-        const selected = await dialog.showOpenDialog({ title: '选择备份目录（恢复到隔离目录，不启动任务）', properties: ['openDirectory'] })
+        const selected = await dialog.showOpenDialog({ title: '选择备份目录', properties: ['openDirectory'] })
         if (selected.canceled) return
         source = selected.filePaths[0]
       }
       let parent: string | undefined
       if (kind !== 'cache') {
-        const selected = await dialog.showOpenDialog({ title: '选择保存父目录', properties: ['openDirectory', 'createDirectory'] })
+        const selected = await dialog.showOpenDialog({ title: '选择保存位置', properties: ['openDirectory', 'createDirectory'] })
         if (selected.canceled) return
         parent = selected.filePaths[0]
       }
@@ -26,14 +27,14 @@ export const maintenanceMenu = (controller: () => ProfileController | undefined)
         if (kind === 'restore') return restoreBackup(source!, parent!, identity, app.getVersion())
         clearRebuildableCache(directory, historyRoot)
         await session.defaultSession.clearCache()
-        return '已清除可重建缓存；草稿、输入、收发队列及检查点保留。'
+        return '已清除可重建缓存；草稿、输入、队列与检查点保留。'
       })
       await dialog.showMessageBox({
         type: 'info',
-        message: kind === 'restore' ? '备份已核验并恢复到隔离目录，未激活任务；请核对本机 Profile、原执行设备与未知副作用。' : '维护完成，任务保持暂停。',
-        detail: result,
+        message: kind === 'restore' ? '备份已恢复到隔离目录，任务保持暂停。' : '维护完成，任务保持暂停。',
+        detail: kind === 'cache' ? result : `位置：${basename(result)}`,
       })
-    })().catch((error: unknown): void => dialog.showErrorBox('维护未完成', error instanceof UnsupportedBackupError ? error.message : '未能停止写入或核验备份；原有数据保留。'))
+    })().catch((error: unknown): void => dialog.showErrorBox('维护未完成', error instanceof UnsupportedBackupError ? error.message : '维护失败；原有数据保留。'))
   }
   return [
     { label: '备份当前 Profile（暂停任务）', click: (): void => run('backup') },

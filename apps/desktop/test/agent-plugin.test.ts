@@ -782,8 +782,8 @@ test('trusted confirmation shows the execution surface and unsupported component
   }
   const confirmation = pluginActionConfirmation({ action: 'install', source: '/raw' }, undefined, inspection)
   assert.match(confirmation.detail, /Marketplace：local/)
-  assert.match(confirmation.detail, /MCP tools（stdio）：`node server\.js`；cwd=\$\{PLUGIN_ROOT\}；env 键=MODE、TOKEN/)
-  assert.match(confirmation.detail, /Hooks：hooks\.json；事件=PreToolUse；需单独审核信任后执行/)
+  assert.match(confirmation.detail, /MCP tools（stdio）：`node server\.js`；cwd=\$\{PLUGIN_ROOT\}；env=MODE、TOKEN/)
+  assert.match(confirmation.detail, /Hooks：hooks\.json；事件=PreToolUse/)
   assert.match(confirmation.detail, /Hook PreToolUse \[Bash\]（command）：command=`node hooks\/check\.js`；timeout=默认/)
   assert.match(confirmation.detail, /不支持 mcp:legacy：旧版 SSE 传输尚不支持/)
   assert.equal(confirmation.detail.includes('public-literal'), false, 'literal values stay out of confirmation text')
@@ -800,23 +800,23 @@ test('trusted confirmation shows the execution surface and unsupported component
     compatibility: inspection.compatibility,
   }
   const enable = pluginActionConfirmation({ action: 'enable', pluginId: savedRecord.id }, savedRecord)
-  assert.match(enable.detail, /当前组件：1 个技能、1 个 MCP server、1 个 hook handler、1 个不支持项/)
-  assert.match(enable.detail, /当前执行面：MCP tools（stdio）：`node server\.js`/)
-  assert.match(enable.detail, /当前执行面：Hooks：hooks\.json/)
+  assert.match(enable.detail, /当前：1\.2\.0（1 个技能、1 个 MCP server、1 个 hook handler、1 个不支持项）/)
+  assert.match(enable.detail, /当前执行：MCP tools（stdio）：`node server\.js`/)
+  assert.match(enable.detail, /当前执行：Hooks：hooks\.json/)
   assert.equal(enable.detail.includes('public-literal'), false)
 
   assert.equal(requiresPluginActionConfirmation('remove'), true, 'removal requires main-owned confirmation')
   const remove = pluginActionConfirmation({ action: 'remove', pluginId: savedRecord.id, removeData: true }, savedRecord)
   assert.match(remove.detail, /动作：remove/)
-  assert.match(remove.detail, /将删除插件缓存与 PLUGIN_DATA 数据目录/)
-  assert.match(remove.detail, /确认后从插件列表移除该插件；缓存、PLUGIN_DATA 与凭据按上述范围处理/)
-  assert.match(remove.detail, /可访问本机文件与网络/)
+  assert.match(remove.detail, /将删除插件缓存与数据目录/)
+  assert.match(remove.detail, /清除 MCP 密钥与 OAuth 授权/)
+  assert.match(remove.detail, /MCP 进程以用户权限运行/)
   assert.equal(remove.detail.includes('将移除该插件及其缓存/数据'), false)
   const keep = pluginActionConfirmation({ action: 'remove', pluginId: savedRecord.id }, savedRecord)
-  assert.match(keep.detail, /PLUGIN_DATA 数据目录默认保留/)
-  assert.match(keep.detail, /将清除已保存的 MCP 秘密引用与 OAuth 授权/)
+  assert.match(keep.detail, /保留数据目录/)
+  assert.match(keep.detail, /清除 MCP 密钥与 OAuth 授权/)
   const keepCredentials = pluginActionConfirmation({ action: 'remove', pluginId: savedRecord.id, retainCredentials: true, removeData: true }, savedRecord)
-  assert.match(keepCredentials.detail, /将保留已保存的 MCP 秘密引用与 OAuth 授权/)
+  assert.match(keepCredentials.detail, /保留 MCP 密钥与 OAuth 授权/)
 })
 
 test('plugin skills expose bounded reference files and persist withdrawal pins after disable', async (context): Promise<void> => {
@@ -1769,7 +1769,7 @@ test('top-level Git marketplace selector clones pinned repository, records gitSh
     assert.equal(inspection.source, source)
     assert.equal(inspection.gitSha, sha)
     const confirmation = pluginActionConfirmation({ action: 'install', source: inspection.source }, undefined, inspection)
-    assert.match(confirmation.detail, new RegExp(`目标 Git commit：${sha}`))
+    assert.match(confirmation.detail, new RegExp(`Git：${sha}`))
     const installed = await manager.operate(randomUUID(), { action: 'install', source: inspection.source }, authority({ expectedInspection: inspection }))
     assert.equal(installed.error, null)
     const record = manager.view().plugins[0]!
@@ -1981,9 +1981,8 @@ test('retained credentials summary is exposed and cleared only for uninstalled p
   assert.equal(requiresPluginActionConfirmation('clear-retained-credentials'), true)
   assert.match(confirmation.detail, /动作：clear-retained-credentials/)
   assert.match(confirmation.detail, /review-tools@local/)
-  assert.match(confirmation.detail, /保留的 MCP 秘密引用数量：2/)
-  assert.match(confirmation.detail, /保留的 OAuth 授权数量：1/)
-  assert.match(confirmation.detail, /不影响当前已安装的插件/)
+  assert.match(confirmation.detail, /保留：2 个 MCP 密钥引用、1 个 OAuth 授权/)
+  assert.match(confirmation.detail, /将清除保留凭据，不影响已安装插件/)
   assert.equal(confirmation.detail.includes('plugin_'), false)
 })
 
@@ -2067,7 +2066,7 @@ test('active session skill catalog reflects install/update/disable at the next m
   const manager = await openPluginManager({ directory: base, trustedSkills: trusted })
   const signal = new AbortController().signal
   try {
-    const pinned = initialCapabilities('main', false, trusted, false, registry)
+    const pinned = initialCapabilities('main', false, trusted, registry)
     assert.deepEqual(pinned.skills, [])
     let contextMessages: AgentMessage[] = [{ role: 'user', content: 'Start task', timestamp: Date.now() } as AgentMessage]
     const inspection = await manager.inspectSource(randomUUID(), root, authority())

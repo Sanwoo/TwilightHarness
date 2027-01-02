@@ -4,6 +4,7 @@ import { sessionMethods } from '@workspace/shared/sessions'
 import { clipboard, ipcMain, type BrowserWindow } from 'electron'
 import type { ProfileController } from '../kernel/contracts/controller.ts'
 import { createIpcRegistration } from '../platform/ipc/ipc-registration.ts'
+import { localErrorMessage } from '../storage/local-error.ts'
 import { createConversationHistory } from './conversation-history.ts'
 import { readConversationTask } from './history-pin.ts'
 import { createSession, forkSession, listSessions, manageSession } from './session-manager.ts'
@@ -16,8 +17,10 @@ export const registerSessionIpc = (
   history: ReturnType<typeof createConversationHistory>,
   options: { allowFakeModel?: boolean } = {},
 ): (() => void) => {
+  const fallback = '会话操作未完成，请刷新工作区并检查本机存储后重试。'
   const registration = createIpcRegistration(ipcMain, window, url, {
-    fallback: '新会话未创建，请刷新工作区并检查本机存储后重试。原选择和草稿已保留。',
+    fallback,
+    message: (error) => localErrorMessage(error, fallback),
     preserveCause: true,
   })
   // Directory-wide searches must not evict indexes backing the reader's active cursors.

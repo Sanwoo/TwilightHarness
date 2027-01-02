@@ -36,7 +36,7 @@ const resourceBoundaryMessages: Record<string, string> = {
 const createResourceIpcRegistration = (window: BrowserWindow, url: string): ReturnType<typeof createIpcRegistration> =>
   // Keep filesystem paths, backend causes and ToolExecutionError codes inside main.
   createIpcRegistration(ipcMain, window, url, {
-    fallback: '资源操作未完成：请检查 Profile、会话、来源授权、版本或本机存储，然后重试。',
+    fallback: '资源操作失败：请检查会话、来源授权、版本或本机存储后重试。',
     message: (error) => {
       if (error instanceof FilePreviewError || error instanceof LocalOperationError) return error.message
       if (error instanceof ToolExecutionError) return resourceBoundaryMessages[error.code]

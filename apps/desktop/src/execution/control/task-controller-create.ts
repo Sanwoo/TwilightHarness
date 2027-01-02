@@ -44,7 +44,7 @@ const resolveSubmissionSession = (
 ): { entry?: ReturnType<TaskControllerResources['conversations']['catalog']>['entries'][number] | undefined; session?: ConversationState | undefined } => {
   const entry = id ? resources.conversations.catalog().entries.find((row) => row.id === id && row.projectId === projectId) : undefined
   const session = entry ? resources.conversations.findById(entry.id) : undefined
-  if (id && (!entry || entry.archived || !session || session.ownerDeviceId !== deviceId)) throw new Error('会话不可用，请核对工作区和归档状态。')
+  if (id && (!entry || entry.archived || !session || session.ownerDeviceId !== deviceId)) throw new LocalOperationError('会话不存在、已归档或不属于当前执行设备，请刷新工作区后重试。')
   return { entry, session }
 }
 
@@ -56,7 +56,7 @@ const prepareCreateModel = async (context: TaskCreateContext, projectId: string,
     const providers = context.resources.models.view().providers
     const current = context.resources.models.resolve(prepared.selection).model
     const expected = prepared.binding ?? modelRouteState(providers, prepared.route)
-    if (canonicalJson(modelRouteState(providers, current)) !== canonicalJson(expected)) throw new LocalOperationError('Model endpoint changed during confirmation')
+    if (canonicalJson(modelRouteState(providers, current)) !== canonicalJson(expected)) throw new LocalOperationError('模型端点已在确认期间变化，请刷新后重试。')
   } else await context.resources.models.prepare(agent.model)
   await context.resources.runtimeKey(context.resources.scope, projectId, agent.model)
 }
@@ -110,8 +110,8 @@ const validateExistingSubmission = (
   taskId: string | undefined,
   worktree: CreateWorktree | undefined,
 ): void => {
-  if (session && !branchId && chat && chat.taskId !== session.rootTaskId) throw new Error('Submission session identity changed')
-  if (session && !branchId && !existing && session.turns.length) throw new Error('此会话已经受理输入，请打开原会话。')
+  if (session && !branchId && chat && chat.taskId !== session.rootTaskId) throw new LocalOperationError('提交所属的会话已变化，请刷新后重试。')
+  if (session && !branchId && !existing && session.turns.length) throw new LocalOperationError('此会话已经受理输入，请打开原会话。')
   if (taskId && existing) {
     if (existing.projectId !== projectId) throw new LocalOperationError('已存在的任务不属于该项目。')
     if (!existing.agent) throw new LocalOperationError('已存在的任务缺少 Agent 状态，不能复用。')
@@ -122,7 +122,7 @@ const validateExistingSubmission = (
     assertStableWorktreeCompatible(conversation, worktree)
   }
   if (existing?.agent && (existing.agent.chatInputId !== agent.chatInputId || existing.agent.mode !== agent.mode || resources.readArtifact(projectId, existing.agent.prompt) !== agent.prompt))
-    throw new Error('Submission task mismatch')
+    throw new LocalOperationError('提交与原任务不匹配，请刷新后重试。')
 }
 
 const prepareSubmissionPlan = (resources: TaskControllerResources, agent: PiCreate, chat: ChatSubmission | undefined, literalPrompt: boolean): SubmissionPlan => {
@@ -206,8 +206,8 @@ export const createTaskSubmission = async (
   options?: TaskCreateOptions,
 ): Promise<CreatedTask> => {
   const { resources, deviceId } = context
-  if (!resources.projectSnapshot(projectId)) throw new Error('Local project required')
-  if (forkId && sessionId) throw new Error('sessionId 与 forkId 不能同时指定。')
+  if (!resources.projectSnapshot(projectId)) throw new LocalOperationError('项目不存在或已删除，请刷新工作区后重试。')
+  if (forkId && sessionId) throw new LocalOperationError('不能同时指定已有会话与分支来源。')
   const taskId = options?.taskId
   if (taskId && (forkId || sessionId || agent.chatInputId)) throw new LocalOperationError('指定 taskId 仅适用于没有分支、已有会话或结构化输入的新会话。')
   if (options?.sessionPolicy && (forkId || sessionId || agent.chatInputId)) throw new LocalOperationError('会话策略覆盖仅适用于没有分支、已有会话或结构化输入的新会话。')

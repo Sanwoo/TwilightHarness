@@ -7,6 +7,7 @@ type TrustedConfirmationKind =
   | 'operation-approval'
   | 'execution-settings'
   | 'local-permissions'
+  | 'network-allowlist'
   | 'directory-grant'
   | 'approval-policy'
   | 'native-os-permission'
@@ -72,11 +73,17 @@ export const escapedText = (value: string): string => escapeUnsafeUnicode(value.
 /** Serialize untrusted JSON while escaping unsafe Unicode and control characters. */
 export const jsonText = (value: unknown, space?: number): string => escapeUnsafeUnicode(JSON.stringify(value, null, space), true)
 
-/** Per-project file, model-send and browser permission flags. */
+/** Show only a file or folder name in confirmation text, falling back to the full value when needed. */
+export const pathLabel = (value: string): string => {
+  const segments = value.split(value.includes('/') ? '/' : '\\').filter((part) => part.length > 0 && part !== '.')
+  if (segments.length === 1 && /^[A-Za-z]:$/u.test(segments[0]!)) return escapedText(value)
+  const name = segments.at(-1) === '..' ? segments.at(-2) : segments.at(-1)
+  return escapedText(name && name !== '.' && name !== '..' ? name : value)
+}
+
+/** Per-project file permission flag. */
 export interface ProjectPermissions {
   fileAccess: boolean
-  modelSend: boolean
-  browserAccess: boolean
 }
 
 /** Existing grants and files that become readable when file access is re-enabled. */
@@ -87,8 +94,8 @@ export interface FileAccessReenableContext {
 
 /** Format existing grants and files restored by re-enabling file access. */
 export const existingFileAccessLines = (existing?: FileAccessReenableContext): string[] => [
-  ...(existing?.activeGrants.length ? [`恢复可读目录：${existing.activeGrants.map(escapedText).join('、')}`] : []),
-  ...(existing?.files.length ? [`恢复可读文件：${existing.files.map(escapedText).join('、')}`] : []),
+  ...(existing?.activeGrants.length ? [`恢复可读目录：${existing.activeGrants.map(pathLabel).join('、')}`] : []),
+  ...(existing?.files.length ? [`恢复可读文件：${existing.files.map(pathLabel).join('、')}`] : []),
 ]
 
 import type { ModelSummaryRoute } from '@workspace/shared/capabilities'

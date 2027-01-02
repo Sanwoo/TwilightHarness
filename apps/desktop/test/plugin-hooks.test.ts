@@ -304,7 +304,7 @@ test('trusted confirmation for hook trust lists commands and binds to record sta
   assert.equal(confirmation.confirmLabel, '确认信任 Hooks')
   assert.match(confirmation.detail, /动作：trust-hooks/)
   assert.match(confirmation.detail, /Hook PreToolUse \[Bash\]（command）：command=`node hooks\/check\.js`；Windows=`node\.exe hooks\/check\.js`/)
-  assert.match(confirmation.detail, /绑定信任/)
+  assert.match(confirmation.detail, /信任绑定当前内容摘要与 Hooks 配置/)
 })
 
 test('PreToolUse updatedInput re-runs target tool authorization after rewrite and blocks rejection', async (): Promise<void> => {

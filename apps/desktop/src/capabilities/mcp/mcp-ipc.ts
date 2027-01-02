@@ -268,7 +268,7 @@ export const registerMcpIpc = (controller: ProfileController, window: BrowserWin
       const result = await resources.mcp!.resource(input.request, abort.signal)
       return await use(input, (current) => {
         abort.signal.throwIfAborted()
-        if (current !== resources) throw new Error('MCP scope changed')
+        if (current !== resources) throw new LocalOperationError('MCP 设置对应的工作区已变化，请刷新后重试。')
         return result
       })
     } finally {

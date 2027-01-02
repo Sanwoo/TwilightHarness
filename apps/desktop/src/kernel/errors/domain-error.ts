@@ -1,6 +1,9 @@
 /** Structural error categories shared by main, storage, execution and IPC boundaries. */
 export type DomainErrorCode = 'local-operation' | 'operation-cancelled' | 'model-unavailable' | 'revision-conflict' | 'storage-recovery' | 'internal'
 
+/** Explicit user guidance when an operation targets a superseded profile/workspace scope. */
+export const PROFILE_SCOPE_EXPIRED_MESSAGE = '本机数据或工作区状态已变化，请刷新后重试。'
+
 /** Mark a deliberately public local-operation message; backend errors and causes stay private. */
 export class LocalOperationError extends Error {
   readonly domainCategory: DomainErrorCode = 'local-operation'

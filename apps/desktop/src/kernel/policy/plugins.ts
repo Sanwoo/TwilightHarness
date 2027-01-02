@@ -15,7 +15,7 @@ import {
 } from '@workspace/shared/capabilities'
 import { canonicalJson, parseDto } from '@workspace/shared/common'
 import type { Static } from 'typebox'
-import { escapedText, jsonText, type TrustedConfirmationRequest } from './shared.ts'
+import { escapedText, jsonText, pathLabel, type TrustedConfirmationRequest } from './shared.ts'
 
 /** Return whether a plugin lifecycle action requires trusted confirmation. */
 export const requiresPluginActionConfirmation = (action: PluginAction['action']): boolean =>
@@ -69,17 +69,21 @@ export const pluginExecutionSummary = (manifest: PluginManifestSummary): string[
   for (const server of manifest.mcpServers ?? []) {
     if (server.transport === 'stdio') {
       const args = (server.args ?? []).join(' ')
-      lines.push(`MCP ${server.serverName}（stdio）：\`${server.command}${args ? ` ${args}` : ''}\`；cwd=${server.cwd ?? '插件根'}；env 键=${Object.keys(server.env ?? {}).join('、') || '无'}`)
+      lines.push(
+        `MCP ${server.serverName}（stdio）：\`${pathLabel(server.command ?? '')}${args ? ` ${args}` : ''}\`；cwd=${server.cwd ? pathLabel(server.cwd) : '插件根'}；env=${Object.keys(server.env ?? {}).join('、') || '无'}`,
+      )
     } else {
       lines.push(`MCP ${server.serverName}（HTTP）：${server.url}；headers 键=${Object.keys(server.headers ?? {}).join('、') || '无'}`)
     }
   }
   if (manifest.hooks) {
-    lines.push(`Hooks：${manifest.hooks.files.join('、') || '内联声明'}；事件=${manifest.hooks.events.join('、') || '未知'}；需单独审核信任后执行`)
+    lines.push(`Hooks：${manifest.hooks.files.map(pathLabel).join('、') || '内联声明'}；事件=${manifest.hooks.events.join('、') || '未知'}`)
     for (const entry of manifest.hooks.entries ?? []) {
       const target =
-        entry.type === 'command' ? `command=\`${entry.command ?? ''}${entry.args?.length ? ` ${entry.args.join(' ')}` : ''}\`` : `mcp_tool server=${entry.server ?? ''} tool=${entry.tool ?? ''}`
-      const windows = entry.commandWindows ? `；Windows=\`${entry.commandWindows.command}${entry.commandWindows.args?.length ? ` ${entry.commandWindows.args.join(' ')}` : ''}\`` : ''
+        entry.type === 'command'
+          ? `command=\`${pathLabel(entry.command ?? '')}${entry.args?.length ? ` ${entry.args.join(' ')}` : ''}\``
+          : `mcp_tool server=${entry.server ?? ''} tool=${entry.tool ?? ''}`
+      const windows = entry.commandWindows ? `；Windows=\`${pathLabel(entry.commandWindows.command)}${entry.commandWindows.args?.length ? ` ${entry.commandWindows.args.join(' ')}` : ''}\`` : ''
       lines.push(
         `Hook ${entry.event}${entry.matcher ? ` [${entry.matcher}]` : ''}（${entry.type}）：${target}${windows}；timeout=${entry.timeoutSeconds !== undefined ? `${entry.timeoutSeconds}s` : '默认'}${entry.async ? '；async' : ''}`,
       )
@@ -89,52 +93,36 @@ export const pluginExecutionSummary = (manifest: PluginManifestSummary): string[
   return lines
 }
 
+const locationLabel = (value: string): string => (/^[a-z][a-z0-9+.-]*:\/\//iu.test(value) ? escapedText(value) : pathLabel(value))
+
 const pluginTargetDetailLines = (request: Pick<PluginAction, 'action' | 'source' | 'pluginId' | 'removeData' | 'retainCredentials'>, targets: PluginConfirmationTargets): string[] => {
   const { verifiedRecord, inspected, source, pluginId } = targets
   return [
-    `动作：${request.action}`,
-    `插件 ID：${escapedText(pluginId)}`,
-    `${request.action === 'update' ? '目标来源' : '来源'}：${escapedText(source ?? '（未知）')}`,
+    `动作：${request.action} · 插件：${escapedText(pluginId)}`,
+    `来源：${source ? locationLabel(source) : '未知'}`,
     ...(inspected
       ? [
-          `目标包名：${escapedText(inspected.packageName)}`,
-          `目标版本：${escapedText(inspected.manifest.version)}`,
-          `目标格式：${escapedText(inspected.manifest.format)}`,
-          `目标组件：${escapedText(summaryFor(inspected.manifest))}`,
-          ...(inspected.contentDigest ? [`目标内容摘要（SHA-256）：${escapedText(inspected.contentDigest)}`] : []),
-          ...(inspected.gitSha ? [`目标 Git commit：${escapedText(inspected.gitSha)}`] : []),
-          ...pluginExecutionSummary(inspected.manifest).map((line) => `执行面：${escapedText(line)}`),
+          `目标：${escapedText(inspected.packageName)} ${escapedText(inspected.manifest.version)}（${escapedText(inspected.manifest.format)}）· ${escapedText(summaryFor(inspected.manifest))}`,
+          ...(inspected.contentDigest ? [`摘要：${escapedText(inspected.contentDigest)}`] : []),
+          ...(inspected.gitSha ? [`Git：${escapedText(inspected.gitSha)}`] : []),
+          ...pluginExecutionSummary(inspected.manifest).map((line) => `执行：${escapedText(line)}`),
         ]
       : []),
-    ...(request.action === 'update' && verifiedRecord ? [`当前来源：${escapedText(verifiedRecord.source)}`] : []),
-    ...(targets.inspected?.marketplace || targets.verifiedRecord?.marketplace ? [`Marketplace：${escapedText(targets.inspected?.marketplace ?? targets.verifiedRecord?.marketplace ?? '')}`] : []),
-    ...(verifiedRecord
+    ...(request.action === 'update' && verifiedRecord ? [`当前：${escapedText(verifiedRecord.manifest.version)}（${escapedText(summaryFor(verifiedRecord.manifest))}）`] : []),
+    ...(targets.inspected?.marketplace || targets.verifiedRecord?.marketplace ? [`Marketplace：${locationLabel(targets.inspected?.marketplace ?? targets.verifiedRecord?.marketplace ?? '')}`] : []),
+    ...(verifiedRecord && request.action !== 'update'
       ? [
-          `当前已安装版本：${escapedText(verifiedRecord.manifest.version)}`,
-          `包名：${escapedText(verifiedRecord.packageName)}`,
-          ...(verifiedRecord.gitSha ? [`当前 Git commit：${escapedText(verifiedRecord.gitSha)}`] : []),
-          `当前格式：${escapedText(verifiedRecord.manifest.format)}`,
-          `当前组件：${escapedText(summaryFor(verifiedRecord.manifest))}`,
-          ...pluginExecutionSummary(verifiedRecord.manifest).map((line) => `当前执行面：${escapedText(line)}`),
+          `当前：${escapedText(verifiedRecord.manifest.version)}（${escapedText(summaryFor(verifiedRecord.manifest))}）`,
+          ...pluginExecutionSummary(verifiedRecord.manifest).map((line) => `当前执行：${escapedText(line)}`),
         ]
       : []),
-    ...(request.action === 'update'
-      ? [
-          inspected?.contentDigest
-            ? '更新包的实际版本、组件与内容摘要将按来源包核验；身份不一致时会拒绝。'
-            : '更新包的实际版本与组件将按来源包核验；身份不一致时会拒绝；来源包未提供内容摘要，不校验包文件。',
-        ]
-      : []),
-    ...(inspected?.contentDigest ? ['包内容摘要绑定确认时的包文件；确认后文件变更会拒绝安装。'] : []),
+    ...(request.action === 'update' ? [inspected?.contentDigest ? '按来源包核验版本、组件与摘要。' : '按来源包核验版本与组件（未提供摘要）。'] : []),
     ...(request.action === 'remove'
-      ? [
-          request.removeData === true ? '将删除插件缓存与 PLUGIN_DATA 数据目录。' : '将删除插件缓存；PLUGIN_DATA 数据目录默认保留。',
-          request.retainCredentials === true ? '将保留已保存的 MCP 秘密引用与 OAuth 授权。' : '将清除已保存的 MCP 秘密引用与 OAuth 授权。',
-        ]
+      ? [request.removeData === true ? '将删除插件缓存与数据目录。' : '保留数据目录。', request.retainCredentials === true ? '保留 MCP 密钥与 OAuth 授权。' : '清除 MCP 密钥与 OAuth 授权。']
       : []),
-    ...(request.action === 'trust-hooks' ? ['将按当前内容摘要与 Hooks 配置哈希绑定信任；变化后失效。'] : []),
-    ...(request.action === 'revoke-hooks' ? ['将立即停止执行该插件的所有 Hooks，直到重新允许。'] : []),
-    '插件只提供 Skills、MCP servers 与元数据，不会在 main 或 Renderer 内执行插件 JavaScript。',
+    ...(request.action === 'trust-hooks' ? ['信任绑定当前内容摘要与 Hooks 配置；变化后失效。'] : []),
+    ...(request.action === 'revoke-hooks' ? ['将停止执行该插件的 Hooks，直到重新允许。'] : []),
+    '插件不执行 JS；MCP 进程以用户权限运行，不受沙箱隔离。仅在信任来源与代码时继续。',
   ]
 }
 
@@ -156,19 +144,11 @@ export const pluginActionConfirmation = (
     detail: [
       ...(clearingRetained
         ? [
-            `动作：${request.action}`,
-            `插件 ID：${escapedText(request.pluginId ?? '（未知）')}`,
-            `保留的 MCP 秘密引用数量：${retained?.secretRefCount ?? 0}`,
-            `保留的 OAuth 授权数量：${retained?.oauthKeyCount ?? 0}`,
-            '将清除该插件保留的 MCP 秘密引用与 OAuth 授权，不影响当前已安装的插件。',
+            `动作：${request.action} · 插件：${escapedText(request.pluginId ?? '未知')}`,
+            `保留：${retained?.secretRefCount ?? 0} 个 MCP 密钥引用、${retained?.oauthKeyCount ?? 0} 个 OAuth 授权`,
+            '将清除保留凭据，不影响已安装插件。',
           ]
-        : [...pluginTargetDetailLines(request, targets), '']),
-      ...(clearingRetained
-        ? []
-        : [
-            'MCP stdio server 等外部进程仍以当前用户权限运行，不受工作区沙箱隔离，可访问本机文件与网络。',
-            request.action === 'remove' ? '确认后从插件列表移除该插件；缓存、PLUGIN_DATA 与凭据按上述范围处理。' : '仅在信任该来源与代码时继续。',
-          ]),
+        : pluginTargetDetailLines(request, targets)),
     ].join('\n'),
     confirmLabel: labels.confirmLabel,
     cancelLabel: '取消',
@@ -206,19 +186,18 @@ export const pluginOAuthConfirmation = (input: {
     title: input.clearing ? '清除插件 MCP OAuth 授权' : '授权插件 MCP OAuth',
     message: input.clearing ? '清除此插件的 MCP OAuth 凭据？' : '打开浏览器完成此插件的 MCP OAuth 授权？',
     detail: [
-      `插件：${escapedText(input.pluginName)}`,
-      `MCP server：${escapedText(input.serverName)}`,
-      ...(authorizationOrigin ? [`授权端点：${escapedText(authorizationOrigin)}`] : []),
-      ...(tokenOrigin ? [`令牌端点：${escapedText(tokenOrigin)}`] : []),
-      ...(registrationOrigin ? [`注册端点：${escapedText(registrationOrigin)}`] : []),
-      ...(resourceOrigin ? [`资源端点：${escapedText(resourceOrigin)}`] : []),
-      ...(input.discovery ? ['端点发现：通过 OAuth protected-resource 与 authorization-server 元数据自动解析。'] : []),
+      `插件：${escapedText(input.pluginName)} · MCP server：${escapedText(input.serverName)}`,
+      ...(authorizationOrigin ? [`授权：${escapedText(authorizationOrigin)}`] : []),
+      ...(tokenOrigin ? [`令牌：${escapedText(tokenOrigin)}`] : []),
+      ...(registrationOrigin ? [`注册：${escapedText(registrationOrigin)}`] : []),
+      ...(resourceOrigin ? [`资源：${escapedText(resourceOrigin)}`] : []),
+      ...(input.discovery ? ['端点：自动发现'] : []),
       ...(input.clientMode
         ? [
-            `客户端：${escapedText(input.clientMode)}${input.clientMode === 'cimd' && clientOrigin ? `（客户端元数据文档来源：${escapedText(clientOrigin)}）` : input.clientId && input.clientMode !== 'cimd' ? `（clientId：${escapedText(input.clientId.slice(0, 160))}）` : ''}`,
+            `客户端：${escapedText(input.clientMode)}${input.clientMode === 'cimd' && clientOrigin ? `（${escapedText(clientOrigin)}）` : input.clientId && input.clientMode !== 'cimd' ? `（clientId：${escapedText(input.clientId.slice(0, 160))}）` : ''}`,
           ]
         : []),
-      input.clearing ? '将删除已保存的访问/刷新令牌与动态客户端注册信息。' : '回调仅监听 127.0.0.1 临时端口；令牌写入受保护存储（不可用时仅保存在本次会话内存）。',
+      input.clearing ? '将删除令牌与动态客户端注册。' : '回调仅监听 127.0.0.1；令牌写入受保护存储（不可用时仅存本次会话）。',
     ].join('\n'),
     confirmLabel: input.clearing ? '确认清除' : '确认授权',
     cancelLabel: '取消',
@@ -231,10 +210,8 @@ export const pluginMcpSecretConfirmation = (input: { pluginName: string; serverN
   title: input.clearing ? '清除插件 MCP 秘密' : '配置插件 MCP 秘密',
   message: input.clearing ? '清除此插件 MCP 秘密？' : '保存此插件 MCP 秘密？',
   detail: [
-    `插件：${escapedText(input.pluginName)}`,
-    `MCP server：${escapedText(input.serverName)}`,
-    `字段：${escapedText(input.key)}`,
-    input.clearing ? '将删除已保存的秘密，回退到包内公开字面量。' : `将写入${input.protectedStorage ? '受保护存储' : '本次会话内存（受保护存储不可用）'}，不会进入插件包、诊断日志或模型上下文。`,
+    `插件：${escapedText(input.pluginName)} · MCP server：${escapedText(input.serverName)} · 字段：${escapedText(input.key)}`,
+    input.clearing ? '将删除已保存的秘密，回退到包内公开值。' : `将写入${input.protectedStorage ? '受保护存储' : '本次会话内存（受保护存储不可用）'}，不进插件包、日志或模型上下文。`,
   ].join('\n'),
   confirmLabel: input.clearing ? '确认清除' : '确认保存秘密',
   cancelLabel: '取消',
@@ -253,7 +230,7 @@ const builtinBrowserChange = (previousValue: unknown, next: unknown): TrustedCon
     kind: 'plugin-settings',
     title: '启用内置浏览器能力',
     message: '启用内置浏览器工具？',
-    detail: '已获项目与文件授权的会话可驱动真实浏览器访问网站、读取页面、截图和下载。',
+    detail: '开启后，项目会话可驱动真实浏览器访问网站、读取页面、截图和下载。',
     confirmLabel: '确认启用浏览器',
     cancelLabel: '取消',
   }
@@ -267,7 +244,7 @@ const builtinPtcChange = (previousValue: unknown, next: unknown): TrustedConfirm
     kind: 'plugin-settings',
     title: '修改 PTC 脚本工具设置',
     message: '修改 PTC 脚本工具设置？',
-    detail: `旧：${jsonText(displayPtc(previousValue), 2)}\n新：${jsonText(displayPtc(next), 2)}\n\nPTC 允许模型生成并运行脚本调用已授权工具。`,
+    detail: `旧：${jsonText(displayPtc(previousValue))}\n新：${jsonText(displayPtc(next))}\nPTC 允许模型生成脚本调用已授权工具。`,
     confirmLabel: '确认修改 PTC',
     cancelLabel: '取消',
   }
@@ -295,9 +272,8 @@ const builtinSkillsChange = (previousValue: unknown, next: unknown): TrustedConf
     title: '添加技能根目录',
     message: '添加新的技能根目录？',
     detail: [
-      ...added.map((root) => `- ${escapedText(root.scope)}${root.scope === 'workspace' && root.projectId ? `（项目 ${escapedText(root.projectId)}）` : ''}：${escapedText(root.path)}`),
-      '',
-      '新增目录会直接读取本地文件并暴露给模型。',
+      ...added.map((root) => `- ${escapedText(root.scope)}${root.scope === 'workspace' && root.projectId ? `（项目 ${escapedText(root.projectId)}）` : ''}：${pathLabel(root.path)}`),
+      '新增目录会读取本地文件并暴露给模型。',
     ].join('\n'),
     confirmLabel: '确认添加根目录',
     cancelLabel: '取消',

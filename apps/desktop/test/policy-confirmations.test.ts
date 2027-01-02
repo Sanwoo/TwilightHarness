@@ -35,9 +35,9 @@ test('jsonText serializes structured values, preserves safe newlines for pretty 
 test('existingFileAccessLines formats only present grants/files and escapes untrusted paths', () => {
   assert.deepEqual(existingFileAccessLines(), [])
   assert.deepEqual(existingFileAccessLines({ activeGrants: [], files: [] }), [])
-  assert.deepEqual(existingFileAccessLines({ activeGrants: [], files: ['/tmp/a\nb'] }), ['恢复可读文件：/tmp/a\\nb'])
-  assert.deepEqual(existingFileAccessLines({ activeGrants: ['/allowed/\u202e', '/other'], files: [] }), ['恢复可读目录：/allowed/\\u202e、/other'])
-  assert.deepEqual(existingFileAccessLines({ activeGrants: ['/g'], files: ['/f'] }), ['恢复可读目录：/g', '恢复可读文件：/f'])
+  assert.deepEqual(existingFileAccessLines({ activeGrants: [], files: ['/tmp/a\nb'] }), ['恢复可读文件：a\\nb'])
+  assert.deepEqual(existingFileAccessLines({ activeGrants: ['/allowed/\u202e', '/other'], files: [] }), ['恢复可读目录：\\u202e、other'])
+  assert.deepEqual(existingFileAccessLines({ activeGrants: ['/g'], files: ['/f'] }), ['恢复可读目录：g', '恢复可读文件：f'])
 })
 
 test('modelSummaryRouteText prints escaped route fields and explicit fallbacks', () => {
@@ -59,29 +59,11 @@ test('project removal confirmation escapes project identity/folder, shows exact 
   assert.equal(request.kind, 'project-removal')
   assert.equal(request.confirmLabel, '永久删除项目')
   assert.ok(request.message.includes(escapedText('Demo\nProject')))
-  assert.ok(request.detail.includes(escapedText('/tmp/demo\u202e/project')))
+  assert.ok(request.detail.includes('文件夹：project（保留）'))
   assert.ok(request.detail.includes(escapedText('Demo\nProject')))
   assert.ok(request.detail.includes('将删除 4 个会话、2 个定时日程、3 个事件触发器。'))
   assert.equal(request.detail.includes('\u202e'), false)
-  for (const impact of [
-    '全部会话',
-    '子 Agent',
-    '任务与排队输入',
-    '后台 Job',
-    'Workflow',
-    '定时日程',
-    '固定命令',
-    '受监督脚本',
-    'MCP 事件触发器',
-    '运行历史',
-    'artifacts',
-    '草稿',
-    '偏好',
-    '不可逆',
-    '项目目录磁盘上的文件不受影响',
-    '请核对项目名称',
-    '删除后只能通过删除前的本地备份恢复',
-  ]) {
+  for (const impact of ['任务输入', 'Job/Workflow', '运行记录', '项目文件引用', '偏好', '不可恢复', '磁盘上的文件夹不受影响']) {
     assert.ok(request.detail.includes(impact), `missing impact: ${impact}`)
   }
   const withoutFolder = projectRemovalConfirmation({ project: { id: 'project-2', name: 'No Folder' }, sessionCount: 0, scheduleTaskCount: 1, eventTriggerCount: 0 })
@@ -127,21 +109,17 @@ test('automation API confirmations cover enable, port, rotate, disabled rotation
   assert.equal(enable.confirmLabel, '确认本机触发接口设置')
   assert.equal(enable.cancelLabel, '取消')
   for (const expected of [
-    '启用状态：已停用 → 已启用',
-    '监听端口：48790（仅绑定 IPv4 回环 127.0.0.1，不监听 0.0.0.0 或 ::）',
-    '所有请求必须携带 Authorization: Bearer token；缺少、错误或旧令牌一律拒绝。',
-    'POST /v1/projects/<projectId>/schedules/<scheduleId>/run',
-    '来源标记为 api',
-    '外部上下文按不可信数据处理，不授予工具、权限或审批',
-    '不能创建、修改或删除日程、事件触发器或其他配置，也不能触发事件触发器',
+    '状态：已停用 → 已启用',
+    '端口：48790（仅 127.0.0.1）',
     '轮换令牌：否',
-    '拒绝带 Origin 头的请求，不提供 CORS 头；请求体、频率与超时均有限制。',
-    '新令牌一次性显示',
-    '新 Profile 或恢复后默认停用且无令牌',
-    '重新打开已有受保护 Profile 保留配置与密文',
-    '重启后无可用令牌且服务不自动启动',
-    '系统受保护存储不可用',
-    '不进入本地备份',
+    '仅运行已启用日程',
+    'POST /v1/projects/<projectId>/schedules/<scheduleId>/run',
+    '来源 api',
+    '不可管理配置，不授予工具或审批',
+    '拒绝带 Origin 的请求',
+    '旧令牌轮换或停用后立即失效且不可恢复；新令牌仅显示一次',
+    '受保护存储不可用',
+    '不进入备份',
   ]) {
     assert.ok(enable.detail.includes(expected), `enable confirmation missing: ${expected}`)
   }
@@ -153,8 +131,8 @@ test('automation API confirmations cover enable, port, rotate, disabled rotation
   assert.equal(disabledPortChange.title, '修改本机触发接口')
   assert.equal(disabledPortChange.message, '更新本机触发接口？')
   assert.equal(disabledPortChange.confirmLabel, '确认本机触发接口设置')
-  assert.ok(disabledPortChange.detail.includes('启用状态：已停用 → 已停用'))
-  assert.ok(disabledPortChange.detail.includes('监听端口：48790'))
+  assert.ok(disabledPortChange.detail.includes('状态：已停用 → 已停用'))
+  assert.ok(disabledPortChange.detail.includes('端口：48790'))
   assert.equal(JSON.stringify(disabledPortChange).includes(secretToken), false)
 
   const portChange = automationApiConfirmation({ previous: enabled, next: { enabled: true, port: 48790 }, rotateToken: false, protectedStorage: true })
@@ -162,9 +140,9 @@ test('automation API confirmations cover enable, port, rotate, disabled rotation
   assert.equal(portChange.title, '修改本机触发接口')
   assert.equal(portChange.message, '更新本机触发接口？')
   assert.equal(portChange.confirmLabel, '确认本机触发接口设置')
-  assert.ok(portChange.detail.includes('监听端口：48790'))
+  assert.ok(portChange.detail.includes('端口：48790'))
   assert.ok(portChange.detail.includes('轮换令牌：否'))
-  assert.ok(portChange.detail.includes('系统受保护存储可用：令牌加密保存，明文不落盘。'))
+  assert.ok(portChange.detail.includes('令牌加密保存，不进入备份。'))
   assert.equal(JSON.stringify(portChange).includes(secretToken), false)
 
   const rotateEnabled = automationApiConfirmation({ previous: enabled, next: { enabled: true, port: 4789 }, rotateToken: true, protectedStorage: true })
@@ -179,11 +157,10 @@ test('automation API confirmations cover enable, port, rotate, disabled rotation
   assert.equal(disabledFromEnabled.title, '停用并轮换令牌')
   assert.equal(disabledFromEnabled.message, '停用本机触发接口并轮换令牌？')
   assert.equal(disabledFromEnabled.confirmLabel, '停用并轮换令牌')
-  assert.ok(disabledFromEnabled.detail.includes('启用状态：已启用 → 已停用'))
+  assert.ok(disabledFromEnabled.detail.includes('状态：已启用 → 已停用'))
   assert.ok(disabledFromEnabled.detail.includes('轮换令牌：是（旧令牌立即失效）'))
-  assert.ok(disabledFromEnabled.detail.includes('轮换后服务状态：停用，不启动监听'))
-  assert.ok(disabledFromEnabled.detail.includes('旧令牌轮换或停用后立即失效且不可恢复'))
-  assert.ok(disabledFromEnabled.detail.includes('新令牌一次性显示'))
+  assert.ok(disabledFromEnabled.detail.includes('轮换后服务保持停用，不启动监听。'))
+  assert.ok(disabledFromEnabled.detail.includes('旧令牌轮换或停用后立即失效且不可恢复；新令牌仅显示一次'))
   assert.equal(JSON.stringify(disabledFromEnabled).includes(secretToken), false)
 
   const disabledWhileDisabled = automationApiConfirmation({
@@ -195,36 +172,36 @@ test('automation API confirmations cover enable, port, rotate, disabled rotation
   assert.equal(disabledWhileDisabled.title, '轮换令牌并保持停用')
   assert.equal(disabledWhileDisabled.message, '轮换本机触发接口令牌并保持停用？')
   assert.equal(disabledWhileDisabled.confirmLabel, '轮换令牌并保持停用')
-  assert.ok(disabledWhileDisabled.detail.includes('启用状态：已停用 → 已停用'))
+  assert.ok(disabledWhileDisabled.detail.includes('状态：已停用 → 已停用'))
   assert.ok(disabledWhileDisabled.detail.includes('轮换令牌：是（旧令牌立即失效）'))
-  assert.ok(disabledWhileDisabled.detail.includes('轮换后服务状态：保持停用，不启动监听'))
-  assert.ok(disabledWhileDisabled.detail.includes('新令牌一次性显示'))
+  assert.ok(disabledWhileDisabled.detail.includes('轮换后服务保持停用，不启动监听。'))
+  assert.ok(disabledWhileDisabled.detail.includes('新令牌仅显示一次'))
   assert.equal(JSON.stringify(disabledWhileDisabled).includes(secretToken), false)
 })
 
-test('folder confirmations describe user-facing consequences with full escaped paths and no internal architecture terms', () => {
+test('folder confirmations show escaped names and user-facing consequences without internal architecture terms', () => {
   const folder = projectFolderGrantConfirmation('Demo\nProject', '/tmp/a\u202e/folder')
   assert.equal(folder.kind, 'directory-grant')
   assert.equal(folder.title, '打开并授权文件夹')
   assert.equal(folder.confirmLabel, '打开并授权')
   assert.equal(folder.cancelLabel, '取消')
   assert.ok(folder.message.includes(escapedText('Demo\nProject')))
-  assert.ok(folder.detail.includes(`文件夹：${escapedText('/tmp/a\u202e/folder')}`))
-  for (const expected of ['代理可读取该文件夹', '编辑或创建文件仍需按任务授权', '文件访问保持启用时，同一文件夹再次打开不会重复询问', '项目设置中撤销授权']) {
+  assert.ok(folder.detail.includes('文件夹：folder'))
+  for (const expected of ['将创建项目并启用文件访问', '编辑或创建文件仍需按任务授权', '可在项目设置中撤销授权。']) {
     assert.ok(folder.detail.includes(expected), `folder confirmation missing: ${expected}`)
   }
   assert.equal(folder.detail.includes('\u202e'), false)
   assert.equal(JSON.stringify(folder).includes('Renderer'), false)
 
-  const previous = { fileAccess: false, modelSend: false, browserAccess: false }
+  const previous = { fileAccess: false }
   const grant = directoryGrantConfirmation({ id: 'project-1', name: 'Demo\nProject' }, previous, '/tmp/grant\u202e/dir')
   assert.equal(grant.kind, 'directory-grant')
   assert.equal(grant.title, '授权项目目录')
   assert.equal(grant.confirmLabel, '确认授权目录')
   assert.equal(grant.message, `为项目「${escapedText('Demo\nProject')}」授权访问所选目录？`)
-  assert.ok(grant.detail.includes(`目录：${escapedText('/tmp/grant\u202e/dir')}`))
-  assert.ok(grant.detail.includes('新增一条本机目录授权并启用文件访问'))
-  assert.ok(grant.detail.includes('可随时在项目设置中撤销授权'))
+  assert.ok(grant.detail.includes('目录：dir'))
+  assert.ok(grant.detail.includes('新增目录授权'))
+  assert.ok(grant.detail.includes('可在项目设置中撤销授权。'))
   assert.equal(grant.detail.includes('\u202e'), false)
   assert.equal(JSON.stringify(grant).includes('Renderer'), false)
 
@@ -234,12 +211,12 @@ test('folder confirmations describe user-facing consequences with full escaped p
   assert.equal(reenable.confirmLabel, '重新启用文件访问')
   assert.equal(reenable.cancelLabel, '取消')
   assert.equal(reenable.message, `为项目「${escapedText('Demo\nProject')}」重新启用文件访问？`)
-  assert.ok(reenable.detail.includes(`目录：${escapedText('/tmp/project\u202e/root')}`))
+  assert.ok(reenable.detail.includes('目录：root'))
   assert.ok(reenable.detail.includes('恢复可读目录：root'))
   assert.ok(reenable.detail.includes('恢复可读文件：secret.txt'))
   assert.ok(reenable.detail.includes('编辑或创建文件仍需按任务授权'))
-  assert.ok(reenable.detail.includes('可随时在项目设置中撤销授权'))
-  assert.equal(reenable.detail.includes('新增一条本机目录授权'), false)
+  assert.ok(reenable.detail.includes('可在项目设置中撤销授权。'))
+  assert.equal(reenable.detail.includes('新增目录授权'), false)
   assert.equal(reenable.detail.includes('\u202e'), false)
   assert.equal(JSON.stringify(reenable).includes('Renderer'), false)
 })
@@ -255,7 +232,6 @@ test('schedule pause confirmation documents paused semantics and escapes untrust
   assert.equal(request.kind, 'schedule-automation')
   assert.equal(request.title, '暂停周期日程')
   assert.equal(request.confirmLabel, '确认暂停日程')
-  assert.ok(request.detail.includes('暂停后状态变为 inactive，下次计划时间不复位'))
-  assert.ok(request.detail.includes('恢复需重新确认模型路由与权限'))
+  assert.ok(request.detail.includes('暂停后不再自动运行；下次计划不复位，恢复需重新确认。'))
   assert.equal(request.detail.includes('\u202e'), false)
 })

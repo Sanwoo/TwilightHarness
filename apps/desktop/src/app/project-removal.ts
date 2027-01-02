@@ -163,7 +163,7 @@ const cleanupProjectJournal = async (resources: ProfileResources, projectId: str
     await resources.journal.removeSessions(ownedSessions)
   }
   const scan = scanProjectJournal(resources, projectId, taskIds)
-  if (scan.owned.size || scan.foreign.size) throw new LocalOperationError('项目会话日志清理未完成，请重试。')
+  if (scan.owned.size || scan.foreign.size) throw new LocalOperationError('项目会话日志清理失败，请重试。')
 }
 
 const assertProjectJournalClean = (resources: ProfileResources, projectId: string, taskIds: ReadonlySet<string>): void => {
@@ -283,7 +283,7 @@ export const removeProjectData = async (resources: ProfileResources, input: Loca
   if (taskIds.size) await resources.removeTasks([...taskIds])
   // 4. Remove stale project Journal sessions, including actor/intent/fork entries without metadata projectId.
   await cleanupProjectJournal(resources, projectId, taskIds)
-  // 5. Remove immutable artifact/draft files for this project only; never touch the project folder on disk.
+  // 5. Remove immutable artifact files for this project only; never touch the project folder on disk.
   resources.removeProjectArtifacts(projectId)
   // 6. Revalidate Journal ownership immediately before the final project-row commit; never leave backup-breaking orphans.
   assertProjectJournalClean(resources, projectId, taskIds)

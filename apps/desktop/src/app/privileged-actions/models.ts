@@ -139,10 +139,10 @@ export const removeModelProviderGuarded = async (controller: Pick<ProfileControl
 const selectConfirmedTaskModel = (resources: TaskModelSelectionResources, input: ModelInput<'selectTaskModel'>) => {
   resources.assertScope(input)
   const task = resources.findTask(input.taskId)
-  if (!task?.agent) throw new LocalOperationError('Task unavailable')
+  if (!task?.agent) throw new LocalOperationError('任务不存在或已失效，请刷新后重试。')
   if (canonicalJson(task.agent.model ?? null) !== canonicalJson(input.expectedModel ?? null)) throw new LocalOperationError('模型选择已改变，请刷新。')
   const project = resources.projectSnapshot(task.projectId)
-  if (!project) throw new LocalOperationError('Project unavailable')
+  if (!project) throw new LocalOperationError('项目不存在或已删除，请刷新后重试。')
   return { task, project, agent: task.agent }
 }
 
@@ -185,7 +185,7 @@ export const selectTaskModelGuarded = async <Result>(
   selectConfirmedTaskModel(resources, input)
   const { model: currentModel } = await resources.models.prepare(planned.selection)
   resources.assertScope(input)
-  if (canonicalJson(modelRouteState(resources.models.view().providers, currentModel)) !== canonicalJson(next)) throw new LocalOperationError('Model endpoint changed during confirmation')
+  if (canonicalJson(modelRouteState(resources.models.view().providers, currentModel)) !== canonicalJson(next)) throw new LocalOperationError('模型端点已在确认期间变化，请刷新后重试。')
   return perform(resources, currentModel)
 }
 
@@ -204,7 +204,7 @@ export const sendTaskCommandGuarded = async (
     trusted,
     inspect: (resources) => {
       resources.assertScope(input)
-      if (!resources.taskControl) throw new Error('Local task scope expired')
+      if (!resources.taskControl) throw new LocalOperationError('当前任务会话已失效，请刷新工作区后重试。')
       const conversation = resources.conversations.find(input.command.task_id)
       if (
         options.allowFakeModel !== true &&
@@ -220,7 +220,7 @@ export const sendTaskCommandGuarded = async (
     },
     commit: (resources) => {
       resources.assertScope(input)
-      if (!resources.taskControl) throw new Error('Local task scope expired')
+      if (!resources.taskControl) throw new LocalOperationError('当前任务会话已失效，请刷新工作区后重试。')
       return resources.taskControl.submit(input.command, true)
     },
     driftMessage: '会话或模型端点已变化，请刷新后重新确认。',

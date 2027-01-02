@@ -16,11 +16,12 @@ type JobIpcResources = Pick<ProfileScopeResources, 'assertScope' | 'projectSnaps
 
 const authorize = (resources: JobIpcResources, input: JobListRequest): void => {
   resources.assertScope(input)
-  if (!resources.conversations.identities().some((entry) => entry.id === input.conversationId && entry.projectId === input.projectId)) throw new Error('Job Session unavailable')
+  if (!resources.conversations.identities().some((entry) => entry.id === input.conversationId && entry.projectId === input.projectId))
+    throw new LocalOperationError('后台 Job 所属的会话不存在或不属于当前项目，请刷新后重试。')
 }
 const addressed = (resources: JobIpcResources, input: JobListRequest & { jobId: string }): JobView => {
   const job = resources.jobs?.list().find((entry) => entry.id === input.jobId && entry.source.projectId === input.projectId && entry.source.conversationId === input.conversationId)
-  if (!job) throw new Error('Job is historical or unavailable')
+  if (!job) throw new LocalOperationError('后台 Job 已结束、不可用或不属于当前会话，请刷新后重试。')
   return job
 }
 
@@ -53,7 +54,7 @@ export const registerJobIpc = (controller: ProfileController, window: BrowserWin
       const child = job.source.childId ? task.children.find((entry) => entry.id === job.source.childId) : undefined
       const agent = child?.work?.agent ?? task.agent
       if (!resources.projectSnapshot(input.projectId)?.permissions.fileAccess || !agent || (child?.work?.subagent?.authorization ?? task.authorization)?.fileAccess === false)
-        throw new Error('Job output authorization unavailable')
+        throw new LocalOperationError('Job 输出需要项目文件访问权限，请核验授权后重试。')
       verifyPiInputs(resources.registry, task, agent, resources.projectSnapshot(task.projectId))
       return resources.jobs!.readAt(job.id, job.owner, input.from, input.limit)
     }),
@@ -65,7 +66,7 @@ export const registerJobIpc = (controller: ProfileController, window: BrowserWin
       const task = resources.findTask(job.source.taskId)
       const child = job.source.childId ? task?.children.find((entry) => entry.id === job.source.childId) : undefined
       if ((child?.work?.agent.mode ?? task?.agent?.mode) === 'fake' && options.allowFakeModel !== true) throw new LocalOperationError('演示会话仅用于开发与测试，不能继续执行。')
-      const outcome = await resources.jobs!.cancel(job.id, job.owner, 'cancelled by the user', 'user')
+      const outcome = await resources.jobs!.cancel(job.id, job.owner, '用户请求取消', 'user')
       return { outcome, job: resources.jobs!.get(job.id, job.owner) }
     }),
   )

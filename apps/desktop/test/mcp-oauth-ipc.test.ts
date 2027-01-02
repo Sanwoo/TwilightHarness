@@ -119,7 +119,7 @@ test('manual MCP OAuth IPC confirms, persists tokens, reports status and clears 
     allow = false
     await assert.rejects(clear(window.event, input), /操作已取消/)
     assert.equal(requests.at(-1)?.kind, 'mcp-oauth')
-    assert.match(requests.at(-1)?.detail ?? '', /将删除已保存的访问\/刷新令牌/)
+    assert.match(requests.at(-1)?.detail ?? '', /将删除令牌与动态客户端注册/)
     assert.equal(currentOAuth()?.tokens?.accessToken, 'manual-access')
     allow = true
     await clear(window.event, input)
@@ -586,9 +586,9 @@ test('clear OAuth confirmation displays resolved discovery endpoints when config
   try {
     await assert.rejects(harness.clear(harness.event, input), /操作已取消/)
     const detail = harness.requests.at(-1)?.detail ?? ''
-    assert.match(detail, new RegExp(`授权端点：http://127\\.0\\.0\\.1:${port}`))
-    assert.match(detail, new RegExp(`令牌端点：http://127\\.0\\.0\\.1:${port}`))
-    assert.match(detail, /端点发现：/)
+    assert.match(detail, new RegExp(`授权：http://127\\.0\\.0\\.1:${port}`))
+    assert.match(detail, new RegExp(`令牌：http://127\\.0\\.0\\.1:${port}`))
+    assert.match(detail, /端点：自动发现/)
     assert.equal(harness.state.oauthState?.tokens?.accessToken, 'token')
     allow = true
     await harness.clear(harness.event, input)

@@ -4,6 +4,7 @@ import type { TrustedConfirmation } from '../../kernel/policy/index.ts'
 import { isTrustedDocument } from '../../platform/electron/window-policy.ts'
 import type { ProfileController } from '../../kernel/contracts/controller.ts'
 import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
+import { LocalOperationError, localErrorMessage } from '../../storage/local-error.ts'
 import { createLocalTaskGuarded, sendTaskCommandGuarded } from '../../app/privileged-actions/index.ts'
 import type { TaskController } from './task-controller.ts'
 import { userQuestions } from './user-questions.ts'
@@ -34,8 +35,10 @@ const attachTaskReview = (controller: ProfileController, window: BrowserWindow, 
 
 /** Admit fixed commands and local opt-ins only from the authenticated main frame. */
 export const registerTaskIpc = (controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation, options: { allowFakeModel: boolean }): (() => void) => {
+  const fallback = '任务操作未完成，请检查项目权限、模型配置或本机存储后重试。'
   const registration = createIpcRegistration(ipcMain, window, url, {
-    fallback: '任务控制未确认，请刷新状态并检查本机许可或磁盘。',
+    fallback,
+    message: (error) => localErrorMessage(error, fallback),
     preserveCause: true,
   })
   const review = attachTaskReview(controller, window, url)
@@ -52,7 +55,7 @@ export const registerTaskIpc = (controller: ProfileController, window: BrowserWi
     registration.method(taskMethods[method], (input): Promise<TaskOutput<M>> =>
       controller.use((resources): Promise<TaskOutput<M>> => {
         resources.assertScope(input)
-        if (!resources.taskControl) throw new Error('Local task scope expired')
+        if (!resources.taskControl) throw new LocalOperationError('当前任务会话已失效，请刷新工作区后重试。')
         return action(resources.taskControl, input)
       }),
     )
