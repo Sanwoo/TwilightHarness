@@ -314,7 +314,7 @@ test('installing rejects changed package content and symlink escapes', async (co
   }
 })
 
-test('legacy Twilight v1 records and receipts are discarded on v2 open', async (context): Promise<void> => {
+test('legacy Twilight v1 records and receipts are rejected until invalid local state is cleared', async (context): Promise<void> => {
   const base = await mkdtemp(join(tmpdir(), 'TwilightHarness-agent-plugin-migration-'))
   context.after(() => rm(base, { recursive: true, force: true }))
   const legacyRecord = {
@@ -393,27 +393,21 @@ test('legacy Twilight v1 records and receipts are discarded on v2 open', async (
   const legacyCache = pluginCacheTarget(base, 'legacy', 'demo', '1.0.0', 'a'.repeat(64))
   await mkdir(legacyCache, { recursive: true })
   await writeFile(join(legacyCache, 'SKILL.md'), 'legacy cache')
+  await assert.rejects(openPluginManager({ directory: base, trustedSkills: createTrustedSkills() }), /Invalid request or response/)
+  writeJsonFile(join(base, 'plugins', 'manager.json'), {
+    snapshot: { state: { revision: 3, schemaVersion: 2, plugins: [], operations: [] }, version: 1 },
+  })
   const manager = await openPluginManager({ directory: base, trustedSkills: createTrustedSkills() })
   try {
-    assert.deepEqual(manager.view().plugins, [], 'v1 plugin records must not be migrated into the v2 store')
-    assert.deepEqual(manager.view().operations, [], 'v1 receipts must not be exposed by the v2 manager')
-    assert.equal(existsSync(legacyCache), false, 'orphan caches of discarded v1 records must be pruned on open')
-    await manager.operate(randomUUID(), { action: 'list' }, authority())
-    const saved = JSON.parse(await readFile(join(base, 'plugins', 'manager.json'), 'utf8')) as {
-      snapshot: { state: { plugins: unknown[]; operations: { request: { action: string } }[] } }
-    }
-    assert.deepEqual(saved.snapshot.state.plugins, [], 'discarded v1 records must not be written back on commit')
-    assert.deepEqual(
-      saved.snapshot.state.operations.map((operation) => operation.request.action),
-      ['list'],
-      'discarded v1 receipts must not be written back on commit',
-    )
+    assert.deepEqual(manager.view().plugins, [])
+    assert.deepEqual(manager.view().operations, [])
+    assert.equal(existsSync(legacyCache), false, 'orphan caches are pruned on open after clearing invalid local state')
   } finally {
     await manager.close()
   }
 })
 
-test('each retired Twilight v1 record and receipt marker is discarded independently', async (context): Promise<void> => {
+test('each retired Twilight v1 record and receipt marker fails exact schema validation independently', async (context): Promise<void> => {
   const portableManifest = { manifestVersion: 2, id: 'demo', name: 'demo', version: '1.0.0', format: 'portable', skills: [] }
   const baseRecord = {
     id: 'demo@local',
@@ -438,7 +432,6 @@ test('each retired Twilight v1 record and receipt marker is discarded independen
   const retiredManifestFields = ['abiVersion', 'hostEntry', 'clientEntry', 'hotReload', 'tools', 'settings', 'resources', 'platforms'] as const
   const recordCases: [string, Record<string, unknown>][] = [
     ['top-level legacy marker', { ...baseRecord, legacy: true }],
-    ['legacy marketplace', { ...baseRecord, marketplace: 'legacy' }],
     ['record pendingBuilds', { ...baseRecord, pendingBuilds: [] }],
     ['manifestVersion 1', { ...baseRecord, manifest: { ...portableManifest, manifestVersion: 1 } }],
     ['legacy-twilight format', { ...baseRecord, manifest: { ...portableManifest, format: 'legacy-twilight' } }],
@@ -468,19 +461,11 @@ test('each retired Twilight v1 record and receipt marker is discarded independen
     const base = await mkdtemp(join(tmpdir(), 'TwilightHarness-agent-plugin-v1-marker-'))
     context.after(() => rm(base, { recursive: true, force: true }))
     writeJsonFile(join(base, 'plugins', 'manager.json'), { snapshot: { state: { revision: 1, ...state }, version: 1 } })
-    const manager = await openPluginManager({ directory: base, trustedSkills: createTrustedSkills() })
-    try {
-      assert.deepEqual(manager.view().plugins, [], `${label}: retired record must be discarded`)
-      assert.deepEqual(manager.view().operations, [], `${label}: retired receipt must be discarded`)
-    } finally {
-      await manager.close()
-    }
+    await assert.rejects(openPluginManager({ directory: base, trustedSkills: createTrustedSkills() }), /Invalid request or response/, `${label}: retired state must be rejected`)
   }
 })
 
-test('v2 records and receipt inspections without id are normalized to canonical identity', async (context): Promise<void> => {
-  const base = await mkdtemp(join(tmpdir(), 'TwilightHarness-agent-plugin-identity-'))
-  context.after(() => rm(base, { recursive: true, force: true }))
+test('records and receipt inspections without id fail exact schema validation', async (context): Promise<void> => {
   const manifest = { manifestVersion: 2, id: 'demo', name: 'demo', version: '1.0.0', format: 'portable', skills: [] }
   const record = {
     marketplace: 'local',
@@ -491,39 +476,43 @@ test('v2 records and receipt inspections without id are normalized to canonical 
     compatible: true,
     reason: null,
   }
-  const operationId = randomUUID()
-  writeJsonFile(join(base, 'plugins', 'manager.json'), {
-    snapshot: {
-      state: {
-        revision: 1,
-        plugins: [record],
+  const validRecord = { ...record, id: 'demo@local' }
+  const validInspection = { id: 'demo@local', marketplace: 'local', source: 'file:/tmp/demo', kind: 'local', packageName: 'demo', manifest, compatible: true, reason: null }
+  const operationBase = {
+    operationId: randomUUID(),
+    request: { action: 'inspect', source: 'file:/tmp/demo' },
+    phase: 'settled',
+    startedAt: 1,
+    finishedAt: 2,
+    changed: false,
+    application: 'unchanged',
+    stage: 'inspect',
+    error: null,
+  }
+  const cases: [string, Record<string, unknown>][] = [
+    ['record missing id', { plugins: [record], operations: [] }],
+    [
+      'inspection missing id',
+      {
+        plugins: [],
         operations: [
-          {
-            operationId,
-            request: { action: 'inspect', source: 'file:/tmp/demo' },
-            phase: 'settled',
-            startedAt: 1,
-            finishedAt: 2,
-            changed: false,
-            application: 'unchanged',
-            stage: 'inspect',
-            error: null,
-            inspection: { marketplace: 'local', source: 'file:/tmp/demo', kind: 'local', packageName: 'demo', manifest, compatible: true, reason: null },
-            plugins: [record],
-          },
+          { ...operationBase, inspection: { marketplace: 'local', source: 'file:/tmp/demo', kind: 'local', packageName: 'demo', manifest, compatible: true, reason: null }, plugins: [validRecord] },
         ],
       },
-      version: 1,
-    },
-  })
-  const manager = await openPluginManager({ directory: base, trustedSkills: createTrustedSkills() })
-  try {
-    const view = manager.view()
-    assert.equal(view.plugins[0]?.id, 'demo@local')
-    assert.equal(view.operations[0]?.inspection?.id, 'demo@local')
-    assert.equal(view.operations[0]?.plugins?.[0]?.id, 'demo@local')
-  } finally {
-    await manager.close()
+    ],
+    [
+      'receipt plugin record missing id',
+      {
+        plugins: [],
+        operations: [{ ...operationBase, inspection: validInspection, plugins: [record] }],
+      },
+    ],
+  ]
+  for (const [label, state] of cases) {
+    const base = await mkdtemp(join(tmpdir(), 'TwilightHarness-agent-plugin-identity-'))
+    context.after(() => rm(base, { recursive: true, force: true }))
+    writeJsonFile(join(base, 'plugins', 'manager.json'), { snapshot: { state: { revision: 1, ...state }, version: 1 } })
+    await assert.rejects(openPluginManager({ directory: base, trustedSkills: createTrustedSkills() }), /Invalid request or response/, `${label}: missing current schema identity must be rejected`)
   }
 })
 
@@ -1488,7 +1477,7 @@ test('filesystem skill observer failures are reported instead of silently treate
   }
 })
 
-test('v1 legacy records with stale manifest fields are discarded from the v2 store', async (context): Promise<void> => {
+test('v1 legacy records with stale manifest fields fail v2 validation', async (context): Promise<void> => {
   const base = await mkdtemp(join(tmpdir(), 'TwilightHarness-agent-plugin-legacy-residue-'))
   context.after(() => rm(base, { recursive: true, force: true }))
   const legacyRecord = {
@@ -1514,12 +1503,7 @@ test('v1 legacy records with stale manifest fields are discarded from the v2 sto
     },
   }
   writeJsonFile(join(base, 'plugins', 'manager.json'), { snapshot: { state: { revision: 1, plugins: [legacyRecord], operations: [] }, version: 1 } })
-  const manager = await openPluginManager({ directory: base, trustedSkills: createTrustedSkills() })
-  try {
-    assert.deepEqual(manager.view().plugins, [])
-  } finally {
-    await manager.close()
-  }
+  await assert.rejects(openPluginManager({ directory: base, trustedSkills: createTrustedSkills() }), /Invalid request or response/)
 })
 
 test('OAuth parser accepts discovery and CIMD metadata URLs and rejects incomplete configs', async (context): Promise<void> => {

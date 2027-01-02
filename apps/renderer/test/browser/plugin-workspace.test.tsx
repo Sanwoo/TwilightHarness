@@ -732,7 +732,7 @@ test('plugin route toolbar breadcrumbs cover add, built-in and diagnostics views
   }
 })
 
-test('legacy plugin settings URLs redirect to the top-level plugin route while preserving query parameters', async () => {
+test('legacy plugin settings tab URLs stay on the settings page without redirecting to the plugin route', async () => {
   const alpha = record('alpha')
   const fixture = mountBrowserTest({
     getBuiltinCatalog: async () => [],
@@ -750,10 +750,7 @@ test('legacy plugin settings URLs redirect to the top-level plugin route while p
     )
   }
   try {
-    for (const [entry, expected] of [
-      ['/settings?tab=plugins', '/plugins'],
-      ['/settings?tab=plugins&from=bookmark', '/plugins?from=bookmark'],
-    ] as const) {
+    for (const entry of ['/settings?tab=plugins', '/settings?tab=plugins&from=bookmark'] as const) {
       await settleBrowserTest(() => {
         useLocalView.setState({ snapshot: local })
         fixture.root.render(
@@ -770,14 +767,14 @@ test('legacy plugin settings URLs redirect to the top-level plugin route while p
           </MemoryRouter>,
         )
       })
-      await expect.poll(() => fixture.container.querySelector('[data-plugin-heading]')?.textContent).toBe('插件')
+      await settleBrowserTest()
       const probe = fixture.container.querySelector<HTMLElement>('[data-testid="location"]')
-      expect(probe?.textContent).toBe(expected)
-      expect(probe?.dataset.navigationType).toBe('REPLACE')
-      expect(fixture.container.querySelector('.settings-layout')).toBeNull()
+      expect(probe?.textContent).toBe(entry)
+      expect(probe?.dataset.navigationType).toBe('POP')
+      expect(fixture.container.querySelector('[data-plugin-heading]')).toBeNull()
+      expect(fixture.container.querySelector('.settings-layout')).not.toBeNull()
       const toolbar = fixture.container.querySelector<HTMLElement>('header.workspace-toolbar')!
-      expect(toolbar.querySelector('[data-slot="breadcrumb"]')?.textContent).toBe('插件')
-      expect(toolbar.textContent).not.toContain('本机设置')
+      expect(toolbar.querySelector('[data-slot="breadcrumb"]')?.textContent).toContain('本机设置')
     }
   } finally {
     await fixture.dispose()

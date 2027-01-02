@@ -9,7 +9,6 @@ import {
   PluginActionSchema,
   PluginReceiptSchema,
   PluginStateSchema,
-  PluginRecordSchema,
   type McpServer,
   type PluginMcpServer,
   type PluginAction,
@@ -99,113 +98,6 @@ const parseSecretKeyId = (value: string): { serverName: string; key: string } | 
   return dot <= 0 || dot === value.length - 1 ? undefined : { serverName: value.slice(0, dot), key: value.slice(dot + 1) }
 }
 const nameOf = (manifest: PluginManifest): string => manifest.name ?? manifest.id
-
-const isLegacyTwilightManifest = (manifest: unknown): boolean => {
-  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return false
-  const shape = manifest as Record<string, unknown>
-  return (
-    shape.manifestVersion !== 2 ||
-    (shape.format !== 'portable' && shape.format !== 'legacy-codex') ||
-    shape.abiVersion !== undefined ||
-    shape.hostEntry !== undefined ||
-    shape.clientEntry !== undefined ||
-    shape.hotReload !== undefined ||
-    shape.tools !== undefined ||
-    shape.settings !== undefined ||
-    shape.resources !== undefined ||
-    shape.platforms !== undefined
-  )
-}
-
-const isLegacyTwilightRecord = (entry: unknown): boolean => {
-  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false
-  const record = entry as Record<string, unknown>
-  return record.legacy === true || record.marketplace === 'legacy' || 'pendingBuilds' in record || isLegacyTwilightManifest(record.manifest)
-}
-
-const hasLegacyCatalogEntries = (catalog: unknown): boolean => {
-  if (!Array.isArray(catalog)) return false
-  return catalog.some((entry) => {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false
-    const row = entry as Record<string, unknown>
-    return 'clientEntry' in row || 'settings' in row || 'resources' in row || 'settingSchemas' in row
-  })
-}
-
-const hasLegacyOperationShape = (entry: unknown): boolean => {
-  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false
-  const operation = entry as Record<string, unknown>
-  const request = operation.request && typeof operation.request === 'object' && !Array.isArray(operation.request) ? (operation.request as Record<string, unknown>) : undefined
-  const inspection = operation.inspection && typeof operation.inspection === 'object' && !Array.isArray(operation.inspection) ? (operation.inspection as Record<string, unknown>) : undefined
-  return (
-    request?.action === 'approve-builds' ||
-    'builds' in (request ?? {}) ||
-    operation.stage === 'build' ||
-    'packageResult' in operation ||
-    'pendingBuilds' in operation ||
-    isLegacyTwilightManifest(inspection?.manifest) ||
-    (Array.isArray(operation.plugins) && operation.plugins.some(isLegacyTwilightRecord)) ||
-    hasLegacyCatalogEntries(operation.active)
-  )
-}
-
-const canonicalPluginId = (manifest: unknown, marketplace: unknown): string | undefined => {
-  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return undefined
-  const shape = manifest as Record<string, unknown>
-  const name = typeof shape.name === 'string' && shape.name ? shape.name : typeof shape.id === 'string' && shape.id ? shape.id : undefined
-  if (!name) return undefined
-  return `${name}@${typeof marketplace === 'string' && marketplace ? marketplace : 'local'}`
-}
-
-const normalizeRecordIdentity = (entry: unknown): unknown => {
-  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry
-  const record = entry as Record<string, unknown>
-  if (typeof record.id === 'string' && record.id) return record
-  const id = canonicalPluginId(record.manifest, record.marketplace)
-  return id ? { ...record, id } : record
-}
-
-const normalizeOperationIdentity = (entry: unknown): unknown => {
-  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry
-  const operation = entry as Record<string, unknown>
-  const inspection =
-    operation.inspection && typeof operation.inspection === 'object' && !Array.isArray(operation.inspection)
-      ? (() => {
-          const raw = operation.inspection as Record<string, unknown>
-          if (typeof raw.id === 'string' && raw.id) return raw
-          const id = canonicalPluginId(raw.manifest, raw.marketplace)
-          return id ? { ...raw, id } : raw
-        })()
-      : operation.inspection
-  const plugins = Array.isArray(operation.plugins) ? operation.plugins.map(normalizeRecordIdentity) : operation.plugins
-  return {
-    ...operation,
-    ...(inspection !== undefined ? { inspection } : {}),
-    ...(plugins !== undefined ? { plugins } : {}),
-  }
-}
-
-const normalizeState = (value: unknown): PluginState => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid plugin state')
-  const raw = value as Record<string, unknown>
-  // v2 is the only supported plugin contract; legacy Twilight v1 records/receipts are discarded on load.
-  const plugins = (Array.isArray(raw.plugins) ? raw.plugins : []).filter((entry) => !isLegacyTwilightRecord(entry)).map(normalizeRecordIdentity)
-  const operations = (Array.isArray(raw.operations) ? raw.operations : []).filter((entry) => !hasLegacyOperationShape(entry)).map(normalizeOperationIdentity)
-  const candidate = {
-    revision: typeof raw.revision === 'number' ? raw.revision : 0,
-    schemaVersion: 2,
-    plugins,
-    operations,
-    ...(raw.marketplaces && typeof raw.marketplaces === 'object' && !Array.isArray(raw.marketplaces) ? { marketplaces: raw.marketplaces } : {}),
-    ...(Array.isArray(raw.withdrawnCapabilities) ? { withdrawnCapabilities: raw.withdrawnCapabilities } : {}),
-    ...(Array.isArray(raw.retainedSecrets) ? { retainedSecrets: raw.retainedSecrets } : {}),
-    ...(raw.retainedSecretOwners && typeof raw.retainedSecretOwners === 'object' && !Array.isArray(raw.retainedSecretOwners) ? { retainedSecretOwners: raw.retainedSecretOwners } : {}),
-    ...(raw.retainedOAuthOwners && typeof raw.retainedOAuthOwners === 'object' && !Array.isArray(raw.retainedOAuthOwners) ? { retainedOAuthOwners: raw.retainedOAuthOwners } : {}),
-    ...(Array.isArray(raw.hookDiagnostics) ? { hookDiagnostics: raw.hookDiagnostics } : {}),
-  }
-  const state = parseDto(PluginStateSchema, candidate)
-  return { ...state, schemaVersion: 2, plugins: state.plugins.map((record) => parseDto(PluginRecordSchema, record)) }
-}
 
 const normalizeSource = (source: string): string => {
   const value = source.startsWith('file:') ? source.slice(5) : source
@@ -1295,7 +1187,7 @@ const markInterruptedOperations = async (store: DurableStore<PluginState>): Prom
   )
 }
 
-/** Open the Profile's Agent Plugins v2 manager and discard unsupported v1 records. */
+/** Open the Profile's Agent Plugins v2 manager using the exact current state schema. */
 export const openPluginManager = async (options: OpenPluginManagerOptions): Promise<PluginManager> => {
   const directory = join(options.directory, 'plugins')
   await mkdir(directory, { recursive: true, mode: 0o700 })
@@ -1307,7 +1199,7 @@ export const openPluginManager = async (options: OpenPluginManagerOptions): Prom
     version: 1,
     limit: 16 * 1024 * 1024,
     initial: { revision: 0, schemaVersion: 2, plugins: [], operations: [] },
-    validate: normalizeState,
+    validate: (value) => parseDto(PluginStateSchema, value),
   })
   const diagnostics = new Map<string, PluginHookDiagnostic>()
   for (const entry of store.read().hookDiagnostics ?? []) diagnostics.set(hookDiagnosticKey(entry), entry)

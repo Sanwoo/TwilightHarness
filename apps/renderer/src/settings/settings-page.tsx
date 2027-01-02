@@ -3,7 +3,7 @@
 import type { ReactElement } from 'react'
 import { SidebarTrigger } from '@workspace/ui/components/sidebar'
 import { useMediaQuery } from '@workspace/ui/hooks/use-media-query'
-import { Navigate, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { useLocalView } from '../app/local-state.ts'
 import { usePreferences, usePreferencesReady } from './preferences.ts'
 import { SettingsBreadcrumbProvider, SettingsPageBreadcrumb } from './settings-detail-breadcrumb.tsx'
@@ -34,12 +34,6 @@ export const SettingsPage = (): ReactElement => {
   const vertical = useMediaQuery('(min-width: 1100px)')
   const categoryTitle = activeCategory.title
   const { saving, updatePreferences } = useSettingsPageState()
-  if (params.get('tab') === 'plugins') {
-    const query = new URLSearchParams(params)
-    query.delete('tab')
-    const search = query.toString()
-    return <Navigate to={search ? `/plugins?${search}` : '/plugins'} replace />
-  }
   return (
     <SettingsBreadcrumbProvider>
       <div className="settings-page">
