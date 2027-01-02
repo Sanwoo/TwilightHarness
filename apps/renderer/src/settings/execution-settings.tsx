@@ -4,6 +4,9 @@ import type { ReactElement } from 'react'
 import { DraftConflict } from '../app/draft-conflict.tsx'
 import { useExecutionSettingsController } from './execution-settings-state.ts'
 import { ExecutionApprovalField, ExecutionPermissionField } from './execution-settings-parts.tsx'
+import { WindowsSandboxSetupSection } from './windows-sandbox-setup.tsx'
+
+const isWindowsClient = (): boolean => navigator.userAgent.includes('Windows')
 
 const ExecutionSettingsActions = ({ disabled, conflict, save }: { disabled: boolean; conflict: boolean; save: () => Promise<void> }): ReactElement => (
   <div className="settings-form-actions is-end">
@@ -29,6 +32,7 @@ export const ExecutionSettings = ({ snapshot, busy }: { snapshot: LocalSnapshot;
         <div className="settings-fields">
           <ExecutionPermissionField permissionPreset={draft.value.permissionPreset} disabled={disabled} onPermissionPresetChange={setPermissionPreset} />
           <ExecutionApprovalField approvalPolicy={draft.value.approvalPolicy} disabled={disabled} onApprovalPolicyChange={setApprovalPolicy} />
+          {isWindowsClient() ? <WindowsSandboxSetupSection /> : null}
         </div>
         {draft.value.permissionPreset === 'danger-full-access' || draft.value.approvalPolicy === 'never' ? <p className="settings-status-line">保存时需系统原生确认</p> : null}
       </section>

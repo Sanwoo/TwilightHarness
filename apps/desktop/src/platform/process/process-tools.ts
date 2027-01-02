@@ -79,9 +79,28 @@ const processApproval = (operation: BoundProcessOperation, input: ProcessBindInp
   target: operation.launch.args.at(-1)!,
   scope: `Session ${input.sessionId}; ${operation.launch.policy.mode}`,
   permissions: ['process:execute', `sandbox:${operation.launch.policy.mode}`],
-  reason: '仅允许本次准确命令、输入和文件策略。Host 文件可能可读，不提供网络隔离。',
+  reason: '仅允许本次准确命令、输入和文件策略。受限模式写入受沙箱限制，敏感路径拒绝读取，网络默认断网且仅允许白名单域名。',
   execution: operation.launch,
 })
+
+const processStatusLabels: Record<ProcessResult['status'], string> = {
+  completed: '已完成',
+  failed: '执行失败',
+  cancelled: '已取消',
+  'sandbox-unavailable': '沙箱不可用',
+  'runner-failed': '执行进程异常退出',
+  'policy-denied': '许可策略拒绝执行',
+}
+
+const processJobDetail = (result: ProcessResult): string => {
+  const parts = [processStatusLabels[result.status]]
+  if (result.exitCode !== null) parts.push(`退出码 ${result.exitCode}`)
+  if (result.signal) parts.push(`信号 ${result.signal}`)
+  if (result.cancellationReason) parts.push(`取消原因：${result.cancellationReason}`)
+  if (result.error && result.error.code === 'PROCESS_HOST_FAILED') parts.push('执行宿主异常中断，进程清理结果未确认')
+  else if (result.error && result.error.code !== 'PROCESS_EXIT_FAILED') parts.push(`错误：${result.error.message}`)
+  return parts.join('；')
+}
 
 const runBackgroundProcessJob = (
   operation: BoundProcessOperation,
@@ -100,7 +119,7 @@ const runBackgroundProcessJob = (
       undefined,
       () => assertProcessPolicy(operation, workspace, input, false),
       (chunk, truncated): void => {
-        if (truncated) job.append('\n[producer output truncated]\n')
+        if (truncated) job.append('\n[后台任务输出已截断]\n')
         job.append(chunk.stream === 'stderr' ? `[stderr] ${chunk.text}` : chunk.text)
         const trimmed = chunk.text.trimEnd()
         const newline = trimmed.lastIndexOf('\n')
@@ -125,12 +144,12 @@ const runBackgroundProcessJob = (
     result: work.then(
       (result): JobOutcome => ({
         status: result.status === 'completed' ? 'completed' : result.status === 'cancelled' ? 'killed' : 'failed',
-        detail: `${result.status}; exit: ${result.exitCode}; signal: ${result.signal ?? 'none'}${result.cancellationReason ? `; ${result.cancellationReason}` : ''}${result.error ? `; ${result.error.message}` : ''}`,
+        detail: processJobDetail(result),
         resourcesMayRemain: result.status === 'runner-failed',
       }),
       (error: unknown): JobOutcome => {
         // Before spawning, ProcessHost rethrows the signal reason only after startup cleanup.
-        if (!control.process && signal.aborted && error === signal.reason) return { status: 'killed', detail: `cancelled before process start; ${String(error)}` }
+        if (!control.process && signal.aborted && error === signal.reason) return { status: 'killed', detail: '进程启动前已取消' }
         throw error
       },
     ),
@@ -229,7 +248,7 @@ export const registerProcessTools = (registry: Pick<ToolRegistry, 'register'>): 
       defineTool({
         name,
         version: '1.0.0',
-        description: `Execute ${name} through the OS-confined process host and exact-call approval. Set background:true to return a Job id immediately and continue independent work; collect with job_output, cancel with job_kill. Jobs survive Turn Stop and end with their owner. delivery defaults to wakeup; quiet injects without waking idle owners. PTY is foreground only. Host files may be readable; networking is not isolated.`,
+        description: `Execute ${name} through the OS-confined process host and exact-call approval. Set background:true to return a Job id; collect with job_output, cancel with job_kill. Jobs survive Turn Stop and end with their owner. delivery defaults to wakeup; quiet injects without waking idle owners. PTY is foreground only. Restricted modes limit writes to authorized roots and private temp, deny sensitive reads, and block network except allowlisted domains.`,
         roles: ['main', 'agent'],
         permission: 'file',
         initial: true,

@@ -20,6 +20,7 @@ export interface PreparedProcessLaunch {
   paths: RuntimePaths
   confined: ConfinedProcess
   directory: string
+  tempDirectory: string
   env: Record<string, string>
 }
 
@@ -29,21 +30,6 @@ const assertHostCapacity = (context: ProcessHostContext): void => {
 
 const assertHostOpen = (context: ProcessHostContext): void => {
   if (context.state.closing) throw new ToolExecutionError('PROCESS_HOST_UNAVAILABLE', 'Process host is closing')
-}
-
-interface ResolvedLaunch {
-  paths: RuntimePaths
-  path: string
-  confined: ConfinedProcess
-}
-
-const resolveLaunch = async (context: ProcessHostContext, launch: ProcessLaunch, rpc: ProcessRpc | undefined, signal: AbortSignal, node: boolean): Promise<ResolvedLaunch> => {
-  const paths = await waitWithAbort(context.runtime.resolve(), signal)
-  if (node) launch.executable = paths.node
-  const path = [dirname(paths.node), dirname(paths.python), systemPath()].join(delimiter)
-  launch.executable = await executablePath(launch.executable, path)
-  const confined = await context.sandbox.confine(launch, paths.node, !!rpc)
-  return { paths, path, confined }
 }
 
 const createProcessDirectory = async (context: ProcessHostContext, signal: AbortSignal, guard: (() => void) | undefined): Promise<string> => {
@@ -60,11 +46,37 @@ const createProcessDirectory = async (context: ProcessHostContext, signal: Abort
   return directory
 }
 
-const buildProcessEnvironment = (paths: RuntimePaths, directory: string, path: string, rpc: ProcessRpc | undefined): Record<string, string> => {
+const createProcessTempDirectory = async (context: ProcessHostContext, launch: ProcessLaunch, directory: string): Promise<string> => {
+  if (launch.policy.mode !== 'workspace-write') {
+    const temp = join(directory, 'tmp')
+    await mkdir(temp, { mode: 0o700 })
+    return temp
+  }
+  // Shared per-domain root anchors each isolated process subdirectory. POSIX adds only this subdirectory
+  // through the worker's per-exec customConfig; Windows srt-win has no per-exec allowWrite, so its session
+  // allowWrite keeps the shared root and same-domain processes share that writable temporary root.
+  const root = await context.sandbox.tempRoot(launch.policy)
+  const temp = await mkdtemp(join(root, 'tmp-'))
+  await mkdir(join(temp, 'config'), { recursive: true, mode: 0o700 })
+  return temp
+}
+
+const buildProcessEnvironment = (paths: RuntimePaths, directory: string, path: string, rpc: ProcessRpc | undefined, tempDirectory: string, writableHome: boolean): Record<string, string> => {
+  // POSIX sandbox children receive these HOME/TEMP/TMP paths and the workspace-write temp is allow-listed per exec.
+  // Windows srt-win children start from the shared srt-sandbox account profile/temp and only overlay PATH/PATHEXT
+  // plus proxy variables, so the HOME/TEMP values constructed here do not reach Windows restricted children.
+  const envRoot = writableHome ? tempDirectory : directory
   return Object.fromEntries(
-    Object.entries({ ...runtimeEnvironment(paths, directory), PATH: path, LANG: 'en_US.UTF-8', LC_ALL: 'C', ...(rpc ? { TWILIGHT_PROCESS_CONTROL: 'pipe' } : {}) }).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined,
-    ),
+    Object.entries({
+      ...runtimeEnvironment(paths, envRoot),
+      PATH: path,
+      LANG: 'en_US.UTF-8',
+      LC_ALL: 'C',
+      TMPDIR: tempDirectory,
+      TMP: tempDirectory,
+      TEMP: tempDirectory,
+      ...(rpc ? { TWILIGHT_PROCESS_CONTROL: 'pipe' } : {}),
+    }).filter((entry): entry is [string, string] => entry[1] !== undefined),
   )
 }
 
@@ -80,11 +92,35 @@ export const prepareProcessLaunch = async (
   const launch = structuredClone(parseDto(ProcessLaunchSchema, input))
   assertHostCapacity(context)
   signal.throwIfAborted()
-  const resolved = await resolveLaunch(context, launch, rpc, signal, node)
+  const paths = await waitWithAbort(context.runtime.resolve(), signal)
+  if (node) launch.executable = paths.node
+  // The bundled runtime lives inside the Profile directory; re-allow reading its digest root
+  // while the rest of the Profile (models, credentials, sessions) stays denied.
+  const runtimeRoot = dirname(dirname(dirname(dirname(paths.node))))
+  launch.policy = { ...launch.policy, readAllowPaths: [runtimeRoot] }
+  const path = [dirname(paths.node), dirname(paths.python), systemPath()].join(delimiter)
+  launch.executable = await executablePath(launch.executable, path)
   signal.throwIfAborted()
   guard?.()
   assertHostOpen(context)
   const directory = await createProcessDirectory(context, signal, guard)
-  const env = buildProcessEnvironment(resolved.paths, directory, resolved.path, rpc)
-  return { launch, paths: resolved.paths, confined: resolved.confined, directory, env }
+  let tempDirectory: string | undefined
+  let confined: ConfinedProcess | undefined
+  try {
+    tempDirectory = await createProcessTempDirectory(context, launch, directory)
+    signal.throwIfAborted()
+    guard?.()
+    assertHostOpen(context)
+    confined = await context.sandbox.confine(launch, paths.node, !!rpc, { privateTempDir: tempDirectory, path })
+    signal.throwIfAborted()
+    guard?.()
+    assertHostOpen(context)
+    const env = buildProcessEnvironment(paths, directory, path, rpc, tempDirectory, launch.policy.mode === 'workspace-write')
+    return { launch, paths, confined, directory, tempDirectory, env }
+  } catch (error: unknown) {
+    if (confined?.release) await confined.release().catch(() => {})
+    if (tempDirectory) await rm(tempDirectory, { recursive: true, force: true }).catch(() => {})
+    await rm(directory, { recursive: true, force: true }).catch(() => {})
+    throw error
+  }
 }

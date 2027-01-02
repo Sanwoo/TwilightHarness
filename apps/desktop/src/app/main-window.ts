@@ -12,6 +12,7 @@ import { registerResourceIpc } from '../resources/resource-ipc.ts'
 import type { DesktopRuntimeState } from './lifecycle/desktop-state.ts'
 import { quitOrder } from './lifecycle/registry.ts'
 import { createIpcRegistration } from '../platform/ipc/ipc-registration.ts'
+import { getWindowsSandboxSetupStatus, installWindowsSandbox, uninstallWindowsSandbox } from '../platform/sandbox/sandbox.ts'
 import { registerLocalIpc } from './ipc/local-ipc.ts'
 import { installWindowPolicy, shouldHideOnClose } from '../platform/electron/window-policy.ts'
 import { mainWindowWebPreferences } from '../platform/electron/window-preferences.ts'
@@ -142,12 +143,27 @@ export const registerWindowCommands = (
   local: NonNullable<DesktopRuntimeState['local']>,
   options: MainWindowOptions,
 ): void => {
+  const assertWindowOperational = (): void => {
+    if (state.quitting || state.window?.isDestroyed()) throw new Error('Application is quitting')
+  }
   /** Read the current status through an exact, authorized channel. */
   registration.noInput(channels.status, (): RuntimeStatus => {
     return state.runtime!.status()
   })
   registration.noInput(runtimeResourceChannels.status, () => services.primaryRuntime.status())
   registration.method(processMethods.getSandboxSupport, () => services.processes.support())
+  registration.method(processMethods.getWindowsSandboxSetup, () => {
+    assertWindowOperational()
+    return getWindowsSandboxSetupStatus()
+  })
+  registration.method(processMethods.installWindowsSandbox, () => {
+    assertWindowOperational()
+    return installWindowsSandbox()
+  })
+  registration.method(processMethods.uninstallWindowsSandbox, () => {
+    assertWindowOperational()
+    return uninstallWindowsSandbox()
+  })
   registration.method(processMethods.getProcessOutput, (input) =>
     local.use((resources) => {
       if (input.scopeId !== resources.scope.scopeId || input.generation !== resources.scope.generation) throw new Error('Stale process selection')

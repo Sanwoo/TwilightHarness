@@ -3,7 +3,7 @@
  * Responsibility: typed settings desktop client for models, MCP, web, skills, native, speech and local preferences.
  * Boundary: narrow DesktopBridge facade; no direct window access.
  */
-import type { ForgeBridge, McpBridge, ModelBridge, NativeBridge, RuntimeResourcesBridge, SkillBridge, SpeechBridge, WebBridge } from '@workspace/shared/capabilities'
+import type { ForgeBridge, McpBridge, ModelBridge, NativeBridge, ProcessBridge, RuntimeResourcesBridge, SkillBridge, SpeechBridge, WebBridge } from '@workspace/shared/capabilities'
 import type { DesktopBridge, LocalBridge, ProfileBridge } from '@workspace/shared/shell'
 import { createDesktopClient } from './desktop-bridge.ts'
 
@@ -15,6 +15,7 @@ export type SettingsClient = Pick<
   | keyof McpBridge
   | keyof ModelBridge
   | keyof NativeBridge
+  | keyof ProcessBridge
   | keyof ProfileBridge
   | keyof RuntimeResourcesBridge
   | keyof SkillBridge

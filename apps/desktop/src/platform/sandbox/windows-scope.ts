@@ -1,7 +1,7 @@
 /**
  * Module: platform/sandbox/windows-scope
  * Responsibility: own the Windows supervisor process tree through a kill-on-close Job Object.
- * Boundary: platform process cleanup only; restricted-token ACL mechanics live in the sandbox package.
+ * Boundary: platform process cleanup only; sandbox confinement is owned by the sandbox-runtime session host.
  */
 import koffi from 'koffi'
 
@@ -63,7 +63,7 @@ const ownedPids = (job: Ptr): number[] => {
   return Array.from({ length: count }, (_, index) => Number(bytes.readBigUInt64LE(8 + index * 8))).filter((pid) => pid !== process.pid)
 }
 
-/** Own the supervisor and every inherited descendant, including ConPTY and nested ACL Jobs. */
+/** Own the supervisor and every inherited descendant, including ConPTY children. */
 export const createWindowsScope = async (): Promise<{ cleanup: () => Promise<void> }> => {
   const job = createKillOnCloseJob()
   const self = openProcess(PROCESS_TERMINATE | PROCESS_SET_QUOTA | PROCESS_SYNCHRONIZE, 0, process.pid)

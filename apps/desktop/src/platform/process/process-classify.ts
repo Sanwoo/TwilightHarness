@@ -9,14 +9,15 @@ import type { ConfinedProcess } from '../sandbox/sandbox.ts'
 /** Classify a finished process using runner failure signatures, cancellation and exit status. */
 export const classifyProcess = (runner: ConfinedProcess, code: number | null, stderr: string, error: ProcessResult['error'], reason: string | null): Pick<ProcessResult, 'status' | 'error'> => {
   if (error) {
-    const sandboxUnavailable = error.code === 'ENOENT' && runner.runner !== 'unrestricted'
+    const unavailableCode = error.code === 'SANDBOX_UNAVAILABLE' || error.code === 'SANDBOX_SESSION_FAILED'
+    const sandboxUnavailable = unavailableCode || (error.code === 'ENOENT' && runner.runner !== 'unrestricted')
     return {
       status: sandboxUnavailable ? 'sandbox-unavailable' : 'runner-failed',
-      error: { ...error, code: sandboxUnavailable ? 'SANDBOX_UNAVAILABLE' : error.code },
+      error: { ...error, code: unavailableCode ? error.code : sandboxUnavailable ? 'SANDBOX_UNAVAILABLE' : error.code },
     }
   }
   const lowered = stderr.toLowerCase()
-  const lines = lowered.split('\n').filter((line) => !line.includes('partial enforcement (older landlock abi)'))
+  const lines = lowered.split('\n')
   if ((runner.failureExit === undefined || runner.failureExit === code) && lines.some((line) => runner.failureSignatures.some((signature) => line.includes(signature))))
     return { status: 'runner-failed', error: { code: 'SANDBOX_RUNNER_FAILED', message: stderr.slice(-2000) } }
   if (reason) return { status: 'cancelled', error: null }

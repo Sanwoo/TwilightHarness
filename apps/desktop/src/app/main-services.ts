@@ -66,7 +66,7 @@ export const startMainServices = async (options: MainServicesOptions): Promise<M
   })
   lifecycle.register(quitOrder.primaryRuntimeClose, 'primary-runtime-close', () => primaryRuntime.close())
   lifecycle.register(quitOrder.primaryRuntimeCancel, 'primary-runtime-cancel', () => primaryRuntime.cancel())
-  const processes = createProcessHost(primaryRuntime)
+  const processes = createProcessHost(primaryRuntime, { profileDirectory: options.profileDirectory })
   lifecycle.register(quitOrder.processesClose, 'processes-close', () => processes.close())
   const native = openNativeService({
     directory: options.profileDirectory,
