@@ -79,7 +79,7 @@ export const localSnapshot = (scope: Pick<LocalSnapshot, 'scopeId' | 'generation
   projects: [],
   protectedStorage: false,
   models: { providers: [], selection: null },
-  executionSettings: { revision: 1, settings: { maxActiveSubagents: 8, maxDepth: 1 } },
+  executionSettings: { revision: 1, settings: {} },
   ...overrides,
 })
 
@@ -88,7 +88,7 @@ export const workbenchSnapshot = (scope: ResourceScope, revision: number): Workb
   generation: scope.generation,
   revision,
   connected: true,
-  sessions: { revision: 1, sort: 'recent', entries: [] },
+  sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [] },
   projects: [],
   projectAccess: { [scope.projectId]: 'a'.repeat(64) },
   control: null,

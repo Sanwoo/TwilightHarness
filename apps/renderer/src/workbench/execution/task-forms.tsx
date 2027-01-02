@@ -18,7 +18,7 @@ const QuestionAnswer = ({ question, disabled, send }: { question: UserQuestionSt
     answers: question.questions.map((item) => ({ id: item.id, selected: [] })),
   })
   const { answers } = draft.value
-  const active = question.status === 'open' || question.status === 'pending'
+  const active = question.status === 'open'
   const update = (id: string, value: Omit<UserQuestionAnswer['answers'][number], 'id'>): void =>
     draft.change((saved) => ({ answers: saved.answers.map((item) => (item.id === id ? { id, ...value } : item)) }))
   const submit = async (answers: UserQuestionAnswer['answers']): Promise<void> => {

@@ -5,7 +5,7 @@
  */
 import { WorkflowError, type JobSource, type WorkflowInput, type WorkflowRecord, type WorkflowResult } from '@workspace/shared/capabilities'
 import { canonicalJson } from '@workspace/shared/common'
-import { defaultExecutionSettings } from '@workspace/shared/tasks'
+import { subagentDeploymentLimits } from '@workspace/shared/tasks'
 import { availableParallelism } from 'node:os'
 import type { PiResources } from '../../execution/agent/pi-resources.ts'
 import { verifyPiInputs } from '../../execution/agent/pi-verifier.ts'
@@ -74,8 +74,7 @@ const workflowGuard = (resources: PiResources, parent: SubagentParent, abortSign
 
 const executeWorkflowProcess = async (context: WorkflowRunContext): Promise<WorkflowProcessResult> => {
   const task = context.resources.readTask(context.parent.taskId)
-  const settings = context.resources.executionSettings?.().settings ?? defaultExecutionSettings()
-  const concurrency = Math.min(settings.maxActiveSubagents, Math.min(16, Math.max(1, availableParallelism() - 2)))
+  const concurrency = Math.min(subagentDeploymentLimits.maxActiveSubagents, Math.min(16, Math.max(1, availableParallelism() - 2)))
   const launch = context.resources.workspace!.processPolicy(task.projectId, task.taskId, context.parent.sessionId)
   context.expectedLaunch = canonicalJson(launch)
   const bootstrap = unpackedFileUrl(new URL(`../../${workerResources.workflow.file}`, import.meta.url))

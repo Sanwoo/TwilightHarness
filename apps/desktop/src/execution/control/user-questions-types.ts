@@ -3,21 +3,19 @@
  * Responsibility: shared resource facets and state contracts for session-owned user questions.
  * Boundary: only foreground waits are ephemeral; answers and late Inbox delivery commit together.
  */
-import type { Review, ReviewResult, TaskCommand, TaskReceipt, TaskState, UserQuestionConfig, UserQuestionItem, UserQuestionResult, UserQuestionState } from '@workspace/shared/tasks'
+import type { Review, ReviewResult, TaskCommand, TaskReceipt, TaskState, UserQuestionItem, UserQuestionResult, UserQuestionState } from '@workspace/shared/tasks'
 import type { PiResources } from '../agent/pi-resources.ts'
 
 /** Resources consumed by user-question waits, reviews and answer commits. */
 export type QuestionResources = Pick<PiResources, 'conversations' | 'readTask' | 'revision' | 'scope' | 'updateTask'>
 
-/** Foreground question request and delivery configuration. */
+/** Foreground question request. */
 export interface QuestionRequest {
   task: TaskState
   callId: string
   childId?: string | undefined
   signal: AbortSignal
   questions: UserQuestionItem[]
-  config: UserQuestionConfig
-  timeout?: number | undefined
   tool?: UserQuestionState['tool'] | undefined
 }
 
@@ -38,7 +36,7 @@ export interface QuestionReviewChannel {
 /** Session-owned user-question operations exposed to the execution host. */
 export interface UserQuestionService {
   ask: (request: QuestionRequest) => Promise<UserQuestionResult>
-  review: (request: Omit<QuestionRequest, 'questions' | 'config' | 'timeout'>, review: Review) => Promise<ReviewResult>
+  review: (request: Omit<QuestionRequest, 'questions'>, review: Review) => Promise<ReviewResult>
   answer: (task: TaskState, command: TaskCommand, rejection: () => string | null) => Promise<TaskReceipt>
   cancel: (sessionId?: string, status?: 'cancelled' | 'unavailable') => Promise<void>
   waiting: (sessionId: string) => boolean

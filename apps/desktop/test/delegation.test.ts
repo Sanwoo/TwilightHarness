@@ -42,12 +42,16 @@ const childSteps = (label: string): FakeStep[] => [
   { calls: [{ name: 'submit_text_draft', args: { text: label } }] },
 ]
 
-test('child capacity bounds concurrent runs and their join completes the parent', async (): Promise<void> => {
+test('child capacity bounds delegation at the fixed deployment limit', async (): Promise<void> => {
   const f = await createPiFixture()
-  f.resources.executionSettings = () => ({ revision: 0, settings: { maxActiveSubagents: 2, maxDepth: 1 } })
-  await delegate(f, plan(3))
-  assert.equal(f.current().children.length, 2)
+  await delegate(f, plan(65))
+  assert.equal(f.current().children.length, 64)
   assert.equal(f.current().delegation!.batches[0]!.rejections![0]!.code, 'ACTIVATION_LIMIT_REACHED')
+})
+
+test('concurrent child runs join and complete the parent', async (): Promise<void> => {
+  const f = await createPiFixture()
+  await delegate(f, plan(2))
   let release = (): void => {}
   const barrier = new Promise<void>((resolve) => {
     release = resolve

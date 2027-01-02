@@ -6,7 +6,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 import type { ExecutionSettings } from '@workspace/shared/tasks'
 import type { TrustedConfirmation, TrustedConfirmationRequest } from '../../src/kernel/policy/index.ts'
 
-export const baseSettings: ExecutionSettings = { maxActiveSubagents: 8, maxDepth: 1 }
+export const baseSettings: ExecutionSettings = {}
 
 export const emptyModelCatalog = { revision: 0, status: 'disabled' as const, updatedAt: null, error: null, models: [] }
 

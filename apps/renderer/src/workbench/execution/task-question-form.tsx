@@ -13,24 +13,19 @@ type QuestionAnswerItem = UserQuestionAnswer['answers'][number]
 
 const questionStatusText = (question: UserQuestionState): string =>
   question.status === 'open'
-    ? question.deadline
-      ? '等待提交；超时后会继续独立工作。'
-      : '等待提交回答'
-    : question.status === 'pending'
-      ? '等待已超时；仍可提交，回答将作为后续消息送达。'
-      : question.status === 'cancelled'
-        ? '问答已取消'
-        : question.status === 'unavailable'
-          ? '原等待已结束或执行已重启，无法再提交。'
-          : question.status === 'skipped'
-            ? '已提交：跳过'
-            : '回答已提交'
+    ? '等待提交回答'
+    : question.status === 'cancelled'
+      ? '问答已取消'
+      : question.status === 'unavailable'
+        ? '原等待已结束或执行已重启，无法再提交。'
+        : question.status === 'skipped'
+          ? '已提交：跳过'
+          : '回答已提交'
 
-const QuestionFormHeader = ({ question, active }: { question: UserQuestionState; active: boolean }): ReactElement => (
+const QuestionFormHeader = ({ question }: { question: UserQuestionState }): ReactElement => (
   <>
     <h3>{question.tool === 'review' ? '正文评审' : '需要你的回答'}</h3>
     <p role="status">{questionStatusText(question)}</p>
-    {question.timedOutAt && !active ? <p>{question.answer ? '这份问答曾超时，答卷通过会话消息提交。' : '这份问答曾超时，未收到答卷。'}</p> : null}
   </>
 )
 
@@ -186,7 +181,7 @@ export const QuestionForm = ({
       void submit(answers)
     }}
   >
-    <QuestionFormHeader question={question} active={active} />
+    <QuestionFormHeader question={question} />
     <FieldGroup>
       {question.questions.map((item, index): ReactElement => (
         <QuestionItemFields

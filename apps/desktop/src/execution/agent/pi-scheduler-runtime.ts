@@ -1,6 +1,6 @@
 /** Runtime state creation and root-scope helpers for the Pi actor scheduler. */
 import type { BlobRef } from '@workspace/shared/common'
-import { type ChildState, type TaskState, defaultExecutionSettings, taskTerminal } from '@workspace/shared/tasks'
+import { type ChildState, type TaskState, taskTerminal } from '@workspace/shared/tasks'
 import { actorActivations } from './actor-activations.ts'
 import type { PiActor } from './pi-actor.ts'
 import type { PiSchedulerOptions, SchedulerLatches, SchedulerRunning, SchedulerRuntime } from './pi-scheduler-contract.ts'
@@ -26,9 +26,6 @@ export const createSchedulerRuntime = (options: PiSchedulerOptions): SchedulerRu
     },
   }
 }
-
-/** Read the current effective execution settings for this scheduler runtime. */
-export const schedulerSettings = (runtime: SchedulerRuntime): ReturnType<typeof defaultExecutionSettings> => runtime.resources.executionSettings?.().settings ?? defaultExecutionSettings()
 
 /** Write scheduler-owned private artifact text in the task project scope. */
 export const schedulerBlob = (runtime: SchedulerRuntime, text: string): BlobRef => runtime.resources.writeArtifact({ ...runtime.resources.scope, projectId: runtime.task.projectId }, Buffer.from(text))

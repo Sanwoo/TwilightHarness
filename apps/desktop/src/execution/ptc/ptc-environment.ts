@@ -67,7 +67,6 @@ const startPtcEnvironment = async (context: PtcHostContext, binding: PtcBindingS
     maxMessageBytes: config.maxMessageBytes,
     maxOldGenerationSizeMb: config.maxOldGenerationSizeMb,
     timeoutMs: config.timeoutMs,
-    maxTimeoutMs: config.maxTimeoutMs,
     maxOutputBytes: config.maxOutputBytes,
     maxPendingCalls: config.maxPendingCalls,
   })

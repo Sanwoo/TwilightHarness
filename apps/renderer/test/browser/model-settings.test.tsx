@@ -52,7 +52,7 @@ const local: LocalSnapshot = {
       },
     ],
   },
-  executionSettings: { revision: 1, settings: { maxActiveSubagents: 8, maxDepth: 1 } },
+  executionSettings: { revision: 1, settings: {} },
 }
 
 const notUsedBridge = {
@@ -2708,36 +2708,37 @@ test('model picker waits until enabled before normalizing a stale reasoning leve
   }
 })
 
-test('model picker shows a legacy explicit reasoning effort without capability and only offers its own level', async (): Promise<void> => {
-  const snapshot = singleModelSnapshot({ scopeId: 'model-picker-legacy-reasoning', selection: { provider: 'local', model: 'limited', reasoningEffort: 'max' } })
+test('model picker normalizes unsupported reasoning effort when the model has no resolved capability', async (): Promise<void> => {
+  let current = singleModelSnapshot({ scopeId: 'model-picker-unresolved-reasoning', selection: { provider: 'local', model: 'limited', reasoningEffort: 'max' } })
   const selections: ModelSelection[] = []
   const fixture = mountBrowserTest({
-    ...stableCatalogBridge(() => snapshot),
+    ...stableCatalogBridge(() => current),
     setDefaultModel: async (input) => {
       selections.push(input.selection)
-      return snapshot.models
+      current = { ...current, models: { ...current.models, selection: input.selection } }
+      return current.models
     },
   })
   try {
-    await renderView(fixture, snapshot, pickerView)
+    await renderView(fixture, current, pickerView)
+    await expect.poll(() => selections.length, { timeout: 2000 }).toBe(1)
     await settleBrowserTest()
-    await settleBrowserTest()
-    expect(selections).toEqual([])
+    expect(selections).toEqual([{ provider: 'local', model: 'limited' }])
     const reasoning = page.getByRole('combobox', { name: '推理强度', exact: true })
-    await expect.element(reasoning).toHaveTextContent('最高')
+    await expect.element(reasoning).toHaveTextContent('默认')
     await act(async () => {
       await reasoning.click()
     })
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 100))
     })
-    expect([...fixture.container.ownerDocument.querySelectorAll<HTMLElement>('[role="option"]')].map((option) => option.textContent?.trim())).toEqual(['默认', '最高'])
+    expect([...fixture.container.ownerDocument.querySelectorAll<HTMLElement>('[role="option"]')].map((option) => option.textContent?.trim())).toEqual(['默认'])
     await act(async () => {
       await page.getByRole('option', { name: '默认', exact: true }).click()
     })
     await expect.poll(() => fixture.container.ownerDocument.querySelectorAll('[data-slot="select-content"]').length, { timeout: 2000 }).toBe(0)
     await settleBrowserTest()
-    expect(selections).toEqual([{ provider: 'local', model: 'limited' }])
+    expect(selections).toHaveLength(1)
   } finally {
     await fixture.dispose()
   }

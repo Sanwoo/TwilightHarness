@@ -1,5 +1,5 @@
 import { type BlobRef, canonicalJson } from '@workspace/shared/common'
-import { type ChildState, type SubagentSend, type SubagentSettlement, type TaskAck, type TaskCommand, type TaskState, subagentAttemptFinished } from '@workspace/shared/tasks'
+import { type ChildState, type SubagentSend, type SubagentSettlement, type TaskAck, type TaskCommand, type TaskState, subagentAttemptFinished, subagentDeploymentLimits } from '@workspace/shared/tasks'
 import { randomUUID } from 'node:crypto'
 import type { TSchema } from 'typebox'
 import { Compile } from 'typebox/compile'
@@ -14,7 +14,7 @@ import { subagentSettlementText } from './subagent-settlements.ts'
 
 type Resources = Pick<
   PiResources,
-  'scope' | 'registry' | 'trustedSkills' | 'models' | 'projectSnapshot' | 'executionSettings' | 'readTask' | 'readTaskVersion' | 'readArtifact' | 'writeArtifact' | 'updateTask' | 'taskControl'
+  'scope' | 'registry' | 'trustedSkills' | 'models' | 'projectSnapshot' | 'readTask' | 'readTaskVersion' | 'readArtifact' | 'writeArtifact' | 'updateTask' | 'taskControl'
 >
 
 export interface SubagentParent {
@@ -72,10 +72,10 @@ export const sendSubagentContinuation = async (resources: Resources, request: Ho
   if (current.attempt !== child.attempt) fail('ACTIVATION_CHANGED', 'Child activation changed during cleanup')
   verifySubagentResume(resources, latest, current)
   const cold = !actors.has(task, child.id)
-  if (cold && work.depth > resources.executionSettings().settings.maxDepth) fail('DEPTH_LIMIT_REACHED', 'Cold resume exceeds the configured depth')
+  if (cold && work.depth > subagentDeploymentLimits.maxDepth) fail('DEPTH_LIMIT_REACHED', 'Cold resume exceeds the fixed depth limit')
 
   const saved = await actors.admit(task, async (reserve) => {
-    if (cold && !reserve(child.id, work.parentId, work.subagent && subagentAttemptFinished(child.phase) ? child.attempt + 1 : child.attempt, resources.executionSettings().settings.maxActiveSubagents))
+    if (cold && !reserve(child.id, work.parentId, work.subagent && subagentAttemptFinished(child.phase) ? child.attempt + 1 : child.attempt, subagentDeploymentLimits.maxActiveSubagents))
       fail('ACTIVATION_LIMIT_REACHED', 'Cold resume capacity reached; no message was queued')
     const message = resources.writeArtifact({ ...resources.scope, projectId: task.projectId }, Buffer.from(input.text))
     const state = await resources.updateTask(task.taskId, (saved): TaskState => updateHostContinuation(resources, saved, request, child, message))
@@ -133,14 +133,9 @@ export const receiveSubagentContinuation = async (resources: Resources, request:
   return actors.admit(task, async (reserve) => {
     const reserved =
       !!cold &&
-      reserve(
-        child!.id,
-        child!.work!.parentId,
-        child!.work!.subagent && subagentAttemptFinished(child!.phase) ? child!.attempt + 1 : child!.attempt,
-        resources.executionSettings().settings.maxActiveSubagents,
-      )
+      reserve(child!.id, child!.work!.parentId, child!.work!.subagent && subagentAttemptFinished(child!.phase) ? child!.attempt + 1 : child!.attempt, subagentDeploymentLimits.maxActiveSubagents)
     // Rejections still commit a receipt; admission returns any unused reservation.
-    const capacityRejection = cold ? (child!.work!.depth > resources.executionSettings().settings.maxDepth ? 'depth_limit_reached' : !reserved ? 'activation_limit_reached' : null) : null
+    const capacityRejection = cold ? (child!.work!.depth > subagentDeploymentLimits.maxDepth ? 'depth_limit_reached' : !reserved ? 'activation_limit_reached' : null) : null
     const message =
       request.reason(task) === null && !capacityRejection ? (accepted?.content ?? resources.writeArtifact({ ...resources.scope, projectId: task.projectId }, Buffer.from(action.text))) : null
     const state = await resources.updateTask(task.taskId, (saved): TaskState => request.apply(saved, { rejected: capacityRejection ?? request.reason(saved), message }))

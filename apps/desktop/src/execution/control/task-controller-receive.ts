@@ -1,5 +1,5 @@
 /** Task control receipt admission: form answers, conversation commands and serialized task transitions. */
-import { type BlobRef, type TaskAck, type TaskCommand, type TaskState, isCompactCommand } from '@workspace/shared/tasks'
+import { type BlobRef, type TaskAck, type TaskCommand, type TaskState, isCompactCommand, subagentDeploymentLimits } from '@workspace/shared/tasks'
 import { isConversationAction } from '@workspace/shared/sessions'
 import { canonicalJson } from '@workspace/shared/common'
 import { goalHost } from '../../automation/goals/goal-host.ts'
@@ -70,9 +70,8 @@ const reserveTaskCapacity = (
   reserve: (id: string, parentId: string, attempt: number, capacity: number) => boolean,
 ): string | null => {
   if (!cold) return null
-  const settings = context.resources.executionSettings().settings
-  const reserved = reserve(child!.id, child!.work!.parentId, child!.attempt, settings.maxActiveSubagents)
-  if (child!.work!.depth > settings.maxDepth) return 'depth_limit_reached'
+  const reserved = reserve(child!.id, child!.work!.parentId, child!.attempt, subagentDeploymentLimits.maxActiveSubagents)
+  if (child!.work!.depth > subagentDeploymentLimits.maxDepth) return 'depth_limit_reached'
   return reserved ? null : 'activation_limit_reached'
 }
 

@@ -43,8 +43,8 @@ export type PtcSettings = Static<typeof PtcSettingsSchema>
 /** User-facing PTC controls; all other limits are deployment-owned. */
 export const PtcUserSettingsSchema = Type.Object({ executionMode, scriptPersistence }, exact)
 export type PtcUserSettings = Static<typeof PtcUserSettingsSchema>
-/** Canonical schema and legacy full objects stay readable across persisted profiles and plugin slots. */
-export const PtcSettingsInputSchema = Type.Union([PtcUserSettingsSchema, PtcSettingsSchema])
+/** Canonical schema for PTC user controls across persisted profiles and plugin slots. */
+export const PtcSettingsInputSchema = PtcUserSettingsSchema
 export type PtcSettingsInput = Static<typeof PtcSettingsInputSchema>
 export const defaultPtcSettings = (): PtcSettings => ({
   executionMode: 'per-call',
@@ -54,7 +54,7 @@ export const defaultPtcSettings = (): PtcSettings => ({
 export const defaultPtcUserSettings = (): PtcUserSettings => ({ executionMode: 'per-call', scriptPersistence: false })
 export const ptcUserSettings = (settings: PtcSettingsInput | undefined): PtcUserSettings =>
   settings ? { executionMode: settings.executionMode, scriptPersistence: settings.scriptPersistence } : defaultPtcUserSettings()
-/** Resolve user controls with deployment-owned limits; legacy limit values stay readable but never override the deployment. */
+/** Resolve user controls with deployment-owned limits; deployment limits always override any stored values. */
 export const resolvePtcSettings = (settings: PtcSettingsInput | undefined): PtcSettings => ({ ...defaultPtcSettings(), ...ptcUserSettings(settings) })
 export const isValidPtcSettingsInput = (value: unknown): value is PtcSettingsInput => Value.Check(PtcSettingsInputSchema, value)
 export const validatePtcSettings = (settings: PtcSettings): void => {

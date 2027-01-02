@@ -1,6 +1,6 @@
 import { initialAgentState, childAttempt } from './pi-actor.ts'
 import { createHash, randomUUID } from 'node:crypto'
-import { type ExecutionSettings, type DelegateBatch, type TaskState, type ChildState, defaultExecutionSettings, roleTools, taskTerminal } from '@workspace/shared/tasks'
+import { type DelegateBatch, type TaskState, type ChildState, roleTools, subagentDeploymentLimits, taskTerminal } from '@workspace/shared/tasks'
 import { type BlobRef, canonicalJson } from '@workspace/shared/common'
 
 /** Report a rejected delegation plan as correctable model feedback, without masking storage failures. */
@@ -16,10 +16,9 @@ export const delegateBatch = (
   step: number,
   blob: (text: string) => BlobRef,
   allowedInputs: string[],
-  options: { requestId?: string; parentId?: string; parentAttempt?: number; settings?: ExecutionSettings; reserve?: (id: string) => boolean } = {},
+  options: { requestId?: string; parentId?: string; parentAttempt?: number; reserve?: (id: string) => boolean } = {},
 ): TaskState => {
   const parentId = options.parentId ?? state.taskId
-  const settings = options.settings ?? defaultExecutionSettings()
   const parent = state.children.find((child) => child.id === parentId)
   const depth = (parent?.work?.depth ?? 0) + 1
   const key = options.requestId ?? delegationKey(state, step, parentId)
@@ -27,7 +26,7 @@ export const delegateBatch = (
   if (committedDelegationExists(state, key, digest)) return state
   validateDelegationPlan(state, batch, step, allowedInputs, options)
   const ids = new Map(batch.tasks.map((row) => [row.key, randomUUID()]))
-  const { accepted, rejected } = admitDelegatedTasks(batch, depth, settings, options, ids)
+  const { accepted, rejected } = admitDelegatedTasks(batch, depth, options, ids)
   const children = buildDelegatedChildren(state, accepted, rejected, ids, parentId, depth, options, blob)
   return {
     ...state,
@@ -78,13 +77,12 @@ interface DelegationRejection {
 const admitDelegatedTasks = (
   batch: DelegateBatch,
   depth: number,
-  settings: ExecutionSettings,
   options: { reserve?: (id: string) => boolean },
   ids: Map<string, string>,
 ): { accepted: DelegateBatch['tasks']; rejected: DelegationRejection[] } => {
   const rejected: DelegationRejection[] = []
   const accepted = batch.tasks.filter((row) => {
-    const code = depth > settings.maxDepth ? 'DEPTH_LIMIT_REACHED' : options.reserve && !row.dependsOn.length && !options.reserve(ids.get(row.key)!) ? 'ACTIVATION_LIMIT_REACHED' : null
+    const code = depth > subagentDeploymentLimits.maxDepth ? 'DEPTH_LIMIT_REACHED' : options.reserve && !row.dependsOn.length && !options.reserve(ids.get(row.key)!) ? 'ACTIVATION_LIMIT_REACHED' : null
     if (!code) return true
     rejected.push({
       key: row.key,

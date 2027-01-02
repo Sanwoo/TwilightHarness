@@ -8,6 +8,7 @@ import type { JsonValue } from '@workspace/shared/common'
 import { createPtcHost, type PtcHost } from '../src/execution/ptc/ptc-host.ts'
 import type { ToolContext } from '../src/execution/tools/tool-registry.ts'
 import { readJsonLines } from '../src/platform/process/json-lines.ts'
+import { parseWorkerLimits } from '../src/execution/ptc/ptc-worker-support.ts'
 import type { ProcessHost } from '../src/platform/process/process-host.ts'
 
 const createFixture = (
@@ -165,4 +166,33 @@ test('persistent modes keep JSON store/load state across calls and vm-script ret
   } finally {
     await script.host.close()
   }
+})
+
+test('worker limits require the complete strict deployment payload while blank arguments use defaults', (): void => {
+  const limits = parseWorkerLimits(undefined)
+  assert.deepEqual(limits, {
+    maxMessageBytes: 1_048_576,
+    maxOldGenerationSizeMb: 512,
+    timeoutMs: 120_000,
+    maxOutputBytes: 131_072,
+    maxPendingCalls: 128,
+  })
+  assert.deepEqual(parseWorkerLimits('   '), limits)
+  assert.deepEqual(JSON.parse(JSON.stringify(limits)), limits)
+  const valid = { ...limits, timeoutMs: 600_000, maxMessageBytes: 65_536, maxOutputBytes: 1_024, maxPendingCalls: 1, maxOldGenerationSizeMb: 16 }
+  assert.deepEqual(parseWorkerLimits(JSON.stringify(valid)), valid)
+  for (const invalid of [
+    'null',
+    '[]',
+    '1',
+    '{}',
+    JSON.stringify({ ...valid, maxPendingCalls: 129 }),
+    JSON.stringify({ ...valid, maxOutputBytes: 512 }),
+    JSON.stringify({ ...valid, maxMessageBytes: 1.5 }),
+    JSON.stringify({ ...valid, timeoutMs: '1000' }),
+    JSON.stringify({ ...valid, extra: true }),
+  ]) {
+    assert.throws(() => parseWorkerLimits(invalid), /Invalid request or response/)
+  }
+  assert.throws(() => parseWorkerLimits('{'), SyntaxError)
 })

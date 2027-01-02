@@ -1,7 +1,7 @@
 /** Shared contracts, resource slices and address helpers for the local Pi subagent host. */
 import type { BlobRef } from '@workspace/shared/common'
 import type { ChildState, SubagentResult, SubagentSend, SubagentStart, TaskState, TeamMessageContent } from '@workspace/shared/tasks'
-import { subagentAttemptFinished, defaultExecutionSettings } from '@workspace/shared/tasks'
+import { subagentAttemptFinished } from '@workspace/shared/tasks'
 import type { actorActivations } from './actor-activations.ts'
 import { SubagentError, type SubagentParent, type SubagentReceipt } from './managed-subagent-continuation.ts'
 import type { PiResources } from './pi-resources.ts'
@@ -52,7 +52,6 @@ export interface SubagentHost {
 export interface SubagentHostContext {
   resources: SubagentHostResources
   actors: ReturnType<typeof actorActivations>
-  settings: () => ReturnType<typeof defaultExecutionSettings>
   blob: (task: TaskState, text: string) => BlobRef
   owner: (parent: SubagentParent) => TaskState
   members: (parent: SubagentParent) => ManagedChild[]
