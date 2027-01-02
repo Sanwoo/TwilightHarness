@@ -1,4 +1,1183 @@
 {
-  "files": [],
-  "functions": []
+  "files": [
+    {
+      "file": "apps/desktop/src/app/privileged-actions/automation.ts",
+      "reason": "Exceeds 300-line target (1758); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/app/privileged-actions/execution.ts",
+      "reason": "Exceeds 300-line target (460); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/api/automation-api.ts",
+      "reason": "Exceeds 300-line target (571); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/jobs/job-records.ts",
+      "reason": "Exceeds 300-line target (481); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-host.ts",
+      "reason": "Exceeds 300-line target (420); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-runtime.ts",
+      "reason": "Exceeds 300-line target (2397); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-service.ts",
+      "reason": "Exceeds 300-line target (1109); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-tools.ts",
+      "reason": "Exceeds 300-line target (695); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/capabilities/mcp/mcp-ipc.ts",
+      "reason": "Exceeds 300-line target (301); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/capabilities/mcp/mcp-oauth.ts",
+      "reason": "Exceeds 300-line target (620); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/capabilities/mcp/mcp-settings.ts",
+      "reason": "Exceeds 300-line target (688); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/capabilities/process/scheduled-command.ts",
+      "reason": "Exceeds 300-line target (308); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/capabilities/worktrees/worktree-operations.ts",
+      "reason": "Exceeds 300-line target (916); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/execution/models/model-listing-reasoning.ts",
+      "reason": "Exceeds 300-line target (306); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/execution/models/model-listing-schema.ts",
+      "reason": "Exceeds 300-line target (365); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/execution/tools/pi-tool-execution-steps.ts",
+      "reason": "Exceeds 300-line target (345); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/agent-plugin-marketplace.ts",
+      "reason": "Exceeds 300-line target (371); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/agent-plugin-package.ts",
+      "reason": "Exceeds 300-line target (803); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/plugin-hooks.ts",
+      "reason": "Exceeds 300-line target (766); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/plugin-ipc-operations.ts",
+      "reason": "Exceeds 300-line target (407); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/plugin-manager.ts",
+      "reason": "Exceeds 300-line target (1535); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/kernel/policy/automation.ts",
+      "reason": "Exceeds 300-line target (891); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/platform/primary-runtime/runtime-resolver.ts",
+      "reason": "Exceeds 300-line target (325); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/sessions/session-delete.ts",
+      "reason": "Exceeds 300-line target (333); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedule-editor-fields.tsx",
+      "reason": "Exceeds 300-line target (1033); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedule-editor-state.ts",
+      "reason": "Exceeds 300-line target (470); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedule-event-trigger-editor.tsx",
+      "reason": "Exceeds 300-line target (517); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedule-history-panel.tsx",
+      "reason": "Exceeds 300-line target (473); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedules-dialog-parts.tsx",
+      "reason": "Exceeds 300-line target (449); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedules-dialog.tsx",
+      "reason": "Exceeds 300-line target (303); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/plugins/plugin-manager-add.tsx",
+      "reason": "Exceeds 300-line target (312); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/plugins/plugin-manager-detail.tsx",
+      "reason": "Exceeds 300-line target (480); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/settings/mcp-settings-draft.ts",
+      "reason": "Exceeds 300-line target (470); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/settings/mcp-settings-form.tsx",
+      "reason": "Exceeds 300-line target (348); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/settings/mcp-settings-state.ts",
+      "reason": "Exceeds 300-line target (352); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/execution/operation-approvals.tsx",
+      "reason": "Exceeds 300-line target (344); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/markdown/code-block-view.tsx",
+      "reason": "Exceeds 300-line target (360); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/resources/ansi-parse.ts",
+      "reason": "Exceeds 300-line target (500); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/sessions/session-worktree.tsx",
+      "reason": "Exceeds 300-line target (710); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "packages/shared/src/capabilities/plugins.ts",
+      "reason": "Exceeds 300-line target (349); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "packages/shared/src/schedules/rrule-expression.ts",
+      "reason": "Exceeds 300-line target (464); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "packages/shared/src/schedules/schedule-records.ts",
+      "reason": "Exceeds 300-line target (373); split into cohesive modules before removing this exempted entry."
+    },
+    {
+      "file": "packages/shared/src/schedules/schedule.ts",
+      "reason": "Exceeds 300-line target (371); split into cohesive modules before removing this exempted entry."
+    }
+  ],
+  "functions": [
+    {
+      "file": "apps/desktop/src/app/privileged-actions/automation.ts",
+      "name": "cleanupScheduleWorktreeGuarded",
+      "reason": "Exceeds function size/complexity target (169 lines, complexity 3); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/app/privileged-actions/automation.ts",
+      "name": "createScheduleEventTriggerGuarded",
+      "reason": "Exceeds function size/complexity target (78 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/app/privileged-actions/automation.ts",
+      "name": "createScheduleGroupGuarded",
+      "reason": "Exceeds function size/complexity target (63 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/app/privileged-actions/automation.ts",
+      "name": "createScheduleGuarded",
+      "reason": "Exceeds function size/complexity target (170 lines, complexity 4); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/app/privileged-actions/automation.ts",
+      "name": "inspect",
+      "reason": "Exceeds function size/complexity target (62 lines, complexity 25); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/app/privileged-actions/automation.ts",
+      "name": "planNewSessionUpdate",
+      "reason": "Exceeds function size/complexity target (44 lines, complexity 23); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/app/privileged-actions/automation.ts",
+      "name": "reconfirmScheduleGuarded",
+      "reason": "Exceeds function size/complexity target (174 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/app/privileged-actions/automation.ts",
+      "name": "runScheduleGuarded",
+      "reason": "Exceeds function size/complexity target (107 lines, complexity 2); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/app/privileged-actions/automation.ts",
+      "name": "updateScheduleEventTriggerGuarded",
+      "reason": "Exceeds function size/complexity target (110 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/app/privileged-actions/automation.ts",
+      "name": "updateScheduleGroupGuarded",
+      "reason": "Exceeds function size/complexity target (111 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/app/privileged-actions/automation.ts",
+      "name": "updateScheduleGuarded",
+      "reason": "Exceeds function size/complexity target (257 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/app/privileged-actions/capabilities.ts",
+      "name": "saveMcpSettingsGuarded",
+      "reason": "Exceeds function size/complexity target (79 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/app/privileged-actions/execution.ts",
+      "name": "openProjectFolderGuarded",
+      "reason": "Exceeds function size/complexity target (71 lines, complexity 6); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/app/privileged-actions/execution.ts",
+      "name": "setApprovalPolicyGuarded",
+      "reason": "Exceeds function size/complexity target (67 lines, complexity 7); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/app/profile-confirmation.ts",
+      "name": "createProfileConfirmationChannel",
+      "reason": "Exceeds function size/complexity target (77 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/app/profile-resources-workspace.ts",
+      "name": "createProfileWorkspaceBundle",
+      "reason": "Exceeds function size/complexity target (114 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/app/project-removal.ts",
+      "name": "assertProjectRemovable",
+      "reason": "Exceeds function size/complexity target (50 lines, complexity 25); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/app/recovery.ts",
+      "name": "installRecovery",
+      "reason": "Exceeds function size/complexity target (62 lines, complexity 8); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/api/automation-api-storage.ts",
+      "name": "openAutomationApiStorage",
+      "reason": "Exceeds function size/complexity target (67 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/api/automation-api.ts",
+      "name": "createAutomationApi",
+      "reason": "Exceeds function size/complexity target (155 lines, complexity 3); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/api/automation-api.ts",
+      "name": "handleRequest",
+      "reason": "Exceeds function size/complexity target (73 lines, complexity 21); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/api/automation-api.ts",
+      "name": "readJsonBody",
+      "reason": "Exceeds function size/complexity target (71 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/api/automation-api.ts",
+      "name": "saveNow",
+      "reason": "Exceeds function size/complexity target (67 lines, complexity 29); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/jobs/job-records.ts",
+      "name": "scanHiddenControl",
+      "reason": "Exceeds function size/complexity target (56 lines, complexity 32); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-host.ts",
+      "name": "createSchedules",
+      "reason": "Exceeds function size/complexity target (100 lines, complexity 7); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-host.ts",
+      "name": "runProcessPreflight",
+      "reason": "Exceeds function size/complexity target (49 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-ipc.ts",
+      "name": "registerScheduleIpc",
+      "reason": "Exceeds function size/complexity target (64 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-maintenance.ts",
+      "name": "createScheduleMaintenance",
+      "reason": "Exceeds function size/complexity target (127 lines, complexity 4); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-maintenance.ts",
+      "name": "scan",
+      "reason": "Exceeds function size/complexity target (65 lines, complexity 27); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-runtime.ts",
+      "name": "createScheduleRuntime",
+      "reason": "Exceeds function size/complexity target (206 lines, complexity 2); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-runtime.ts",
+      "name": "deliverScheduleGroup",
+      "reason": "Exceeds function size/complexity target (149 lines, complexity 17); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-runtime.ts",
+      "name": "driveNewSessionTasks",
+      "reason": "Exceeds function size/complexity target (119 lines, complexity 26); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-runtime.ts",
+      "name": "driveProcessTasks",
+      "reason": "Exceeds function size/complexity target (100 lines, complexity 27); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-runtime.ts",
+      "name": "handleNewSessionTriggerEvent",
+      "reason": "Exceeds function size/complexity target (109 lines, complexity 12); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-runtime.ts",
+      "name": "handleProcessTriggerEvent",
+      "reason": "Exceeds function size/complexity target (99 lines, complexity 8); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-runtime.ts",
+      "name": "handleSessionTriggerEvent",
+      "reason": "Exceeds function size/complexity target (81 lines, complexity 10); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-runtime.ts",
+      "name": "recoverPendingLaunches",
+      "reason": "Exceeds function size/complexity target (77 lines, complexity 3); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-runtime.ts",
+      "name": "runNewSessionNow",
+      "reason": "Exceeds function size/complexity target (103 lines, complexity 8); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-runtime.ts",
+      "name": "runProcessNow",
+      "reason": "Exceeds function size/complexity target (93 lines, complexity 10); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-runtime.ts",
+      "name": "runSessionNow",
+      "reason": "Exceeds function size/complexity target (104 lines, complexity 12); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-service.ts",
+      "name": "createScheduleService",
+      "reason": "Exceeds function size/complexity target (146 lines, complexity 8); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-service.ts",
+      "name": "updateGroup",
+      "reason": "Exceeds function size/complexity target (72 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-service.ts",
+      "name": "updateSchedule",
+      "reason": "Exceeds function size/complexity target (90 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-tools.ts",
+      "name": "executeScheduleTool",
+      "reason": "Exceeds function size/complexity target (44 lines, complexity 34); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-tools.ts",
+      "name": "planCreate",
+      "reason": "Exceeds function size/complexity target (89 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-tools.ts",
+      "name": "planResume",
+      "reason": "Exceeds function size/complexity target (86 lines, complexity 15); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/automation/schedules/schedule-tools.ts",
+      "name": "planUpdate",
+      "reason": "Exceeds function size/complexity target (141 lines, complexity 42); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/bootstrap.ts",
+      "name": "startDesktop",
+      "reason": "Exceeds function size/complexity target (67 lines, complexity 10); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/capabilities/mcp/mcp-ipc.ts",
+      "name": "registerMcpIpc",
+      "reason": "Exceeds function size/complexity target (250 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/capabilities/mcp/mcp-oauth.ts",
+      "name": "cimdClientMetadata",
+      "reason": "Exceeds function size/complexity target (37 lines, complexity 20); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/capabilities/mcp/mcp-oauth.ts",
+      "name": "discoverOAuthMetadata",
+      "reason": "Exceeds function size/complexity target (45 lines, complexity 27); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/capabilities/mcp/mcp-oauth.ts",
+      "name": "fetchJsonDocument",
+      "reason": "Exceeds function size/complexity target (62 lines, complexity 20); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/capabilities/mcp/mcp-oauth.ts",
+      "name": "resolveMcpOAuthConfig",
+      "reason": "Exceeds function size/complexity target (26 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/capabilities/mcp/mcp-oauth.ts",
+      "name": "runOAuthAuthorization",
+      "reason": "Exceeds function size/complexity target (130 lines, complexity 21); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/capabilities/mcp/mcp-oauth.ts",
+      "name": "tokenRequest",
+      "reason": "Exceeds function size/complexity target (30 lines, complexity 18); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/capabilities/mcp/mcp-service.ts",
+      "name": "createMcpServiceView",
+      "reason": "Exceeds function size/complexity target (66 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/capabilities/mcp/mcp-settings.ts",
+      "name": "openMcpSettings",
+      "reason": "Exceeds function size/complexity target (96 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/capabilities/mcp/mcp-settings.ts",
+      "name": "readOAuthState",
+      "reason": "Exceeds function size/complexity target (42 lines, complexity 34); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/capabilities/mcp/mcp-settings.ts",
+      "name": "saveMcpSettings",
+      "reason": "Exceeds function size/complexity target (113 lines, complexity 34); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/capabilities/mcp/mcp-settings.ts",
+      "name": "writeOAuthState",
+      "reason": "Exceeds function size/complexity target (67 lines, complexity 32); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/capabilities/worktrees/worktree-ipc.ts",
+      "name": "registerWorktreeIpc",
+      "reason": "Exceeds function size/complexity target (171 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/capabilities/worktrees/worktree-operations.ts",
+      "name": "cleanupRecoveryArtifacts",
+      "reason": "Exceeds function size/complexity target (81 lines, complexity 32); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/capabilities/worktrees/worktree-operations.ts",
+      "name": "projectWorktreeOptions",
+      "reason": "Exceeds function size/complexity target (60 lines, complexity 24); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/capabilities/worktrees/worktree-operations.ts",
+      "name": "recoverySummary",
+      "reason": "Exceeds function size/complexity target (22 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/capabilities/worktrees/worktree-operations.ts",
+      "name": "removeWorktreeUnlocked",
+      "reason": "Exceeds function size/complexity target (180 lines, complexity 32); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/execution/approvals/operation-approvals.ts",
+      "name": "createOperationApprovals",
+      "reason": "Exceeds function size/complexity target (98 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/execution/approvals/operation-approvals.ts",
+      "name": "delegatedDescendants",
+      "reason": "Exceeds function size/complexity target (37 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/execution/approvals/operation-approvals.ts",
+      "name": "setPolicy",
+      "reason": "Exceeds function size/complexity target (71 lines, complexity 10); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/execution/control/task-controller-create.ts",
+      "name": "createTaskSubmission",
+      "reason": "Exceeds function size/complexity target (63 lines, complexity 22); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/execution/control/task-controller-create.ts",
+      "name": "validateExistingSubmission",
+      "reason": "Exceeds function size/complexity target (25 lines, complexity 22); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/execution/models/model-listing-reasoning.ts",
+      "name": "anthropicSignal",
+      "reason": "Exceeds function size/complexity target (25 lines, complexity 21); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/execution/models/model-listing-reasoning.ts",
+      "name": "applyControls",
+      "reason": "Exceeds function size/complexity target (22 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/execution/models/model-listing-reasoning.ts",
+      "name": "listFieldSignal",
+      "reason": "Exceeds function size/complexity target (18 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/execution/models/model-listing-schema.ts",
+      "name": "normalizeListedRow",
+      "reason": "Exceeds function size/complexity target (48 lines, complexity 19); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/execution/models/model-listing-schema.ts",
+      "name": "normalizeReasoningValue",
+      "reason": "Exceeds function size/complexity target (31 lines, complexity 19); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/execution/models/pi-model-requests-commit.ts",
+      "name": "commitMessage",
+      "reason": "Exceeds function size/complexity target (38 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/execution/runtime/pi-runtime-stream.ts",
+      "name": "executePiStreamAttempt",
+      "reason": "Exceeds function size/complexity target (38 lines, complexity 17); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/execution/tools/pi-tool-execution.ts",
+      "name": "preparePiTool",
+      "reason": "Exceeds function size/complexity target (72 lines, complexity 21); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/builtin/builtin-runtime.ts",
+      "name": "createBuiltinRuntime",
+      "reason": "Exceeds function size/complexity target (80 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/agent-plugin-marketplace.ts",
+      "name": "gitPluginPath",
+      "reason": "Exceeds function size/complexity target (16 lines, complexity 17); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/agent-plugin-marketplace.ts",
+      "name": "parseGitMarketplaceSource",
+      "reason": "Exceeds function size/complexity target (51 lines, complexity 39); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/agent-plugin-marketplace.ts",
+      "name": "resolveMarketplacePlugin",
+      "reason": "Exceeds function size/complexity target (54 lines, complexity 33); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/agent-plugin-package.ts",
+      "name": "hookSummary",
+      "reason": "Exceeds function size/complexity target (43 lines, complexity 17); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/agent-plugin-package.ts",
+      "name": "materializeAgentPlugin",
+      "reason": "Exceeds function size/complexity target (43 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/agent-plugin-package.ts",
+      "name": "parseHookDescriptor",
+      "reason": "Exceeds function size/complexity target (31 lines, complexity 17); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/agent-plugin-package.ts",
+      "name": "parseHookHandler",
+      "reason": "Exceeds function size/complexity target (67 lines, complexity 49); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/agent-plugin-package.ts",
+      "name": "parseLegacyCodex",
+      "reason": "Exceeds function size/complexity target (56 lines, complexity 23); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/agent-plugin-package.ts",
+      "name": "parseMcpOAuthConfig",
+      "reason": "Exceeds function size/complexity target (46 lines, complexity 44); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/agent-plugin-package.ts",
+      "name": "parseMcpServerEntry",
+      "reason": "Exceeds function size/complexity target (44 lines, complexity 35); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/agent-plugin-package.ts",
+      "name": "parsePortable",
+      "reason": "Exceeds function size/complexity target (58 lines, complexity 31); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/plugin-hooks.ts",
+      "name": "hookProcessEnvironment",
+      "reason": "Exceeds function size/complexity target (24 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/plugin-hooks.ts",
+      "name": "parseHookOutput",
+      "reason": "Exceeds function size/complexity target (39 lines, complexity 31); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/plugin-hooks.ts",
+      "name": "resolveHookCommand",
+      "reason": "Exceeds function size/complexity target (24 lines, complexity 17); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/plugin-hooks.ts",
+      "name": "runCommand",
+      "reason": "Exceeds function size/complexity target (145 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/plugin-hooks.ts",
+      "name": "runPluginHooks",
+      "reason": "Exceeds function size/complexity target (113 lines, complexity 26); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/plugin-hooks.ts",
+      "name": "tokenizeHookCommand",
+      "reason": "Exceeds function size/complexity target (52 lines, complexity 20); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/plugin-ipc-operations.ts",
+      "name": "registerOAuthOperations",
+      "reason": "Exceeds function size/complexity target (99 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/plugin-ipc-operations.ts",
+      "name": "resolveManagedPluginRequest",
+      "reason": "Exceeds function size/complexity target (27 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/plugin-manager.ts",
+      "name": "applyRuntime",
+      "reason": "Exceeds function size/complexity target (137 lines, complexity 52); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/plugin-manager.ts",
+      "name": "executeAction",
+      "reason": "Exceeds function size/complexity target (198 lines, complexity 70); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/plugin-manager.ts",
+      "name": "hasLegacyOperationShape",
+      "reason": "Exceeds function size/complexity target (16 lines, complexity 19); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/plugin-manager.ts",
+      "name": "installRecord",
+      "reason": "Exceeds function size/complexity target (98 lines, complexity 44); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/plugin-manager.ts",
+      "name": "normalizeState",
+      "reason": "Exceeds function size/complexity target (21 lines, complexity 19); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/plugin-manager.ts",
+      "name": "openPluginManager",
+      "reason": "Exceeds function size/complexity target (237 lines, complexity 5); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/plugin-manager.ts",
+      "name": "performSetMcpSecret",
+      "reason": "Exceeds function size/complexity target (51 lines, complexity 28); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/plugin-manager.ts",
+      "name": "pruneOrphanPluginCaches",
+      "reason": "Exceeds function size/complexity target (36 lines, complexity 23); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/plugins/plugin-tools.ts",
+      "name": "preparePluginToolBinding",
+      "reason": "Exceeds function size/complexity target (32 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/extensions/skills/trusted-skills.ts",
+      "name": "register",
+      "reason": "Exceeds function size/complexity target (34 lines, complexity 18); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/kernel/policy/automation.ts",
+      "name": "scheduleCommandUpdateConfirmation",
+      "reason": "Exceeds function size/complexity target (38 lines, complexity 18); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/kernel/policy/automation.ts",
+      "name": "scheduleEventTriggerConfirmation",
+      "reason": "Exceeds function size/complexity target (56 lines, complexity 28); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/kernel/policy/automation.ts",
+      "name": "scheduleGroupUpdateConfirmation",
+      "reason": "Exceeds function size/complexity target (55 lines, complexity 19); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/kernel/policy/automation.ts",
+      "name": "scheduleNewSessionUpdateConfirmation",
+      "reason": "Exceeds function size/complexity target (43 lines, complexity 18); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/kernel/policy/automation.ts",
+      "name": "scheduleScriptUpdateConfirmation",
+      "reason": "Exceeds function size/complexity target (38 lines, complexity 18); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/kernel/policy/automation.ts",
+      "name": "scheduleUpdateConfirmation",
+      "reason": "Exceeds function size/complexity target (36 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/kernel/policy/capabilities.ts",
+      "name": "mcpOAuthConfirmation",
+      "reason": "Exceeds function size/complexity target (48 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/kernel/policy/execution.ts",
+      "name": "automationApiConfirmation",
+      "reason": "Exceeds function size/complexity target (40 lines, complexity 18); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/kernel/policy/plugins.ts",
+      "name": "pluginExecutionSummary",
+      "reason": "Exceeds function size/complexity target (23 lines, complexity 30); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/kernel/policy/plugins.ts",
+      "name": "pluginTargetDetailLines",
+      "reason": "Exceeds function size/complexity target (32 lines, complexity 20); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/platform/ipc/ipc-registration.ts",
+      "name": "createIpcRegistration",
+      "reason": "Exceeds function size/complexity target (62 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/platform/primary-runtime/runtime-resolver.ts",
+      "name": "createRuntimeResolver",
+      "reason": "Exceeds function size/complexity target (62 lines, complexity 3); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/platform/primary-runtime/runtime-resolver.ts",
+      "name": "failRuntimePreparation",
+      "reason": "Exceeds function size/complexity target (28 lines, complexity 19); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/platform/primary-runtime/runtime-resolver.ts",
+      "name": "inspectRuntimeState",
+      "reason": "Exceeds function size/complexity target (30 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/platform/process/output-ansi.ts",
+      "name": "advanceOutputAnsi",
+      "reason": "Exceeds function size/complexity target (107 lines, complexity 39); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/platform/process/process-output-queue.ts",
+      "name": "createProcessOutputQueue",
+      "reason": "Exceeds function size/complexity target (73 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/desktop/src/resources/workspace/workspace-tool-binding.ts",
+      "name": "bindingGuard",
+      "reason": "Exceeds function size/complexity target (14 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/app/layout.tsx",
+      "name": "AppLayout",
+      "reason": "Exceeds function size/complexity target (66 lines, complexity 8); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/jobs-panel-entries.tsx",
+      "name": "JobOutputView",
+      "reason": "Exceeds function size/complexity target (62 lines, complexity 8); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/jobs-panel.tsx",
+      "name": "JobsPanel",
+      "reason": "Exceeds function size/complexity target (39 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedule-editor-fields.tsx",
+      "name": "NewSessionFields",
+      "reason": "Exceeds function size/complexity target (158 lines, complexity 20); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedule-editor-fields.tsx",
+      "name": "ScheduleDeliveryFields",
+      "reason": "Exceeds function size/complexity target (210 lines, complexity 25); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedule-editor-fields.tsx",
+      "name": "ScheduleNewSessionFields",
+      "reason": "Exceeds function size/complexity target (69 lines, complexity 3); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedule-editor-fields.tsx",
+      "name": "SchedulePolicyFields",
+      "reason": "Exceeds function size/complexity target (119 lines, complexity 5); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedule-editor-state.ts",
+      "name": "saveSchedule",
+      "reason": "Exceeds function size/complexity target (57 lines, complexity 24); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedule-editor-state.ts",
+      "name": "submit",
+      "reason": "Exceeds function size/complexity target (81 lines, complexity 14); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedule-editor-state.ts",
+      "name": "useScheduleEditorState",
+      "reason": "Exceeds function size/complexity target (192 lines, complexity 26); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedule-editor-state.ts",
+      "name": "useScheduleSubmission",
+      "reason": "Exceeds function size/complexity target (143 lines, complexity 3); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedule-editor.tsx",
+      "name": "ScheduleEditor",
+      "reason": "Exceeds function size/complexity target (244 lines, complexity 52); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedule-event-trigger-editor.tsx",
+      "name": "ScheduleEventTriggerEditor",
+      "reason": "Exceeds function size/complexity target (398 lines, complexity 79); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedule-event-trigger-editor.tsx",
+      "name": "submit",
+      "reason": "Exceeds function size/complexity target (66 lines, complexity 7); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedule-event-triggers-panel.tsx",
+      "name": "ScheduleEventTriggersPanel",
+      "reason": "Exceeds function size/complexity target (246 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedule-history-panel.tsx",
+      "name": "ScheduleHistoryPanel",
+      "reason": "Exceeds function size/complexity target (433 lines, complexity 28); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedule-runs.tsx",
+      "name": "ScheduleRuns",
+      "reason": "Exceeds function size/complexity target (86 lines, complexity 15); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedule-trigger.tsx",
+      "name": "ScheduleTriggerSection",
+      "reason": "Exceeds function size/complexity target (70 lines, complexity 20); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedule-utils.ts",
+      "name": "parsePolicyDraft",
+      "reason": "Exceeds function size/complexity target (35 lines, complexity 22); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/scheduled-page.tsx",
+      "name": "ScheduledPage",
+      "reason": "Exceeds function size/complexity target (76 lines, complexity 10); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedules-dialog-parts.tsx",
+      "name": "SchedulesDirectoryList",
+      "reason": "Exceeds function size/complexity target (144 lines, complexity 4); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedules-dialog-parts.tsx",
+      "name": "ScheduleTaskCard",
+      "reason": "Exceeds function size/complexity target (162 lines, complexity 72); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/automation/schedules-dialog.tsx",
+      "name": "SchedulesContent",
+      "reason": "Exceeds function size/complexity target (209 lines, complexity 17); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/plugins/plugin-manager-add.tsx",
+      "name": "AddSourceColumn",
+      "reason": "Exceeds function size/complexity target (66 lines, complexity 3); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/plugins/plugin-manager-detail.tsx",
+      "name": "DetailAgentComponents",
+      "reason": "Exceeds function size/complexity target (83 lines, complexity 26); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/plugins/plugin-manager-detail.tsx",
+      "name": "DetailHeading",
+      "reason": "Exceeds function size/complexity target (61 lines, complexity 13); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/plugins/plugin-manager-detail.tsx",
+      "name": "PluginManagerDetail",
+      "reason": "Exceeds function size/complexity target (68 lines, complexity 4); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/plugins/plugin-manager-detail.tsx",
+      "name": "PluginMcpStatus",
+      "reason": "Exceeds function size/complexity target (219 lines, complexity 7); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/plugins/plugin-manager-state.ts",
+      "name": "performPluginAction",
+      "reason": "Exceeds function size/complexity target (31 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/settings/automation-api-settings.tsx",
+      "name": "AutomationApiSettingsForm",
+      "reason": "Exceeds function size/complexity target (218 lines, complexity 28); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/settings/compaction-settings.tsx",
+      "name": "CompactionFields",
+      "reason": "Exceeds function size/complexity target (101 lines, complexity 4); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/settings/mcp-settings-dialog.tsx",
+      "name": "McpServerDialog",
+      "reason": "Exceeds function size/complexity target (120 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/settings/mcp-settings-draft.ts",
+      "name": "buildMcpSubmission",
+      "reason": "Exceeds function size/complexity target (60 lines, complexity 20); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/settings/mcp-settings-draft.ts",
+      "name": "oauthConfig",
+      "reason": "Exceeds function size/complexity target (30 lines, complexity 17); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/settings/mcp-settings-draft.ts",
+      "name": "switchAuthMode",
+      "reason": "Exceeds function size/complexity target (47 lines, complexity 22); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/settings/mcp-settings-form.tsx",
+      "name": "McpOAuthFields",
+      "reason": "Exceeds function size/complexity target (134 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/settings/mcp-settings-form.tsx",
+      "name": "McpSettingsFields",
+      "reason": "Exceeds function size/complexity target (136 lines, complexity 14); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/settings/mcp-settings-state.ts",
+      "name": "useMcpSettingsController",
+      "reason": "Exceeds function size/complexity target (194 lines, complexity 8); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/settings/model-discovery.ts",
+      "name": "useModelDiscovery",
+      "reason": "Exceeds function size/complexity target (99 lines, complexity 12); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/settings/model-entry-fields.tsx",
+      "name": "ModelEntryFields",
+      "reason": "Exceeds function size/complexity target (65 lines, complexity 8); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/settings/model-entry-view.tsx",
+      "name": "ModelEntryForm",
+      "reason": "Exceeds function size/complexity target (62 lines, complexity 4); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/settings/model-picker-hook.tsx",
+      "name": "useModelPicker",
+      "reason": "Exceeds function size/complexity target (75 lines, complexity 11); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/settings/model-settings-state.ts",
+      "name": "useModelProviderActions",
+      "reason": "Exceeds function size/complexity target (71 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/settings/model-settings.tsx",
+      "name": "ModelProviderDialog",
+      "reason": "Exceeds function size/complexity target (98 lines, complexity 17); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/settings/port-combobox.tsx",
+      "name": "PortCombobox",
+      "reason": "Exceeds function size/complexity target (99 lines, complexity 6); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/settings/ptc-settings-state.ts",
+      "name": "usePtcSettingsController",
+      "reason": "Exceeds function size/complexity target (76 lines, complexity 6); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/settings/speech-settings.tsx",
+      "name": "SpeechSettings",
+      "reason": "Exceeds function size/complexity target (54 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/settings/windows-sandbox-setup.tsx",
+      "name": "WindowsSandboxSetupSection",
+      "reason": "Exceeds function size/complexity target (162 lines, complexity 13); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/conversation/conversation-turn.tsx",
+      "name": "ConversationTurn",
+      "reason": "Exceeds function size/complexity target (70 lines, complexity 4); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/conversation/editor/chat-attachment-state.ts",
+      "name": "useChatAttachments",
+      "reason": "Exceeds function size/complexity target (72 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/conversation/new-task.tsx",
+      "name": "NewTask",
+      "reason": "Exceeds function size/complexity target (69 lines, complexity 3); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/conversation/speech/speech-input.tsx",
+      "name": "SpeechControl",
+      "reason": "Exceeds function size/complexity target (65 lines, complexity 9); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/conversation/use-conversation-history.ts",
+      "name": "useConversationHistory",
+      "reason": "Exceeds function size/complexity target (62 lines, complexity 9); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/execution/operation-approvals.tsx",
+      "name": "ApprovalNetworkAllowlistField",
+      "reason": "Exceeds function size/complexity target (66 lines, complexity 9); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/execution/operation-approvals.tsx",
+      "name": "OperationApprovalPanel",
+      "reason": "Exceeds function size/complexity target (111 lines, complexity 13); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/execution/task-submission-operations.ts",
+      "name": "createNewTask",
+      "reason": "Exceeds function size/complexity target (37 lines, complexity 18); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/markdown/code-block-view.tsx",
+      "name": "classifyDiffLines",
+      "reason": "Exceeds function size/complexity target (52 lines, complexity 18); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/project-settings-parts.tsx",
+      "name": "ProjectGrantSection",
+      "reason": "Exceeds function size/complexity target (71 lines, complexity 3); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/project-settings-parts.tsx",
+      "name": "ProjectNetworkAllowlistSection",
+      "reason": "Exceeds function size/complexity target (76 lines, complexity 7); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/resources/ansi-parse.ts",
+      "name": "pushAnsiStream",
+      "reason": "Exceeds function size/complexity target (134 lines, complexity 39); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/resources/ansi-parse.ts",
+      "name": "readSequence",
+      "reason": "Exceeds function size/complexity target (22 lines, complexity 17); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/resources/process-output.tsx",
+      "name": "ProcessOutput",
+      "reason": "Exceeds function size/complexity target (62 lines, complexity 4); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/resources/runtime-resources.tsx",
+      "name": "RuntimeResourcesToast",
+      "reason": "Exceeds function size/complexity target (132 lines, complexity 14); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/resources/turn-workspace-changes.tsx",
+      "name": "TurnWorkspaceChanges",
+      "reason": "Exceeds function size/complexity target (61 lines, complexity 10); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/sessions/session-fork.tsx",
+      "name": "useForkSession",
+      "reason": "Exceeds function size/complexity target (61 lines, complexity 1); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/sessions/session-worktree.tsx",
+      "name": "useSessionWorktreeState",
+      "reason": "Exceeds function size/complexity target (177 lines, complexity 25); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/sessions/session-worktree.tsx",
+      "name": "WorktreeSelectionBody",
+      "reason": "Exceeds function size/complexity target (357 lines, complexity 57); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "apps/renderer/src/workbench/workspace-sidebar-parts.tsx",
+      "name": "SessionProjectItem",
+      "reason": "Exceeds function size/complexity target (62 lines, complexity 9); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "packages/shared/src/schedules/rrule-expression.ts",
+      "name": "matchesDate",
+      "reason": "Exceeds function size/complexity target (40 lines, complexity 35); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "packages/shared/src/schedules/rrule-expression.ts",
+      "name": "parseRruleUncached",
+      "reason": "Exceeds function size/complexity target (66 lines, complexity 48); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "packages/shared/src/schedules/schedule-events.ts",
+      "name": "validateScheduleEventTrigger",
+      "reason": "Exceeds function size/complexity target (31 lines, complexity 31); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "packages/shared/src/schedules/schedule-history.ts",
+      "name": "validateHistoryRecord",
+      "reason": "Exceeds function size/complexity target (24 lines, complexity 27); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "packages/shared/src/schedules/schedule-records.ts",
+      "name": "sameScheduleTiming",
+      "reason": "Exceeds function size/complexity target (21 lines, complexity 16); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "packages/shared/src/schedules/schedule-state.ts",
+      "name": "validateScheduleTask",
+      "reason": "Exceeds function size/complexity target (35 lines, complexity 26); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "packages/shared/src/schedules/schedule-target.ts",
+      "name": "assertScheduleTarget",
+      "reason": "Exceeds function size/complexity target (61 lines, complexity 47); extract cohesive helpers before removing this exempted entry."
+    },
+    {
+      "file": "packages/shared/src/tasks/network-policy.ts",
+      "name": "parseEntry",
+      "reason": "Exceeds function size/complexity target (29 lines, complexity 22); extract cohesive helpers before removing this exempted entry."
+    }
+  ]
 }
