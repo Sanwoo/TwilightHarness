@@ -116,7 +116,7 @@ export const createScheduleMaintenance = (
           }
         } catch (error: unknown) {
           if (abort.signal.aborted || disposed) break
-          await updateCleanup(record, 'blocked', error instanceof LocalOperationError ? error.message : 'Worktree 清理失败。')
+          await updateCleanup(record, 'blocked', error instanceof LocalOperationError ? error.message : 'Worktree 清理失败，请检查项目授权与 Git 状态后重试。')
         }
       }
     } catch (error: unknown) {

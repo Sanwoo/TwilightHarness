@@ -40,7 +40,7 @@ const fixture = async (context: TestContext) => {
     ...resources.scope,
     projectId: project.id,
     expectedRevision: resources.revision(),
-    permissions: { fileAccess: true, modelSend: true, browserAccess: false },
+    permissions: { fileAccess: true },
   })
   const provider = {
     id: 'local',
@@ -166,11 +166,10 @@ test('new-session create, update and reconfirm confirmations bind route and perm
   )
   assert.equal(requests.at(-1)?.title, '创建自动新建会话日程')
   const detail = requests.at(-1)?.detail ?? ''
-  assert.match(detail, /目标类型：新建会话/)
+  assert.match(detail, /场景：新建会话/)
   assert.match(detail, /https:\/\/local\.invalid\/v1/)
-  assert.match(detail, /新建独立会话/)
-  assert.match(detail, /不会自动批准工具/)
-  assert.match(detail, /不会自动创建子 Agent/)
+  assert.match(detail, /到期后自动新建会话并发送真实模型请求/)
+  assert.match(detail, /不自动批准工具或创建子 Agent/)
   const createdTask = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === createdRecord.id)!
   assert.equal(createdTask.target.kind, 'new-session')
 
@@ -199,7 +198,8 @@ test('new-session create, update and reconfirm confirmations bind route and perm
   assert.equal(requests.length, beforeReconfirm + 1)
   assert.equal(requests.at(-1)?.title, '重新确认并启用周期日程')
   assert.match(requests.at(-1)?.detail ?? '', /恢复为 active/)
-  assert.match(requests.at(-1)?.detail ?? '', /模型发送=已授权/)
+  assert.match(requests.at(-1)?.detail ?? '', /权限：文件访问 已授权/)
+  assert.equal((requests.at(-1)?.detail ?? '').includes('模型发送'), false)
   assert.ok(Date.parse(reopened.scheduledAt) > Date.parse(new Date(f.now()).toISOString()))
   assert.equal(f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === createdRecord.id)!.status, 'active')
 
@@ -268,20 +268,7 @@ test('new-session preflight failures record readable failed runs, deactivate, an
   assert.equal(driftTask.runs[0]!.taskId, undefined)
 
   await f.resources.models.save({ ...f.resources.scope, provider: provider('https://local.invalid/v1'), key: 'local-key' })
-  const denied = await f.schedules.create({ projectId: f.project.id, target: { kind: 'new-session', model: f.model, route: f.route() } }, { title: 'Denied', prompt: 'Prompt', after_seconds: 5 })
-  const snapshot = f.resources.snapshot()
-  const projectPermissions = snapshot.projects.find((row) => row.id === f.project.id)!.permissions
-  await f.resources.permissions({ ...f.resources.scope, projectId: f.project.id, expectedRevision: snapshot.revision, permissions: { ...projectPermissions, modelSend: false } })
   f.setNow(Date.parse('2026-01-01T00:00:10.000Z'))
-  f.schedules.requestDrive()
-  await settle(() => (sessionRows().find((row) => row.record.id === denied.id)?.runs.length ?? 0) === 1)
-  const deniedTask = sessionRows().find((row) => row.record.id === denied.id)!
-  assert.equal(deniedTask.status, 'inactive')
-  assert.equal(deniedTask.runs[0]!.reason, '模型发送权限未授权')
-
-  const snapshot2 = f.resources.snapshot()
-  const currentPermissions = snapshot2.projects.find((row) => row.id === f.project.id)!.permissions
-  await f.resources.permissions({ ...f.resources.scope, projectId: f.project.id, expectedRevision: snapshot2.revision, permissions: { ...currentPermissions, modelSend: true } })
   const worktree = await f.schedules.create(
     { projectId: f.project.id, target: { kind: 'new-session', model: f.model, route: f.route(), worktree: { repository: '/tmp/twilight-unauthorized-worktree', from: 'HEAD' } } },
     { title: 'Worktree', prompt: 'Prompt', after_seconds: 5 },

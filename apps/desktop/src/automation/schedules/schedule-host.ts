@@ -1,5 +1,15 @@
 import { canonicalJson } from '@workspace/shared/common'
-import { type ScheduleTask, type ScheduleWorktree, ScheduleInputError, assertScheduleTarget as assertScheduleTargetShape } from '@workspace/shared/schedules'
+import type { ProcessPolicy } from '@workspace/shared/capabilities'
+import {
+  type ScheduleCommandTarget,
+  type ScheduleScriptTarget,
+  type ScheduleTask,
+  type ScheduleWorktree,
+  ScheduleInputError,
+  assertScheduleTarget as assertScheduleTargetShape,
+  normalizeScheduleNetworkAllowlist,
+  scheduleTargetNetworkAllowlist,
+} from '@workspace/shared/schedules'
 import { inboxDelivery } from '@workspace/shared/sessions'
 import { resolve as resolvePath, isAbsolute } from 'node:path'
 import type { CapabilityResources, ConversationResources, ExecutionResources, ModelChatResources, ProfileScopeResources, TaskApi, WorkspaceResources } from '../../kernel/contracts/profile.ts'
@@ -9,6 +19,7 @@ import { runScheduledScript } from '../../capabilities/process/scheduled-script.
 import type { ProcessHost } from '../../platform/process/process-host.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
 import { ScheduleTargetUnavailableError } from './schedule-errors.ts'
+import type { TaskSessionPolicy } from '../../execution/approvals/operation-approvals.ts'
 import { containsPath } from '../../storage/path-containment.ts'
 import { assertProcessTargetLimits } from './schedule-policy-rules.ts'
 import type {
@@ -74,7 +85,14 @@ export const assertScheduleWorktree = (resources: WorktreeCheckResources, projec
   if (!containsPath(policy.policy.workspaceRoot, policy.cwd)) throw new LocalOperationError('Worktree 仓库不在项目授权范围内或不可用。')
 }
 
-const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : '未知错误')
+const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : '发生未知错误，请刷新后重试。')
+
+const processPolicyForTarget = (resolved: ProcessPolicy, target: ScheduleCommandTarget | ScheduleScriptTarget): ProcessPolicy => ({
+  ...resolved,
+  mode: target.permissionPreset,
+  // Legacy targets without a snapshot default to deny-all; never fall back to the mutable project allowlist.
+  networkAllowlist: normalizeScheduleNetworkAllowlist(target.networkAllowlist ?? []),
+})
 
 const preflightNewSession = async (resources: ScheduleHostResources, request: ScheduleNewSessionRequest): Promise<RuntimePreflightResult> => {
   const target = request.target
@@ -91,7 +109,6 @@ const preflightNewSession = async (resources: ScheduleHostResources, request: Sc
   }
   const project = resources.projectSnapshot(request.projectId)
   if (!project) return { ok: false, reason: '项目不可用', detail: '项目已删除或不可用。' }
-  if (!project.permissions.modelSend) return { ok: false, reason: '模型发送权限未授权', detail: '项目未启用模型发送权限。' }
   if (!resources.taskControl?.confirmed()) return { ok: false, reason: '执行器不可用', detail: '当前执行会话未连接。' }
   let planned: ReturnType<ScheduleHostResources['models']['planSelection']>
   try {
@@ -105,8 +122,7 @@ const preflightNewSession = async (resources: ScheduleHostResources, request: Sc
   try {
     await resources.runtimeKey(resources.scope, request.projectId, target.model)
   } catch (error: unknown) {
-    const message = errorMessage(error)
-    return { ok: false, reason: message.includes('Model send is not authorized') ? '模型发送权限未授权' : '模型凭据不可用', detail: message }
+    return { ok: false, reason: '模型凭据不可用', detail: errorMessage(error) }
   }
   request.signal?.throwIfAborted()
   try {
@@ -119,7 +135,6 @@ const preflightNewSession = async (resources: ScheduleHostResources, request: Sc
   request.signal?.throwIfAborted()
   const current = resources.projectSnapshot(request.projectId)
   if (!current) return { ok: false, reason: '项目不可用', detail: '项目已删除或不可用。' }
-  if (!current.permissions.modelSend) return { ok: false, reason: '模型发送权限未授权', detail: '模型发送权限已撤销。' }
   if (target.worktree) {
     if (!current.permissions.fileAccess) return { ok: false, reason: '文件访问权限未授权', detail: '项目未启用文件访问权限，不能创建 Worktree。' }
     if (!resources.worktrees) return { ok: false, reason: 'Worktree 不可用', detail: 'Worktree 执行宿主不可用。' }
@@ -138,6 +153,12 @@ const launchNewSession = async (resources: ScheduleHostResources, request: Sched
   const control = resources.taskControl
   if (!control?.confirmed()) throw new LocalOperationError('执行器不可用。')
   const model = resources.models.resolve(target.model).model
+  // Legacy targets without a snapshot default to deny-all; never inherit the current project allowlist.
+  const allowlist = scheduleTargetNetworkAllowlist(target) ?? []
+  const sessionPolicy: TaskSessionPolicy = {
+    ...(target.executionPolicy ?? {}),
+    networkAllowlist: allowlist,
+  }
   const create = () => {
     request.signal?.throwIfAborted()
     return control.create(
@@ -151,7 +172,7 @@ const launchNewSession = async (resources: ScheduleHostResources, request: Sched
         taskId: pending.runId,
         source: request.source,
         literalPrompt: true,
-        ...(target.executionPolicy ? { sessionPolicy: target.executionPolicy } : {}),
+        ...(sessionPolicy ? { sessionPolicy } : {}),
       },
     )
   }
@@ -228,7 +249,7 @@ const runProcessPreflight = async (
     }
     prepared = {
       cwd: resolved.cwd,
-      policy: { ...resolved.policy, mode: target.permissionPreset },
+      policy: processPolicyForTarget(resolved.policy, target),
       timeoutMs: target.timeoutSeconds * 1000,
     }
   } catch (error: unknown) {
@@ -265,10 +286,7 @@ const executeProcess = (
     const syntheticTaskId = `schedule-${target.kind}-${request.scheduleId}`
     const syntheticSessionId = `schedule-${target.kind}-run-${request.runId}`
     const current = resources.workspace.processPolicy(request.projectId, syntheticTaskId, syntheticSessionId, prepared.cwd)
-    const policy = {
-      ...current.policy,
-      mode: target.permissionPreset,
-    }
+    const policy = processPolicyForTarget(current.policy, target)
     if (current.cwd !== prepared.cwd || canonicalJson({ cwd: current.cwd, policy }) !== canonicalJson({ cwd: prepared.cwd, policy: prepared.policy })) {
       throw new LocalOperationError(`${label}工作目录或沙箱授权已变化。`)
     }

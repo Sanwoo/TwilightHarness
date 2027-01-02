@@ -134,7 +134,7 @@ test('schedule-history.json backup validates bounded state and round-trips throu
   const writeState = async (state: unknown): Promise<void> => {
     await writeFile(join(canonical, 'schedule-history.json'), Buffer.from(JSON.stringify(snapshotEnvelope(1, state))))
   }
-  const project = { id: 'project', name: 'Project', permissions: { fileAccess: false, modelSend: false, browserAccess: false }, grants: [], files: [], draft: null }
+  const project = { id: 'project', name: 'Project', permissions: { fileAccess: false }, grants: [], files: [] }
   try {
     await writeFile(join(canonical, 'projects.json'), Buffer.from(JSON.stringify(snapshotEnvelope(2, { revision: 0, sequence: 0, projects: [project] }))))
     await writeState({ revision: 2, records: [record] })

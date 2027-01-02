@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { AutomationApiSaveResult, AutomationApiSettings, LocalInput, LocalOutput, LocalProject, LocalSnapshot } from '@workspace/shared/shell'
 import { AutomationApiSettingsSchema } from '@workspace/shared/shell'
 import { canonicalJson, parseDto } from '@workspace/shared/common'
-import { normalizeExecutionSettings, type ApprovalPolicyFact, type ExecutionSettingsState, type SetApprovalPolicy } from '@workspace/shared/tasks'
+import { effectiveNetworkAllowlist, normalizeExecutionSettings, normalizeNetworkAllowlist, type ApprovalPolicyFact, type ExecutionSettingsState, type SetApprovalPolicy } from '@workspace/shared/tasks'
 import { operationApprovals } from '../../execution/approvals/operation-approvals.ts'
 import { isReadOnlyFakeSession } from '../../execution/control/legacy-fake.ts'
 import { LocalOperationError } from '../../storage/local-error.ts'
@@ -16,12 +16,14 @@ import {
   directoryGrantConfirmation,
   executionSettingsConfirmation,
   localPermissionsConfirmation,
+  networkAllowlistConfirmation,
   projectFolderGrantConfirmation,
   projectRemovalConfirmation,
   requiresApprovalPolicyConfirmation,
   requiresAutomationApiConfirmation,
   requiresExecutionSettingsConfirmation,
   requiresLocalPermissionsConfirmation,
+  requiresNetworkAllowlistConfirmation,
   type FileAccessReenableContext,
   type TrustedConfirmation,
 } from '../../kernel/policy/index.ts'
@@ -108,7 +110,7 @@ export const setLocalPermissionsGuarded = async (controller: Pick<ProfileControl
     inspect: (resources) => {
       resources.assertScope(input)
       const project = resources.projectSnapshot(input.projectId)
-      if (!project) throw new Error('Unknown local project')
+      if (!project) throw new LocalOperationError('项目不存在或已删除，请刷新后重试。')
       const baseline = projectPermissionBaseline(resources, input.projectId)!
       return {
         ...(requiresLocalPermissionsConfirmation(project.permissions, input.permissions)
@@ -121,6 +123,40 @@ export const setLocalPermissionsGuarded = async (controller: Pick<ProfileControl
     driftMessage: '项目授权已变化，请刷新后重新确认。',
   })
 
+const parseNetworkAllowlist = (value: unknown): string[] => {
+  try {
+    return normalizeNetworkAllowlist(value)
+  } catch {
+    throw new LocalOperationError('网络白名单格式无效或超出限制。')
+  }
+}
+
+export const setProjectNetworkAllowlistGuarded = async (
+  controller: Pick<ProfileController, 'use'>,
+  trusted: TrustedConfirmation,
+  input: LocalInput<'setProjectNetworkAllowlist'>,
+): Promise<LocalSnapshot> => {
+  const next = parseNetworkAllowlist(input.allowlist)
+  return guardedProfileOperation({
+    controller,
+    trusted,
+    inspect: (resources) => {
+      resources.assertScope(input)
+      const project = resources.projectSnapshot(input.projectId)
+      if (!project) throw new LocalOperationError('项目不存在或已删除，请刷新后重试。')
+      const previous = parseNetworkAllowlist(project.networkAllowlist ?? [])
+      return {
+        ...(requiresNetworkAllowlistConfirmation(previous, next)
+          ? { request: networkAllowlistConfirmation({ scope: 'project', project: { id: project.id, name: project.name }, previous, next }) }
+          : {}),
+        binding: canonicalJson({ revision: resources.revision(), projectId: project.id, allowlist: previous }),
+      }
+    },
+    commit: (resources) => resources.setProjectNetworkAllowlist({ ...input, allowlist: next }),
+    driftMessage: '项目网络白名单已变化，请刷新后重新确认。',
+  })
+}
+
 export const chooseDirectoryGuarded = async (
   controller: Pick<ProfileController, 'use'>,
   trusted: TrustedConfirmation,
@@ -130,8 +166,8 @@ export const chooseDirectoryGuarded = async (
   const planned = await controller.use((resources) => {
     resources.assertScope(input)
     const project = resources.projectSnapshot(input.projectId)
-    if (!project) throw new Error('Unknown local project')
-    if (resources.revision() !== input.expectedRevision) throw new Error('Project revision changed')
+    if (!project) throw new LocalOperationError('项目不存在或已删除，请刷新后重试。')
+    if (resources.revision() !== input.expectedRevision) throw new LocalOperationError('项目列表已变化，请刷新后重试。')
     return {
       project: { id: project.id, name: project.name },
       permissions: project.permissions,
@@ -329,7 +365,7 @@ export const openProjectFolderGuarded = async (
       const snapshot = await resources.permissions({
         ...input,
         projectId: existing.project.id,
-        permissions: { ...existing.permissions, fileAccess: true },
+        permissions: { fileAccess: true },
       })
       return { outcome: 'existing', snapshot, projectId: existing.project.id }
     })
@@ -353,35 +389,65 @@ export const setApprovalPolicyGuarded = async (
   trusted: TrustedConfirmation,
   input: SetApprovalPolicy,
   options: { allowFakeModel?: boolean | undefined } = {},
-): Promise<ApprovalPolicyFact> =>
-  guardedProfileOperation({
+): Promise<ApprovalPolicyFact> => {
+  const clearAllowlist = input.clearNetworkAllowlist === true
+  if (clearAllowlist && input.networkAllowlist !== undefined) throw new LocalOperationError('不能同时设置和清除网络白名单。')
+  const requestedAllowlist = clearAllowlist || input.networkAllowlist === undefined ? undefined : parseNetworkAllowlist(input.networkAllowlist)
+  const { networkAllowlist: _rawAllowlist, ...inputRest } = input
+  const nextInput: SetApprovalPolicy = clearAllowlist
+    ? { ...inputRest, clearNetworkAllowlist: true }
+    : requestedAllowlist !== undefined
+      ? { ...inputRest, networkAllowlist: requestedAllowlist }
+      : inputRest
+  return guardedProfileOperation({
     controller,
     trusted,
     inspect: (resources) => {
       resources.assertScope(input)
       const identity = resources.conversations.identities().find((row): boolean => row.id === input.conversationId && row.projectId === input.projectId)
-      if (!identity) throw new Error('Approval Session mismatch')
+      if (!identity) throw new LocalOperationError('会话不存在或不属于此项目，请刷新会话后重试。')
       const project = resources.projectSnapshot(input.projectId)
-      if (!project) throw new Error('Approval Session mismatch')
+      if (!project) throw new LocalOperationError('项目不存在或已删除，请刷新会话后重试。')
       if (isReadOnlyFakeSession(resources, identity, options.allowFakeModel)) throw new LocalOperationError('演示会话仅用于开发与测试，不能继续执行。')
       const fact = operationApprovals(resources).policyForConversation(input.conversationId, input.sessionId)
-      if (!fact) throw new Error('Approval policy unavailable')
-      if (fact.id !== input.expectedPolicyId) throw new Error('Approval policy changed; refresh before switching')
+      if (!fact) throw new LocalOperationError('当前会话的审批策略不可用，请刷新后重试。')
+      if (fact.id !== input.expectedPolicyId) throw new LocalOperationError('审批策略已变化，请刷新后重新选择。')
+      const projectAllowlist = parseNetworkAllowlist(project.networkAllowlist ?? [])
+      const previousEffective = effectiveNetworkAllowlist(projectAllowlist, fact.networkAllowlist)
+      const nextEffective = clearAllowlist
+        ? effectiveNetworkAllowlist(projectAllowlist)
+        : requestedAllowlist !== undefined
+          ? effectiveNetworkAllowlist(projectAllowlist, requestedAllowlist)
+          : previousEffective
+      const policyEscalation = requiresApprovalPolicyConfirmation(fact.policy, input.policy)
+      const networkEscalation = requiresNetworkAllowlistConfirmation(previousEffective, nextEffective)
+      const request = networkEscalation
+        ? networkAllowlistConfirmation({
+            scope: 'session',
+            project: { id: project.id, name: project.name },
+            taskId: identity.latestTaskId,
+            conversationId: input.conversationId,
+            sessionId: input.sessionId,
+            previous: previousEffective,
+            next: nextEffective,
+            ...(policyEscalation ? { policyChange: { previous: fact.policy, next: input.policy } } : {}),
+            ...(clearAllowlist ? { extraLines: ['将清除任务自定义白名单并恢复继承项目白名单。'] } : {}),
+          })
+        : policyEscalation
+          ? approvalPolicyConfirmation(input.policy, {
+              projectId: input.projectId,
+              projectName: project.name,
+              conversationId: input.conversationId,
+              sessionId: input.sessionId,
+              previousPolicy: fact.policy,
+            })
+          : undefined
       return {
-        ...(requiresApprovalPolicyConfirmation(fact.policy, input.policy)
-          ? {
-              request: approvalPolicyConfirmation(input.policy, {
-                projectId: input.projectId,
-                projectName: project.name,
-                conversationId: input.conversationId,
-                sessionId: input.sessionId,
-                previousPolicy: fact.policy,
-              }),
-            }
-          : {}),
-        binding: canonicalJson({ fact, projectName: project.name }),
+        ...(request ? { request } : {}),
+        binding: canonicalJson({ fact, projectName: project.name, projectNetworkAllowlist: projectAllowlist }),
       }
     },
-    commit: (resources) => operationApprovals(resources).setPolicy(input),
+    commit: (resources) => operationApprovals(resources).setPolicy(nextInput),
     driftMessage: '会话审批策略已变化，请刷新后重新确认。',
   })
+}

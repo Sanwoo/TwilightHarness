@@ -148,12 +148,11 @@ test('guarded create/update confirm policy fields, bind policy drift and support
     { allowFakeModel: true },
   )
   const createDetail = requests.at(-1)?.detail ?? ''
-  assert.match(createDetail, /"jitterSeconds":11/)
-  assert.match(createDetail, /确定性抖动延迟：11 秒/)
+  assert.match(createDetail, /策略：\{"jitterSeconds":11/)
   assert.match(createDetail, new RegExp(expiresAt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
-  assert.match(createDetail, /最大自动运行次数：4/)
-  assert.match(createDetail, /重叠策略：skip/)
-  assert.match(createDetail, /失败重试：最多 2 次，基础退避 60 秒/)
+  assert.match(createDetail, /"maxRuns":4/)
+  assert.match(createDetail, /"overlap":"skip"/)
+  assert.match(createDetail, /"retry":\{"maxRetries":2,"backoffSeconds":60\}/)
   const createdTask = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!
   assert.equal(createdTask.policy?.maxRuns, 4)
 
@@ -173,9 +172,8 @@ test('guarded create/update confirm policy fields, bind policy drift and support
   )
   assert.equal(updated.id, created.id)
   const updateDetail = requests.at(-1)?.detail ?? ''
-  assert.match(updateDetail, /当前调度策略（JSON）：/)
-  assert.match(updateDetail, /新调度策略（JSON）：/)
-  assert.match(updateDetail, /"jitterSeconds":3/)
+  assert.match(updateDetail, /策略：.*"jitterSeconds":11.* → .*"jitterSeconds":3/)
+  assert.match(updateDetail, /"overlap":"parallel"/)
   assert.deepEqual(f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!.policy, {
     jitterSeconds: 3,
     overlap: 'parallel',
@@ -191,7 +189,7 @@ test('guarded create/update confirm policy fields, bind policy drift and support
     },
     { allowFakeModel: true },
   )
-  assert.match(requests.at(-1)?.detail ?? '', /新调度策略（JSON）：无/)
+  assert.match(requests.at(-1)?.detail ?? '', /策略：.*"jitterSeconds":3.* → 无/)
   assert.equal(f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!.policy, undefined)
 
   // Policy drift during the confirmation prompt must reject.

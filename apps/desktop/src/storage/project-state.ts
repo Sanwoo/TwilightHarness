@@ -1,20 +1,22 @@
 import type { LocalCommitInput, LocalFile, LocalInput, LocalOutput, LocalProject, LocalScopeInput, LocalSnapshot } from '@workspace/shared/shell'
 import { canonicalJson } from '@workspace/shared/common'
+import { normalizeNetworkAllowlist } from '@workspace/shared/tasks'
 import { randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, realpathSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { containsPath } from './path-containment.ts'
+import { LocalOperationError } from './local-error.ts'
 import type { CapabilityResources, ConversationResources, ExecutionResources, ProfileScopeResources, ProjectResources, TaskApi, WorkspaceResources } from '../kernel/contracts/profile.ts'
 import { operationApprovals } from '../execution/approvals/operation-approvals.ts'
+import type { WorkflowHost } from '../automation/workflows/workflow-host.ts'
 import { type ReadonlyState } from './durable-store.ts'
-import { deleteBlob, grantDirectory, importGrant, projectFolderName, readBlob, resolveDirectoryGrant, writeBlob, type DirectoryGrantTarget } from './local-files.ts'
+import { deleteBlob, grantDirectory, projectFolderName, resolveDirectoryGrant, type DirectoryGrantTarget } from './local-files.ts'
 import type { DirectoryGrant, ProjectState, ProjectsState } from './profile-storage-schema.ts'
 type ProjectStateOwner = Pick<ProfileScopeResources, 'scope' | 'projectSnapshot' | 'revision'> &
   Pick<ConversationResources, 'conversations'> &
   Pick<TaskApi, 'readTask'> &
   Pick<ExecutionResources, 'executionSettings'> &
-  Pick<CapabilityResources, 'ptc' | 'processes'> &
-  Pick<WorkspaceResources, 'workspace'>
+  Pick<CapabilityResources, 'ptc' | 'processes'> & { workflow?: Pick<WorkflowHost, 'cancel'> | undefined } & Pick<WorkspaceResources, 'workspace'>
 interface ProjectOperationsContext {
   artifacts: string
   guard: (input: LocalScopeInput) => void
@@ -37,17 +39,11 @@ export const changeProjectState = (state: ProjectsState, update: (state: Project
 export const newLocalProject = (name: string, id: string = randomUUID(), grant?: DirectoryGrant): ProjectState => ({
   id,
   name,
-  permissions: { fileAccess: !!grant, modelSend: false, browserAccess: false },
+  permissions: { fileAccess: !!grant },
+  networkAllowlist: [],
   grants: grant ? [grant] : [],
   files: [],
-  draft: null,
 })
-
-const loadProjectDraft = (ctx: ProjectOperationsContext, input: LocalInput<'loadDraft'>): LocalOutput<'loadDraft'> => {
-  ctx.guard(input)
-  const row = ctx.readProject(input.projectId)
-  return { revision: ctx.owner().revision(), draftId: row.draft?.id ?? null, text: row.draft ? readBlob(join(ctx.artifacts, row.id), row.draft).toString('utf8') : '' }
-}
 
 /** Reuse a project already anchored to the same canonical folder. */
 export const existingProjectFolderResult = (snapshot: LocalSnapshot, root: string): LocalOutput<'openProjectFolder'> | undefined => {
@@ -67,7 +63,7 @@ const openProjectFolder = async (
   const selected = await choose()
   if (!selected) return { outcome: 'cancelled', snapshot: ctx.snapshot() }
   const target = resolveDirectoryGrant(selected)
-  if (expected && (target.root !== expected.root || target.device !== expected.device || target.inode !== expected.inode)) throw new Error('Directory identity changed before authorization completed')
+  if (expected && (target.root !== expected.root || target.device !== expected.device || target.inode !== expected.inode)) throw new LocalOperationError('所选文件夹在授权完成前发生变化，请重新选择。')
   const existing = existingProjectFolderResult(ctx.snapshot(), target.root)
   if (existing) return existing
   const name = projectFolderName(target.root)
@@ -99,21 +95,12 @@ const chooseProjectDirectory = async (
   })
 }
 
-/** Import only an owned active grant; completed artifact writes precede the snapshot reference. */
-const importProjectDirectory = (ctx: ProjectOperationsContext, input: LocalInput<'importDirectory'>): Promise<LocalSnapshot> =>
-  ctx.change(input, (state: ProjectsState): void => {
-    const row = ctx.project(state, input.projectId)
-    const grant = row.grants.find((value): boolean => value.id === input.grantId && value.active)
-    if (!grant || grant.kind !== undefined || !row.permissions.fileAccess) throw new Error('File access is not authorized')
-    row.files.push(...importGrant(grant, join(ctx.artifacts, row.id), row.files))
-  })
-
 /** Revoke a grant durably; retained immutable copies cannot be accessed or sent afterward. */
 const revokeProjectDirectory = async (ctx: ProjectOperationsContext, input: LocalInput<'revokeDirectory'>): Promise<LocalSnapshot> => {
   const snapshot = await ctx.change(input, (state: ProjectsState): void => {
     const row = ctx.project(state, input.projectId)
     const grant = row.grants.find((value): boolean => value.id === input.grantId)
-    if (!grant) throw new Error('Unknown directory grant')
+    if (!grant) throw new LocalOperationError('目录授权不存在或已移除，请刷新后重试。')
     grant.active = false
     for (const file of row.files) if (file.grantId === grant.id) file.readable = false
   })
@@ -127,7 +114,7 @@ const revokeProjectDirectory = async (ctx: ProjectOperationsContext, input: Loca
   return snapshot
 }
 
-/** Store four independent permissions without performing network or browser operations. */
+/** Store project permissions without performing network or browser operations. */
 const setProjectPermissions = async (ctx: ProjectOperationsContext, input: LocalInput<'setLocalPermissions'>): Promise<LocalSnapshot> => {
   const previous = ctx.readProject(input.projectId).permissions
   const snapshot = await ctx.change(input, (state: ProjectsState): void => {
@@ -146,12 +133,24 @@ const setProjectPermissions = async (ctx: ProjectOperationsContext, input: Local
   return snapshot
 }
 
-/** Save long draft bytes first, then reference them only from the project store. */
-const saveProjectDraft = (ctx: ProjectOperationsContext, input: LocalInput<'saveDraft'>): Promise<LocalSnapshot> =>
-  ctx.change(input, (state: ProjectsState): void => {
-    const row = ctx.project(state, input.projectId)
-    row.draft = writeBlob(join(ctx.artifacts, input.projectId), Buffer.from(input.text, 'utf8'))
+/** Persist a normalized project allowlist and stop running project processes whose sandbox no longer matches. */
+const setProjectNetworkAllowlist = async (ctx: ProjectOperationsContext, input: LocalInput<'setProjectNetworkAllowlist'>): Promise<LocalSnapshot> => {
+  const next = normalizeNetworkAllowlist(input.allowlist)
+  const previous = normalizeNetworkAllowlist(ctx.readProject(input.projectId).networkAllowlist ?? [])
+  const snapshot = await ctx.change(input, (state: ProjectsState): void => {
+    ctx.project(state, input.projectId).networkAllowlist = next
   })
+  if (canonicalJson(previous) !== canonicalJson(next)) {
+    const owner = ctx.owner()
+    await Promise.all([
+      owner.processes?.cancel(input.projectId),
+      owner.ptc?.invalidate({ projectId: input.projectId }),
+      operationApprovals(owner).cancel(undefined, 'cancelled', input.projectId),
+      owner.workflow?.cancel?.({ projectId: input.projectId }, '项目网络白名单已变化，已取消运行中的工作流。'),
+    ])
+  }
+  return snapshot
+}
 
 /** Remove only the private immutable artifact namespace for one project; rechecked paths stay contained. */
 const removeProjectArtifacts = (ctx: ProjectOperationsContext, projectId: string): void => {
@@ -161,7 +160,7 @@ const removeProjectArtifacts = (ctx: ProjectOperationsContext, projectId: string
   if (lstatSync(ctx.artifacts).isSymbolicLink() || realpathSync.native(ctx.artifacts) !== ctx.artifacts) throw new Error('Invalid private artifact directory')
   const directory = join(ctx.artifacts, row.id)
   if (!containsPath(ctx.artifacts, directory)) throw new Error('Artifact path escapes profile')
-  for (const id of [...(row.draft ? [row.draft.id] : []), ...row.files.map((file): string => file.blob.id)]) deleteBlob(directory, id)
+  for (const id of row.files.map((file): string => file.blob.id)) deleteBlob(directory, id)
   if (!existsSync(directory)) return
   if (lstatSync(directory).isSymbolicLink() || !lstatSync(directory).isDirectory()) throw new Error('Invalid private artifact directory')
   rmSync(directory, { recursive: true, force: true })
@@ -171,7 +170,7 @@ const removeProjectArtifacts = (ctx: ProjectOperationsContext, projectId: string
 const removeProjectRow = (ctx: ProjectOperationsContext, input: LocalInput<'removeProject'>): Promise<LocalSnapshot> =>
   ctx.change(input, (state: ProjectsState): void => {
     const index = state.projects.findIndex((row): boolean => row.id === input.projectId)
-    if (index < 0) throw new Error('Unknown local project')
+    if (index < 0) throw new LocalOperationError('项目不存在或已删除，请刷新工作区后重试。')
     state.projects.splice(index, 1)
   })
 
@@ -192,23 +191,15 @@ export const createProjectOperations = ({
   change: (input: LocalCommitInput, update: (state: ProjectsState) => void) => Promise<LocalSnapshot>
   snapshot: () => LocalSnapshot
   owner: () => ProjectStateOwner
-}): Pick<
-  ProjectResources,
-  'artifactIds' | 'openProjectFolder' | 'chooseDirectory' | 'importDirectory' | 'revokeDirectory' | 'permissions' | 'loadDraft' | 'saveDraft' | 'removeProjectArtifacts' | 'removeProject'
-> => {
+}): Pick<ProjectResources, 'artifactIds' | 'openProjectFolder' | 'chooseDirectory' | 'revokeDirectory' | 'permissions' | 'setProjectNetworkAllowlist' | 'removeProjectArtifacts' | 'removeProject'> => {
   const ctx: ProjectOperationsContext = { artifacts, guard, readProject, project, change, snapshot, owner }
   return {
-    loadDraft: (input) => loadProjectDraft(ctx, input),
-    artifactIds: (projectId) => {
-      const row = ctx.readProject(projectId)
-      return [...(row.draft ? [row.draft.id] : []), ...row.files.map((file): string => file.blob.id)]
-    },
+    artifactIds: (projectId) => ctx.readProject(projectId).files.map((file): string => file.blob.id),
     openProjectFolder: (input, choose, expected) => openProjectFolder(ctx, input, choose, expected),
     chooseDirectory: (input, choose, expected) => chooseProjectDirectory(ctx, input, choose, expected),
-    importDirectory: (input) => importProjectDirectory(ctx, input),
     revokeDirectory: (input) => revokeProjectDirectory(ctx, input),
     permissions: (input) => setProjectPermissions(ctx, input),
-    saveDraft: (input) => saveProjectDraft(ctx, input),
+    setProjectNetworkAllowlist: (input) => setProjectNetworkAllowlist(ctx, input),
     removeProjectArtifacts: (projectId) => removeProjectArtifacts(ctx, projectId),
     removeProject: (input) => removeProjectRow(ctx, input),
   }
@@ -223,7 +214,7 @@ export const projectSnapshot = (row: ReadonlyState<ProjectState>): LocalProject 
     name: row.name,
     folder: folder ? { grantId: folder.id, name: folder.name, path: folder.root } : null,
     permissions: row.permissions,
-    draftId: row.draft?.id ?? null,
+    networkAllowlist: [...(row.networkAllowlist ?? [])],
     grants: row.grants.map((grant): LocalProject['grants'][number] => ({ id: grant.id, name: grant.name, active: grant.active })),
     files: row.files.map((file): LocalFile => ({
       id: file.id,

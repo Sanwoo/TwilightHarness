@@ -45,6 +45,10 @@ export const ScheduleEditor = ({
     worktreeFrom,
     worktreeCleanupAfterDays,
     executionPolicy,
+    networkAllowlistMode,
+    networkAllowlist,
+    networkAllowlistError,
+    networkAllowlistValue,
     commandCwd,
     commandTimeoutSeconds,
     commandPermissionPreset,
@@ -88,6 +92,8 @@ export const ScheduleEditor = ({
     worktreeFrom,
     worktreeCleanupAfterDays,
     executionPolicy,
+    networkAllowlistValue,
+    networkAllowlistError,
     commandCwd,
     commandTimeoutSeconds,
     commandPermissionPreset,
@@ -103,6 +109,7 @@ export const ScheduleEditor = ({
     done,
   })
   const grouped = !!task?.groupId || (targetKind === 'new-session' && projectIds.length > 1)
+  const networkAllowlistContext = task?.groupId ? 'group-edit' : grouped ? 'group-create' : 'project'
   const commandTimeoutText = commandTimeoutSeconds.trim()
   const commandTimeout = Number(commandTimeoutText)
   const commandTimeoutInvalid = targetKind === 'command' && (!/^\d+$/.test(commandTimeoutText) || !Number.isInteger(commandTimeout) || commandTimeout < 1 || commandTimeout > 300)
@@ -148,6 +155,10 @@ export const ScheduleEditor = ({
           worktreeFrom={worktreeFrom}
           worktreeCleanupAfterDays={worktreeCleanupAfterDays}
           executionPolicy={executionPolicy}
+          networkAllowlistMode={networkAllowlistMode}
+          networkAllowlist={networkAllowlist}
+          networkAllowlistError={networkAllowlistError}
+          networkAllowlistContext={networkAllowlistContext}
           commandCwd={commandCwd}
           commandTimeoutSeconds={commandTimeoutSeconds}
           commandPermissionPreset={commandPermissionPreset}
@@ -230,6 +241,7 @@ export const ScheduleEditor = ({
             commandCwdInvalid ||
             scriptTimeoutInvalid ||
             !!policyError ||
+            !!networkAllowlistError ||
             !title.trim() ||
             !prompt.trim() ||
             !!preview.error

@@ -18,6 +18,7 @@ import {
   resolveScheduleTiming,
 } from '@workspace/shared/schedules'
 import { ipcErrorMessage } from '../app/ipc-error.ts'
+import type { NetworkAllowlistMode } from '../app/network-allowlist.ts'
 import { availableModelSelection } from './schedule-model-options.ts'
 
 export const kinds: Record<ScheduleRecord['kind'], string> = {
@@ -31,7 +32,7 @@ export const kinds: Record<ScheduleRecord['kind'], string> = {
 }
 export const timeText = (value: string, timeZone?: string): string =>
   new Date(value).toLocaleString(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short', timeZone })
-export const errorText = (error: unknown): string => ipcErrorMessage(error, '保存未确认，请刷新后重试。')
+export const errorText = (error: unknown, fallback = '日程操作失败，请刷新后重试。'): string => ipcErrorMessage(error, fallback)
 export const statuses: Record<string, string> = {
   waiting: '等待执行',
   claimed: '已领取',
@@ -185,6 +186,8 @@ export interface ScheduleDraft extends PolicyDraftFields {
   worktreeFrom: string
   worktreeCleanupAfterDays: string
   executionPolicy: ExecutionPolicyChoice
+  networkAllowlistMode: NetworkAllowlistMode
+  networkAllowlist: string
   commandCwd: string
   commandTimeoutSeconds: string
   commandPermissionPreset: ScheduleCommandTarget['permissionPreset']

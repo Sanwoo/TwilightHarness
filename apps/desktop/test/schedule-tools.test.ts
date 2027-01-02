@@ -25,7 +25,7 @@ const fixture = async (context: TestContext) => {
     ...resources.scope,
     projectId: project.id,
     expectedRevision: resources.revision(),
-    permissions: { fileAccess: true, modelSend: true, browserAccess: false },
+    permissions: { fileAccess: true },
   })
   const model = { provider: 'local', model: 'm1' }
   const provider = (baseURL = 'https://local.invalid/v1') => ({
@@ -88,7 +88,7 @@ const fixture = async (context: TestContext) => {
   }
   const otherProject = async () => {
     const other = await createTestProject(resources, directory, 'OtherTools')
-    await resources.permissions({ ...resources.scope, projectId: other.project.id, expectedRevision: resources.revision(), permissions: { fileAccess: true, modelSend: true, browserAccess: false } })
+    await resources.permissions({ ...resources.scope, projectId: other.project.id, expectedRevision: resources.revision(), permissions: { fileAccess: true } })
     return other.project
   }
   return { resources, project, model, route, setProvider, task, conversationId, schedules, requests, toolContext, setConfirmation, setNow: (value: number) => (now = value), otherProject }
@@ -402,8 +402,7 @@ test('agent schedule confirmations include policy and reject policy drift for up
   )
   await executeScheduleTool('schedule_update', { id: created.id, prompt: 'Updated policy tool' }, f.toolContext)
   const updateDetail = f.requests.at(-1)?.detail ?? ''
-  assert.match(updateDetail, /当前调度策略（JSON）：/)
-  assert.match(updateDetail, /新调度策略（JSON）：/)
+  assert.match(updateDetail, /策略：\{"jitterSeconds":5\}/)
   assert.match(updateDetail, /"jitterSeconds":5/)
 
   f.setConfirmation({
@@ -427,7 +426,7 @@ test('agent schedule confirmations include policy and reject policy drift for up
     },
   })
   await assert.rejects(executeScheduleTool('schedule_delete', { id: created.id }, f.toolContext), /已变化/)
-  assert.match(f.requests.at(-1)?.detail ?? '', /调度策略（JSON）：/)
+  assert.match(f.requests.at(-1)?.detail ?? '', /策略：\{"jitterSeconds":9\}/)
   assert.equal(f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!.policy?.jitterSeconds, 11)
   assert.ok(f.schedules.list({ projectId: f.project.id }).tasks.some((task) => task.record.id === created.id))
 })
@@ -459,7 +458,7 @@ test('agent schedule_pause/resume/run require confirmation, keep target bindings
   const run = await executeScheduleTool('schedule_run', { id: recurring.id }, f.toolContext)
   assert.equal((run as { source: string }).source, 'manual')
   assert.equal(f.requests.at(-1)?.title, '立即运行日程')
-  assert.match(f.requests.at(-1)?.detail ?? '', /不会等待计划时间/)
+  assert.match(f.requests.at(-1)?.detail ?? '', /周期日程仅额外运行一次/)
 
   const once = await f.schedules.createSession({ projectId: f.project.id, sessionId: f.conversationId }, { title: 'One shot', prompt: 'Prompt', after_seconds: 3600 })
   const requestCount = f.requests.length
@@ -526,8 +525,8 @@ test('agent schedule_update accepts rrule, policy and new-session executionPolic
     f.toolContext,
   )
   assert.equal((updated as { kind: string }).kind, 'rrule')
-  assert.match(f.requests.at(-1)?.detail ?? '', /RRULE 表达式/)
-  assert.match(f.requests.at(-1)?.detail ?? '', /最大自动运行次数：3/)
+  assert.match(f.requests.at(-1)?.detail ?? '', /RRULE FREQ=DAILY;BYHOUR=9;BYMINUTE=0（UTC）/)
+  assert.match(f.requests.at(-1)?.detail ?? '', /"maxRuns":3/)
   assert.match(f.requests.at(-1)?.detail ?? '', /workspace-write/)
   const stored = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!
   assert.equal(stored.record.kind, 'rrule')

@@ -79,18 +79,16 @@ export interface ProfileScopeResources {
   removeSessionPreferences: (input: LocalScopeInput, projectId: string, conversationId: string) => Promise<UiPreferencesView>
 }
 
-/** Project records, directory grants, permissions and draft persistence. */
+/** Project records, directory grants and permissions. */
 export interface ProjectResources {
   openProjectFolder: (input: LocalInput<'openProjectFolder'>, choose: () => Promise<string | undefined>, expected?: DirectoryGrantTarget) => Promise<LocalOutput<'openProjectFolder'>>
-  /** Artifact ids currently referenced by durable project files or its saved draft. */
+  /** Artifact ids currently referenced by durable project files. */
   artifactIds: (projectId: string) => string[]
   chooseDirectory: (input: LocalInput<'chooseDirectory'>, choose: () => Promise<string | undefined>, expected?: DirectoryGrantTarget) => Promise<LocalSnapshot>
-  importDirectory: (input: LocalInput<'importDirectory'>) => Promise<LocalSnapshot>
   revokeDirectory: (input: LocalInput<'revokeDirectory'>) => Promise<LocalSnapshot>
   permissions: (input: LocalInput<'setLocalPermissions'>) => Promise<LocalSnapshot>
-  saveDraft: (input: LocalInput<'saveDraft'>) => Promise<LocalSnapshot>
-  loadDraft: (input: LocalInput<'loadDraft'>) => LocalOutput<'loadDraft'>
-  /** Remove only the profile-local immutable artifact/draft directory for one project. */
+  setProjectNetworkAllowlist: (input: LocalInput<'setProjectNetworkAllowlist'>) => Promise<LocalSnapshot>
+  /** Remove only the profile-local immutable artifact directory for one project. */
   removeProjectArtifacts: (projectId: string) => void
   /** Remove the project metadata row after all dependent data has been cleaned. */
   removeProject: (input: LocalInput<'removeProject'>) => Promise<LocalSnapshot>

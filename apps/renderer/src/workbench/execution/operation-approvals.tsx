@@ -1,10 +1,15 @@
 import { useState, type ReactElement } from 'react'
+import { toast } from 'sonner'
 import { settleAsync } from '../../app/async-result.ts'
+import { ipcErrorMessage } from '../../app/ipc-error.ts'
+import { networkAllowlistModeLabels, parseNetworkAllowlistDraft, type NetworkAllowlistMode } from '../../app/network-allowlist.ts'
 import type { ApprovalPolicyFact, OperationApproval } from '@workspace/shared/tasks'
 import type { LocalScopeInput } from '@workspace/shared/shell'
+import { Button } from '@workspace/ui/components/button'
 import { SelectControl } from '@workspace/ui/composites/select-control'
 import { Field, FieldLabel } from '@workspace/ui/components/field'
-import { refreshWorkbench } from '../workbench-state.ts'
+import { Textarea } from '@workspace/ui/components/textarea'
+import { refreshWorkbench, useWorkbench } from '../workbench-state.ts'
 import { desktopClient } from '../../app/clients/sessions.ts'
 import { CodeBlock, CodeBlockContent } from '@workspace/ui/components/code-block'
 import {
@@ -125,6 +130,73 @@ const ApprovalPolicyField = ({ policy, disabled, busy, onChange }: { policy: App
   </Field>
 )
 
+const ApprovalNetworkAllowlistField = ({
+  mode,
+  text,
+  error,
+  disabled,
+  busy,
+  onModeChange,
+  onTextChange,
+  onSave,
+}: {
+  mode: NetworkAllowlistMode
+  text: string
+  error: string
+  disabled: boolean
+  busy: boolean
+  onModeChange: (value: string) => void
+  onTextChange: (value: string) => void
+  onSave: () => void
+}): ReactElement => {
+  const hintId = 'session-network-allowlist-hint'
+  const errorId = 'session-network-allowlist-error'
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <Field orientation="horizontal" className="flex-wrap">
+        <FieldLabel htmlFor="session-network-allowlist-mode">网络白名单</FieldLabel>
+        <SelectControl
+          id="session-network-allowlist-mode"
+          triggerClassName="w-auto"
+          triggerSize="sm"
+          value={mode}
+          disabled={disabled || busy}
+          options={(Object.keys(networkAllowlistModeLabels) as NetworkAllowlistMode[]).map((value) => ({ value, label: networkAllowlistModeLabels[value] }))}
+          onValueChange={onModeChange}
+        />
+      </Field>
+      {mode === 'custom' ? (
+        <>
+          <FieldLabel htmlFor="session-network-allowlist">自定义网络白名单</FieldLabel>
+          <Textarea
+            id="session-network-allowlist"
+            rows={2}
+            value={text}
+            disabled={disabled || busy}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? `${hintId} ${errorId}` : hintId}
+            placeholder="每行一个域名，支持 *.example.com 和 host:port"
+            onChange={(event): void => onTextChange(event.target.value)}
+          />
+          <p id={hintId} className="text-muted-foreground text-xs">
+            每行一个域名，支持 *.example.com 和 host:port；留空表示拒绝全部网络。
+          </p>
+        </>
+      ) : null}
+      {error ? (
+        <p id={errorId} role="alert" className="text-destructive text-sm">
+          {error}
+        </p>
+      ) : null}
+      <div className="flex justify-end">
+        <Button type="button" size="sm" variant="outline" disabled={disabled || busy} aria-busy={busy} onClick={onSave}>
+          {busy ? '保存中…' : '保存网络白名单'}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 const ApprovalHistory = ({ history }: { history: OperationApproval[] }): ReactElement => (
   <TraceCollapsible className="group/trace">
     <TraceCollapsibleTrigger>
@@ -175,41 +247,123 @@ export const OperationApprovalPanel = ({
   disabled: boolean
 }): ReactElement | null => {
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
   const policy = policies.findLast((row) => row.sessionId === conversationId)
+  const [pendingFact, setPendingFact] = useState<{ conversationId: string; parentId: string; parentAt: number; fact: ApprovalPolicyFact } | null>(null)
+  const effectivePolicy =
+    pendingFact && pendingFact.conversationId === conversationId && policy !== undefined && policy.id === pendingFact.parentId && policy.at === pendingFact.parentAt ? pendingFact.fact : policy
+  const policyId = effectivePolicy?.id ?? ''
+  const hasCustomAllowlist = effectivePolicy?.networkAllowlist !== undefined
+  const savedNetworkText = effectivePolicy?.networkAllowlist?.join('\n') ?? ''
+  const savedMode: NetworkAllowlistMode = hasCustomAllowlist ? 'custom' : 'inherit'
+  const draftKey = `${policyId}\u0000${effectivePolicy?.at ?? ''}\u0000${savedMode}\u0000${savedNetworkText}`
+  const [draft, setDraft] = useState((): { key: string; mode: NetworkAllowlistMode; text: string; error: string } => ({
+    key: draftKey,
+    mode: savedMode,
+    text: savedNetworkText,
+    error: '',
+  }))
+  const networkMode = draft.key === draftKey ? draft.mode : savedMode
+  const networkText = draft.key === draftKey ? draft.text : savedNetworkText
+  const networkError = draft.key === draftKey ? draft.error : ''
+  const updateDraft = (change: { mode?: NetworkAllowlistMode; text?: string; error?: string }): void =>
+    setDraft((state) => ({
+      key: draftKey,
+      mode: state.key === draftKey ? state.mode : savedMode,
+      text: state.key === draftKey ? state.text : savedNetworkText,
+      error: state.key === draftKey ? state.error : '',
+      ...change,
+    }))
   const pending = approvals.filter((row) => !row.decision)
   const history = approvals.filter((row) => !!row.decision)
-  const submit = async (operation: () => Promise<unknown>): Promise<void> => {
+  const rememberFact = (fact: ApprovalPolicyFact): void => {
+    if (!policy) return
+    setPendingFact({ conversationId, parentId: policy.id, parentAt: policy.at, fact })
+  }
+  const submit = async (operation: () => Promise<unknown>, failure: { id: string; prefix: string } = { id: 'operation-approval-policy', prefix: '审批策略未更新' }): Promise<void> => {
     setBusy(true)
-    setError('')
-    const outcome = await settleAsync(async () => {
-      await operation()
+    const outcome = await settleAsync(operation)
+    if (!outcome.ok) {
+      toast.error(`${failure.prefix}：${ipcErrorMessage(outcome.error, '请刷新后核对当前策略。')}`, { id: failure.id })
+      setBusy(false)
+      return
+    }
+    const refreshOutcome = await settleAsync(async () => {
       await refreshWorkbench(scope)
+      const refreshError = useWorkbench.getState().error
+      if (refreshError) throw new Error(refreshError)
     })
-    if (!outcome.ok) setError('审批策略变更未确认，请刷新后核对当前策略。')
+    if (!refreshOutcome.ok) toast.error(`工作区刷新失败：${ipcErrorMessage(refreshOutcome.error, '请刷新后核对当前策略。')}`, { id: failure.id })
     setBusy(false)
   }
-  if (!policy && !approvals.length) return null
+  const saveNetworkAllowlist = (): void => {
+    if (!effectivePolicy || disabled || busy) return
+    const basePolicy = effectivePolicy
+    const parsed = parseNetworkAllowlistDraft(networkMode, networkText)
+    if (parsed.error) {
+      updateDraft({ error: parsed.error })
+      return
+    }
+    updateDraft({ error: '' })
+    void submit(
+      async () => {
+        const fact = await desktopClient.setApprovalPolicy({
+          ...scope,
+          projectId,
+          conversationId,
+          sessionId: basePolicy.sessionId,
+          expectedPolicyId: basePolicy.id,
+          policy: basePolicy.policy,
+          ...(parsed.allowlist !== undefined ? { networkAllowlist: parsed.allowlist } : { clearNetworkAllowlist: true }),
+        })
+        rememberFact(fact)
+        const nextMode: NetworkAllowlistMode = fact.networkAllowlist !== undefined ? 'custom' : 'inherit'
+        const nextText = fact.networkAllowlist?.join('\n') ?? ''
+        setDraft({ key: `${fact.id}\u0000${fact.at}\u0000${nextMode}\u0000${nextText}`, mode: nextMode, text: nextText, error: '' })
+      },
+      { id: 'operation-approval-network', prefix: '网络白名单未更新' },
+    )
+  }
+  if (!effectivePolicy && !approvals.length) return null
   return (
     <section className="operation-approvals" aria-label="操作权限审批">
-      {policy ? (
-        <ApprovalPolicyField
-          policy={policy}
-          disabled={disabled}
-          busy={busy}
-          onChange={(value): void => {
-            void submit(() =>
-              desktopClient.setApprovalPolicy({ ...scope, projectId, conversationId, sessionId: policy.sessionId, expectedPolicyId: policy.id, policy: value === 'never' ? 'never' : 'ask' }),
-            )
-          }}
-        />
+      {effectivePolicy ? (
+        <>
+          <ApprovalPolicyField
+            policy={effectivePolicy}
+            disabled={disabled}
+            busy={busy}
+            onChange={(value): void => {
+              const basePolicy = effectivePolicy
+              void submit(async () => {
+                const fact = await desktopClient.setApprovalPolicy({
+                  ...scope,
+                  projectId,
+                  conversationId,
+                  sessionId: basePolicy.sessionId,
+                  expectedPolicyId: basePolicy.id,
+                  policy: value === 'never' ? 'never' : 'ask',
+                })
+                rememberFact(fact)
+              })
+            }}
+          />
+          <ApprovalNetworkAllowlistField
+            mode={networkMode}
+            text={networkText}
+            error={networkError}
+            disabled={disabled}
+            busy={busy}
+            onModeChange={(value): void => updateDraft({ mode: value === 'custom' ? 'custom' : 'inherit', error: '' })}
+            onTextChange={(value): void => updateDraft({ text: value, error: '' })}
+            onSave={saveNetworkAllowlist}
+          />
+        </>
       ) : null}
       {pending.map((approval) => (
         <ApprovalCard key={approval.id} approval={approval} />
       ))}
       {history.length ? <ApprovalHistory history={history} /> : null}
       {policies.length ? <ApprovalPolicyHistory policies={policies} /> : null}
-      {error ? <p role="alert">{error}</p> : null}
     </section>
   )
 }

@@ -77,7 +77,7 @@ const useScheduleGroupDirectories = (
           } else {
             setGroups((current) => ({
               ...current,
-              [id]: { ...(current[id] ?? { tasks: [], loading: false, error: '' }), loading: false, error: errorText(outcome.error) },
+              [id]: { ...(current[id] ?? { tasks: [], loading: false, error: '' }), loading: false, error: errorText(outcome.error, '读取多项目组副本失败，请重试。') },
             }))
           }
         }),
@@ -117,7 +117,7 @@ export const SchedulesContent = ({
     loaded: false,
     error: false,
   })
-  const { revision, busy, error, setError, mutate, refresh } = useScheduleMutations()
+  const { revision, busy, mutate, refresh } = useScheduleMutations()
   const { directory, readError } = useSchedulesDirectory(scope, sessionId, scopedProjectId, revision)
   useEffect(() => {
     let active = true
@@ -153,11 +153,11 @@ export const SchedulesContent = ({
   }
   const stopSession = (): void => {
     const session = sessions.find((entry) => entry.id === sessionId)
-    if (session) void mutate(() => desktopClient.stopSessionSchedules({ ...scope, projectId: session.projectId, sessionId: session.id }))
+    if (session) void mutate(() => desktopClient.stopSessionSchedules({ ...scope, projectId: session.projectId, sessionId: session.id }), '停止会话日程失败，请刷新后重试。')
   }
   const directoryWithTasks = (status: 'active' | 'inactive'): typeof directory => (directory ? { ...directory, tasks: directory.tasks.filter((task) => task.status === status) } : null)
   const directoryList = (source: typeof directory, emptyText: string, status?: 'active' | 'inactive'): ReactElement | null =>
-    !source && (error || readError) ? null : (
+    !source && readError ? null : (
       <SchedulesDirectoryList
         directory={source}
         groups={groups}
@@ -172,29 +172,30 @@ export const SchedulesContent = ({
         automationApiError={automationApi.error}
         onOpen={openTask}
         onOpenSession={openSession}
-        onRun={(task) => void mutate(() => desktopClient.runSchedule({ ...scope, projectId: task.projectId, id: task.record.id }))}
-        onPause={(task) => void mutate(() => desktopClient.pauseSchedule({ ...scope, projectId: task.projectId, id: task.record.id }))}
+        onRun={(task) => void mutate(() => desktopClient.runSchedule({ ...scope, projectId: task.projectId, id: task.record.id }), '运行日程失败，请刷新后重试。')}
+        onPause={(task) => void mutate(() => desktopClient.pauseSchedule({ ...scope, projectId: task.projectId, id: task.record.id }), '暂停日程失败，请刷新后重试。')}
         onReconfirm={(task) =>
-          void mutate(() =>
-            desktopClient.reconfirmSchedule({
-              ...scope,
-              projectId: task.projectId,
-              request: { id: task.record.id, expected: { record: task.record, target: task.target } },
-            }),
+          void mutate(
+            () =>
+              desktopClient.reconfirmSchedule({
+                ...scope,
+                projectId: task.projectId,
+                request: { id: task.record.id, expected: { record: task.record, target: task.target } },
+              }),
+            '重新确认日程失败，请刷新后重试。',
           )
         }
         onEdit={(task) => setEditor({ task })}
         onRemove={setRemoving}
         onGroupEdit={(source, groupTasks) => setEditor({ task: source, groupTasks })}
-        onGroupRemove={(source, groupId) => void mutate(() => desktopClient.deleteScheduleGroup({ ...scope, projectId: source.projectId, groupId }))}
+        onGroupRemove={(source, groupId) => void mutate(() => desktopClient.deleteScheduleGroup({ ...scope, projectId: source.projectId, groupId }), '删除日程组失败，请刷新后重试。')}
       />
     )
-  const alerts =
-    error || readError ? (
-      <p role="alert" className="text-destructive text-sm">
-        {error || readError}
-      </p>
-    ) : null
+  const alerts = readError ? (
+    <p role="alert" className="text-destructive text-sm">
+      {readError}
+    </p>
+  ) : null
   const toolbar = (
     <SchedulesToolbar
       canCreate={sessions.length > 0 || projectsCount > 0}
@@ -249,7 +250,7 @@ export const SchedulesContent = ({
           onConfirm={() => {
             const task = removing
             setRemoving(null)
-            void mutate(() => desktopClient.deleteSchedule({ ...scope, projectId: task.projectId, id: task.record.id }))
+            void mutate(() => desktopClient.deleteSchedule({ ...scope, projectId: task.projectId, id: task.record.id }), '删除日程失败，请刷新后重试。')
           }}
         />
       ) : null}
@@ -287,7 +288,6 @@ export const SchedulesContent = ({
         close={(): void => setEditor(null)}
         done={(): void => {
           setEditor(null)
-          setError('')
           refresh()
         }}
       />

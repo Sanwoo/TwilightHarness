@@ -1,7 +1,7 @@
 import type { JsonValue } from '@workspace/shared/common'
 import { canonicalJson, snapshotJsonValue } from '@workspace/shared/common'
 import type { LocalScopeInput } from '@workspace/shared/shell'
-import { SCHEDULE_EVENT_FILTER_MAX_LENGTH, formatScheduleLocalDateTime, type ScheduleEventTargetWish, type ScheduleEventTrigger } from '@workspace/shared/schedules'
+import { SCHEDULE_EVENT_FILTER_MAX_LENGTH, formatScheduleLocalDateTime, scheduleTargetNetworkAllowlist, type ScheduleEventTargetWish, type ScheduleEventTrigger } from '@workspace/shared/schedules'
 import type { SessionEntry } from '@workspace/shared/sessions'
 import { Button } from '@workspace/ui/components/button'
 import { DialogFooter } from '@workspace/ui/components/dialog'
@@ -14,6 +14,7 @@ import { useEffect, useState, type ReactElement } from 'react'
 import { toast } from 'sonner'
 import { desktopClient } from '../app/clients/automation.ts'
 import { settleAsync } from '../app/async-result.ts'
+import { parseNetworkAllowlistDraft, type NetworkAllowlistMode } from '../app/network-allowlist.ts'
 import { useLocalView } from '../app/local-state.ts'
 import { CommandTargetFields, NewSessionFields, ScriptTargetFields } from './schedule-editor-fields.tsx'
 import { availableModelSelection } from './schedule-model-options.ts'
@@ -30,6 +31,8 @@ interface TriggerDraft {
   worktreeFrom: string
   worktreeCleanupAfterDays: string
   executionPolicy: ExecutionPolicyChoice
+  networkAllowlistMode: NetworkAllowlistMode
+  networkAllowlist: string
   commandCwd: string
   commandTimeoutSeconds: string
   commandPermissionPreset: ScheduleDraft['commandPermissionPreset']
@@ -137,6 +140,7 @@ export const ScheduleEventTriggerEditor = ({
   const [draft, setDraft] = useState((): TriggerDraft => {
     const target = trigger?.target
     const targetKind: TriggerTargetKind = target?.kind ?? (sessions.length ? 'session' : 'new-session')
+    const initialNetworkAllowlist = target && target.kind !== 'session' ? scheduleTargetNetworkAllowlist(target) : undefined
     return {
       targetKind,
       sessionId: target?.kind === 'session' ? target.sessionId : (sessions[0]?.id ?? ''),
@@ -146,6 +150,8 @@ export const ScheduleEventTriggerEditor = ({
       worktreeFrom: target?.kind === 'new-session' ? (target.worktree?.from ?? 'HEAD') : 'HEAD',
       worktreeCleanupAfterDays: target?.kind === 'new-session' && target.worktree?.cleanupAfterDays !== undefined ? String(target.worktree.cleanupAfterDays) : '',
       executionPolicy: target?.kind === 'new-session' ? (target.executionPolicy?.permissionPreset ?? 'inherit') : 'inherit',
+      networkAllowlistMode: initialNetworkAllowlist === undefined ? 'inherit' : 'custom',
+      networkAllowlist: initialNetworkAllowlist?.join('\n') ?? '',
       commandCwd: target?.kind === 'command' ? (target.cwd ?? '') : '',
       commandTimeoutSeconds: target?.kind === 'command' ? String(target.timeoutSeconds) : '300',
       commandPermissionPreset: target?.kind === 'command' ? target.permissionPreset : 'workspace-write',
@@ -214,6 +220,9 @@ export const ScheduleEventTriggerEditor = ({
   const scriptTimeout = Number(scriptTimeoutText)
   const scriptTimeoutInvalid = draft.targetKind === 'script' && (!/^\d+$/.test(scriptTimeoutText) || !Number.isInteger(scriptTimeout) || scriptTimeout < 1 || scriptTimeout > 300)
   const executionHint = commandTimeoutInvalid || scriptTimeoutInvalid ? '超时秒数必须为 1-300 的整数。' : commandCwdInvalid ? '工作目录不能超过 2048 个字符。' : ''
+  const networkAllowlistResult = draft.targetKind === 'session' ? undefined : parseNetworkAllowlistDraft(draft.networkAllowlistMode, draft.networkAllowlist)
+  const networkAllowlistError = networkAllowlistResult?.error ?? ''
+  const networkAllowlistValue = networkAllowlistResult?.allowlist
   const targetIncomplete = draft.targetKind === 'session' ? !session : draft.targetKind === 'new-session' ? !model : false
   const submitInvalid =
     pendingLaunch ||
@@ -223,6 +232,7 @@ export const ScheduleEventTriggerEditor = ({
     commandTimeoutInvalid ||
     commandCwdInvalid ||
     scriptTimeoutInvalid ||
+    !!networkAllowlistError ||
     serverInvalid ||
     !!filterResult.error ||
     !!policyError ||
@@ -234,27 +244,37 @@ export const ScheduleEventTriggerEditor = ({
     if (busy || submitInvalid) return
     setBusy(true)
     setError('')
-    const outcome = await settleAsync(async () => {
+    const validation = await settleAsync(async (): Promise<ScheduleEventTargetWish> => {
       if (policy?.expiresAt !== undefined && Date.parse(policy.expiresAt) <= Date.now() && (trigger === undefined || policyChanged)) throw new Error('过期时间必须晚于当前时间。')
       const executionPolicyValue = draft.targetKind === 'new-session' ? buildExecutionPolicy(draft.executionPolicy) : undefined
-      const target: ScheduleEventTargetWish =
-        draft.targetKind === 'session'
-          ? { kind: 'session', sessionId: draft.sessionId }
-          : draft.targetKind === 'new-session'
+      const allowlistFields = networkAllowlistValue !== undefined ? { networkAllowlist: networkAllowlistValue } : {}
+      return draft.targetKind === 'session'
+        ? { kind: 'session', sessionId: draft.sessionId }
+        : draft.targetKind === 'new-session'
+          ? {
+              kind: 'new-session',
+              model: model!,
+              ...(draft.worktreeEnabled ? { worktree: parseWorktreeDraft(draft) } : {}),
+              ...(executionPolicyValue ? { executionPolicy: executionPolicyValue } : {}),
+              ...allowlistFields,
+            }
+          : draft.targetKind === 'command'
             ? {
-                kind: 'new-session',
-                model: model!,
-                ...(draft.worktreeEnabled ? { worktree: parseWorktreeDraft(draft) } : {}),
-                ...(executionPolicyValue ? { executionPolicy: executionPolicyValue } : {}),
+                kind: 'command',
+                ...(draft.commandCwd.trim() ? { cwd: draft.commandCwd.trim() } : {}),
+                timeoutSeconds: commandTimeout,
+                permissionPreset: draft.commandPermissionPreset,
+                ...allowlistFields,
               }
-            : draft.targetKind === 'command'
-              ? {
-                  kind: 'command',
-                  ...(draft.commandCwd.trim() ? { cwd: draft.commandCwd.trim() } : {}),
-                  timeoutSeconds: commandTimeout,
-                  permissionPreset: draft.commandPermissionPreset,
-                }
-              : { kind: 'script', timeoutSeconds: scriptTimeout, permissionPreset: draft.scriptPermissionPreset }
+            : { kind: 'script', timeoutSeconds: scriptTimeout, permissionPreset: draft.scriptPermissionPreset, ...allowlistFields }
+    })
+    if (!validation.ok) {
+      setBusy(false)
+      setError(validation.error instanceof Error ? validation.error.message : '请检查触发器设置。')
+      return
+    }
+    const target = validation.value
+    const outcome = await settleAsync(async () => {
       const common = {
         ...scope,
         projectId,
@@ -277,11 +297,14 @@ export const ScheduleEventTriggerEditor = ({
       } else {
         await desktopClient.createScheduleEventTrigger({ ...common, target, ...(policy ? { policy } : {}), ...(hasFilter ? filterFields : {}) })
       }
-      done()
-      toast.success(trigger ? '触发器已保存。' : '触发器已创建。', { id: 'event-trigger-save' })
     })
     setBusy(false)
-    if (!outcome.ok) setError(errorText(outcome.error))
+    if (!outcome.ok) {
+      toast.error(errorText(outcome.error, '事件触发器未保存，请刷新后重试。'), { id: 'event-trigger-save' })
+      return
+    }
+    done()
+    toast.success(trigger ? '触发器已保存。' : '触发器已创建。', { id: 'event-trigger-save' })
   }
   const promptLabel = draft.targetKind === 'command' ? '命令' : draft.targetKind === 'script' ? '脚本内容' : '提示词'
   const promptPlaceholder = draft.targetKind === 'command' ? 'echo hello' : draft.targetKind === 'script' ? "console.log('hello')" : undefined
@@ -308,6 +331,7 @@ export const ScheduleEventTriggerEditor = ({
                 targetKind,
                 ...(targetKind === 'new-session' ? { model: currentModel ?? fallbackModel } : {}),
                 ...(targetKind === 'session' && !draft.sessionId && sessions[0] ? { sessionId: sessions[0].id } : {}),
+                ...(targetKind === 'session' || draft.targetKind === 'session' ? { networkAllowlistMode: 'inherit' as const } : {}),
               })
             }}
             options={(Object.keys(targetLabels) as TriggerTargetKind[]).map((value) => ({ value, label: targetLabels[value] }))}
@@ -338,6 +362,10 @@ export const ScheduleEventTriggerEditor = ({
                 worktreeFrom={draft.worktreeFrom}
                 worktreeCleanupAfterDays={draft.worktreeCleanupAfterDays}
                 executionPolicy={draft.executionPolicy}
+                networkAllowlistMode={draft.networkAllowlistMode}
+                networkAllowlist={draft.networkAllowlist}
+                networkAllowlistError={networkAllowlistError}
+                networkAllowlistContext="event-trigger"
                 grouped={false}
                 defaultWorktreeRepository={project?.folder?.path ?? ''}
                 busy={inputDisabled}
@@ -348,11 +376,24 @@ export const ScheduleEventTriggerEditor = ({
                 commandCwd={draft.commandCwd}
                 commandTimeoutSeconds={draft.commandTimeoutSeconds}
                 commandPermissionPreset={draft.commandPermissionPreset}
+                networkAllowlistMode={draft.networkAllowlistMode}
+                networkAllowlist={draft.networkAllowlist}
+                networkAllowlistError={networkAllowlistError}
+                networkAllowlistContext="event-trigger"
                 busy={inputDisabled}
                 onChange={update}
               />
             ) : (
-              <ScriptTargetFields scriptTimeoutSeconds={draft.scriptTimeoutSeconds} scriptPermissionPreset={draft.scriptPermissionPreset} busy={inputDisabled} onChange={update} />
+              <ScriptTargetFields
+                scriptTimeoutSeconds={draft.scriptTimeoutSeconds}
+                scriptPermissionPreset={draft.scriptPermissionPreset}
+                networkAllowlistMode={draft.networkAllowlistMode}
+                networkAllowlist={draft.networkAllowlist}
+                networkAllowlistError={networkAllowlistError}
+                networkAllowlistContext="event-trigger"
+                busy={inputDisabled}
+                onChange={update}
+              />
             )}
           </>
         )}

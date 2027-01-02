@@ -4,6 +4,7 @@
  * Boundary: closures call into the assembled resource set lazily; no file authorization policy lives here.
  */
 import type { ImageAttachmentRef } from '@workspace/shared/capabilities'
+import { effectiveNetworkAllowlist } from '@workspace/shared/tasks'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { PluginHookError, type PluginHookOutcome } from '../extensions/plugins/plugin-hooks.ts'
 import { basename, join } from 'node:path'
@@ -13,6 +14,7 @@ import { resolveWorkspaceTarget } from '../resources/workspace/workspace-fs.ts'
 import { verifyWorktreeIdentity } from '../capabilities/worktrees/worktree-identity.ts'
 import { createWorkspaceFiles, type WorkspaceFiles } from '../resources/workspace/workspace-tools.ts'
 import type { WorkspaceHost } from '../resources/workspace/workspace-tool-context.ts'
+import { sensitiveReadPaths } from '../platform/sandbox/sensitive-paths.ts'
 import { containsPath } from '../storage/path-containment.ts'
 import { LocalOperationError } from '../storage/local-error.ts'
 import type { ProjectState } from '../storage/profile-storage-schema.ts'
@@ -67,7 +69,7 @@ const workspaceSetCwdForProfile = (input: ProfileWorkspaceInput): ((taskId: stri
       return
     }
     const session = input.conversations.find(taskId)
-    if (!session) throw new Error('Workspace requires an existing Session')
+    if (!session) throw new LocalOperationError('会话不存在，无法设置工作目录，请刷新后重试。')
     await input.conversations.update(session.id, (saved) => ({ ...saved, cwd }))
   }
 }
@@ -87,33 +89,42 @@ const workspaceSaveImageForProfile = (
       target.readOnly === true &&
       target.pluginId !== undefined &&
       (input.resources().plugins?.readableRoots?.() ?? []).some((readable) => readable.pluginId === target.pluginId && containsPath(readable.root, target.path))
-    if (!row.permissions.fileAccess || (!authorizedGrant && !authorizedPluginRoot)) throw new Error('Workspace image authorization revoked')
+    if (!row.permissions.fileAccess || (!authorizedGrant && !authorizedPluginRoot)) throw new LocalOperationError('图片保存所需的文件访问授权已撤销，请重新授权后再试。')
     return (await input.resources().importChatImages({ ...input.scope, projectId }, [{ name: basename(target.path).slice(0, 160), data: bytes, mediaType }]))[0]!.image!
   }
 }
 
-const createProfileWorkspaceHost = (input: ProfileWorkspaceInput): WorkspaceHost => ({
-  searchOutputDirectory: join(input.directory, 'cache', 'search-output'),
-  project: (id) => {
-    input.guard(input.scope)
-    return input.readProject(id)
-  },
-  cwd: workspaceCwdForProfile(input),
-  setCwd: workspaceSetCwdForProfile(input),
-  grantIds: (taskId, sessionId) =>
-    input
-      .resources()
-      .findTask(taskId)
-      ?.children.find((row) => row.work?.agent.sessionId === sessionId)?.work?.subagent?.grantIds,
-  preset: (taskId, sessionId) => operationApprovals(input.resources()).policy(taskId, sessionId)?.preset ?? 'workspace-write',
-  readableRoots: () => input.resources().plugins?.readableRoots?.() ?? [],
-  artifact: (projectId, bytes) => input.resources().writeArtifact({ ...input.scope, projectId }, bytes),
-  attachment: (projectId, path) => {
-    const ref = input.imagePaths.get(`${projectId}/${path}`)
-    return ref ? { ref, data: input.resources().readImageAttachment(projectId, ref).data } : undefined
-  },
-  saveImage: workspaceSaveImageForProfile(input),
-})
+const createProfileWorkspaceHost = (input: ProfileWorkspaceInput): WorkspaceHost => {
+  const readDenyPaths = sensitiveReadPaths(input.directory)
+  return {
+    searchOutputDirectory: join(input.directory, 'cache', 'search-output'),
+    project: (id) => {
+      input.guard(input.scope)
+      return input.readProject(id)
+    },
+    cwd: workspaceCwdForProfile(input),
+    setCwd: workspaceSetCwdForProfile(input),
+    grantIds: (taskId, sessionId) =>
+      input
+        .resources()
+        .findTask(taskId)
+        ?.children.find((row) => row.work?.agent.sessionId === sessionId)?.work?.subagent?.grantIds,
+    preset: (taskId, sessionId) => operationApprovals(input.resources()).policy(taskId, sessionId)?.preset ?? 'workspace-write',
+    networkAllowlist: (projectId, taskId, sessionId) => {
+      const project = input.readProject(projectId).networkAllowlist ?? []
+      const override = operationApprovals(input.resources()).policy(taskId, sessionId)?.networkAllowlist
+      return effectiveNetworkAllowlist(project, override)
+    },
+    readDenyPaths: () => readDenyPaths,
+    readableRoots: () => input.resources().plugins?.readableRoots?.() ?? [],
+    artifact: (projectId, bytes) => input.resources().writeArtifact({ ...input.scope, projectId }, bytes),
+    attachment: (projectId, path) => {
+      const ref = input.imagePaths.get(`${projectId}/${path}`)
+      return ref ? { ref, data: input.resources().readImageAttachment(projectId, ref).data } : undefined
+    },
+    saveImage: workspaceSaveImageForProfile(input),
+  }
+}
 
 /** Create workspace file tools and Pi lifecycle observers wired to the profile resource set. */
 export const createProfileWorkspaceBundle = (input: ProfileWorkspaceInput): ProfileWorkspaceBundle => {

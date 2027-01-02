@@ -25,10 +25,10 @@ const projectRow = (id: string, name: string) => ({
   id,
   name,
   folder: { grantId: `grant-${id}`, name, path: `/tmp/${id}` },
-  permissions: { fileAccess: true, modelSend: true, browserAccess: false },
+  permissions: { fileAccess: true },
+  networkAllowlist: [],
   files: [],
   grants: [{ id: `grant-${id}`, name, active: true }],
-  draftId: null,
 })
 const models = {
   selection: { provider: 'local', model: 'm1' },

@@ -8,7 +8,7 @@ test('schedule IPC registers every contract method including group/history/updat
   const fake = createFakeWindow('file:///app/index.html')
   const module = await loadMainIpcBundle('automation/schedules/schedule-ipc.ts', { ipcMain: electron.ipcMain })
   const registerScheduleIpc = module.registerScheduleIpc as (controller: unknown, window: unknown, url: string, trusted: unknown, options?: { allowFakeModel?: boolean }) => () => void
-  const project = { id: 'project-1', name: 'Project One', permissions: { fileAccess: true, modelSend: true, browserAccess: false }, grants: [], files: [], draft: null }
+  const project = { id: 'project-1', name: 'Project One', permissions: { fileAccess: true }, grants: [], files: [] }
   const calls: { method: string; input: unknown }[] = []
   const scheduleRecord = { id: 'sched-1', title: 'Paused', prompt: 'Prompt', kind: 'at' as const, scheduledAt: '2026-01-01T00:00:00.000Z' }
   const record = {
@@ -108,14 +108,36 @@ test('schedule IPC registers every contract method including group/history/updat
       ['deleteScheduleEventTrigger', { ...badScope, projectId: project.id, id: 't' }],
       ['cleanupScheduleWorktree', { ...badScope, projectId: project.id, runId: 'run-1' }],
     ] as const) {
-      await assert.rejects(invoke(method as keyof typeof scheduleMethods, input), /本地操作未完成|scope|expired/, `bad scope rejected for ${method}`)
+      await assert.rejects(
+        invoke(method as keyof typeof scheduleMethods, input),
+        /本地操作未完成|Profile scope or Runtime generation expired|本机数据或工作区状态已变化/,
+        `bad scope rejected for ${method}`,
+      )
     }
-    await assert.rejects(invoke('listScheduleRuns', { ...scope, projectId: 'missing' }), /本地操作未完成|项目不可用/)
-    await assert.rejects(invoke('markAllScheduleRunsRead', { ...scope, projectId: 'missing' }), /本地操作未完成|项目不可用/)
+    await assert.rejects(invoke('listScheduleRuns', { ...scope, projectId: 'missing' }), /本地操作未完成|项目不可用|项目不存在或不可访问/)
+    await assert.rejects(invoke('markAllScheduleRunsRead', { ...scope, projectId: 'missing' }), /本地操作未完成|项目不可用|项目不存在或不可访问/)
     await assert.rejects(invoke('updateScheduleRun', { ...scope, projectId: project.id, runId: 'run-1', action: 'invalid' }), /Invalid request|本地操作未完成/)
+    await assert.rejects(
+      invoke('createSchedule', {
+        ...scope,
+        projectId: project.id,
+        target: { kind: 'command', timeoutSeconds: 30, permissionPreset: 'read-only', networkAllowlist: ['https://evil.example.com'] },
+        request: { title: 'Bad allowlist', prompt: 'echo bad', every_seconds: 60 },
+      }),
+      /networkAllowlist 必须是有效的域名或主机白名单列表/,
+    )
+    await assert.rejects(
+      invoke('createSchedule', {
+        ...scope,
+        projectId: project.id,
+        target: { kind: 'script', timeoutSeconds: 30, permissionPreset: 'read-only', networkAllowlist: ['*.com'] },
+        request: { title: 'Bad allowlist', prompt: 'console.log(1)', every_seconds: 60 },
+      }),
+      /networkAllowlist 必须是有效的域名或主机白名单列表/,
+    )
 
     const before = calls.length
-    await assert.rejects(invoke('deleteScheduleGroup', { ...scope, projectId: 'missing', groupId: 'g' }), /本地操作未完成|项目不可用|scope/)
+    await assert.rejects(invoke('deleteScheduleGroup', { ...scope, projectId: 'missing', groupId: 'g' }), /本地操作未完成|项目不可用|项目不存在或不可访问|scope/)
     assert.equal(calls.length, before, 'project authorization rejects before schedule service call')
   } finally {
     dispose()

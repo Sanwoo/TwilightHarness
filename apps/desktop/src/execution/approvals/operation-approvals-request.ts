@@ -7,9 +7,13 @@ import { type ApprovalOutcome, type ApprovalPolicyFact, type OperationApproval, 
 import { canonicalJson, parseDto, snapshotJsonValue } from '@workspace/shared/common'
 import { createHash, randomUUID } from 'node:crypto'
 import type { PiResources } from '../agent/pi-resources.ts'
+import type { WorkflowHost } from '../../automation/workflows/workflow-host.ts'
 
 /** Resources consumed by operation approval flows. */
-export type ApprovalResources = Pick<PiResources, 'conversations' | 'executionSettings' | 'projectSnapshot' | 'ptc' | 'readTask' | 'scope'>
+export type ApprovalResources = Pick<PiResources, 'conversations' | 'executionSettings' | 'projectSnapshot' | 'ptc' | 'readTask' | 'scope'> & {
+  processes?: { cancel: (projectId: string) => Promise<void> } | undefined
+  workflow?: Pick<WorkflowHost, 'cancel'> | undefined
+}
 
 /** Exact call and Turn identity supplied when opening an operation approval. */
 export interface ApprovalRequest {

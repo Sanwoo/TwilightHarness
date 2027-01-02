@@ -4,6 +4,7 @@
  * Boundary: main-process orchestration only; members and child Host calls go through workflow-host-channel.
  */
 import { WorkflowError, type JobSource, type WorkflowInput, type WorkflowRecord, type WorkflowResult } from '@workspace/shared/capabilities'
+import { canonicalJson } from '@workspace/shared/common'
 import { defaultExecutionSettings } from '@workspace/shared/tasks'
 import { availableParallelism } from 'node:os'
 import type { PiResources } from '../../execution/agent/pi-resources.ts'
@@ -30,6 +31,7 @@ interface WorkflowRunContext extends Omit<WorkflowChannelContext, 'state'> {
   events: Promise<void>
   info: Omit<WorkflowRecord, 'revision' | 'event'>
   state: WorkflowRunState
+  expectedLaunch?: string
 }
 
 /** Result handle and cancellation entry point for a started workflow run. */
@@ -50,7 +52,7 @@ const emitWorkflowEvent = (context: WorkflowRunContext, data: WorkflowEventData)
   return context.events
 }
 
-const workflowGuard = (resources: PiResources, parent: SubagentParent, abortSignal: AbortSignal): void => {
+const workflowGuard = (resources: PiResources, parent: SubagentParent, abortSignal: AbortSignal, expectedLaunch?: string): void => {
   abortSignal.throwIfAborted()
   const task = resources.readTask(parent.taskId)
   const child = parent.id === task.taskId ? undefined : task.children.find((row) => row.id === parent.id)
@@ -63,6 +65,10 @@ const workflowGuard = (resources: PiResources, parent: SubagentParent, abortSign
     (child?.work?.subagent?.authorization ?? task.authorization)?.fileAccess === false
   )
     throw new WorkflowError('CANCELLED', 'Workflow owner or file authority is unavailable')
+  if (expectedLaunch !== undefined) {
+    const current = resources.workspace?.processPolicy(task.projectId, task.taskId, parent.sessionId)
+    if (!current || canonicalJson(current) !== expectedLaunch) throw new WorkflowError('CANCELLED', 'Workflow network or workspace policy changed')
+  }
   verifyPiInputs(resources.registry, task, agent, project)
 }
 
@@ -71,6 +77,7 @@ const executeWorkflowProcess = async (context: WorkflowRunContext): Promise<Work
   const settings = context.resources.executionSettings?.().settings ?? defaultExecutionSettings()
   const concurrency = Math.min(settings.maxActiveSubagents, Math.min(16, Math.max(1, availableParallelism() - 2)))
   const launch = context.resources.workspace!.processPolicy(task.projectId, task.taskId, context.parent.sessionId)
+  context.expectedLaunch = canonicalJson(launch)
   const bootstrap = unpackedFileUrl(new URL(`../../${workerResources.workflow.file}`, import.meta.url))
   context.state.handle = await context.processes.start(
     {
@@ -193,7 +200,14 @@ export const startWorkflowRun = (
     abort,
     ownerSignal,
     onAbort,
-    guard: (): void => workflowGuard(resources, parent, abort.signal),
+    guard: (): void => {
+      try {
+        workflowGuard(resources, parent, abort.signal, context.expectedLaunch)
+      } catch (error: unknown) {
+        if (error instanceof WorkflowError && error.code === 'CANCELLED') cancel(error.message)
+        throw error
+      }
+    },
     emit: (data) => emitWorkflowEvent(context, data),
     events: Promise.resolve(),
     info,

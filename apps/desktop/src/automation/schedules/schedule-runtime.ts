@@ -26,7 +26,7 @@ import {
   renderReminderFraming,
   renderScheduleApiInputFraming,
 } from '@workspace/shared/schedules'
-import { localErrorMessage } from '../../storage/local-error.ts'
+import { LocalOperationError, localErrorMessage } from '../../storage/local-error.ts'
 import { acceptTimerRun, manualPolicySkipReason, nextRetryState, policySkipReason, taskDueAtMs, taskOccurrence, taskTimerDeadlineMs, withoutRetryState } from './schedule-policy-rules.ts'
 
 export interface ScheduleClock {
@@ -445,7 +445,7 @@ const collectRecurringGroup = (task: ScheduleTask, due: ScheduleTask[], handled:
 }
 
 const taskSessionRequest = (task: ScheduleTask, source: InboxSource): ScheduleDeliveryRequest => {
-  if (task.target.kind !== 'session') throw new Error('日程目标不是已有会话。')
+  if (task.target.kind !== 'session') throw new LocalOperationError('日程目标不是已有会话。')
   return {
     projectId: task.projectId,
     target: task.target,
@@ -634,7 +634,7 @@ const driveSessionTasks = async (context: ScheduleDriveContext, failed: Set<stri
 }
 
 const newSessionRequestForTask = (task: ScheduleTask, source: InboxSource, prompt = task.record.prompt, target = task.target): ScheduleNewSessionRequest => {
-  if (target.kind !== 'new-session') throw new Error('日程目标不是新建会话。')
+  if (target.kind !== 'new-session') throw new LocalOperationError('日程目标不是新建会话。')
   return { projectId: task.projectId, target, title: task.record.title, prompt, source }
 }
 
@@ -1425,10 +1425,10 @@ const handleEvent = async (context: ScheduleDriveContext, event: ScheduleMcpEven
 const runSessionOverlap = async (context: ScheduleDriveContext, id: string, source: 'manual' | 'api'): Promise<ScheduleRun> =>
   context.options.transact(async () => {
     const task = context.options.tasks().find((row) => row.record.id === id)
-    if (!task) throw new Error('日程不存在。')
+    if (!task) throw new LocalOperationError('日程不存在。')
     context.options.validateTask?.(task)
-    if (task.status !== 'active') throw new Error('日程已停用或已结束。')
-    if (task.target.kind !== 'session') throw new Error('日程目标不是已有会话。')
+    if (task.status !== 'active') throw new LocalOperationError('日程已停用或已结束。')
+    if (task.target.kind !== 'session') throw new LocalOperationError('日程目标不是已有会话。')
     const startedAt = occurrenceIso(context.clock)
     if (context.canceled()) {
       return makeRun(randomUUID(), source, startedAt, startedAt, 'failed', { reason: '运行时已停止', detail: '运行已取消，未发送会话消息。' })
@@ -1447,15 +1447,15 @@ const runSessionNow = async (context: ScheduleDriveContext, id: string, source: 
   try {
     const initial = await context.options.transact(() => {
       const task = context.options.tasks().find((row) => row.record.id === id)
-      if (!task) throw new Error('日程不存在。')
+      if (!task) throw new LocalOperationError('日程不存在。')
       context.options.validateTask?.(task)
-      if (task.pendingLaunch) throw new Error('仍有启动中的运行，请稍后再试。')
-      if (task.status !== 'active') throw new Error('日程已停用或已结束。')
-      if (task.target.kind !== 'session') throw new Error('日程目标不是已有会话。')
+      if (task.pendingLaunch) throw new LocalOperationError('仍有启动中的运行，请稍后再试。')
+      if (task.status !== 'active') throw new LocalOperationError('日程已停用或已结束。')
+      if (task.target.kind !== 'session') throw new LocalOperationError('日程目标不是已有会话。')
       return structuredClone(task)
     })
     const target = initial.target
-    if (target.kind !== 'session') throw new Error('日程目标不是已有会话。')
+    if (target.kind !== 'session') throw new LocalOperationError('日程目标不是已有会话。')
     const now = context.clock.now()
     const startedAt = new Date(now).toISOString()
     const operation = context.beginOperation('external')
@@ -1572,13 +1572,13 @@ const isProcessKind = (kind: ScheduleTask['target']['kind'] | ScheduleEventTrigg
 const processCallForTask = (task: ScheduleTask, runId: string): ScheduleProcessCall => {
   if (task.target.kind === 'command') return { kind: 'command', projectId: task.projectId, scheduleId: task.record.id, runId, command: task.record.prompt, target: task.target }
   if (task.target.kind === 'script') return { kind: 'script', projectId: task.projectId, scheduleId: task.record.id, runId, script: task.record.prompt, target: task.target }
-  throw new Error('日程目标不是固定命令或脚本。')
+  throw new LocalOperationError('日程目标不是固定命令或脚本。')
 }
 
 const processCallForTrigger = (trigger: ScheduleEventTrigger, runId: string): ScheduleProcessCall => {
   if (trigger.target.kind === 'command') return { kind: 'command', projectId: trigger.projectId, scheduleId: trigger.id, runId, command: trigger.prompt, target: trigger.target }
   if (trigger.target.kind === 'script') return { kind: 'script', projectId: trigger.projectId, scheduleId: trigger.id, runId, script: trigger.prompt, target: trigger.target }
-  throw new Error('事件触发器目标不是固定命令或脚本。')
+  throw new LocalOperationError('事件触发器目标不是固定命令或脚本。')
 }
 
 const processRuntimeMissing = (kind: ScheduleProcessKind): ScheduleCommandExecutionResult => ({
@@ -1917,7 +1917,7 @@ const runProcessNow = async (context: ScheduleDriveContext, initial: ScheduleTas
   try {
     const { options, clock } = context
     const kind = initial.target.kind
-    if (kind !== 'command' && kind !== 'script') throw new Error('日程目标不是固定命令或脚本。')
+    if (kind !== 'command' && kind !== 'script') throw new LocalOperationError('日程目标不是固定命令或脚本。')
     const runId = randomUUID()
     const startedAt = occurrenceIso(clock)
     const call = processCallForTask(initial, runId)
@@ -1936,7 +1936,7 @@ const runProcessNow = async (context: ScheduleDriveContext, initial: ScheduleTas
         }
       }
       const current = options.tasks().find((task) => task.record.id === initial.record.id)
-      if (!current) throw new Error('日程不存在。')
+      if (!current) throw new LocalOperationError('日程不存在。')
       options.validateTask?.(current)
       if (current.pendingLaunch) {
         const run = makeRun(randomUUID(), source, startedAt, startedAt, 'skipped', { reason: '日程重叠', detail: '仍有启动中的运行。' })
@@ -1984,7 +1984,7 @@ const runProcessNow = async (context: ScheduleDriveContext, initial: ScheduleTas
       }
     })
     if (prepared.kind === 'done') return prepared.run
-    if (!preflight.ok) throw new Error(`${processLabel(kind)}预检状态不一致。`)
+    if (!preflight.ok) throw new LocalOperationError(`${processLabel(kind)}预检状态不一致。`)
     if (context.canceled()) {
       prepared.releaseProcess()
       options.report(new Error(`Schedule manual ${kind} launch skipped after cancellation; pending recovery will settle.`))
@@ -2009,7 +2009,7 @@ const runProcessNow = async (context: ScheduleDriveContext, initial: ScheduleTas
 const runNewSessionNow = async (context: ScheduleDriveContext, initial: ScheduleTask, source: 'manual' | 'api', input?: string): Promise<ScheduleRun> => {
   const { options, clock } = context
   const newSession = options.newSession
-  if (!newSession) throw new Error('执行器不可用。')
+  if (!newSession) throw new LocalOperationError('执行器不可用。')
   const request = newSessionRequestForTask(initial, { kind: 'schedule', id: initial.record.id }, composeInputPrompt(initial.record.prompt, input, MCP_EVENT_NEW_SESSION_PROMPT_MAX_CHARS))
   const preflightOutcome = await runPreflight(context, request)
   if (preflightOutcome.canceled || context.canceled()) {
@@ -2025,7 +2025,7 @@ const runNewSessionNow = async (context: ScheduleDriveContext, initial: Schedule
       return { kind: 'done' as const, run: makeRun(randomUUID(), source, stoppedAt, stoppedAt, 'failed', { reason: '运行时已停止', detail: '启动已取消。' }) }
     }
     const current = options.tasks().find((row) => row.record.id === initial.record.id)
-    if (!current) throw new Error('日程不存在。')
+    if (!current) throw new LocalOperationError('日程不存在。')
     options.validateTask?.(current)
     if (current.pendingLaunch) {
       const startedAt = occurrenceIso(clock)
@@ -2114,13 +2114,13 @@ const runNow = async (context: ScheduleDriveContext, id: string, source: 'manual
   const input = typeof rawInput === 'string' && rawInput.trim().length > 0 ? rawInput : undefined
   const prepared = await context.options.transact(async () => {
     const task = context.options.tasks().find((row) => row.record.id === id)
-    if (!task) throw new Error('日程不存在。')
+    if (!task) throw new LocalOperationError('日程不存在。')
     context.options.validateTask?.(task)
     if (input !== undefined && (task.target.kind === 'command' || task.target.kind === 'script')) {
       throw new ScheduleInputError('api_input_unsupported_target', '本机触发输入仅支持已有会话或新建会话日程。')
     }
-    if (task.pendingLaunch) throw new Error('仍有启动中的运行，请稍后再试。')
-    if (task.status !== 'active') throw new Error('日程已停用或已结束。')
+    if (task.pendingLaunch) throw new LocalOperationError('仍有启动中的运行，请稍后再试。')
+    if (task.status !== 'active') throw new LocalOperationError('日程已停用或已结束。')
     const skip = manualPolicySkipReason(task, context.clock.now())
     if (skip) {
       const run = await commitPolicySkip(context, task, skip, source, new Date(context.clock.now()).toISOString())

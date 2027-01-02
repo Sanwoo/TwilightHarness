@@ -463,16 +463,13 @@ test('real createSchedules host runs script through startNode with cwd/policy/ti
     { allowFakeModel: true },
   )
   const createDetail = requests.at(-1)?.detail ?? ''
-  assert.match(createDetail, /固定脚本/)
-  assert.match(createDetail, /固定脚本（JSON）：/)
-  assert.match(createDetail, /console\.log/)
-  assert.match(createDetail, /工作目录（cwd）：/)
-  assert.match(createDetail, /超时时间：20 秒/)
-  assert.match(createDetail, /允许 1-300 秒/)
-  assert.match(createDetail, /沙箱权限预设：read-only/)
+  assert.match(createDetail, /目标：Node 脚本/)
+  assert.match(createDetail, /脚本：.*console\.log/)
+  assert.match(createDetail, /超时 20s/)
+  assert.match(createDetail, /沙箱 read-only/)
   assert.match(createDetail, /不创建模型会话/)
-  assert.match(createDetail, /受监督 Node 沙箱/)
-  assert.match(createDetail, /输出/)
+  assert.match(createDetail, /在受监督 Node 沙箱执行/)
+  assert.match(createDetail, /输出写入历史/)
   assert.match(createDetail, /"jitterSeconds":4/)
   assert.equal(f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!.target.kind, 'script')
 
@@ -507,11 +504,9 @@ test('real createSchedules host runs script through startNode with cwd/policy/ti
     { allowFakeModel: true },
   )
   const updateDetail = requests.at(-1)?.detail ?? ''
-  assert.match(updateDetail, /当前固定脚本（JSON）：/)
-  assert.match(updateDetail, /新固定脚本（JSON）：/)
-  assert.match(updateDetail, /超时时间：20 秒 → 15 秒/)
-  assert.match(updateDetail, /沙箱权限预设：read-only → workspace-write/)
-  assert.match(updateDetail, /新调度策略（JSON）：/)
+  assert.match(updateDetail, /脚本：.*console\.log\(\\"host\\"\).* → .*console\.log\(\\"updated\\"\)/)
+  assert.match(updateDetail, /超时：20s → 15s · 沙箱 read-only → workspace-write/)
+  assert.match(updateDetail, /策略：.* → \{"maxRuns":5\}/)
   const updated = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!
   assert.equal(updated.record.prompt, 'console.log("updated")')
   assert.equal(updated.policy?.maxRuns, 5)
@@ -525,14 +520,14 @@ test('real createSchedules host runs script through startNode with cwd/policy/ti
     { allowFakeModel: true },
   )
   assert.equal(requests.at(-1)?.title, '重新确认并启用固定脚本日程')
-  assert.match(requests.at(-1)?.detail ?? '', /固定脚本（JSON）：/)
-  assert.match(requests.at(-1)?.detail ?? '', /沙箱权限预设：workspace-write/)
+  assert.match(requests.at(-1)?.detail ?? '', /脚本：.*console\.log/)
+  assert.match(requests.at(-1)?.detail ?? '', /沙箱 workspace-write/)
 
   const run = await runScheduleGuarded(controller, trusted, { ...f.resources.scope, projectId: f.project.id, id: created.id }, { allowFakeModel: true })
   assert.equal(run.status, 'launched')
   assert.equal(requests.at(-1)?.title, '立即运行固定脚本日程')
-  assert.match(requests.at(-1)?.detail ?? '', /固定脚本（JSON）：/)
-  assert.match(requests.at(-1)?.detail ?? '', /沙箱权限预设：workspace-write/)
+  assert.match(requests.at(-1)?.detail ?? '', /内容：.*console\.log/)
+  assert.match(requests.at(-1)?.detail ?? '', /沙箱 workspace-write/)
   assert.equal(fake.starts.length, 2, 'runNow crossing scheduledAt may also fire timer after completion')
 })
 
@@ -812,18 +807,17 @@ test('guarded script create/update/reconfirm/run reject binding drift before com
   const f = await openScheduleProfileFixture(context, { processHost: fake.host })
   const controller = { use: async <T>(operation: (value: typeof f.resources) => T | Promise<T>): Promise<T> => operation(f.resources) } as never
   const { createScheduleGuarded, updateScheduleGuarded, reconfirmScheduleGuarded, runScheduleGuarded } = await import('../src/app/privileged-actions/index.ts')
-  const permissionToggle = async (permissions: { fileAccess: boolean; modelSend: boolean; browserAccess: boolean }, modelSend: boolean) => {
+  const bumpProjectRevision = async () => {
     const snapshot = f.resources.snapshot()
     const current = snapshot.projects.find((row) => row.id === f.project.id)!.permissions
-    await f.resources.permissions({ ...f.resources.scope, projectId: f.project.id, expectedRevision: snapshot.revision, permissions: { ...current, ...permissions, modelSend } })
+    await f.resources.permissions({ ...f.resources.scope, projectId: f.project.id, expectedRevision: snapshot.revision, permissions: { ...current } })
   }
-  const currentPermissions = f.resources.snapshot().projects.find((row) => row.id === f.project.id)!.permissions
   await assert.rejects(
     createScheduleGuarded(
       controller,
       {
         confirm: async () => {
-          await permissionToggle(currentPermissions, false)
+          await bumpProjectRevision()
           return true
         },
       },
@@ -832,7 +826,6 @@ test('guarded script create/update/reconfirm/run reject binding drift before com
     ),
     /已变化/,
   )
-  await permissionToggle(currentPermissions, true)
   assert.equal(
     f.schedules.list({ projectId: f.project.id }).tasks.some((task) => task.record.title === 'Drifted create'),
     false,
@@ -868,7 +861,7 @@ test('guarded script create/update/reconfirm/run reject binding drift before com
       controller,
       {
         confirm: async () => {
-          await permissionToggle(currentPermissions, false)
+          await bumpProjectRevision()
           return true
         },
       },
@@ -877,7 +870,6 @@ test('guarded script create/update/reconfirm/run reject binding drift before com
     ),
     /已变化/,
   )
-  await permissionToggle(currentPermissions, true)
   await reconfirmScheduleGuarded(
     controller,
     trusted,
@@ -889,7 +881,7 @@ test('guarded script create/update/reconfirm/run reject binding drift before com
       controller,
       {
         confirm: async () => {
-          await permissionToggle(currentPermissions, false)
+          await bumpProjectRevision()
           return true
         },
       },
@@ -898,6 +890,5 @@ test('guarded script create/update/reconfirm/run reject binding drift before com
     ),
     /已变化/,
   )
-  await permissionToggle(currentPermissions, true)
   assert.equal(fake.starts.length, 0)
 })
