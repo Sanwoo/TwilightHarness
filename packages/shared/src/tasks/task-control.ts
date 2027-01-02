@@ -83,6 +83,7 @@ export const TaskReceiptSchema = Type.Object(
 export const TaskViewStateSchema = Type.Object(
   {
     conversation: Type.Optional(ConversationViewSchema),
+    /** Absent when the execution mode is not yet known; consumers must not assume real. */
     mode: Type.Optional(PiModeSchema),
     model: Type.Optional(ModelSelectionSchema),
     capabilities: Type.Optional(CapabilityUsageSchema),

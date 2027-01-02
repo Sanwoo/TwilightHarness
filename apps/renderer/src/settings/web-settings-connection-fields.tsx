@@ -10,7 +10,7 @@ import { Field, FieldLabel } from '@workspace/ui/components/field'
 import { Input } from '@workspace/ui/components/input'
 import { SelectControl } from '@workspace/ui/composites/select-control'
 import { isCustomHttpNoAuth } from './web-service-catalog.ts'
-import { WebModelField, WebOfficialEndpointField } from './web-settings-provider-fields.tsx'
+import { WebModelField } from './web-settings-provider-fields.tsx'
 
 const WebEndpointField = ({
   config,
@@ -125,12 +125,7 @@ export const WebConnectionFields = ({
   const credentialHidden = isCustomHttpNoAuth(config)
   return (
     <>
-      {hosted ? (
-        <>
-          <WebModelField config={config} saved={saved} busy={busy} setConfig={setConfig} />
-          <WebOfficialEndpointField config={config} saved={saved} busy={busy} setConfig={setConfig} />
-        </>
-      ) : null}
+      {hosted ? <WebModelField config={config} saved={saved} busy={busy} setConfig={setConfig} /> : null}
       {config.kind === 'custom-http' ? (
         <>
           <WebEndpointField config={config} saved={saved} busy={busy} setConfig={setConfig} />

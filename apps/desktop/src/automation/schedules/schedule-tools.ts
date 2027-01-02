@@ -12,10 +12,10 @@ import {
   assertScheduleTarget,
   createScheduleRecord,
   isRecurringScheduleRecord,
+  normalizeScheduleNetworkAllowlist,
   normalizeScheduleTarget,
   renewRecurringScheduleRecord,
   resolveScheduleTiming,
-  scheduleTargetNetworkAllowlist,
   scheduleToolSchemas,
   snapshotScheduleTargetNetworkAllowlist,
 } from '@workspace/shared/schedules'
@@ -42,7 +42,7 @@ type ScheduleUpdateToolInput = Static<typeof scheduleToolSchemas.schedule_update
 interface ScheduleToolContext {
   resources: Pick<
     PiResources,
-    'conversations' | 'sessionHeader' | 'schedules' | 'confirmation' | 'projectSnapshot' | 'revision' | 'scope' | 'models' | 'runtimeKey' | 'worktrees' | 'workspace' | 'findTask'
+    'conversations' | 'sessionHeader' | 'schedules' | 'confirmation' | 'projectSnapshot' | 'revision' | 'scope' | 'models' | 'runtimeKey' | 'worktrees' | 'workspace' | 'findTask' | 'executionPolicy'
   >
   task: TaskState
   childId?: string
@@ -125,8 +125,8 @@ const assertSessionTargetUsable = (
   const latest = resources.findTask(identity.latestTaskId)
   const root = resources.findTask(identity.rootTaskId)
   const mode = root?.agent?.mode ?? latest?.agent?.mode
-  if (mode === 'fake') throw new ToolExecutionError('fake_session', '演示会话仅用于开发与测试，不能继续执行。')
-  if (mode !== 'real') throw new ToolExecutionError('session_unavailable', '会话不是已确认的真实模型会话，不能管理自动发送请求的日程。')
+  if (mode === 'fake' && !resources.executionPolicy.allowFakeModel) throw new ToolExecutionError('fake_session', '演示会话仅用于开发与测试，不能继续执行。')
+  if (mode !== 'real' && mode !== 'fake') throw new ToolExecutionError('session_unavailable', '会话不是已确认的真实模型会话，不能管理自动发送请求的日程。')
   const project = projectForTool(resources, task.projectId)
   const routeState = routeForSelection(resources, latest?.agent?.model ?? root?.agent?.model ?? resources.models?.view().selection)
   const agentSessionId = latest?.agent?.sessionId ?? root?.agent?.sessionId
@@ -164,7 +164,7 @@ const planCreate = (context: ScheduleToolContext, input: Static<typeof scheduleT
   const { resources, task, rootState } = context
   const schedules = resources.schedules!
   const sessionId = resources.conversations.find(task.taskId)?.id ?? task.conversation?.id ?? task.taskId
-  if (task.agent?.mode === 'fake') throw new ToolExecutionError('fake_session', '演示会话仅用于开发与测试，不能继续执行。')
+  if (task.agent?.mode === 'fake' && !resources.executionPolicy.allowFakeModel) throw new ToolExecutionError('fake_session', '演示会话仅用于开发与测试，不能继续执行。')
   const project = projectForTool(resources, task.projectId)
   const { target: wish, ...request } = input
   const policy = withScheduleErrors(() => normalizeSchedulePolicyInput(request.policy, Date.now()))
@@ -201,7 +201,7 @@ const planCreate = (context: ScheduleToolContext, input: Static<typeof scheduleT
   if (!selection) throw new ToolExecutionError('model_unavailable', '缺少可用模型。')
   if (wish.worktree) assertToolWorktree(resources, task.projectId, wish.worktree)
   const routeState = routeForSelection(resources, selection)
-  const projectAllowlist = project.networkAllowlist ?? []
+  const projectAllowlist = project.networkAllowlist
   const target: ScheduleNewSessionTarget = withScheduleErrors(() =>
     snapshotScheduleTargetNetworkAllowlist(
       normalizeScheduleTarget({
@@ -242,7 +242,7 @@ const planCreate = (context: ScheduleToolContext, input: Static<typeof scheduleT
       route: routeState,
       ...(wish.worktree ? { worktree: wish.worktree } : {}),
       ...(target.executionPolicy ? { executionPolicy: target.executionPolicy } : {}),
-      networkAllowlist: scheduleTargetNetworkAllowlist(target) ?? [],
+      networkAllowlist: target.networkAllowlist,
       projectAllowlist,
       nextAt,
     }),
@@ -307,12 +307,12 @@ const planUpdate = (context: ScheduleToolContext, args: unknown): ToolPlan => {
   }
   if (input.target && input.target.kind === 'session') throw new ToolExecutionError('target_switch', '日程目标类型不能切换。')
   const project = projectForTool(resources, task.projectId)
-  const projectAllowlist = project.networkAllowlist ?? []
+  const projectAllowlist = project.networkAllowlist
   const wish = input.target?.kind === 'new-session' ? input.target : undefined
   const model = wish?.model ?? current.target.model
   const worktree = wish?.worktree ?? current.target.worktree
   const executionPolicy = wish?.executionPolicy ?? current.target.executionPolicy
-  const existingAllowlist = scheduleTargetNetworkAllowlist(current.target)
+  const existingAllowlist = normalizeScheduleNetworkAllowlist(current.target.networkAllowlist)
   const requestedAllowlist = wish === undefined ? undefined : wish.networkAllowlist !== undefined ? wish.networkAllowlist : wish.executionPolicy?.networkAllowlist
   if (current.groupId) throw new ToolExecutionError('group_target', '多项目日程不能单独修改目标，请使用组更新。')
   if (worktree) assertToolWorktree(resources, task.projectId, worktree)
@@ -330,14 +330,14 @@ const planUpdate = (context: ScheduleToolContext, args: unknown): ToolPlan => {
         ...(executionPolicy ? { executionPolicy: { permissionPreset: executionPolicy.permissionPreset, approvalPolicy: executionPolicy.approvalPolicy } } : {}),
         ...(requestedAllowlist !== undefined ? { networkAllowlist: requestedAllowlist } : {}),
       }),
-      wish ? (existingAllowlist !== undefined ? projectAllowlist : []) : (existingAllowlist ?? []),
+      wish ? projectAllowlist : existingAllowlist,
     ),
   )
   withScheduleErrors(() => {
     assertScheduleTarget(nextTarget)
     assertProcessTargetPolicy(nextTarget, nextPolicy)
   })
-  const nextAllowlist = scheduleTargetNetworkAllowlist(nextTarget) ?? []
+  const nextAllowlist = nextTarget.networkAllowlist
   const request: ScheduleUpdate = {
     id: input.id,
     expected: { record: current.record, target: current.target },
@@ -448,8 +448,7 @@ const planResume = async (context: ScheduleToolContext, args: unknown): Promise<
   if (current.status !== 'inactive') throw new ToolExecutionError('schedule_active', '日程已处于启用状态。')
   const now = Date.now()
   if (current.policy?.expiresAt !== undefined && Date.parse(current.policy.expiresAt) <= now) throw new ToolExecutionError('schedule_expired', '日程已过期，不能恢复；请编辑或新建日程。')
-  if (current.policy?.maxRuns !== undefined && (current.completedRuns ?? 0) >= current.policy.maxRuns)
-    throw new ToolExecutionError('schedule_max_runs', '日程已达最大运行次数，不能恢复；请编辑或新建日程。')
+  if (current.policy?.maxRuns !== undefined && current.completedRuns >= current.policy.maxRuns) throw new ToolExecutionError('schedule_max_runs', '日程已达最大运行次数，不能恢复；请编辑或新建日程。')
   const renewed = withScheduleErrors(() => renewRecurringScheduleRecord(recurringRecord, now))
   const expected = { record: current.record, target: current.target }
   if (current.target.kind === 'session') {
@@ -543,7 +542,7 @@ const planRun = (context: ScheduleToolContext, args: unknown): ToolPlan => {
     record: current.record,
     target: current.target,
     policy: current.policy ?? null,
-    completedRuns: current.completedRuns ?? 0,
+    completedRuns: current.completedRuns,
     retryState: current.retryState ?? null,
     status: current.status,
     revision: resources.revision(),
@@ -632,7 +631,7 @@ const scheduleSummary = (task: ScheduleTask): JsonValue => {
             model: task.target.model,
             ...(task.target.worktree ? { worktree: task.target.worktree } : {}),
             ...(task.target.executionPolicy ? { executionPolicy: task.target.executionPolicy } : {}),
-            ...(task.target.networkAllowlist !== undefined ? { networkAllowlist: task.target.networkAllowlist } : {}),
+            networkAllowlist: task.target.networkAllowlist,
           }
         : { kind: task.target.kind }
   return {
@@ -640,7 +639,7 @@ const scheduleSummary = (task: ScheduleTask): JsonValue => {
     status: task.status,
     target,
     ...(task.policy !== undefined ? { policy: task.policy } : {}),
-    ...(task.completedRuns !== undefined ? { completedRuns: task.completedRuns } : {}),
+    completedRuns: task.completedRuns,
     ...(task.groupId ? { groupId: task.groupId } : {}),
     pendingLaunch: task.pendingLaunch !== undefined,
   }
@@ -657,8 +656,8 @@ export const executeScheduleTool = async (name: string, args: unknown, context: 
   context.signal.throwIfAborted()
   if (name !== 'schedule_list') {
     const mode = rootState().agent?.mode ?? task.agent?.mode
-    if (mode === 'fake') throw new ToolExecutionError('fake_session', '演示会话仅用于开发与测试，不能继续执行。')
-    if (mode !== 'real') throw new ToolExecutionError('session_unavailable', '会话不是已确认的真实模型会话，不能管理自动发送请求的日程。')
+    if (mode === 'fake' && !resources.executionPolicy.allowFakeModel) throw new ToolExecutionError('fake_session', '演示会话仅用于开发与测试，不能继续执行。')
+    if (mode !== 'real' && mode !== 'fake') throw new ToolExecutionError('session_unavailable', '会话不是已确认的真实模型会话，不能管理自动发送请求的日程。')
   }
   if (name === 'schedule_list') {
     return resources.schedules

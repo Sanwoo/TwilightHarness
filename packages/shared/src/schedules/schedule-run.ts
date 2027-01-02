@@ -27,7 +27,7 @@ export type ScheduleRun = Static<typeof ScheduleRunSchema>
 export const SchedulePendingLaunchSchema = Type.Object(
   {
     runId: LocalId,
-    source: Type.Optional(ScheduleRunSourceSchema),
+    source: ScheduleRunSourceSchema,
     occurrenceAt: ScheduleInstantSchema,
     startedAt: ScheduleInstantSchema,
   },

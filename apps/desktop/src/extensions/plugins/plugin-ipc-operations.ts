@@ -8,7 +8,7 @@ import { canonicalJson, parseDto, type JsonValue } from '@workspace/shared/commo
 import type { Static } from 'typebox'
 import type { ProfileController } from '../../kernel/contracts/controller.ts'
 import { builtinPluginSettingChange, pluginMcpSecretConfirmation, pluginOAuthConfirmation, type TrustedConfirmation } from '../../kernel/policy/index.ts'
-import { LocalOperationError, OperationCancelledError } from '../../storage/local-error.ts'
+import { LocalOperationError, OperationCancelledError } from '../../kernel/errors/domain-error.ts'
 import type { PluginManager } from './plugin-manager-types.ts'
 import { normalizeSkillRoots } from '../skills/skill-paths.ts'
 import type { PluginIpcGuards } from './plugin-ipc-guards.ts'

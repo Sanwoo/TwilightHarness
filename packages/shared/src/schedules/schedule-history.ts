@@ -43,39 +43,43 @@ export const ScheduleHistoryCommandSchema = Type.Object(
 )
 export type ScheduleHistoryCommand = Static<typeof ScheduleHistoryCommandSchema>
 
-export const ScheduleHistoryRecordSchema = Type.Object(
-  {
-    runId: LocalId,
-    projectId: LocalId,
-    scheduleId: Type.Optional(LocalId),
-    eventTriggerId: Type.Optional(LocalId),
-    originKind: Type.Enum(['schedule', 'event-trigger']),
-    title: Type.String({ minLength: 1, maxLength: MAX_TITLE_LENGTH }),
-    source: ScheduleRunSourceSchema,
-    occurrenceAt: Type.Optional(ScheduleInstantSchema),
-    startedAt: ScheduleInstantSchema,
-    finishedAt: Type.Optional(ScheduleInstantSchema),
-    status: Type.Enum(['launched', 'failed', 'skipped']),
-    reason: Type.Optional(Type.String({ minLength: 1, maxLength: SCHEDULE_HISTORY_REASON_MAX_LENGTH })),
-    detail: Type.Optional(Type.String({ maxLength: SCHEDULE_HISTORY_DETAIL_MAX_LENGTH })),
-    taskId: Type.Optional(LocalId),
-    sessionId: Type.Optional(LocalId),
-    messageId: Type.Optional(LocalId),
-    worktree: Type.Optional(ScheduleHistoryWorktreeSchema),
-    readAt: Type.Optional(ScheduleInstantSchema),
-    archivedAt: Type.Optional(ScheduleInstantSchema),
-    worktreeCleanupState: Type.Optional(Type.Enum(['removed', 'blocked'])),
-    worktreeCleanupReason: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
-    worktreeCleanupCheckedAt: Type.Optional(ScheduleInstantSchema),
-    command: Type.Optional(ScheduleHistoryCommandSchema),
-    executionKind: Type.Optional(Type.Enum(['command', 'script'])),
-  },
-  exact,
-)
-export type ScheduleHistoryRecord = Static<typeof ScheduleHistoryRecordSchema>
+const scheduleHistoryRecordProperties = {
+  runId: LocalId,
+  projectId: LocalId,
+  scheduleId: Type.Optional(LocalId),
+  eventTriggerId: Type.Optional(LocalId),
+  originKind: Type.Enum(['schedule', 'event-trigger']),
+  title: Type.String({ minLength: 1, maxLength: MAX_TITLE_LENGTH }),
+  source: ScheduleRunSourceSchema,
+  occurrenceAt: Type.Optional(ScheduleInstantSchema),
+  startedAt: ScheduleInstantSchema,
+  finishedAt: Type.Optional(ScheduleInstantSchema),
+  status: Type.Enum(['launched', 'failed', 'skipped']),
+  reason: Type.Optional(Type.String({ minLength: 1, maxLength: SCHEDULE_HISTORY_REASON_MAX_LENGTH })),
+  detail: Type.Optional(Type.String({ maxLength: SCHEDULE_HISTORY_DETAIL_MAX_LENGTH })),
+  taskId: Type.Optional(LocalId),
+  sessionId: Type.Optional(LocalId),
+  messageId: Type.Optional(LocalId),
+  worktree: Type.Optional(ScheduleHistoryWorktreeSchema),
+  readAt: Type.Optional(ScheduleInstantSchema),
+  archivedAt: Type.Optional(ScheduleInstantSchema),
+  worktreeCleanupState: Type.Optional(Type.Enum(['removed', 'blocked'])),
+  worktreeCleanupReason: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
+  worktreeCleanupCheckedAt: Type.Optional(ScheduleInstantSchema),
+}
+const ScheduleHistoryBaseRecordSchema = Type.Object(scheduleHistoryRecordProperties, exact)
+/** Command output requires its matching executionKind; session records never carry either field. */
+export const ScheduleHistoryRecordSchema = Type.Union([
+  ScheduleHistoryBaseRecordSchema,
+  Type.Object({ ...scheduleHistoryRecordProperties, command: ScheduleHistoryCommandSchema, executionKind: Type.Enum(['command', 'script']) }, exact),
+])
+export type ScheduleHistoryRecord = Static<typeof ScheduleHistoryBaseRecordSchema> & {
+  command?: ScheduleHistoryCommand
+  executionKind?: 'command' | 'script'
+}
 
 export const ScheduleHistoryStateSchema = Type.Object({ revision: Revision, records: Type.Array(ScheduleHistoryRecordSchema, { maxItems: SCHEDULE_HISTORY_LIMIT }) }, exact)
-export type ScheduleHistoryState = Static<typeof ScheduleHistoryStateSchema>
+export type ScheduleHistoryState = Omit<Static<typeof ScheduleHistoryStateSchema>, 'records'> & { records: ScheduleHistoryRecord[] }
 
 /**
  * History list filters: projectId is required; scheduleId/eventTriggerId/archived/unread/status are optional.
@@ -110,7 +114,7 @@ export const ScheduleHistoryListOutputSchema = Type.Object(
   },
   exact,
 )
-export type ScheduleHistoryListOutput = Static<typeof ScheduleHistoryListOutputSchema>
+export type ScheduleHistoryListOutput = Omit<Static<typeof ScheduleHistoryListOutputSchema>, 'records'> & { records: ScheduleHistoryRecord[] }
 
 export const ScheduleHistoryUpdateInput = Type.Object(
   {
@@ -164,18 +168,19 @@ const validateHistoryRecord = (record: ScheduleHistoryRecord): void => {
   if (record.executionKind !== undefined && record.command === undefined) {
     throw new Error('Invalid Schedule history executionKind without command')
   }
+  if (record.command !== undefined && record.executionKind === undefined) {
+    throw new Error('Invalid Schedule history command without executionKind')
+  }
 }
 
-/** Parse history state and normalize absent legacy fields without touching storage. */
-export const normalizeScheduleHistoryState = (value: unknown): ScheduleHistoryState => {
-  const disk = parseDto(ScheduleHistoryStateSchema, value)
-  return { revision: disk.revision, records: disk.records }
-}
-
-/** Validate history identity uniqueness and canonical instants; idempotent for valid input. */
-export const validateScheduleHistoryState = (value: unknown): ScheduleHistoryState => {
-  const state = normalizeScheduleHistoryState(value)
+const validateParsedHistoryState = (state: ScheduleHistoryState): ScheduleHistoryState => {
   if (new Set(state.records.map((record) => record.runId)).size !== state.records.length) throw new Error('Duplicate Schedule history run identity')
   state.records.forEach(validateHistoryRecord)
   return state
 }
+
+/** Parse history state against the current precise schema without rewriting storage. */
+export const parseScheduleHistoryState = (value: unknown): ScheduleHistoryState => parseDto(ScheduleHistoryStateSchema, value)
+
+/** Validate history identity uniqueness and canonical instants. */
+export const validateScheduleHistoryState = (value: unknown): ScheduleHistoryState => validateParsedHistoryState(parseScheduleHistoryState(value))

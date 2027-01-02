@@ -29,7 +29,7 @@ test('session sort keeps pinned rows first and applies recent or manual order in
   )
 })
 
-test('per-project sort applies each project mode and falls back to the legacy default', (): void => {
+test('per-project sort applies each project mode and inherits the directory default', (): void => {
   const rows = [
     entry('a1', 'a', { order: 20, updatedAt: 10 }),
     entry('a2', 'a', { order: 10, updatedAt: 30 }),
@@ -39,7 +39,6 @@ test('per-project sort applies each project mode and falls back to the legacy de
   const directory = { sort: 'manual' as const, projectSorts: { a: 'recent' as const } }
   assert.equal(sessionSortFor(directory, 'a'), 'recent')
   assert.equal(sessionSortFor(directory, 'b'), 'manual')
-  assert.equal(sessionSortFor(undefined, 'a'), 'recent')
   assert.deepEqual(
     sortSessionsByProject(rows, (projectId) => sessionSortFor(directory, projectId)).map((row) => row.id),
     ['a2', 'a1', 'b2', 'b1'],

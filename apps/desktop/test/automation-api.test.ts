@@ -23,7 +23,7 @@ import { createProfileController } from '../src/app/profile-controller.ts'
 import { initializeProfile, localDirectory, type LocalIdentity } from '../src/profile/directory.ts'
 import { collectBackup } from '../src/storage/local-backup-collect.ts'
 import { restoreBackup, verifyBackup, writeBackup } from '../src/storage/local-backup.ts'
-import { StorageRecoveryError } from '../src/storage/local-error.ts'
+import { StorageRecoveryError } from '../src/kernel/errors/domain-error.ts'
 import type { SecretCrypto } from '../src/storage/credential-storage.ts'
 import { createFakeIpcMain, createFakeWindow, createTrustedRecorder, loadMainIpcBundle } from './fixtures/authorization.ts'
 import { openInboxProfile } from './fixtures/inbox.ts'
@@ -1030,7 +1030,6 @@ test('local IPC registers automation-api get/save through the guarded confirmati
     readStream: () => unknown,
     watchStream: () => () => void,
     trusted: ReturnType<typeof createTrustedRecorder>['trusted'],
-    options: { allowFakeModel?: boolean },
   ) => () => Promise<void>
   const dispose = registerLocalIpc(
     controller as never,
@@ -1039,7 +1038,6 @@ test('local IPC registers automation-api get/save through the guarded confirmati
     () => null,
     () => () => {},
     trusted,
-    { allowFakeModel: true },
   )
   try {
     const getHandler = electron.handlers.get(localMethods.getAutomationApi.channel)
@@ -1451,7 +1449,6 @@ test('Profile recover rotates scope and generation so stale local IPC cannot rea
     readStream: () => unknown,
     watchStream: () => () => void,
     trusted: ReturnType<typeof createTrustedRecorder>['trusted'],
-    options: { allowFakeModel?: boolean },
   ) => () => Promise<void>
   const dispose = registerLocalIpc(
     controller as never,
@@ -1460,7 +1457,6 @@ test('Profile recover rotates scope and generation so stale local IPC cannot rea
     () => null,
     () => () => {},
     trusted,
-    { allowFakeModel: true },
   )
   try {
     const resources = await controller.use((value) => value)
@@ -1697,25 +1693,27 @@ test('automation HTTP API input runs model schedules without retired project per
   for (const secret of [token, directory, f.directory, marker, ' at ']) assert.equal(text.includes(secret), false)
 })
 
-test('automation API storage drops legacy manageSchedules on read and clears it on the next confirmed write', async (context: TestContext): Promise<void> => {
+test('automation API storage rejects legacy manageSchedules and persists exact current settings', async (context: TestContext): Promise<void> => {
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-automation-api-legacy-'))
   context.after(async (): Promise<void> => {
     await rm(directory, { recursive: true, force: true })
   })
   const legacyState = { revision: 2, settings: { enabled: true, port: 4789, manageSchedules: true }, tokenEncrypted: null, tokenHint: null }
   await writeFile(join(directory, 'automation-api.json'), JSON.stringify(snapshotEnvelope(1, legacyState)))
+  await assert.rejects(
+    openAutomationApiStorage(directory, fakeCrypto(false), 'darwin', (): void => {}),
+    /Invalid request or response/,
+  )
+  const currentState = { revision: 2, settings: { enabled: true, port: 4789 }, tokenEncrypted: null, tokenHint: null }
+  await writeFile(join(directory, 'automation-api.json'), JSON.stringify(snapshotEnvelope(1, currentState)))
   const storage = await openAutomationApiStorage(directory, fakeCrypto(false), 'darwin', (): void => {})
   try {
     const state = storage.state()
-    assert.equal(state.revision, 2)
-    assert.equal(state.settings.enabled, true)
-    assert.equal(state.settings.port, 4789)
-    assert.equal('manageSchedules' in state.settings, false)
+    assert.deepEqual(state, currentState)
     await storage.commit(state.revision, (): void => {}, { ...state, revision: 0, settings: { ...state.settings, port: 4788 } })
     const written = JSON.parse(await readFile(join(directory, 'automation-api.json'), 'utf8')) as { snapshot: { state: { revision: number; settings: Record<string, unknown> } } }
     assert.equal(written.snapshot.state.revision, 3)
-    assert.equal(written.snapshot.state.settings.port, 4788)
-    assert.equal('manageSchedules' in written.snapshot.state.settings, false)
+    assert.deepEqual(written.snapshot.state.settings, { enabled: true, port: 4788 })
   } finally {
     await storage.close()
   }

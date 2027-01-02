@@ -1,12 +1,6 @@
 import { Type, type Static } from 'typebox'
 import { exact, LocalId, Revision } from '../common/identity.js'
 
-export const QuestionTimeoutSchema = Type.Union([Type.Literal(-1), Type.Integer({ minimum: 1, maximum: 2_147_483 })])
-/** Explicit per-call question timing remains available to the user-question service; global execution settings stay legacy. */
-export const UserQuestionConfigSchema = Type.Object({ mode: Type.Enum(['legacy', 'timed']), timeout: Type.Optional(QuestionTimeoutSchema) }, exact)
-export type UserQuestionConfig = Static<typeof UserQuestionConfigSchema>
-export const defaultUserQuestionTimeoutSeconds = 120
-
 const option = Type.Object({ label: Type.String({ minLength: 1, maxLength: 200 }), description: Type.Optional(Type.String({ maxLength: 2000 })) }, exact)
 const question = {
   id: LocalId,
@@ -15,7 +9,6 @@ const question = {
   options: Type.Optional(Type.Array(option, { maxItems: 100 })),
 }
 export const AskUserQuestionSchema = Type.Object({ questions: Type.Array(Type.Object({ ...question, multi_select: Type.Optional(Type.Boolean()) }, exact), { minItems: 1, maxItems: 20 }) }, exact)
-export const TimedAskUserQuestionSchema = Type.Object({ ...AskUserQuestionSchema.properties, timeout: Type.Optional(QuestionTimeoutSchema) }, exact)
 export const UserQuestionItemSchema = Type.Object(
   {
     ...question,
@@ -34,8 +27,7 @@ export const UserQuestionAnswerSchema = Type.Object(
   },
   exact,
 )
-export const PendingQuestionResultSchema = Type.Object({ pending: Type.Literal(true), callId: Type.String(), message: Type.String() }, exact)
-export const UserQuestionResultSchema = Type.Union([UserQuestionAnswerSchema, PendingQuestionResultSchema])
+export const UserQuestionResultSchema = UserQuestionAnswerSchema
 export const ReviewSchema = Type.Object({ label: Type.String({ minLength: 1, maxLength: 200 }), body: Type.String({ minLength: 1, maxLength: 100000 }) }, exact)
 export const ReviewResultSchema = Type.Object({ decision: Type.Enum(['approve', 'keep-planning', 'skipped']), ...UserQuestionAnswerSchema.properties }, exact)
 export const UserQuestionStateSchema = Type.Object(
@@ -46,12 +38,9 @@ export const UserQuestionStateSchema = Type.Object(
     version: Revision,
     callId: Type.String({ minLength: 1, maxLength: 256 }),
     tool: Type.Enum(['ask_user_question', 'review', 'exit_plan_mode']),
-    mode: Type.Enum(['legacy', 'timed']),
-    status: Type.Enum(['open', 'pending', 'answered', 'skipped', 'cancelled', 'unavailable']),
+    status: Type.Enum(['open', 'answered', 'skipped', 'cancelled', 'unavailable']),
     questions: Type.Array(UserQuestionItemSchema, { minItems: 1, maxItems: 20 }),
     createdAt: Revision,
-    deadline: Type.Optional(Revision),
-    timedOutAt: Type.Optional(Revision),
     settledAt: Type.Optional(Revision),
     answer: Type.Optional(UserQuestionAnswerSchema),
   },
@@ -83,17 +72,3 @@ export const questionAnswerRejection = (questions: UserQuestionItem[], answer: U
 
 export const questionAnswerText = (answer: UserQuestionAnswer): string =>
   answer.answers.map((item) => `${item.id}：${questionAnswerSkipped(item) ? '已跳过' : [...item.selected, ...(item.custom ? [item.custom] : [])].join('；')}`).join('\n')
-
-export const questionParameters = (config: UserQuestionConfig): typeof AskUserQuestionSchema | typeof TimedAskUserQuestionSchema =>
-  config.mode === 'timed'
-    ? Type.Object(
-        {
-          ...TimedAskUserQuestionSchema.properties,
-          timeout: Type.Optional({
-            ...QuestionTimeoutSchema,
-            description: `Wait seconds for the entire batch (default ${config.timeout ?? 120}); omit unless the user specifies a duration. Use -1 for an indefinite wait.`,
-          }),
-        },
-        exact,
-      )
-    : AskUserQuestionSchema

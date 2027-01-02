@@ -9,7 +9,7 @@ import { closeSync, existsSync, ftruncateSync, fsyncSync, openSync, statSync, un
 import { dirname } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import type { DurableStore, MutableState, ReadonlyState } from '../storage/durable-store.ts'
-import { RevisionConflict, StorageRecoveryError } from '../storage/local-error.ts'
+import { RevisionConflict, StorageRecoveryError } from '../kernel/errors/domain-error.ts'
 import { sessionOperations } from './session-events.ts'
 import { acquireSessionLease, publishSessionFile, syncSessionDirectory } from './session-filesystem.ts'
 import { cacheSessionIndex, claimSessionEncoding, type SessionJournalContext } from './session-journal-context.ts'

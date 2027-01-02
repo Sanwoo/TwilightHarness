@@ -6,7 +6,7 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
 import type { LocalSnapshot } from '@workspace/shared/shell'
-import { defaultExecutionSettings, permissionPresets, type ApprovalPolicy, type ExecutionSettings, type PermissionPreset } from '@workspace/shared/tasks'
+import { permissionPresets, type ApprovalPolicy, type ExecutionSettings, type PermissionPreset } from '@workspace/shared/tasks'
 import { refreshLocalView, useLocalView } from '../app/local-state.ts'
 import { createSessionDraft, type Draft } from '../app/session-draft.ts'
 import { desktopClient } from '../app/clients/settings.ts'
@@ -32,7 +32,6 @@ export interface ExecutionSettingsController {
 }
 
 const executionDrafts = createSessionDraft<ExecutionDraft>()
-const executionDefaults = defaultExecutionSettings()
 
 const defaultFields: Pick<ExecutionDraft, 'permissionPreset' | 'approvalPolicy'> = {
   permissionPreset: 'workspace-write',
@@ -60,8 +59,6 @@ export const useExecutionSettingsController = (snapshot: LocalSnapshot): Executi
   const setPermissionPreset = (value: PermissionPreset): void => draft.change({ permissionPreset: value })
   const setApprovalPolicy = (value: ApprovalPolicy): void => draft.change({ approvalPolicy: value })
   const settings: ExecutionSettings = {
-    maxActiveSubagents: executionDefaults.maxActiveSubagents,
-    maxDepth: executionDefaults.maxDepth,
     permissionPreset,
     approvalPolicy,
     ...(saved.ptc ? { ptc: saved.ptc } : {}),

@@ -131,22 +131,17 @@ test('guarded create/update confirm policy fields, bind policy drift and support
   const { createScheduleGuarded, updateScheduleGuarded } = await import('../src/app/privileged-actions/index.ts')
   const { requests, trusted } = createTrustedRecorder(() => true)
   const expiresAt = new Date(Date.now() + 3_600_000).toISOString()
-  const created = await createScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      target: { kind: 'new-session', model: f.model },
-      request: {
-        title: 'Confirmed policy',
-        prompt: 'Prompt',
-        every_seconds: 60,
-        policy: { jitterSeconds: 11, expiresAt, maxRuns: 4, overlap: 'skip', retry: { maxRetries: 2, backoffSeconds: 60 } },
-      },
+  const created = await createScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    target: { kind: 'new-session', model: f.model },
+    request: {
+      title: 'Confirmed policy',
+      prompt: 'Prompt',
+      every_seconds: 60,
+      policy: { jitterSeconds: 11, expiresAt, maxRuns: 4, overlap: 'skip', retry: { maxRetries: 2, backoffSeconds: 60 } },
     },
-    { allowFakeModel: true },
-  )
+  })
   const createDetail = requests.at(-1)?.detail ?? ''
   assert.match(createDetail, /策略：\{"jitterSeconds":11/)
   assert.match(createDetail, new RegExp(expiresAt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
@@ -156,20 +151,15 @@ test('guarded create/update confirm policy fields, bind policy drift and support
   const createdTask = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!
   assert.equal(createdTask.policy?.maxRuns, 4)
 
-  const updated = await updateScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      request: {
-        id: created.id,
-        expected: { record: created, target: createdTask.target },
-        policy: { jitterSeconds: 3, overlap: 'parallel' },
-      },
+  const updated = await updateScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    request: {
+      id: created.id,
+      expected: { record: created, target: createdTask.target },
+      policy: { jitterSeconds: 3, overlap: 'parallel' },
     },
-    { allowFakeModel: true },
-  )
+  })
   assert.equal(updated.id, created.id)
   const updateDetail = requests.at(-1)?.detail ?? ''
   assert.match(updateDetail, /策略：.*"jitterSeconds":11.* → .*"jitterSeconds":3/)
@@ -179,16 +169,11 @@ test('guarded create/update confirm policy fields, bind policy drift and support
     overlap: 'parallel',
   })
   const currentBeforeClear = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!
-  await updateScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      request: { id: created.id, expected: { record: currentBeforeClear.record, target: currentBeforeClear.target }, policy: {} },
-    },
-    { allowFakeModel: true },
-  )
+  await updateScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    request: { id: created.id, expected: { record: currentBeforeClear.record, target: currentBeforeClear.target }, policy: {} },
+  })
   assert.match(requests.at(-1)?.detail ?? '', /策略：.*"jitterSeconds":3.* → 无/)
   assert.equal(f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!.policy, undefined)
 
@@ -216,7 +201,6 @@ test('guarded create/update confirm policy fields, bind policy drift and support
           policy: { jitterSeconds: 2 },
         },
       },
-      { allowFakeModel: true },
     ),
     /已变化/,
   )
@@ -248,7 +232,7 @@ test('deterministic jitter delays timer firing while keeping occurrence baseline
     earlierRecordsPruned: false,
     runs: [],
   }
-  const f = await openScheduleServiceFixture(context, { history: true, initial: { revision: 1, tasks: [task] } })
+  const f = await openScheduleServiceFixture(context, { history: true, initial: { revision: 1, tasks: [task], eventTriggers: [] } })
   f.setNow(Date.parse(scheduledAt))
   f.schedules.requestDrive()
   await new Promise((resolve) => setTimeout(resolve, 10))
@@ -559,28 +543,49 @@ test('session failure retries and exhausted retries advance periodic schedules w
   assert.equal(f2.task(exhaustedRecord.id).runs[0]!.status, 'launched', 'next periodic occurrence continues after exhausted retry')
 })
 
-test('storage validation normalizes legacy tasks with default completedRuns through the real validator', async (context) => {
+test('storage validation rejects legacy tasks without completedRuns while keeping policy optional', async (context) => {
   const { validateSchedules } = await import('../src/automation/schedules/schedule-storage.ts')
+  assert.throws(
+    () =>
+      validateSchedules({
+        revision: 1,
+        tasks: [
+          {
+            projectId: 'project',
+            target: scheduleSessionTarget,
+            record: { id: 'legacy', title: 'Legacy', prompt: 'Prompt', kind: 'at', scheduledAt: '2026-01-01T00:00:00.000Z' },
+            status: 'active',
+            deliveries: [],
+            earlierRecordsPruned: false,
+            runs: [],
+          },
+        ],
+        eventTriggers: [],
+      }),
+    /Invalid request/,
+  )
   const normalized = validateSchedules({
     revision: 1,
     tasks: [
       {
         projectId: 'project',
         target: scheduleSessionTarget,
-        record: { id: 'legacy', title: 'Legacy', prompt: 'Prompt', kind: 'at', scheduledAt: '2026-01-01T00:00:00.000Z' },
+        record: { id: 'current', title: 'Current', prompt: 'Prompt', kind: 'at', scheduledAt: '2026-01-01T00:00:00.000Z' },
+        completedRuns: 0,
         status: 'active',
         deliveries: [],
         earlierRecordsPruned: false,
         runs: [],
       },
     ],
+    eventTriggers: [],
   })
   const task = normalized.tasks[0]!
   assert.equal(task.completedRuns, 0)
   assert.equal(task.policy, undefined)
   assert.equal(task.retryState, undefined)
   const f = await openScheduleServiceFixture(context, { initial: normalized })
-  assert.equal(f.task('legacy').completedRuns, 0)
+  assert.equal(f.task('current').completedRuns, 0)
   assert.deepEqual(f.schedules.list({ projectId: 'project' }).tasks[0]!.target, scheduleSessionTarget)
 })
 
@@ -804,7 +809,7 @@ test('jitter crossing the next occurrence fires the latest due occurrence once a
     earlierRecordsPruned: false,
     runs: [],
   }
-  const f = await openScheduleServiceFixture(context, { history: true, initial: { revision: 1, tasks: [task] } })
+  const f = await openScheduleServiceFixture(context, { history: true, initial: { revision: 1, tasks: [task], eventTriggers: [] } })
   f.setNow(base + 60_000)
   f.schedules.requestDrive()
   await new Promise((resolve) => setTimeout(resolve, 10))

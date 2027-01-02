@@ -115,8 +115,8 @@ stateDiagram-v2
 
 - 认领失败或中断的普通命令保留原任务身份，重试不丢用户后续编辑。
 - 模型请求重试与 provider failure 由 `execution/models/pi-request-retry.ts`、`pi-provider-failure.ts` 处理；仅有界可重试失败退避重试（最多 5 次、10s 上限），鉴权/4xx/上下文溢出不重试；超时/取消使用显式 AbortSignal。工具批次默认上限 10（对齐 DSH agent-loop），按工具元数据与 MCP 安全注解决定并行。见 [ADR-0019](../adr/0019-settings-and-ui-simplification.md)。
-- 真实模型发送必须经过 `real-model-command-guard.ts` 与原生确认；子代理/答案/唤醒分别记录确认种类。
-- 正式装配只执行真实模型；旧 fake 任务在正式入口只读，继续/重试/分支/日程/团队命令被拒绝。fake 执行仅在独立测试 Harness 或显式 `allowFakeModel` 测试夹中可用，见 [ADR-0006](../adr/0006-execution-and-model-runtime.md)。
+- 真实模型发送必须经过 `execution/control/real-model-guard/index.ts` 与原生确认；子代理/答案/唤醒分别记录确认种类（旧 `real-model-command-guard.ts` 兼容门面已删除）。
+- 正式装配只执行真实模型；`agent.mode === 'fake'` 任务在正式入口不再保留只读兼容，继续/重试/分支/日程/团队命令与修复/维护均按 Profile 资源中的 `executionPolicy.allowFakeModel` 拒绝。fake 执行仅在独立测试 Harness 或在组合根显式开启该策略的测试夹具中可用，见 [ADR-0006](../adr/0006-execution-and-model-runtime.md)、[ADR-0042](../adr/0042-remove-project-permission-gates-drafts-and-snapshot-inventory.md)。
 
 ### 浏览器、Native 与自动化边界
 

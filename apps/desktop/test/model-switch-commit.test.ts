@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { modelMethods } from '@workspace/shared/capabilities'
 import { parseDto } from '@workspace/shared/common'
 import { captureTaskContext, commitTaskModelSelection, restoreTaskContext } from '../src/execution/models/model-switch-commit.ts'
-import { LocalOperationError } from '../src/storage/local-error.ts'
+import { LocalOperationError } from '../src/kernel/errors/domain-error.ts'
 
 const selection = { provider: 'local', model: 'model-a' }
 const expectedModel = { provider: 'local', model: 'model-old' }

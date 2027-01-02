@@ -65,7 +65,7 @@ const fixture = async (context: TestContext) => {
       timers.delete(timer)
     },
   }
-  const schedules = createSchedules(resources, { clock, allowFakeModel: true })
+  const schedules = createSchedules(resources, { clock })
   resources.schedules = schedules
   context.after(async () => {
     await schedules.dispose()
@@ -153,17 +153,12 @@ test('new-session create, update and reconfirm confirmations bind route and perm
   const f = await fixture(context)
   const controller = { use: async <T>(operation: (value: typeof f.resources) => T | Promise<T>): Promise<T> => operation(f.resources) } as never
   const { requests, trusted } = createTrustedRecorder(() => true)
-  const createdRecord = await createScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      target: { kind: 'new-session', model: f.model },
-      request: { title: 'Periodic', prompt: 'Check the build', every_seconds: 60 },
-    },
-    { allowFakeModel: true },
-  )
+  const createdRecord = await createScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    target: { kind: 'new-session', model: f.model },
+    request: { title: 'Periodic', prompt: 'Check the build', every_seconds: 60 },
+  })
   assert.equal(requests.at(-1)?.title, '创建自动新建会话日程')
   const detail = requests.at(-1)?.detail ?? ''
   assert.match(detail, /场景：新建会话/)
@@ -173,16 +168,11 @@ test('new-session create, update and reconfirm confirmations bind route and perm
   const createdTask = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === createdRecord.id)!
   assert.equal(createdTask.target.kind, 'new-session')
 
-  const updatedRecord = await updateScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      request: { id: createdRecord.id, expected: { record: createdRecord, target: createdTask.target }, prompt: 'Updated prompt' },
-    },
-    { allowFakeModel: true },
-  )
+  const updatedRecord = await updateScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    request: { id: createdRecord.id, expected: { record: createdRecord, target: createdTask.target }, prompt: 'Updated prompt' },
+  })
   assert.equal(requests.at(-1)?.title, '修改自动新建会话日程')
   assert.match(requests.at(-1)?.detail ?? '', /Updated prompt/)
   assert.equal(updatedRecord.prompt, 'Updated prompt')
@@ -358,30 +348,20 @@ test('new-session updates without target persist the confirmed route while title
     api: 'openai-completions' as const,
     models: [{ id: 'm1', name: 'M1', contextWindow: 100000, maxTokens: 1024, input: ['text' as const], reasoning: false }],
   })
-  const create = await createScheduleGuarded(
-    controller,
-    createTrustedRecorder(() => true).trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      target: { kind: 'new-session', model: f.model },
-      request: { title: 'Route bound', prompt: 'First', every_seconds: 60 },
-    },
-    { allowFakeModel: true },
-  )
+  const create = await createScheduleGuarded(controller, createTrustedRecorder(() => true).trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    target: { kind: 'new-session', model: f.model },
+    request: { title: 'Route bound', prompt: 'First', every_seconds: 60 },
+  })
   const initial = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === create.id)!
   await f.resources.models.save({ ...f.resources.scope, provider: provider('https://second.invalid/v1'), key: 'local-key' })
   const { requests, trusted } = createTrustedRecorder(() => true)
-  const updated = await updateScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      request: { id: create.id, expected: { record: initial.record, target: initial.target }, prompt: 'Second' },
-    },
-    { allowFakeModel: true },
-  )
+  const updated = await updateScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    request: { id: create.id, expected: { record: initial.record, target: initial.target }, prompt: 'Second' },
+  })
   assert.match(requests.at(-1)?.detail ?? '', /https:\/\/second\.invalid\/v1/)
   const afterUpdate = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === create.id)!
   assert.equal(afterUpdate.target.kind, 'new-session')
@@ -395,16 +375,11 @@ test('new-session updates without target persist the confirmed route while title
     },
   }
   await assert.rejects(
-    updateScheduleGuarded(
-      controller,
-      drifting as never,
-      {
-        ...f.resources.scope,
-        projectId: f.project.id,
-        request: { id: create.id, expected: { record: afterUpdate.record, target: afterUpdate.target }, prompt: 'Drifted prompt' },
-      },
-      { allowFakeModel: true },
-    ),
+    updateScheduleGuarded(controller, drifting as never, {
+      ...f.resources.scope,
+      projectId: f.project.id,
+      request: { id: create.id, expected: { record: afterUpdate.record, target: afterUpdate.target }, prompt: 'Drifted prompt' },
+    }),
     /已变化，请刷新后重新确认/,
   )
   const unchanged = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === create.id)!
@@ -412,16 +387,11 @@ test('new-session updates without target persist the confirmed route while title
   assert.equal(unchanged.target.kind === 'new-session' ? unchanged.target.route.baseURL : '', 'https://second.invalid/v1')
 
   const beforeTitle = requests.length
-  const renamed = await updateScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      request: { id: create.id, expected: { record: unchanged.record, target: unchanged.target }, title: 'Title only' },
-    },
-    { allowFakeModel: true },
-  )
+  const renamed = await updateScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    request: { id: create.id, expected: { record: unchanged.record, target: unchanged.target }, title: 'Title only' },
+  })
   assert.equal(requests.length, beforeTitle)
   assert.equal(renamed.title, 'Title only')
   const titleOnly = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === create.id)!
@@ -442,17 +412,12 @@ test('new-session one-shot worktree confirmation succeeds for a repository insid
   }
   const controller = { use: async <T>(operation: (value: typeof f.resources) => T | Promise<T>): Promise<T> => operation(f.resources) } as never
   const { requests, trusted } = createTrustedRecorder(() => true)
-  const created = await createScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      target: { kind: 'new-session', model: f.model, worktree: { repository: folder, from: 'HEAD' } },
-      request: { title: 'Authorized worktree', prompt: 'Work in a worktree', after_seconds: 60 },
-    },
-    { allowFakeModel: true },
-  )
+  const created = await createScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    target: { kind: 'new-session', model: f.model, worktree: { repository: folder, from: 'HEAD' } },
+    request: { title: 'Authorized worktree', prompt: 'Work in a worktree', after_seconds: 60 },
+  })
   assert.match(requests.at(-1)?.detail ?? '', /Worktree：/)
   assert.match(requests.at(-1)?.detail ?? '', /启动时按当时 ref 解析/)
   assert.match(requests.at(-1)?.detail ?? '', /安全清理/)

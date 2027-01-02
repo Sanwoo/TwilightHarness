@@ -1,7 +1,7 @@
 import type { ScheduleHistoryRecord } from '@workspace/shared/schedules'
 import { worktreeRemovalBlocker } from '../../capabilities/worktrees/worktree-context.ts'
 import type { CapabilityResources, ConversationResources, ExecutionResources, ProfileScopeResources, TaskApi } from '../../kernel/contracts/profile.ts'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 import type { ScheduleClock } from './schedule-runtime.ts'
 import { scheduleClock } from './schedule-runtime.ts'
 import type { Schedules } from './schedule-service.ts'

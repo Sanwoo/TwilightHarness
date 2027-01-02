@@ -23,6 +23,7 @@ const commandTarget = (overrides: Record<string, unknown> = {}) => ({
   kind: 'command' as const,
   timeoutSeconds: 60,
   permissionPreset: 'read-only' as const,
+  networkAllowlist: [],
   ...overrides,
 })
 
@@ -33,6 +34,7 @@ const commandTask = (record: ScheduleRecord, target: ScheduleTask['target'] = co
   status: 'active',
   deliveries: [],
   earlierRecordsPruned: false,
+  completedRuns: 0,
   runs: [],
   ...overrides,
 })
@@ -95,12 +97,12 @@ test('command target states validate command prompt, forbid deliveries and cover
     { id: 'rrule', title: 'RRULE', prompt: 'echo rrule', kind: 'rrule', expression: 'FREQ=DAILY', timeZone: 'UTC', dtstart: scheduledAt, scheduledAt },
   ]
   for (const record of records) {
-    assert.equal(validateScheduleState({ revision: 1, tasks: [commandTask(record)] }).tasks.length, 1)
+    assert.equal(validateScheduleState({ revision: 1, tasks: [commandTask(record)], eventTriggers: [] }).tasks.length, 1)
   }
   const blank = commandTask({ id: 'blank', title: 'Blank', prompt: '   ', kind: 'at', scheduledAt })
-  assert.throws(() => validateScheduleState({ revision: 1, tasks: [blank] }), /Invalid Schedule content/)
+  assert.throws(() => validateScheduleState({ revision: 1, tasks: [blank], eventTriggers: [] }), /Invalid Schedule content/)
   const padded = commandTask({ id: 'padded', title: 'Padded', prompt: ' echo ', kind: 'at', scheduledAt })
-  assert.throws(() => validateScheduleState({ revision: 1, tasks: [padded] }), /Invalid Schedule content/)
+  assert.throws(() => validateScheduleState({ revision: 1, tasks: [padded], eventTriggers: [] }), /Invalid Schedule content/)
   assert.throws(
     () => assertScheduleTargetRecord(padded.record, padded.target),
     (error: unknown) => error instanceof ScheduleInputError && /命令内容/.test(error.message),
@@ -108,9 +110,12 @@ test('command target states validate command prompt, forbid deliveries and cover
   const withDelivery = commandTask({ id: 'delivery', title: 'Delivery', prompt: 'echo', kind: 'at', scheduledAt }, commandTarget(), {
     deliveries: [{ scheduledAt, deliveredAt: '2026-01-01T09:00:01.000Z', messageId: 'message-1', prompt: 'echo' }],
   })
-  assert.throws(() => validateScheduleState({ revision: 1, tasks: [withDelivery] }), /Command Schedule cannot carry Inbox deliveries/)
+  assert.throws(() => validateScheduleState({ revision: 1, tasks: [withDelivery], eventTriggers: [] }), /Command Schedule cannot carry Inbox deliveries/)
   for (const target of [commandTarget({ worktree: { repository: '/repo', from: 'HEAD' } }), commandTarget({ executionPolicy: { permissionPreset: 'read-only', approvalPolicy: 'never' } })]) {
-    assert.throws(() => validateScheduleState({ revision: 1, tasks: [commandTask({ id: 'bad-target', title: 'Bad', prompt: 'echo', kind: 'at', scheduledAt }, target as never)] }), isValidationError)
+    assert.throws(
+      () => validateScheduleState({ revision: 1, tasks: [commandTask({ id: 'bad-target', title: 'Bad', prompt: 'echo', kind: 'at', scheduledAt }, target as never)], eventTriggers: [] }),
+      isValidationError,
+    )
     assert.throws(() => assertScheduleTarget(target as never), ScheduleInputError)
   }
   assert.throws(
@@ -130,7 +135,7 @@ test('command target states validate command prompt, forbid deliveries and cover
 test('command targets reject policy retry/overlap but accept jitter, expiresAt and maxRuns', () => {
   const record: ScheduleRecord = { id: 'cmd-policy', title: 'Cmd', prompt: 'echo hi', kind: 'at', scheduledAt: '2026-01-01T09:00:00.000Z' }
   for (const policy of [{}, { jitterSeconds: 5 }, { expiresAt: '2027-01-01T00:00:00.000Z' }, { maxRuns: 3 }, { jitterSeconds: 1, expiresAt: '2027-01-01T00:00:00.000Z', maxRuns: 2 }]) {
-    assert.equal(validateScheduleState({ revision: 1, tasks: [commandTask(record, commandTarget(), { policy })] }).tasks.length, 1)
+    assert.equal(validateScheduleState({ revision: 1, tasks: [commandTask(record, commandTarget(), { policy })], eventTriggers: [] }).tasks.length, 1)
   }
   for (const policy of [
     { retry: { maxRetries: 0, backoffSeconds: 30 } },
@@ -141,15 +146,16 @@ test('command targets reject policy retry/overlap but accept jitter, expiresAt a
     { maxRuns: 3, retry: { maxRetries: 1, backoffSeconds: 30 } },
   ]) {
     assert.throws(
-      () => validateScheduleState({ revision: 1, tasks: [commandTask(record, commandTarget(), { policy } as never)] }),
+      () => validateScheduleState({ revision: 1, tasks: [commandTask(record, commandTarget(), { policy } as never)], eventTriggers: [] }),
       (error: unknown) => error instanceof ScheduleInputError && /command|命令|retry|overlap/.test(error.message),
     )
   }
 })
 
-test('old disk tasks without new policy/completed fields still read and normalize compatibly', () => {
+test('old disk tasks without completedRuns or explicit targets are rejected while policy stays optional', () => {
   const oldDisk = {
     revision: 1,
+    eventTriggers: [],
     tasks: [
       {
         projectId: 'project',
@@ -161,7 +167,9 @@ test('old disk tasks without new policy/completed fields still read and normaliz
       },
     ],
   }
-  const normalized = validateScheduleState(oldDisk)
+  assert.throws(() => validateScheduleState(oldDisk), /Invalid request/)
+  const task = commandTask({ id: 'current', title: 'Current', prompt: 'echo hi', kind: 'every', everySeconds: 60, scheduledAt: '2026-01-01T00:00:00.000Z' }, commandTarget())
+  const normalized = validateScheduleState({ revision: 1, tasks: [task], eventTriggers: [] })
   assert.equal(normalized.tasks[0]!.completedRuns, 0)
   assert.equal(normalized.tasks[0]!.policy, undefined)
   assert.equal(normalized.tasks[0]!.retryState, undefined)

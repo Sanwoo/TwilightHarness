@@ -22,6 +22,7 @@ const scriptTarget = (overrides: Record<string, unknown> = {}) => ({
   kind: 'script' as const,
   timeoutSeconds: 60,
   permissionPreset: 'read-only' as const,
+  networkAllowlist: [],
   ...overrides,
 })
 const scriptTask = (record: ScheduleRecord, target: ScheduleTask['target'] = scriptTarget(), overrides: Partial<ScheduleTask> = {}): ScheduleTask => ({
@@ -31,6 +32,7 @@ const scriptTask = (record: ScheduleRecord, target: ScheduleTask['target'] = scr
   status: 'active',
   deliveries: [],
   earlierRecordsPruned: false,
+  completedRuns: 0,
   runs: [],
   ...overrides,
 })
@@ -78,12 +80,12 @@ test('script target states validate script content, forbid deliveries and cover 
     { id: 'rrule', title: 'RRULE', prompt: 'console.log("rrule")', kind: 'rrule', expression: 'FREQ=DAILY', timeZone: 'UTC', dtstart: scheduledAt, scheduledAt },
   ]
   for (const record of records) {
-    assert.equal(validateScheduleState({ revision: 1, tasks: [scriptTask(record)] }).tasks.length, 1)
+    assert.equal(validateScheduleState({ revision: 1, tasks: [scriptTask(record)], eventTriggers: [] }).tasks.length, 1)
   }
   const blank = scriptTask({ id: 'blank', title: 'Blank', prompt: '   ', kind: 'at', scheduledAt })
-  assert.throws(() => validateScheduleState({ revision: 1, tasks: [blank] }), /Invalid Schedule content/)
+  assert.throws(() => validateScheduleState({ revision: 1, tasks: [blank], eventTriggers: [] }), /Invalid Schedule content/)
   const padded = scriptTask({ id: 'padded', title: 'Padded', prompt: ' console.log(1) ', kind: 'at', scheduledAt })
-  assert.throws(() => validateScheduleState({ revision: 1, tasks: [padded] }), /Invalid Schedule content/)
+  assert.throws(() => validateScheduleState({ revision: 1, tasks: [padded], eventTriggers: [] }), /Invalid Schedule content/)
   assert.throws(
     () => assertScheduleTargetRecord(padded.record, padded.target),
     (error: unknown) => error instanceof ScheduleInputError && /脚本内容/.test(error.message),
@@ -91,7 +93,7 @@ test('script target states validate script content, forbid deliveries and cover 
   const withDelivery = scriptTask({ id: 'delivery', title: 'Delivery', prompt: 'console.log(1)', kind: 'at', scheduledAt }, scriptTarget(), {
     deliveries: [{ scheduledAt, deliveredAt: '2026-01-01T09:00:01.000Z', messageId: 'message-1', prompt: 'console.log(1)' }],
   })
-  assert.throws(() => validateScheduleState({ revision: 1, tasks: [withDelivery] }), /Script Schedule cannot carry Inbox deliveries/)
+  assert.throws(() => validateScheduleState({ revision: 1, tasks: [withDelivery], eventTriggers: [] }), /Script Schedule cannot carry Inbox deliveries/)
   for (const target of [
     scriptTarget({ cwd: 'x' }),
     scriptTarget({ worktree: { repository: '/repo', from: 'HEAD' } }),
@@ -99,7 +101,7 @@ test('script target states validate script content, forbid deliveries and cover 
     scriptTarget({ model: { provider: 'p', model: 'm' } }),
   ]) {
     assert.throws(
-      () => validateScheduleState({ revision: 1, tasks: [scriptTask({ id: 'bad-target', title: 'Bad', prompt: 'console.log(1)', kind: 'at', scheduledAt }, target as never)] }),
+      () => validateScheduleState({ revision: 1, tasks: [scriptTask({ id: 'bad-target', title: 'Bad', prompt: 'console.log(1)', kind: 'at', scheduledAt }, target as never)], eventTriggers: [] }),
       isValidationError,
     )
     assert.throws(() => assertScheduleTarget(target as never), ScheduleInputError)
@@ -121,7 +123,7 @@ test('script target states validate script content, forbid deliveries and cover 
 test('script targets share command policy restrictions and accept only jitter, expiresAt and maxRuns', () => {
   const record: ScheduleRecord = { id: 'script-policy', title: 'Script', prompt: 'console.log(1)', kind: 'at', scheduledAt: '2026-01-01T09:00:00.000Z' }
   for (const policy of [{}, { jitterSeconds: 5 }, { expiresAt: '2027-01-01T00:00:00.000Z' }, { maxRuns: 3 }, { jitterSeconds: 1, expiresAt: '2027-01-01T00:00:00.000Z', maxRuns: 2 }]) {
-    assert.equal(validateScheduleState({ revision: 1, tasks: [scriptTask(record, scriptTarget(), { policy })] }).tasks.length, 1)
+    assert.equal(validateScheduleState({ revision: 1, tasks: [scriptTask(record, scriptTarget(), { policy })], eventTriggers: [] }).tasks.length, 1)
   }
   for (const policy of [
     { retry: { maxRetries: 0, backoffSeconds: 30 } },
@@ -131,15 +133,16 @@ test('script targets share command policy restrictions and accept only jitter, e
     { maxRuns: 3, retry: { maxRetries: 1, backoffSeconds: 30 } },
   ]) {
     assert.throws(
-      () => validateScheduleState({ revision: 1, tasks: [scriptTask(record, scriptTarget(), { policy } as never)] }),
+      () => validateScheduleState({ revision: 1, tasks: [scriptTask(record, scriptTarget(), { policy } as never)], eventTriggers: [] }),
       (error: unknown) => error instanceof ScheduleInputError && /script|脚本|retry|overlap/.test(error.message),
     )
   }
 })
 
-test('old disk tasks without script fields remain readable', () => {
+test('old disk tasks without completedRuns or explicit targets are rejected', () => {
   const oldDisk = {
     revision: 1,
+    eventTriggers: [],
     tasks: [
       {
         projectId: 'project',
@@ -151,8 +154,5 @@ test('old disk tasks without script fields remain readable', () => {
       },
     ],
   }
-  const normalized = validateScheduleState(oldDisk)
-  assert.equal(normalized.tasks[0]!.target.kind, 'session')
-  assert.equal(normalized.tasks[0]!.completedRuns, 0)
-  assert.deepEqual(validateScheduleState(normalized), normalized)
+  assert.throws(() => validateScheduleState(oldDisk), /Invalid request/)
 })

@@ -12,7 +12,7 @@ import { builtinMethods, nativeMethods, pluginMethods } from '@workspace/shared/
 import { localMethods, type LocalScopeInput } from '@workspace/shared/shell'
 import { operationApprovalMethods, type ApprovalPolicyFact } from '@workspace/shared/tasks'
 import { type TrustedConfirmation, type TrustedConfirmationRequest } from '../src/kernel/policy/index.ts'
-import { LocalOperationError } from '../src/storage/local-error.ts'
+import { LocalOperationError } from '../src/kernel/errors/domain-error.ts'
 import { createLocalTaskGuarded, saveMcpSettingsGuarded } from '../src/app/privileged-actions/index.ts'
 import { operationApprovals } from '../src/execution/approvals/operation-approvals.ts'
 import { createFakeModel } from '../src/execution/models/pi-model.ts'
@@ -170,9 +170,9 @@ test('bridge surface removes self-approval and native consent decisions; main re
   }
   const controller = { use: <T>(operation: (value: typeof scopedResources) => T | Promise<T>): Promise<T> => Promise.resolve(operation(scopedResources)) } as never
   const { registerOperationApprovalIpc } = ipcMapped.exports as {
-    registerOperationApprovalIpc: (controller: never, window: never, url: string, trusted: TrustedConfirmation, options?: { allowFakeModel: boolean }) => () => Promise<void>
+    registerOperationApprovalIpc: (controller: never, window: never, url: string, trusted: TrustedConfirmation) => () => Promise<void>
   }
-  const dispose = registerOperationApprovalIpc(controller, window as never, url, trusted, { allowFakeModel: true })
+  const dispose = registerOperationApprovalIpc(controller, window as never, url, trusted)
   try {
     assert.equal(handlers.has('operation-approval:decide'), false, 'obsolete self-approval channel must not be registered')
     const policyHandler = handlers.get(operationApprovalMethods.setApprovalPolicy.channel)
@@ -414,11 +414,12 @@ test('real fork tasks confirm source identity and inherited history with file ac
       attempt: done.attempt,
     }
     const fakeForkRequest = { ...forkBase, requestId: crypto.randomUUID() }
-    await assert.rejects(forkSession(opened.resources, fakeForkRequest), /演示会话仅用于开发与测试，不能作为分支来源/)
-    const fakeFork = await forkSession(opened.resources, fakeForkRequest, { allowFakeModel: true })
-    await assert.rejects(forkSession(opened.resources, fakeForkRequest), /演示会话仅用于开发与测试，不能作为分支来源/)
+    const strictResources = { ...opened.resources, executionPolicy: { allowFakeModel: false } }
+    const strictController = { use: async <T>(operation: (value: typeof strictResources) => T | Promise<T>): Promise<T> => operation(strictResources) }
+    await assert.rejects(forkSession(strictResources, fakeForkRequest), /演示会话仅用于开发与测试，不能作为分支来源/)
+    const fakeFork = await forkSession(opened.resources, fakeForkRequest)
     await assert.rejects(
-      createForkTask(opened.resources, project.id, fakeFork.id, { mode: 'real', prompt: 'Direct fake fork', model: { provider: 'local', model: 'm' } }, opened.resources.revision(), undefined),
+      createForkTask(strictResources, project.id, fakeFork.id, { mode: 'real', prompt: 'Direct fake fork', model: { provider: 'local', model: 'm' } }, opened.resources.revision(), undefined),
       /演示会话仅用于开发与测试，不能作为分支来源/,
     )
     const provider = {
@@ -439,7 +440,7 @@ test('real fork tasks confirm source identity and inherited history with file ac
     }
     const controller = { use: async <T>(operation: (value: typeof opened.resources) => T | Promise<T>): Promise<T> => operation(opened.resources) }
     await assert.rejects(
-      createLocalTaskGuarded(controller as never, trusted, {
+      createLocalTaskGuarded(strictController as never, trusted, {
         ...opened.resources.scope,
         projectId: project.id,
         confirmLocalInputs: true,
@@ -449,6 +450,18 @@ test('real fork tasks confirm source identity and inherited history with file ac
       /演示会话不能作为正式任务的分支来源/,
     )
     assert.equal(requests.length, 0, 'legacy test-harness forks must not reach a real-model confirmation')
+    allow = true
+    const harnessCreated = await createLocalTaskGuarded(controller as never, trusted, {
+      ...opened.resources.scope,
+      projectId: project.id,
+      confirmLocalInputs: true,
+      forkId: fakeFork.id,
+      agent: { prompt: 'Harness fake fork prompt', model: { provider: 'local', model: 'm' } },
+    })
+    assert.equal(requests.at(-1)?.kind, 'real-model-task')
+    assert.ok(opened.resources.findTask(harnessCreated.taskId)?.agent)
+    assert.equal(requests.length, 1)
+    allow = false
     // Rebind the completed source to a real model before exercising formal fork confirmation.
     await opened.resources.updateTask(taskId, (saved) => ({ ...saved, agent: { ...saved.agent!, mode: 'real', model: { provider: 'local', model: 'm' } } }))
     const realDone = opened.resources.readTask(taskId)
@@ -464,12 +477,12 @@ test('real fork tasks confirm source identity and inherited history with file ac
     }
     await assert.rejects(createLocalTaskGuarded(controller as never, trusted, realInput), /操作已取消/)
     assert.equal(opened.resources.listTasks().length, beforeReal)
-    assert.equal(requests.length, 1)
+    assert.equal(requests.length, 2)
     assert.equal(requests.at(-1)?.kind, 'real-model-task')
     assert.match(requests.at(-1)?.detail ?? '', new RegExp(`分支：Initial input（${done.conversation!.id}）· \\d+ 条消息 · \\d+ 字节`))
     allow = true
     const realCreated = await createLocalTaskGuarded(controller as never, trusted, realInput)
-    assert.equal(requests.length, 2)
+    assert.equal(requests.length, 3)
     const realTask = opened.resources.findTask(realCreated.taskId)
     assert.equal(realTask?.agent?.mode, 'real')
     assert.deepEqual(realTask?.authorization, { fileAccess: true })
@@ -535,7 +548,6 @@ test('local recovery IPC stays registered, validates scope and delegates to cont
     readStream: () => unknown,
     watchStream: () => () => void,
     trusted: TrustedConfirmation,
-    options: { allowFakeModel?: boolean },
   ) => () => Promise<void>
   const { trusted } = createTrustedRecorder(() => false)
   const dispose = registerLocalIpc(
@@ -545,7 +557,6 @@ test('local recovery IPC stays registered, validates scope and delegates to cont
     () => null,
     () => () => {},
     trusted,
-    { allowFakeModel: true },
   )
   try {
     const handler = electron.handlers.get(localMethods.recoverLocalStorage.channel)

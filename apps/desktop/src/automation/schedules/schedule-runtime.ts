@@ -26,7 +26,7 @@ import {
   renderReminderFraming,
   renderScheduleApiInputFraming,
 } from '@workspace/shared/schedules'
-import { LocalOperationError, localErrorMessage } from '../../storage/local-error.ts'
+import { LocalOperationError, localErrorMessage } from '../../kernel/errors/domain-error.ts'
 import { acceptTimerRun, manualPolicySkipReason, nextRetryState, policySkipReason, taskDueAtMs, taskOccurrence, taskTimerDeadlineMs, withoutRetryState } from './schedule-policy-rules.ts'
 
 export interface ScheduleClock {
@@ -259,14 +259,12 @@ const sameOccurrenceSpec = (current: ScheduleTask, snapshot: ScheduleTask): bool
 const worktreeCleanupDays = (target: ScheduleTask['target'], worktree: ScheduleWorktree | undefined): number =>
   target.kind === 'new-session' && worktree ? (worktree.cleanupAfterDays ?? DEFAULT_SCHEDULE_WORKTREE_CLEANUP_DAYS) : DEFAULT_SCHEDULE_WORKTREE_CLEANUP_DAYS
 
-const historyTaskRecord = (
-  task: ScheduleTask,
-  run: ScheduleRun,
-  finishedAt: string | undefined,
-  worktree?: ScheduleHistoryWorktree,
-  command?: ScheduleHistoryCommand,
-  executionKind?: ScheduleHistoryRecord['executionKind'],
-): ScheduleHistoryRecord => ({
+interface ScheduleHistoryProcess {
+  command: ScheduleHistoryCommand
+  executionKind: 'command' | 'script'
+}
+
+const historyTaskRecord = (task: ScheduleTask, run: ScheduleRun, finishedAt: string | undefined, worktree?: ScheduleHistoryWorktree, process?: ScheduleHistoryProcess): ScheduleHistoryRecord => ({
   runId: run.runId,
   projectId: task.projectId,
   scheduleId: task.record.id,
@@ -283,8 +281,7 @@ const historyTaskRecord = (
   ...(run.sessionId ? { sessionId: run.sessionId } : {}),
   ...(run.messageId ? { messageId: run.messageId } : {}),
   ...(worktree ? { worktree } : {}),
-  ...(command ? { command } : {}),
-  ...(command && executionKind ? { executionKind } : {}),
+  ...(process ? { command: process.command, executionKind: process.executionKind } : {}),
 })
 
 const historyTriggerRecord = (
@@ -292,8 +289,7 @@ const historyTriggerRecord = (
   run: ScheduleRun,
   finishedAt: string | undefined,
   worktree?: ScheduleHistoryWorktree,
-  command?: ScheduleHistoryCommand,
-  executionKind?: ScheduleHistoryRecord['executionKind'],
+  process?: ScheduleHistoryProcess,
 ): ScheduleHistoryRecord => ({
   runId: run.runId,
   projectId: trigger.projectId,
@@ -311,8 +307,7 @@ const historyTriggerRecord = (
   ...(run.sessionId ? { sessionId: run.sessionId } : {}),
   ...(run.messageId ? { messageId: run.messageId } : {}),
   ...(worktree ? { worktree } : {}),
-  ...(command ? { command } : {}),
-  ...(command && executionKind ? { executionKind } : {}),
+  ...(process ? { command: process.command, executionKind: process.executionKind } : {}),
 })
 
 const worktreeSnapshot = (context: ScheduleDriveContext, taskId: string | undefined, target: ScheduleTask['target'], worktree: ScheduleWorktree | undefined): ScheduleHistoryWorktree | undefined => {
@@ -338,15 +333,14 @@ const commitTaskRun = async (
   options: {
     finishedAt?: string
     worktree?: ScheduleHistoryWorktree
-    command?: ScheduleHistoryCommand
-    executionKind?: ScheduleHistoryRecord['executionKind']
+    process?: ScheduleHistoryProcess
   } = {},
 ): Promise<ScheduleRun> => {
   const task = appendScheduleRun(base, run)
   await context.options.commit(task)
   if (context.options.history) {
     const worktree = options.worktree ?? worktreeSnapshot(context, run.taskId, task.target, task.target.kind === 'new-session' ? task.target.worktree : undefined)
-    await writeHistorySafely(context, historyTaskRecord(task, run, options.finishedAt ?? occurrenceIso(context.clock), worktree, options.command, options.executionKind))
+    await writeHistorySafely(context, historyTaskRecord(task, run, options.finishedAt ?? occurrenceIso(context.clock), worktree, options.process))
   }
   return run
 }
@@ -368,8 +362,7 @@ const commitTriggerRun = async (
   options: {
     finishedAt?: string
     worktree?: ScheduleHistoryWorktree
-    command?: ScheduleHistoryCommand
-    executionKind?: ScheduleHistoryRecord['executionKind']
+    process?: ScheduleHistoryProcess
   } = {},
 ): Promise<ScheduleRun> => {
   if (context.canceled()) return run
@@ -377,7 +370,7 @@ const commitTriggerRun = async (
   await context.options.commitEvent(trigger)
   if (context.options.history) {
     const worktree = options.worktree ?? worktreeSnapshot(context, run.taskId, trigger.target, trigger.target.kind === 'new-session' ? trigger.target.worktree : undefined)
-    await writeHistorySafely(context, historyTriggerRecord(trigger, run, options.finishedAt ?? occurrenceIso(context.clock), worktree, options.command, options.executionKind))
+    await writeHistorySafely(context, historyTriggerRecord(trigger, run, options.finishedAt ?? occurrenceIso(context.clock), worktree, options.process))
   }
   return run
 }
@@ -679,7 +672,7 @@ const recoverPendingLaunches = async (context: ScheduleDriveContext): Promise<vo
     for (const task of context.options.tasks().filter((row) => row.pendingLaunch)) {
       if (context.canceled()) return
       const pending = task.pendingLaunch!
-      const source = pending.source ?? 'timer'
+      const source = pending.source
       if (task.target.kind === 'command' || task.target.kind === 'script') {
         if (context.isProcessRunActive(pending.runId)) continue
         const label = task.target.kind === 'command' ? '固定命令' : '固定脚本'
@@ -716,7 +709,7 @@ const recoverPendingLaunches = async (context: ScheduleDriveContext): Promise<vo
     for (const trigger of context.options.eventTriggers().filter((row) => row.pendingLaunch)) {
       if (context.canceled()) return
       const pending = trigger.pendingLaunch!
-      const source = pending.source ?? 'mcp-event'
+      const source = pending.source
       if (trigger.target.kind === 'command' || trigger.target.kind === 'script') {
         if (context.isProcessRunActive(pending.runId)) continue
         const label = trigger.target.kind === 'command' ? '固定命令' : '固定脚本'
@@ -854,7 +847,7 @@ const launchNewSession = async (
       const exists = inspected.exists
       const taskId = created?.taskId ?? inspected.taskId ?? (exists ? pending.runId : undefined)
       const sessionId = created?.sessionId ?? inspected.sessionId
-      const source = pending.source ?? 'timer'
+      const source = pending.source
       const run: ScheduleRun = created
         ? makeRun(pending.runId, source, pending.occurrenceAt, pending.startedAt, 'launched', {
             taskId: taskId!,
@@ -903,7 +896,7 @@ const launchTriggerNewSession = async (
       const exists = inspected.exists
       const taskId = created?.taskId ?? inspected.taskId ?? (exists ? pending.runId : undefined)
       const sessionId = created?.sessionId ?? inspected.sessionId
-      const source = pending.source ?? 'mcp-event'
+      const source = pending.source
       const run: ScheduleRun = created
         ? makeRun(pending.runId, source, pending.occurrenceAt, pending.startedAt, 'launched', {
             taskId: taskId!,
@@ -1055,7 +1048,7 @@ const allowEventAttempt = (rate: Map<string, number[]>, id: string, now: number)
 
 const triggerPolicySkipReason = (trigger: ScheduleEventTrigger, now: number): 'expired' | 'maxRuns' | undefined => {
   if (trigger.policy?.expiresAt !== undefined && now >= Date.parse(trigger.policy.expiresAt)) return 'expired'
-  if (trigger.policy?.maxRuns !== undefined && (trigger.completedRuns ?? 0) >= trigger.policy.maxRuns) return 'maxRuns'
+  if (trigger.policy?.maxRuns !== undefined && trigger.completedRuns >= trigger.policy.maxRuns) return 'maxRuns'
   return undefined
 }
 
@@ -1073,7 +1066,7 @@ const commitTriggerPolicySkip = async (context: ScheduleDriveContext, trigger: S
 }
 
 const acceptEventRun = (trigger: ScheduleEventTrigger): ScheduleEventTrigger => {
-  const completedRuns = (trigger.completedRuns ?? 0) + 1
+  const completedRuns = trigger.completedRuns + 1
   const maxReached = trigger.policy?.maxRuns !== undefined && completedRuns >= trigger.policy.maxRuns
   return { ...trigger, completedRuns, status: maxReached ? 'inactive' : trigger.status }
 }
@@ -1698,13 +1691,12 @@ const executeProcessPending = async (
       if (!latest || latest.target.kind !== call.kind || latest.pendingLaunch?.runId !== pending.runId) return undefined
       const finishedAt = new Date(clock.now()).toISOString()
       const outcome = processOutcome(call.kind, result)
-      const run = makeRun(pending.runId, pending.source ?? 'timer', pending.occurrenceAt, pending.startedAt, outcome.failed ? 'failed' : 'launched', {
+      const run = makeRun(pending.runId, pending.source, pending.occurrenceAt, pending.startedAt, outcome.failed ? 'failed' : 'launched', {
         ...(outcome.failed ? { reason: outcome.reason!, detail: outcome.detail! } : {}),
       })
       return commitTaskRun(context, withoutPendingLaunch(latest) as ScheduleTask, run, {
         finishedAt,
-        command: outcome.command,
-        executionKind: call.kind,
+        process: { command: outcome.command, executionKind: call.kind },
       })
     })
   } finally {
@@ -1751,14 +1743,14 @@ const executeTriggerProcessPending = async (
       const outcome = processOutcome(call.kind, result)
       const startupFailure = result.guardFailed !== true && !result.timedOut && !result.canceled && result.exitCode === null && result.error !== undefined
       const deactivate = result.guardFailed === true || startupFailure
-      const run = makeRun(pending.runId, pending.source ?? 'mcp-event', pending.occurrenceAt, pending.startedAt, outcome.failed ? 'failed' : 'launched', {
+      const run = makeRun(pending.runId, pending.source, pending.occurrenceAt, pending.startedAt, outcome.failed ? 'failed' : 'launched', {
         ...(outcome.failed ? { reason: outcome.reason!, detail: outcome.detail! } : {}),
       })
       const base: ScheduleEventTrigger = {
         ...(withoutPendingLaunch(latest) as ScheduleEventTrigger),
         ...(deactivate ? { status: 'inactive' as const } : {}),
       }
-      return commitTriggerRun(context, base, run, { finishedAt, command: outcome.command, executionKind: call.kind })
+      return commitTriggerRun(context, base, run, { finishedAt, process: { command: outcome.command, executionKind: call.kind } })
     })
   } finally {
     operation.done()

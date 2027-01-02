@@ -408,7 +408,7 @@ export const ScheduleHistoryPanel = ({
             </p>
             {record.reason ? <p>原因：{record.reason}</p> : null}
             {record.detail ? <p className="text-muted-foreground break-words whitespace-pre-wrap">{record.detail}</p> : null}
-            {record.command ? <ScheduleCommandOutput executionKind={record.executionKind ?? 'command'} command={record.command} /> : null}
+            {record.command && record.executionKind ? <ScheduleCommandOutput executionKind={record.executionKind} command={record.command} /> : null}
             {record.worktree ? (
               <div className="grid gap-1 text-xs">
                 <p className="text-muted-foreground">

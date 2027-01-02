@@ -6,6 +6,7 @@ import { goalHost } from '../../automation/goals/goal-host.ts'
 import { teamIdentity } from '../../sessions/agent-team.ts'
 import { webCapabilities } from '../../capabilities/web/web-tools.ts'
 import { preparePlanStep } from '../control/plan-mode.ts'
+import { snapshotModelRoute } from '../models/model-route-snapshot.ts'
 import type { PiOperation, PiReply, PiResponse } from '../runtime/runtime-protocol.ts'
 import { toolReply as reply } from '../tools/pi-content-tools.ts'
 import { todoCapabilities, todoDescription } from '../tools/todo-tool.ts'
@@ -73,7 +74,7 @@ export const startBrokerStep = async (ctx: PiBrokerContext, operation: Extract<P
     return reply('Goal reservation rejected', true, true)
   }
   await recordBrokerEvent(ctx, { type: 'step/start', stepId: operation.stepId })
-  await recordBrokerEvent(ctx, { type: 'model/selected', stepId: operation.stepId, model: operation.model })
+  await recordBrokerEvent(ctx, { type: 'model/selected', stepId: operation.stepId, model: snapshotModelRoute(operation.model) })
   return prepared
 }
 

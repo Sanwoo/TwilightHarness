@@ -4,10 +4,10 @@ import { isTrustedDocument } from '../platform/electron/window-policy.ts'
 import type { ProfileController } from '../kernel/contracts/controller.ts'
 import { SubagentError } from '../execution/agent/subagent-host.ts'
 import { createIpcRegistration } from '../platform/ipc/ipc-registration.ts'
-import { LocalOperationError, localErrorMessage } from '../storage/local-error.ts'
+import { LocalOperationError, localErrorMessage } from '../kernel/errors/domain-error.ts'
 import { teamHost, type TeamHost } from './agent-team.ts'
 
-export const registerTeamIpc = (controller: ProfileController, window: BrowserWindow, url: string, options: { allowFakeModel?: boolean } = {}): (() => void) => {
+export const registerTeamIpc = (controller: ProfileController, window: BrowserWindow, url: string): (() => void) => {
   const registration = createIpcRegistration(ipcMain, window, url, {
     fallback: '团队操作失败，请检查项目权限、团队状态或本机存储后重试。',
     message: (error) =>
@@ -39,7 +39,7 @@ export const registerTeamIpc = (controller: ProfileController, window: BrowserWi
       const identity = resources.conversations.identities().find((entry) => entry.id === input.conversationId && entry.projectId === input.projectId)
       if (!identity) throw new LocalOperationError('团队会话不存在或不属于当前项目，请刷新团队后重试。')
       const task = resources.readTask(identity.latestTaskId)
-      if (task.agent?.mode === 'fake' && options.allowFakeModel !== true) throw new LocalOperationError('演示会话仅用于开发与测试，不能继续执行。')
+      if (task.agent?.mode === 'fake' && !resources.executionPolicy.allowFakeModel) throw new LocalOperationError('演示会话仅用于开发与测试，不能继续执行。')
       return teamHost(resources).act(task, input.action)
     }),
   )

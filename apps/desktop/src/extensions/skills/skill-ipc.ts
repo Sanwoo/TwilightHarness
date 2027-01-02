@@ -4,7 +4,7 @@ import { ipcMain, type BrowserWindow } from 'electron'
 import type { ProfileController } from '../../kernel/contracts/controller.ts'
 import type { CapabilityResources, PluginRuntime, ProfileScopeResources } from '../../kernel/contracts/profile.ts'
 import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 
 export const registerSkillIpc = (controller: ProfileController, window: BrowserWindow, url: string): (() => void) => {
   const registration = createIpcRegistration(ipcMain, window, url)

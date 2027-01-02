@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { localMethods, type LocalInput } from '@workspace/shared/shell'
 import { type ExecutionSettings, type OperationApproval } from '@workspace/shared/tasks'
-import { defaultPtcSettings, forgeMethods } from '@workspace/shared/capabilities'
+import { defaultPtcUserSettings, forgeMethods } from '@workspace/shared/capabilities'
 import { parseDto } from '@workspace/shared/common'
 import {
   builtinPluginSettingChange,
@@ -47,10 +47,15 @@ test('authority expansion rules are monotonic and fail closed', (): void => {
     { label: 'restores approvalPolicy to ask', previous: { ...baseSettings, approvalPolicy: 'never' }, next: { ...baseSettings, approvalPolicy: 'ask' }, expected: false },
     { label: 'enables browser', previous: baseSettings, next: { ...baseSettings, browserEnabled: true }, expected: true },
     { label: 'disables browser', previous: { ...baseSettings, browserEnabled: true }, next: { ...baseSettings, browserEnabled: false }, expected: false },
-    { label: 'adds default ptc settings', previous: baseSettings, next: { ...baseSettings, ptc: defaultPtcSettings() }, expected: false },
-    { label: 'adds vm-script ptc', previous: baseSettings, next: { ...baseSettings, ptc: { ...defaultPtcSettings(), executionMode: 'vm-script' } }, expected: true },
-    { label: 'ignores legacy ptc limits', previous: { ...baseSettings, ptc: defaultPtcSettings() }, next: { ...baseSettings, ptc: { ...defaultPtcSettings(), timeoutMs: 1000 } }, expected: false },
-    { label: 'keeps ptc settings', previous: { ...baseSettings, ptc: defaultPtcSettings() }, next: { ...baseSettings, ptc: defaultPtcSettings() }, expected: false },
+    { label: 'adds default ptc settings', previous: baseSettings, next: { ...baseSettings, ptc: defaultPtcUserSettings() }, expected: false },
+    { label: 'adds vm-script ptc', previous: baseSettings, next: { ...baseSettings, ptc: { executionMode: 'vm-script', scriptPersistence: true } }, expected: true },
+    {
+      label: 'adds persistent ptc',
+      previous: { ...baseSettings, ptc: defaultPtcUserSettings() },
+      next: { ...baseSettings, ptc: { executionMode: 'persistent-in-memory', scriptPersistence: false } },
+      expected: true,
+    },
+    { label: 'keeps ptc settings', previous: { ...baseSettings, ptc: defaultPtcUserSettings() }, next: { ...baseSettings, ptc: defaultPtcUserSettings() }, expected: false },
   ]
   for (const { label, previous, next, expected } of executionCases) assert.equal(requiresExecutionSettingsConfirmation(previous, next), expected, label)
   const dangerAsk: ExecutionSettings = { ...baseSettings, permissionPreset: 'danger-full-access', approvalPolicy: 'ask' }
@@ -168,8 +173,8 @@ test('authority expansion rules are monotonic and fail closed', (): void => {
   assert.equal(missingPrevious?.kind, 'plugin-settings', 'missing previous roots must be treated as empty')
   const unknownChange = builtinPluginSettingChange({ pluginId: 'general', id: 'unknown' }, { revision: 1, value: true }, true)
   assert.equal(unknownChange, null)
-  const vmPtc = { ...defaultPtcSettings(), executionMode: 'vm-script' as const, scriptPersistence: true }
-  const ptcChange = builtinPluginSettingChange({ pluginId: 'general', id: 'ptc' }, { revision: 1, value: defaultPtcSettings() }, vmPtc)
+  const vmPtc = { executionMode: 'vm-script' as const, scriptPersistence: true }
+  const ptcChange = builtinPluginSettingChange({ pluginId: 'general', id: 'ptc' }, { revision: 1, value: defaultPtcUserSettings() }, vmPtc)
   assert.equal(ptcChange?.kind, 'plugin-settings')
   assert.match(ptcChange?.detail ?? '', /vm-script/)
   assert.match(ptcChange?.detail ?? '', /旧：.*\n新：.*\nPTC/)
@@ -292,7 +297,7 @@ test('compromised renderer cannot self-escalate execution settings or local perm
     assert.match(requests.at(-1)?.detail ?? '', /浏览器：关 → 开/)
     assert.equal(resources.executionSettings().revision, downgraded.revision)
 
-    const vmPtc = { ...defaultPtcSettings(), executionMode: 'vm-script' as const, scriptPersistence: true }
+    const vmPtc = { executionMode: 'vm-script' as const, scriptPersistence: true }
     requests.length = 0
     await assert.rejects(
       saveExecutionSettingsGuarded(controller, trusted, {
@@ -316,41 +321,25 @@ test('compromised renderer cannot self-escalate execution settings or local perm
     assert.match(requests.at(-1)?.detail ?? '', /"executionMode":"vm-script"/)
     assert.equal(resources.executionSettings().revision, downgraded.revision)
 
-    // Valid non-default subagent limits normalize before confirmation and persistence, so the prompt shows the exact stored result.
+    // Persisted subagent limits are rejected before confirmation or persistence.
     requests.length = 0
-    allow = false
-    const normalizedEscalation = {
-      ...downgraded.settings,
-      maxActiveSubagents: 8,
-      maxDepth: 1,
-      permissionPreset: 'danger-full-access' as const,
-      approvalPolicy: 'never' as const,
-    }
+    allow = true
     await assert.rejects(
       saveExecutionSettingsGuarded(controller, trusted, {
         ...resources.scope,
         expectedRevision: downgraded.revision,
-        settings: normalizedEscalation,
+        settings: {
+          ...downgraded.settings,
+          maxActiveSubagents: 8,
+          maxDepth: 1,
+          permissionPreset: 'danger-full-access',
+          approvalPolicy: 'never',
+        } as never,
       }),
+      /Invalid execution settings/,
     )
-    assert.equal(requests.length, 1)
-    assert.equal(requests[0]?.kind, 'execution-settings')
-    assert.match(requests[0]?.detail ?? '', /子代理：并发 64 · 深度 2/)
-    assert.doesNotMatch(requests[0]?.detail ?? '', /并发 8|深度 1/)
-    assert.match(requests[0]?.detail ?? '', /danger-full-access 关闭 shell 文件沙箱与网络限制，并绕过内置敏感路径读取拒绝/)
-    assert.match(requests[0]?.detail ?? '', /never 策略会改变审批请求的默认处置/)
-    assert.equal(resources.executionSettings().revision, downgraded.revision, 'rejected normalized escalation must not persist')
-    allow = true
-    const normalizedSaved = await saveExecutionSettingsGuarded(controller, trusted, {
-      ...resources.scope,
-      expectedRevision: downgraded.revision,
-      settings: normalizedEscalation,
-    })
-    assert.equal(normalizedSaved.settings.maxActiveSubagents, 64)
-    assert.equal(normalizedSaved.settings.maxDepth, 2)
-    assert.equal(normalizedSaved.settings.permissionPreset, 'danger-full-access')
-    assert.equal(normalizedSaved.settings.approvalPolicy, 'never')
-    assert.deepEqual(resources.executionSettings().settings, normalizedSaved.settings)
+    assert.equal(requests.length, 0)
+    assert.equal(resources.executionSettings().revision, downgraded.revision, 'rejected subagent fields must not persist')
 
     const snapshot = resources.snapshot()
     const project = snapshot.projects.find((row) => row.id === projectId)!

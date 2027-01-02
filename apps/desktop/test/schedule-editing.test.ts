@@ -10,7 +10,7 @@ import { openDurableStore } from '../src/storage/durable-store.ts'
 
 test('editing an equivalent rule preserves its persisted occurrence and still enforces version conflicts', async (): Promise<void> => {
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-schedule-editing-'))
-  const store = await openDurableStore({ directory, name: 'schedules', limit: 1000000, initial: { revision: 0, tasks: [] }, validate: (value) => validateScheduleState(value) })
+  const store = await openDurableStore({ directory, name: 'schedules', limit: 1000000, initial: { revision: 0, tasks: [], eventTriggers: [] }, validate: (value) => validateScheduleState(value) })
   let now = Date.parse('2026-01-01T00:00:00Z')
   const schedules = createScheduleService(store, {
     guard: () => {},

@@ -61,17 +61,12 @@ const launchWorktreeSchedule = async (context: TestContext) => {
   const controller = { use: async <T>(operation: (value: typeof f.resources) => T | Promise<T>): Promise<T> => operation(f.resources) } as never
   const { requests, trusted } = createTrustedRecorder(() => true)
   const { createScheduleGuarded, reconfirmScheduleGuarded } = await import('../src/app/privileged-actions/index.ts')
-  const record = await createScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      target: { kind: 'new-session', model: f.model, worktree: { repository: f.folder, from: 'HEAD' }, executionPolicy: { permissionPreset: 'workspace-write', approvalPolicy: 'never' } },
-      request: { title: 'Recurring worktree', prompt: 'Work in worktree', every_seconds: 60 },
-    },
-    { allowFakeModel: true },
-  )
+  const record = await createScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    target: { kind: 'new-session', model: f.model, worktree: { repository: f.folder, from: 'HEAD' }, executionPolicy: { permissionPreset: 'workspace-write', approvalPolicy: 'never' } },
+    request: { title: 'Recurring worktree', prompt: 'Work in worktree', every_seconds: 60 },
+  })
   const detail = requests.at(-1)?.detail ?? ''
   assert.match(detail, /7 天后后台仅安全清理/)
   f.setNow(Date.parse('2026-01-01T00:01:00.000Z'))
@@ -95,12 +90,11 @@ const launchWorktreeSchedule = async (context: TestContext) => {
   assert.equal(runRecord.status, 'launched')
   const paused = await f.schedules.pause({ projectId: f.project.id }, record.id)
   const pausedTask = f.schedules.list({ projectId: f.project.id }).tasks.find((row) => row.record.id === record.id)!
-  const reconfirmed = await reconfirmScheduleGuarded(
-    controller,
-    trusted,
-    { ...f.resources.scope, projectId: f.project.id, request: { id: record.id, expected: { record: pausedTask.record, target: pausedTask.target } } },
-    { allowFakeModel: true },
-  )
+  const reconfirmed = await reconfirmScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    request: { id: record.id, expected: { record: pausedTask.record, target: pausedTask.target } },
+  })
   assert.equal(reconfirmed.id, paused.id)
   assert.match(requests.at(-1)?.detail ?? '', /Worktree：/)
   const restoredTask = f.schedules.list({ projectId: f.project.id }).tasks.find((row) => row.record.id === record.id)!

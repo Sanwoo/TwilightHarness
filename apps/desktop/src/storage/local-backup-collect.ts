@@ -21,7 +21,7 @@ import { parseForkRecord, parseForkSeed } from '../sessions/history-pin.ts'
 import { openSessionJournal } from '../sessions/session-journal.ts'
 import { parseEnvelopeState, parseSnapshotState } from './envelope.ts'
 import { checkedPath, readBlob, readBounded } from './local-files.ts'
-import { normalizeExecutionSettingsState, normalizePreferencesState, normalizeProjectsState, type ProjectsState } from './profile-storage-schema.ts'
+import { parseExecutionSettingsState, parsePreferencesState, parseProjectsState, type ProjectsState } from './profile-storage-schema.ts'
 
 type FileDigest = { bytes: number; sha256: string }
 
@@ -67,7 +67,7 @@ const retainBackupFile = (ctx: BackupCollectContext, path: string, bytes: Buffer
   ctx.visit(path, bytes)
 }
 
-/** Retain exact bytes after validating with a domain normalizer that ignores retired fields. */
+/** Retain exact bytes after validating against the exact current schema. */
 const storeValidatedBackupFile = (ctx: BackupCollectContext, name: string, version: number, validate: (raw: unknown) => unknown): unknown => {
   const bytes = readBounded(ctx.directory, name, 1024 * 1024)
   const value = backupValidatedState(bytes, version, validate)
@@ -192,7 +192,7 @@ const collectBackupValue = (ctx: BackupCollectContext, project: string, value: u
 
 const collectProfileStores = (ctx: BackupCollectContext): ProjectsState => {
   const projects = existsSync(join(ctx.directory, 'projects.json'))
-    ? (storeValidatedBackupFile(ctx, 'projects.json', 2, normalizeProjectsState) as ProjectsState)
+    ? (storeValidatedBackupFile(ctx, 'projects.json', 2, parseProjectsState) as ProjectsState)
     : { revision: 0, sequence: 0, projects: [] }
   if (existsSync(join(ctx.directory, 'schedules.json'))) {
     const bytes = readBounded(ctx.directory, 'schedules.json', 16 * 1024 * 1024)
@@ -206,8 +206,8 @@ const collectProfileStores = (ctx: BackupCollectContext): ProjectsState => {
     if (history.records.some((record) => !projectIds.has(record.projectId))) throw new Error('Backup schedule history ownership mismatch')
     retainBackupFile(ctx, 'schedule-history.json', bytes)
   }
-  if (existsSync(join(ctx.directory, 'execution-settings.json'))) storeValidatedBackupFile(ctx, 'execution-settings.json', 1, normalizeExecutionSettingsState)
-  if (existsSync(join(ctx.directory, 'ui-preferences.json'))) storeValidatedBackupFile(ctx, 'ui-preferences.json', 1, normalizePreferencesState)
+  if (existsSync(join(ctx.directory, 'execution-settings.json'))) storeValidatedBackupFile(ctx, 'execution-settings.json', 1, parseExecutionSettingsState)
+  if (existsSync(join(ctx.directory, 'ui-preferences.json'))) storeValidatedBackupFile(ctx, 'ui-preferences.json', 1, parsePreferencesState)
   return projects
 }
 

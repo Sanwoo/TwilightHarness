@@ -149,14 +149,6 @@ export const parsePreferences = (value: unknown): Preferences => {
   return projectPreferences(value)
 }
 
-/** Normalize persisted preferences from older profiles by dropping the retired layout density field. */
-export const normalizePreferences = (value: unknown): Preferences => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid preferences')
-  const rest = { ...(value as Record<string, unknown>) }
-  delete rest.density
-  return parsePreferences(rest)
-}
-
 /** Create fresh default preferences without sharing mutable objects. */
 export const defaultPreferences = (): Preferences => ({ showRuntimeDetails: false, theme: 'system' })
 

@@ -58,7 +58,6 @@ export const SessionOperationSchema = Type.Union([
         'tool/result',
         'run/record',
         'subagent/catalog',
-        'delivery/record',
         'catalog/record',
         'conversation/record',
         'receipt/record',

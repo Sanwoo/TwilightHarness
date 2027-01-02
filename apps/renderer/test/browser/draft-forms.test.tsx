@@ -200,7 +200,7 @@ test('follow-up submission failure uses a toast instead of an inline error under
   }
 })
 
-test('legacy fake tasks stay read-only in product entry and remain usable under the test harness marker', async () => {
+test('fake tasks stay editable with model controls hidden in product and test harness entry', async () => {
   const scope = { scopeId: local.scopeId, generation: local.generation, projectId: 'project', conversationId: 'task', taskId: 'task' }
   const row: TaskViewRow = {
     task: {
@@ -278,12 +278,10 @@ test('legacy fake tasks stay read-only in product entry and remain usable under 
   }
   const product = await render(false)
   try {
-    await expect.element(page.getByText('此会话仅保留历史记录，不能继续执行、重试或创建分支。', { exact: true })).toBeVisible()
-    expect([...product.container.querySelectorAll('button')].some((button) => button.textContent?.includes('会话日程'))).toBe(false)
-    await expect.element(page.getByRole('button', { name: '发送后续要求', exact: true })).toBeDisabled()
-    expect(product.container.querySelector('[contenteditable="true"]')).toBeNull()
-    const composer = product.container.querySelector('[role="textbox"][aria-label="后续要求"]')
-    expect(composer?.getAttribute('aria-disabled')).toBe('true')
+    expect(product.container.textContent).not.toContain('此会话仅保留历史记录，不能继续执行、重试或创建分支。')
+    expect(product.container.querySelector('[contenteditable="true"]')).not.toBeNull()
+    expect(product.container.querySelector('[role="textbox"][aria-label="后续要求"]')?.getAttribute('aria-disabled')).toBe('false')
+    expect(product.container.querySelector('.model-picker')).toBeNull()
   } finally {
     await product.dispose()
   }
@@ -309,7 +307,6 @@ test('question drafts survive session switches, support radio keys and clear onl
     version: 1,
     callId: 'call',
     tool: 'ask_user_question',
-    mode: 'legacy',
     status: 'open',
     createdAt: 1,
     questions: [{ id: 'choice', question: '选择方案', options: [{ label: '方案甲' }, { label: '方案乙' }] }],

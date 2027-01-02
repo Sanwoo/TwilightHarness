@@ -19,7 +19,7 @@ import { randomUUID } from 'node:crypto'
 import type { ConversationResources, ModelChatResources, PluginRuntime, ProfileScopeResources, TaskApi, WorkspaceResources } from '../kernel/contracts/profile.ts'
 import { ImageAttachmentError } from '../resources/attachments/chat-image.ts'
 import { storedImageContent } from '../resources/attachments/request-images.ts'
-import { LocalOperationError } from '../storage/local-error.ts'
+import { LocalOperationError } from '../kernel/errors/domain-error.ts'
 import { projectTaskConversation } from './conversation-projection.ts'
 import type { SavedChatInput } from './conversation-store.ts'
 import { checkChatReference, chatFile, checkedSession, validateChatDraft } from './chat-references.ts'
@@ -217,13 +217,12 @@ export const buildChatContext = (
     context: [],
   }
 }
-/** Validate a parsed staged chat document against scope and submission identity; product submissions never persist a legacy mode. */
+/** Validate a parsed staged chat document against scope and submission identity. */
 const prepareChatDocument = (resources: ChatServiceResources, input: ChatScope & { id: string; document: ChatDocument }): ChatDocument => {
   checkChatScope(resources, input)
   const parsed = parseChatDocument(input.document)
   if (parsed.submissionId && parsed.submissionId !== input.id) throw new LocalOperationError('草稿与提交身份不一致，请重新编辑并发送。')
-  const { mode: _legacyMode, ...document } = validateChatDraft(resources, input.projectId, parsed, false, false, false).document
-  return parseChatDocument(document)
+  return parseChatDocument(validateChatDraft(resources, input.projectId, parsed, false, false, false).document)
 }
 
 /** First input may be long; later turns in an existing conversation stay bounded. */
@@ -249,7 +248,7 @@ const reuseSavedChatInput = (resources: ChatServiceResources, input: ChatScope &
   return { id: input.id, text: chatText(stored) }
 }
 
-/** Reserve immutable input for a real-model task; legacy stored mode fields are ignored and never written. */
+/** Reserve immutable input for a real-model task. */
 export const prepareChatInput = async (resources: ChatServiceResources, input: ChatScope & { id: string; document: ChatDocument }): Promise<{ id: string; text: string }> => {
   const document = prepareChatDocument(resources, input)
   const text = chatText(document)

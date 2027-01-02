@@ -18,7 +18,7 @@ import {
 } from '@workspace/shared/tasks'
 import { randomUUID } from 'node:crypto'
 import { subagentHost, subagentParent } from '../execution/agent/subagent-host.ts'
-import { StorageRecoveryError } from '../storage/local-error.ts'
+import { StorageRecoveryError } from '../kernel/errors/domain-error.ts'
 import { failTeam } from './agent-team-support.ts'
 import type { TeamAddress, TeamCaller, TeamContext } from './agent-team-contracts.ts'
 

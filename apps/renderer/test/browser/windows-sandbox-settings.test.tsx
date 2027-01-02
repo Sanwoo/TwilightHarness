@@ -197,14 +197,15 @@ test('Windows sandbox setup requires confirmation before uninstalling and report
   }
 })
 
-test('Windows sandbox install cancellation shows info while a mismatched install reports an error toast', async () => {
+test('Windows sandbox install cancellation relies on operationResult while a mismatched install reports an error toast', async () => {
   const userAgent = windowsUserAgent()
   let installs = 0
   const fixture = mountBrowserTest({
     getWindowsSandboxSetup: async () => missing,
     installWindowsSandbox: async () => {
       installs++
-      if (installs === 1) return { required: true, installed: false, versionMatches: false, message: '已取消 Windows 沙箱安装' }
+      if (installs === 1) return { required: true, installed: false, versionMatches: false, operationResult: 'cancelled', message: '已取消 Windows 沙箱安装' }
+      if (installs === 2) return { required: true, installed: false, versionMatches: false, message: '消息包含取消但状态未标记为 cancelled' }
       return { required: true, installed: true, versionMatches: false, message: 'Windows 沙箱组件版本不匹配，需要重新运行安装' }
     },
   })
@@ -214,6 +215,15 @@ test('Windows sandbox install cancellation shows info while a mismatched install
     await waitUntil(() => document.querySelector('[data-sonner-toast][data-type="info"]')?.textContent?.includes('已取消 Windows 沙箱安装') === true, '安装取消提示')
     expect(fixture.container.textContent).toContain('已取消 Windows 沙箱安装')
     expect(document.querySelector('[data-sonner-toast][data-type="error"]')).toBeNull()
+    expect(document.querySelector('[data-sonner-toast][data-type="success"]')).toBeNull()
+    await clearBrowserToasts()
+
+    await clickButton('安装 Windows 沙箱组件')
+    await waitUntil(
+      () => document.querySelector('[data-sonner-toast][data-type="error"]')?.textContent?.includes('消息包含取消但状态未标记为 cancelled') === true,
+      '未标记 cancelled 的消息不应推断为取消',
+    )
+    expect(document.querySelector('[data-sonner-toast][data-type="info"]')).toBeNull()
     expect(document.querySelector('[data-sonner-toast][data-type="success"]')).toBeNull()
     await clearBrowserToasts()
 

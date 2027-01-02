@@ -33,7 +33,7 @@ export interface ConversationStore {
   flush: (id: string) => Promise<void>
   subscribe: (id: string, listener: () => void) => () => void
   identities: () => ConversationIdentity[]
-  /** Read persisted worktree references; legacy records read only their binding field on demand (possibly cloning one old record). */
+  /** Read persisted worktree references from committed conversation metadata. */
   worktreeBindings: () => { id: string; worktree: ConversationWorktree }[]
   chatDrafts: () => SavedChatDraft[]
   chatInputs: () => SavedChatInput[]

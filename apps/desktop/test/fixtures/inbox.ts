@@ -10,7 +10,7 @@ export interface InboxProfile {
 }
 
 /** Keep admission, checkpoints, blobs and Session records real; no credentials or external Runtime are needed. */
-export const openInboxProfile = async (directory: string): Promise<InboxProfile> => {
+export const openInboxProfile = async (directory: string, options: { allowFakeModel?: boolean } = {}): Promise<InboxProfile> => {
   const identity = { profileId: 'inbox', deviceId: 'device' }
   initializeProfile(directory, identity)
   const { resources, storage } = await openProfileResources(
@@ -28,9 +28,9 @@ export const openInboxProfile = async (directory: string): Promise<InboxProfile>
     },
     process.platform,
     (): void => {},
-    { allowFakeModel: true },
+    { allowFakeModel: options.allowFakeModel ?? true },
   )
-  const controller = createTaskController({ resources, deviceId: identity.deviceId, verify: async (): Promise<void> => resources.assertScope(resources.scope), allowFakeModel: true })
+  const controller = createTaskController({ resources, deviceId: identity.deviceId, verify: async (): Promise<void> => resources.assertScope(resources.scope) })
   resources.taskControl = controller
   return {
     resources,

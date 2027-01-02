@@ -9,7 +9,7 @@ import { type PiCreate, type TaskState, parsePlanCommand, selectPlanMode } from 
 import { buildChatContext, type ChatSubmission } from '../../sessions/chat-service.ts'
 import type { ConversationState } from '../../sessions/conversation-store.ts'
 import { startInboxTurn } from '../../sessions/inbox-execution.ts'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 import { operationApprovals } from '../approvals/operation-approvals.ts'
 import type { TaskSessionPolicy } from './task-controller-create-options.ts'
 import type { TaskControllerResources } from './task-controller-types.ts'

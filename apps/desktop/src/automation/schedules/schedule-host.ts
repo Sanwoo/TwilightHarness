@@ -8,16 +8,24 @@ import {
   ScheduleInputError,
   assertScheduleTarget as assertScheduleTargetShape,
   normalizeScheduleNetworkAllowlist,
-  scheduleTargetNetworkAllowlist,
 } from '@workspace/shared/schedules'
 import { inboxDelivery } from '@workspace/shared/sessions'
 import { resolve as resolvePath, isAbsolute } from 'node:path'
-import type { CapabilityResources, ConversationResources, ExecutionResources, ModelChatResources, ProfileScopeResources, TaskApi, WorkspaceResources } from '../../kernel/contracts/profile.ts'
+import type {
+  CapabilityResources,
+  ConversationResources,
+  ExecutionPolicyResources,
+  ExecutionResources,
+  ModelChatResources,
+  ProfileScopeResources,
+  TaskApi,
+  WorkspaceResources,
+} from '../../kernel/contracts/profile.ts'
 import { modelRouteState } from '../../kernel/policy/index.ts'
 import { runScheduledCommand } from '../../capabilities/process/scheduled-command.ts'
 import { runScheduledScript } from '../../capabilities/process/scheduled-script.ts'
 import type { ProcessHost } from '../../platform/process/process-host.ts'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 import { ScheduleTargetUnavailableError } from './schedule-errors.ts'
 import type { TaskSessionPolicy } from '../../execution/approvals/operation-approvals.ts'
 import { containsPath } from '../../storage/path-containment.ts'
@@ -45,6 +53,7 @@ import { createScheduleService, type ScheduleSessionBinding, type Schedules } fr
 
 type ScheduleHostResources = Pick<ConversationResources, 'conversations' | 'sessionHeader'> &
   Pick<ProfileScopeResources, 'projectSnapshot' | 'revision' | 'scope'> &
+  Pick<ExecutionPolicyResources, 'executionPolicy'> &
   Pick<TaskApi, 'openTask' | 'findTask'> &
   Pick<CapabilityResources, 'scheduleStore' | 'scheduleHistoryStore' | 'worktrees' | 'mcp' | 'mcpSettings' | 'processHost'> &
   Pick<ExecutionResources, 'taskControl'> &
@@ -90,8 +99,7 @@ const errorMessage = (error: unknown): string => (error instanceof Error ? error
 const processPolicyForTarget = (resolved: ProcessPolicy, target: ScheduleCommandTarget | ScheduleScriptTarget): ProcessPolicy => ({
   ...resolved,
   mode: target.permissionPreset,
-  // Legacy targets without a snapshot default to deny-all; never fall back to the mutable project allowlist.
-  networkAllowlist: normalizeScheduleNetworkAllowlist(target.networkAllowlist ?? []),
+  networkAllowlist: normalizeScheduleNetworkAllowlist(target.networkAllowlist),
 })
 
 const preflightNewSession = async (resources: ScheduleHostResources, request: ScheduleNewSessionRequest): Promise<RuntimePreflightResult> => {
@@ -153,8 +161,7 @@ const launchNewSession = async (resources: ScheduleHostResources, request: Sched
   const control = resources.taskControl
   if (!control?.confirmed()) throw new LocalOperationError('执行器不可用。')
   const model = resources.models.resolve(target.model).model
-  // Legacy targets without a snapshot default to deny-all; never inherit the current project allowlist.
-  const allowlist = scheduleTargetNetworkAllowlist(target) ?? []
+  const allowlist = normalizeScheduleNetworkAllowlist(target.networkAllowlist)
   const sessionPolicy: TaskSessionPolicy = {
     ...(target.executionPolicy ?? {}),
     networkAllowlist: allowlist,
@@ -312,7 +319,6 @@ const executeProcess = (
 
 export interface CreateSchedulesOptions {
   clock?: ScheduleClock
-  allowFakeModel?: boolean | undefined
   notifications?: ScheduleNotificationSource | undefined
   processHost?: ProcessHost | undefined
   maintenance?: { intervalMs?: number | undefined; disabled?: boolean | undefined } | undefined
@@ -351,7 +357,7 @@ export const createSchedules = (resources: ScheduleHostResources, options: Creat
       const latest = await resources.openTask(identity.latestTaskId)
       const root = resources.findTask(identity.rootTaskId)
       const mode = root?.agent?.mode ?? latest?.agent?.mode
-      if (options.allowFakeModel !== true) {
+      if (!resources.executionPolicy.allowFakeModel) {
         if (mode === 'fake') throw new ScheduleTargetUnavailableError('演示会话仅用于开发与测试，不能继续执行。')
         if (mode !== 'real') throw new ScheduleTargetUnavailableError('会话不是已确认的真实模型会话，不能继续执行。')
       }

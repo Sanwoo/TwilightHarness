@@ -20,6 +20,7 @@ import type {
   ModelChatResources,
   PluginRuntime,
   ProfileScopeResources,
+  ExecutionPolicyResources,
   ProjectResources,
   TaskApi,
   WorkspaceResources,
@@ -27,7 +28,7 @@ import type {
 import { hasUnknownPiEffects } from '../execution/agent/pi-recovery.ts'
 import { verifyPiInputs } from '../execution/agent/pi-verifier.ts'
 import { verifyConversationHistory } from '../execution/control/conversation-execution.ts'
-import { LocalOperationError } from '../storage/local-error.ts'
+import { LocalOperationError } from '../kernel/errors/domain-error.ts'
 import { parseForkSeed } from './history-pin.ts'
 import { sessionEntryExecution } from './session-entry-state.ts'
 import { buildForkSeed } from './session-fork.ts'
@@ -40,6 +41,7 @@ export type SessionDirectoryResources = Pick<ProfileScopeResources, 'scope' | 'p
 
 export type SessionManagerResources = SessionDirectoryResources &
   Pick<ProfileScopeResources, 'scope' | 'projectSnapshot' | 'revision' | 'deviceId' | 'removeSessionPreferences' | 'snapshot'> &
+  Pick<ExecutionPolicyResources, 'executionPolicy'> &
   Pick<ProjectResources, 'artifactIds'> &
   Pick<TaskApi, 'readTask' | 'readTaskVersion' | 'findTask' | 'taskSummaries' | 'removeTasks'> &
   Pick<ConversationResources, 'conversations' | 'journal' | 'sessionHeader' | 'sessionEvents'> &
@@ -55,8 +57,8 @@ export const assertSessionScope = (resources: Pick<ProfileScopeResources, 'scope
   if (projectId && !resources.projectSnapshot(projectId)) throw new LocalOperationError('项目不存在或不可访问，请刷新工作区后重试。')
 }
 /** Keep only sort overrides for projects still present in this profile. */
-const accessibleProjectSorts = (resources: SessionDirectoryResources, sorts: SessionProjectSorts | undefined): SessionProjectSorts =>
-  Object.fromEntries(Object.entries(sorts ?? {}).filter(([projectId]) => !!resources.projectSnapshot(projectId)))
+const accessibleProjectSorts = (resources: SessionDirectoryResources, sorts: SessionProjectSorts): SessionProjectSorts =>
+  Object.fromEntries(Object.entries(sorts).filter(([projectId]) => !!resources.projectSnapshot(projectId)))
 /** Generate a bounded deterministic title once; missing authority never reads a cached prompt. */
 const defaultTitle = (resources: SessionDirectoryResources, task?: TaskState): string | undefined => {
   if (!task?.agent) return undefined
@@ -189,7 +191,7 @@ export const manageSession = async (resources: SessionManagerResources, input: M
   return sessionDirectory(resources)
 }
 /** Freeze one durable source prefix; creating a branch never starts an actor or changes its parent. */
-export const forkSession = async (resources: SessionManagerResources, input: ForkSessionRequest, options: { allowFakeModel?: boolean } = {}): Promise<SessionEntry> => {
+export const forkSession = async (resources: SessionManagerResources, input: ForkSessionRequest): Promise<SessionEntry> => {
   assertSessionScope(resources, input, input.projectId)
   const selection = {
     taskId: input.taskId,
@@ -205,12 +207,12 @@ export const forkSession = async (resources: SessionManagerResources, input: For
       throw new LocalOperationError('分支请求身份已变化，请重新创建分支。')
     if (!old.source.seed) throw new LocalOperationError('分支缺少已确认的持久种子，请重新创建分支。')
     const seed = parseForkSeed(JSON.parse(resources.readArtifact(input.projectId, old.source.seed)) as unknown)
-    if (seed.task.agent?.mode === 'fake' && options.allowFakeModel !== true) throw new LocalOperationError('演示会话仅用于开发与测试，不能作为分支来源。')
+    if (seed.task.agent?.mode === 'fake' && !resources.executionPolicy.allowFakeModel) throw new LocalOperationError('演示会话仅用于开发与测试，不能作为分支来源。')
     verifyPiInputs(resources.registry, seed.task, seed.task.agent!, resources.projectSnapshot(input.projectId))
     verifyConversationHistory(resources, seed.task)
     return { ...old, ...sessionEntryExecution(resources, old) }
   }
-  const { source, boundary, seed, log, workspace } = buildForkSeed(resources, input, options)
+  const { source, boundary, seed, log, workspace } = buildForkSeed(resources, input)
   const entry = await resources.conversations.create(
     {
       id: randomUUID(),

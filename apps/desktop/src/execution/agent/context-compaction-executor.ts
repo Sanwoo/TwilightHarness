@@ -4,7 +4,7 @@ import type { ModelRoute } from '@workspace/shared/capabilities'
 import { canonicalJson } from '@workspace/shared/common'
 import { type CompactionEvent, resolveCompactionPolicy } from '@workspace/shared/tasks'
 import { randomUUID } from 'node:crypto'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 import {
   ContextCompactionError,
   type CompactionExecutionContext,

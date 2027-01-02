@@ -4,44 +4,37 @@
  * Boundary: talks only over the host control channel and shared PTC protocol schemas.
  */
 import { type JsonValue, createSerialQueue, parseDto } from '@workspace/shared/common'
+import { PtcSettingsSchema, ptcDeploymentLimits } from '@workspace/shared/capabilities'
+import { Type, type Static } from 'typebox'
 import type { CodemodeTool } from '@earendil-works/pi-codemode'
 import { connect, Socket } from 'node:net'
 import { readJsonLines } from '../../platform/process/json-lines.ts'
 import { PtcInvocationReplySchema, PtcResultChunkReplySchema, type PtcEvaluation } from './ptc-protocol.ts'
 
-export interface PtcWorkerLimits {
-  maxMessageBytes: number
-  maxOldGenerationSizeMb: number
-  timeoutMs: number
-  maxOutputBytes: number
-  maxPendingCalls: number
-}
+export const PtcWorkerLimitsSchema = Type.Object(
+  {
+    maxMessageBytes: PtcSettingsSchema.properties.maxMessageBytes,
+    maxOldGenerationSizeMb: PtcSettingsSchema.properties.maxOldGenerationSizeMb,
+    timeoutMs: PtcSettingsSchema.properties.timeoutMs,
+    maxOutputBytes: PtcSettingsSchema.properties.maxOutputBytes,
+    maxPendingCalls: PtcSettingsSchema.properties.maxPendingCalls,
+  },
+  { additionalProperties: false },
+)
+export type PtcWorkerLimits = Static<typeof PtcWorkerLimitsSchema>
 
 const defaultLimits: PtcWorkerLimits = {
-  maxMessageBytes: 1_048_576,
-  maxOldGenerationSizeMb: 512,
-  timeoutMs: 120_000,
-  maxOutputBytes: 131_072,
-  maxPendingCalls: 128,
+  maxMessageBytes: ptcDeploymentLimits.maxMessageBytes,
+  maxOldGenerationSizeMb: ptcDeploymentLimits.maxOldGenerationSizeMb,
+  timeoutMs: ptcDeploymentLimits.timeoutMs,
+  maxOutputBytes: ptcDeploymentLimits.maxOutputBytes,
+  maxPendingCalls: ptcDeploymentLimits.maxPendingCalls,
 }
 
-const numericArgument = (raw: string | undefined): PtcWorkerLimits => {
-  const bytes = Number(raw)
-  return Number.isFinite(bytes) && bytes > 0 ? { ...defaultLimits, maxMessageBytes: bytes } : defaultLimits
-}
-
-/** Parse the worker bootstrap argument as either the legacy byte limit or the full deployment limits. */
+/** Parse the worker bootstrap argument as the exact deployment limits JSON. */
 export const parseWorkerLimits = (raw: string | undefined): PtcWorkerLimits => {
   if (raw === undefined || raw.trim().length === 0) return defaultLimits
-  if (!raw.trimStart().startsWith('{')) return numericArgument(raw)
-  const value = JSON.parse(raw) as Partial<PtcWorkerLimits>
-  return {
-    maxMessageBytes: value.maxMessageBytes ?? defaultLimits.maxMessageBytes,
-    maxOldGenerationSizeMb: value.maxOldGenerationSizeMb ?? defaultLimits.maxOldGenerationSizeMb,
-    timeoutMs: value.timeoutMs ?? defaultLimits.timeoutMs,
-    maxOutputBytes: value.maxOutputBytes ?? defaultLimits.maxOutputBytes,
-    maxPendingCalls: value.maxPendingCalls ?? defaultLimits.maxPendingCalls,
-  }
+  return parseDto(PtcWorkerLimitsSchema, JSON.parse(raw))
 }
 
 const controlPipePath = process.env['TWILIGHT_PROCESS_CONTROL_PIPE']

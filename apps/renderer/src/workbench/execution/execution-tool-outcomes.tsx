@@ -136,7 +136,7 @@ const ToolOutcomePreviews = ({
 const ToolOutcomeDetails = (props: ToolItemProps): ReactElement => (
   <CollapsibleContent>
     <code>{props.tool.name}</code>
-    <p>参数：{props.tool.parameters ?? '旧记录未提供可展示参数。'}</p>
+    <p>参数：{props.tool.parameters}</p>
     <ToolOutcomeResult {...props} />
     <ToolOutcomePreviews {...props} />
   </CollapsibleContent>

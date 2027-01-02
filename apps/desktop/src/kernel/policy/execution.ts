@@ -42,7 +42,6 @@ const describeExecutionSettingsEscalation = (previous: ExecutionSettings, next: 
     `权限预设：${previousPreset} → ${nextPreset}`,
     `审批策略：${previousPolicy} → ${nextPolicy}`,
     `浏览器：${previous.browserEnabled === true ? '开' : '关'} → ${next.browserEnabled === true ? '开' : '关'}`,
-    `子代理：并发 ${next.maxActiveSubagents} · 深度 ${next.maxDepth}`,
     ...(ptcChanged ? [`PTC：${jsonText(resolvePtcSettings(next.ptc))}`] : []),
     ...(nextPreset === 'danger-full-access' && previousPreset !== 'danger-full-access' ? ['danger-full-access 关闭 shell 文件沙箱与网络限制，并绕过内置敏感路径读取拒绝，可能跳过需审批操作。'] : []),
     ...(nextPolicy === 'never' && previousPolicy !== 'never' ? ['never 策略会改变审批请求的默认处置。'] : []),

@@ -1,8 +1,9 @@
 /** Start validation, fork seeding and durable child creation for the local subagent host. */
 import { parseDto, snapshotJsonValue } from '@workspace/shared/common'
-import { type ChildState, type SubagentStart, SubagentStartSchema, type TaskState } from '@workspace/shared/tasks'
+import { type ChildState, type SubagentStart, SubagentStartSchema, type TaskState, subagentDeploymentLimits } from '@workspace/shared/tasks'
 import { randomUUID } from 'node:crypto'
 import { operationApprovals } from '../approvals/operation-approvals.ts'
+import { snapshotModelRoute } from '../models/model-route-snapshot.ts'
 import { captureInputs } from './input-dependencies.ts'
 import { validateSubagentOutputSchema, type SubagentParent, type SubagentReceipt } from './managed-subagent-continuation.ts'
 import { initialAgentState } from './pi-actor.ts'
@@ -14,7 +15,7 @@ type ProjectSnapshot = NonNullable<ReturnType<SubagentHostContext['resources']['
 
 const resolveStartDepth = (context: SubagentHostContext, parentChild: ChildState | undefined): number => {
   const depth = (parentChild?.work?.depth ?? 0) + 1
-  if (depth > context.settings().maxDepth) fail('DEPTH_LIMIT_REACHED', 'Subagent depth limit reached')
+  if (depth > subagentDeploymentLimits.maxDepth) fail('DEPTH_LIMIT_REACHED', 'Subagent depth limit reached')
   return depth
 }
 
@@ -25,12 +26,13 @@ const resolveStartAuthorization = (task: TaskState, parentChild: ChildState | un
 
 const resolveStartPreset = (context: SubagentHostContext, task: TaskState, parent: SubagentParent, parentChild: ChildState | undefined) => {
   const parentPolicy = operationApprovals(context.resources).policy(task.taskId, parent.sessionId)
-  return parentPolicy?.preset ?? parentChild?.work?.subagent?.preset ?? context.settings().permissionPreset ?? 'workspace-write'
+  return parentPolicy?.preset ?? parentChild?.work?.subagent?.preset ?? context.resources.executionSettings().settings.permissionPreset ?? 'workspace-write'
 }
 
 const resolveStartModel = (context: SubagentHostContext, parentAgent: NonNullable<TaskState['agent']>, input: SubagentStart) => {
   const model = structuredClone(input.model ?? parentAgent.model)
-  const modelRoute = parentAgent.mode === 'real' ? context.resources.models?.resolve(model).model : undefined
+  const resolved = parentAgent.mode === 'real' ? context.resources.models?.resolve(model).model : undefined
+  const modelRoute = resolved ? snapshotModelRoute(resolved) : undefined
   if (parentAgent.mode === 'real' && (!model || !modelRoute)) fail('CONFIGURATION_UNAVAILABLE', 'A permitted explicit model configuration is required')
   return { model, modelRoute }
 }
@@ -185,7 +187,7 @@ export const startSubagent = async (
     }
   }
   const saved = await context.actors.admit(task, async (reserve) => {
-    if (!reserve(childId, parent.id, 1, context.settings().maxActiveSubagents)) fail('ACTIVATION_LIMIT_REACHED', 'Active subagent capacity reached; no start was queued')
+    if (!reserve(childId, parent.id, 1, subagentDeploymentLimits.maxActiveSubagents)) fail('ACTIVATION_LIMIT_REACHED', 'Active subagent capacity reached; no start was queued')
     const agent = buildChildAgent(context, task, parentAgent, parentChild, input, plan, mode, childId, hookContext)
     const child = buildChildRecord(task, parent, parentChild, input, plan, mode, requestId, childId, agent)
     const state = await context.resources.updateTask(task.taskId, (saved) => {

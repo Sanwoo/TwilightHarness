@@ -24,6 +24,7 @@ test('schedule deliveries disclosure lazily reveals confirmed receipts', async (
             projectId: scope.projectId,
             target: { kind: 'session', sessionId: scope.conversationId },
             record,
+            completedRuns: 0,
             status: 'active',
             earlierRecordsPruned: false,
             runs: [],

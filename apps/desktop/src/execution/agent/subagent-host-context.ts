@@ -1,7 +1,6 @@
 /** Per-scope membership lookup, address ownership and activation-change waits for the subagent host. */
 import type { BlobRef } from '@workspace/shared/common'
 import type { ChildState, TaskState } from '@workspace/shared/tasks'
-import { defaultExecutionSettings } from '@workspace/shared/tasks'
 import { actorActivations } from './actor-activations.ts'
 import { fail, type ManagedChild, type SubagentHostContext, type SubagentHostResources } from './subagent-host-contract.ts'
 import type { SubagentParent, SubagentReceipt } from './managed-subagent-continuation.ts'
@@ -9,7 +8,6 @@ import type { SubagentParent, SubagentReceipt } from './managed-subagent-continu
 /** Build the helpers bound to one Host resource scope; activation subscriptions stay owner-scoped. */
 export const createSubagentHostContext = (resources: SubagentHostResources): SubagentHostContext => {
   const actors = actorActivations(resources.scope)
-  const settings = (): ReturnType<typeof defaultExecutionSettings> => resources.executionSettings().settings
   const blob = (task: TaskState, text: string): BlobRef => resources.writeArtifact({ ...resources.scope, projectId: task.projectId }, Buffer.from(text))
   const owner = (parent: SubagentParent): TaskState => {
     const task = resources.readTask(parent.taskId)
@@ -56,5 +54,5 @@ export const createSubagentHostContext = (resources: SubagentHostResources): Sub
       signal?.addEventListener('abort', abort, { once: true })
       if (signal?.aborted) abort()
     })
-  return { resources, actors, settings, blob, owner, members, member, receipt, change }
+  return { resources, actors, blob, owner, members, member, receipt, change }
 }

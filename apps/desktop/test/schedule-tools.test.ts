@@ -12,9 +12,9 @@ import type { ProfileResources } from '../src/app/profile-resources.ts'
 import { openInboxProfile } from './fixtures/inbox.ts'
 import { createTestProject } from './fixtures/projects.ts'
 
-const fixture = async (context: TestContext) => {
+const fixture = async (context: TestContext, options: { allowFakeModel?: boolean } = {}) => {
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-schedule-tools-'))
-  const opened = await openInboxProfile(directory)
+  const opened = await openInboxProfile(directory, { allowFakeModel: options.allowFakeModel ?? true })
   context.after(async () => {
     await opened.close()
     await rm(directory, { recursive: true, force: true })
@@ -51,7 +51,7 @@ const fixture = async (context: TestContext) => {
       timers.delete(timer)
     },
   }
-  const schedules = createSchedules(resources, { clock, allowFakeModel: true, maintenance: { disabled: true } })
+  const schedules = createSchedules(resources, { clock, maintenance: { disabled: true } })
   resources.schedules = schedules
   context.after(async () => {
     await schedules.dispose()
@@ -253,7 +253,7 @@ test('agent schedule update supports session and new-session tasks with confirma
 })
 
 test('agent title-only new-session update keeps the persisted route while confirmation matches, fake/pending and group target changes are rejected', async (context) => {
-  const f = await fixture(context)
+  const f = await fixture(context, { allowFakeModel: false })
   const created = await f.schedules.create(
     { projectId: f.project.id, target: { kind: 'new-session', model: f.model, route: f.route() } },
     { title: 'Route bound', prompt: 'Original prompt', every_seconds: 3600 },
@@ -506,6 +506,39 @@ test('agent schedule tools reject missing or non-real current session mode and r
   } finally {
     f.resources.runtimeKey = originalRuntimeKey
   }
+})
+
+test('agent schedule tools allow fake sessions only when the profile execution policy opts in', async (context) => {
+  const harness = await fixture(context)
+  const created = await harness.schedules.create(
+    { projectId: harness.project.id, target: { kind: 'new-session', model: harness.model, route: harness.route() } },
+    { title: 'Harness fake', prompt: 'Prompt', every_seconds: 3600 },
+  )
+  const fakeTask = { ...harness.task, agent: { ...harness.task.agent!, mode: 'fake' as const } }
+  const fakeContext = { ...harness.toolContext, task: fakeTask, rootState: () => fakeTask }
+  const updated = await executeScheduleTool('schedule_update', { id: created.id, title: 'Harness fake updated' }, fakeContext)
+  assert.equal((updated as { title: string }).title, 'Harness fake updated')
+  await executeScheduleTool('schedule_delete', { id: created.id }, fakeContext)
+  assert.equal(
+    harness.schedules.list({ projectId: harness.project.id }).tasks.some((task) => task.record.id === created.id),
+    false,
+  )
+
+  const strict = await fixture(context, { allowFakeModel: false })
+  const strictCreated = await strict.schedules.create(
+    { projectId: strict.project.id, target: { kind: 'new-session', model: strict.model, route: strict.route() } },
+    { title: 'Strict fake', prompt: 'Prompt', every_seconds: 3600 },
+  )
+  const strictFakeTask = { ...strict.task, agent: { ...strict.task.agent!, mode: 'fake' as const } }
+  const strictFakeContext = { ...strict.toolContext, task: strictFakeTask, rootState: () => strictFakeTask }
+  const beforeRequests = strict.requests.length
+  await assert.rejects(executeScheduleTool('schedule_update', { id: strictCreated.id, title: 'Blocked' }, strictFakeContext), /演示会话/)
+  await assert.rejects(executeScheduleTool('schedule_delete', { id: strictCreated.id }, strictFakeContext), /演示会话/)
+  assert.equal(strict.requests.length, beforeRequests)
+  assert.equal(
+    strict.schedules.list({ projectId: strict.project.id }).tasks.some((task) => task.record.id === strictCreated.id),
+    true,
+  )
 })
 
 test('agent schedule_update accepts rrule, policy and new-session executionPolicy through confirmation', async (context) => {

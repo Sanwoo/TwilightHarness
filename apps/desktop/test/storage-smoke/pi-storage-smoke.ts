@@ -106,7 +106,6 @@ export const piStorageSmoke = async (profile: string, restart: boolean, stage: (
       resources,
       deviceId: identity.deviceId,
       verify: async (): Promise<void> => {},
-      allowFakeModel: true,
       agentExecutor: async (next, signal): Promise<void> => {
         try {
           finish(await run(next, signal))

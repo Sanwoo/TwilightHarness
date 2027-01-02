@@ -1,6 +1,6 @@
 /** Child inspection, waiting, interruption, disposal and settlement publication for the subagent host. */
 import type { SubagentResult, SubagentSettlement, TaskState } from '@workspace/shared/tasks'
-import { StorageRecoveryError } from '../../storage/local-error.ts'
+import { StorageRecoveryError } from '../../kernel/errors/domain-error.ts'
 import { SubagentError, type SubagentParent } from './managed-subagent-continuation.ts'
 import { deliverSubagent } from './subagent-host-delivery.ts'
 import { fail, finished, type SubagentHostContext } from './subagent-host-contract.ts'

@@ -2,15 +2,16 @@ import type { ForkSessionRequest, SessionEvent } from '@workspace/shared/session
 import { type TaskState, parseTaskState } from '@workspace/shared/tasks'
 import { parseDto } from '@workspace/shared/common'
 import type { Static } from 'typebox'
-import type { ConversationResources, ProfileScopeResources, TaskApi, WorkspaceResources } from '../kernel/contracts/profile.ts'
+import type { ConversationResources, ExecutionPolicyResources, ProfileScopeResources, TaskApi, WorkspaceResources } from '../kernel/contracts/profile.ts'
 import { resolveSubagent } from '../execution/agent/subagent-access.ts'
-import { LocalOperationError } from '../storage/local-error.ts'
+import { LocalOperationError } from '../kernel/errors/domain-error.ts'
 import type { ConversationState } from './conversation-store.ts'
 import { readConversationTask, parseForkRecord } from './history-pin.ts'
 import { replaySessionOperations } from './session-events.ts'
 import { ActorCheckpointSchema, PersistedTaskSchema } from './session-task-store.ts'
 
 export type ForkPrefixResources = Pick<ProfileScopeResources, 'scope' | 'projectSnapshot'> &
+  Pick<ExecutionPolicyResources, 'executionPolicy'> &
   Pick<TaskApi, 'readTask' | 'readTaskVersion' | 'findTask'> &
   Pick<ConversationResources, 'conversations' | 'sessionEvents'> &
   Pick<WorkspaceResources, 'readArtifact' | 'workspace'>

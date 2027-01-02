@@ -10,7 +10,7 @@ import { taskMethods } from '@workspace/shared/tasks'
 import { ModelPublicError } from '../src/execution/models/model-listing.ts'
 import { type TrustedConfirmation, type TrustedConfirmationRequest } from '../src/kernel/policy/index.ts'
 import { escapedText } from '../src/kernel/policy/shared.ts'
-import { LocalOperationError } from '../src/storage/local-error.ts'
+import { LocalOperationError } from '../src/kernel/errors/domain-error.ts'
 import { loadMainIpcBundle, createFakeIpcMain, createFakeWindow, createTrustedRecorder, emptyModelCatalog } from './fixtures/authorization.ts'
 
 test('actual main IPC handlers enforce trusted confirmation and reject route drift during the prompt', async (): Promise<void> => {
@@ -57,6 +57,7 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
   const taskState = { taskId: 'task-1', projectId: 'project-1', agent: { mode: 'real', model: defaultSelection }, conversation: { id: 'conversation-1', turnId: 'turn-1' } }
   const taskResources = {
     scope,
+    executionPolicy: { allowFakeModel: false },
     assertScope: (): void => {},
     projectSnapshot: () => ({ id: 'project-1', name: 'Project One', permissions: { fileAccess: true } }),
     findTask: (id: string) => (id === 'task-1' ? taskState : undefined),
@@ -98,8 +99,8 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
     },
   }
   const taskWindow = createFakeWindow(url)
-  const registerTaskIpc = taskModule.registerTaskIpc as (controller: never, window: never, url: string, trusted: TrustedConfirmation, options: { allowFakeModel: boolean }) => () => void
-  const disposeTask = registerTaskIpc({ use: makeUse(taskResources) } as never, taskWindow.window as never, url, taskTrusted, { allowFakeModel: false })
+  const registerTaskIpc = taskModule.registerTaskIpc as (controller: never, window: never, url: string, trusted: TrustedConfirmation) => () => void
+  const disposeTask = registerTaskIpc({ use: makeUse(taskResources) } as never, taskWindow.window as never, url, taskTrusted)
   try {
     const handler = taskElectron.handlers.get(taskMethods.createLocalTask.channel)
     assert.ok(handler)

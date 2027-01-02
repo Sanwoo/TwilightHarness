@@ -3,7 +3,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'no
 import { join } from 'node:path'
 import { cleanupJsonPartials, writeJsonText } from './atomic-json.ts'
 import { parseSnapshotState, snapshotEnvelope } from './envelope.ts'
-import { RevisionConflict, StorageRecoveryError } from './local-error.ts'
+import { RevisionConflict, StorageRecoveryError } from '../kernel/errors/domain-error.ts'
 import { DURABLE_STORE_VERSION } from './storage-format.ts'
 interface StorageValue<T> {
   state: T
@@ -94,7 +94,6 @@ const assertDiskUnchanged = <T extends { revision: number }>(runtime: DurableRun
   } catch {
     return freezeStore(runtime, '本机存储内容校验失败，请重新加载本机数据。')
   }
-  // Compare normalized state so legacy profiles can drop retired fields on their first confirmed write.
   if (JSON.stringify(validated) !== JSON.stringify(confirmed)) freezeStore(runtime, '本机存储内容已变化，请重新加载本机数据。')
 }
 

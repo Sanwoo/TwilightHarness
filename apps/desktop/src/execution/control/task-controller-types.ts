@@ -3,7 +3,16 @@ import { type ModelRoute, type ModelSelection } from '@workspace/shared/capabili
 import { type CreateWorktree, type InboxReceipt, type InboxSend } from '@workspace/shared/sessions'
 import type { TaskCreateOptions } from './task-controller-create-options.ts'
 import { type CreatedTask, type PiCreate, type TaskCommand, type TaskReceipt, type TaskState, type TaskView } from '@workspace/shared/tasks'
-import type { CapabilityResources, ExecutionResources, ModelChatResources, PluginRuntime, ProfileScopeResources, TaskApi, WorkspaceResources } from '../../kernel/contracts/profile.ts'
+import type {
+  CapabilityResources,
+  ExecutionPolicyResources,
+  ExecutionResources,
+  ModelChatResources,
+  PluginRuntime,
+  ProfileScopeResources,
+  TaskApi,
+  WorkspaceResources,
+} from '../../kernel/contracts/profile.ts'
 import { type ModelRouteState } from '../../kernel/policy/index.ts'
 import type { ChatServiceResources } from '../../sessions/chat-service.ts'
 import type { SubagentHost } from '../agent/subagent-host.ts'
@@ -15,6 +24,7 @@ export type TaskControllerResources = ChatServiceResources &
   Pick<ModelChatResources, 'buildChatContext' | 'runtimeKey' | 'verifyChatInput'> &
   Pick<PluginRuntime, 'trustedSkills'> &
   Pick<ExecutionResources, 'executionSettings'> &
+  Pick<ExecutionPolicyResources, 'executionPolicy'> &
   Pick<CapabilityResources, 'ptc' | 'worktrees'> &
   Pick<WorkspaceResources, 'workspace' | 'requestImageAttachment'>
 
@@ -48,8 +58,6 @@ export interface TaskControllerOptions {
   resources: TaskControllerResources
   deviceId: string
   verify: () => Promise<void>
-  /** Enabled only by the separately assembled test harness composition. */
-  allowFakeModel?: boolean | undefined
   agentExecutor?: (task: TaskState, signal: AbortSignal, admit: () => Promise<void>, turn: TurnControl) => Promise<void>
 }
 

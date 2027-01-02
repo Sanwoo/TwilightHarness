@@ -4,7 +4,7 @@
  * Boundary: read-only inspection of current main state.
  */
 import { realModelTurnConfirmation, modelSummary } from '../../../kernel/policy/index.ts'
-import { LocalOperationError } from '../../../storage/local-error.ts'
+import { LocalOperationError } from '../../../kernel/errors/domain-error.ts'
 import { canonicalJson, realModelChatContext, realModelConversation, realModelRoute, type RealModelCommandGuardResources, type RealModelTurnBinding, type SendTaskCommandInput } from './shared.ts'
 
 type TurnAction = Extract<SendTaskCommandInput['command']['action'], { kind: 'submit_turn' | 'edit_turn' }>

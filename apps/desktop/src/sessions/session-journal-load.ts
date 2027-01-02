@@ -8,7 +8,7 @@ import { type SessionEvent, type SessionHeader, SessionEventSchema, SessionHeade
 import { closeSync, existsSync, lstatSync, openSync, readSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { constants, zstdDecompressSync } from 'node:zlib'
-import { StorageRecoveryError } from '../storage/local-error.ts'
+import { StorageRecoveryError } from '../kernel/errors/domain-error.ts'
 import { replaySessionOperations } from './session-events.ts'
 import { entitySizeMap, entityValueBytes, fingerprint, frameEnd, frameLimit, sessionLocation } from './session-journal-format.ts'
 import type { JournalEntry, Session } from './session-journal-types.ts'

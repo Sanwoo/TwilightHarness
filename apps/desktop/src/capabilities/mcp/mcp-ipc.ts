@@ -12,7 +12,7 @@ import { requireConfirmation } from '../../app/guarded-operation.ts'
 import { saveMcpSettingsGuarded } from '../../app/privileged-actions/index.ts'
 import { clearOAuthAuthorization, resolveMcpOAuthConfig, runOAuthAuthorization } from './mcp-oauth.ts'
 import { manualMcpOAuthBinding, type McpOAuthState, type McpOAuthWriteOptions } from './mcp-settings.ts'
-import { LocalOperationError, OperationCancelledError, localErrorMessage } from '../../storage/local-error.ts'
+import { LocalOperationError, OperationCancelledError, localErrorMessage } from '../../kernel/errors/domain-error.ts'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
 
 type McpIpcResources = Pick<ProfileScopeResources, 'scope'> & Pick<CapabilityResources, 'mcp'>

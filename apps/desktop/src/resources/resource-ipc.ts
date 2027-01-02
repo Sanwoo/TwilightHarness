@@ -9,7 +9,7 @@ import { openSourceFileGuarded, openWebLinkGuarded } from '../app/privileged-act
 import type { RuntimeResolver } from '../platform/primary-runtime/runtime-resolver.ts'
 import { ToolExecutionError } from '../execution/tools/tool-registry.ts'
 import { FilePreviewError } from './preview/file-preview-error.ts'
-import { LocalOperationError } from '../storage/local-error.ts'
+import { LocalOperationError } from '../kernel/errors/domain-error.ts'
 import { createResourceReader, type ResourceReader } from './resource-reader.ts'
 import { checkedResourceLayout, listPresentedTurns, listResources, resourceOpenTarget, resourceTaskIds } from './resource-service.ts'
 

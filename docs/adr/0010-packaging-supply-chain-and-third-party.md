@@ -69,7 +69,7 @@ Twilight 在 CUA（macOS Swift 原生 helper）、Windows ACL 沙箱、日程 Te
 
 - 全量改用 `@earendil-works/pi-codemode`（QuickJS WASM，MIT）与 `quickjs-wasi`（MIT）。沿用现有受管 Node PTC 环境进程和 JSONL 控制协议；每次求值在 worker thread QuickJS VM 中执行，工具 RPC、审批、取消、结果分块、输出/消息预算继续走既有 host 策略链。
 - 支持 `function-body`、`repl`/`script` 的顶层语句与最终表达式适配、TypeScript 类型剥离、`inspect(...values)`/`text`/console 日志、`tools.*` JSON 参数/结果。
-- 持久状态语义变更为同步 JSON `store(key, value)` / `load(key)`，单值上限 `MAX_STORE_VALUE_CHARS`（256 KiB），总量上限 `MAX_STORE_TOTAL_CHARS`（1 MiB）；按环境进程保存，`per-call` 每次新 VM、`persistent-in-memory` 与 `vm-script` 且 `scriptPersistence: true` 共享 JSON 状态。**不再承诺跨调用保留 live JS 变量、函数、闭包或计时器**；失败求值不提交 store 写入，超时/输出超限/取消/权限变化清空状态。模型指令、设置文案与文档同步更新。旧的 `ptc-script-await*`、Node VM/REPL worker 实现删除。
+- 持久状态语义变更为同步 JSON `store(key, value)` / `load(key)`，单值上限 `MAX_STORE_VALUE_CHARS`（256 KiB），总量上限 `MAX_STORE_TOTAL_CHARS`（1 MiB）；按环境进程保存，`per-call` 每次新 VM、`persistent-in-memory` 与 `vm-script` 且 `scriptPersistence: true` 共享 JSON 状态。**不再承诺跨调用保留 live JS 变量、函数、闭包或计时器**；失败求值不提交 store 写入，超时/输出超限/取消/权限变化清空状态。模型指令、设置文案与文档同步更新。旧的 `ptc-script-await*`、Node VM/REPL worker 实现删除。PTC 设置输入按精确 `PtcUserSettingsSchema` 校验，拒绝旧完整设置对象；worker `parseWorkerLimits` 仅接受 JSON limits，不再接受旧数字字节参数。
 
 #### 表格预览
 

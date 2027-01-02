@@ -1,5 +1,5 @@
 import { Type, type Static } from 'typebox'
-import { ModelRouteStateSchema, ModelSelectionSchema } from '../capabilities/models.js'
+import { ModelRouteStateSchema, ModelSelectionSchema, type ModelRouteState } from '../capabilities/models.js'
 import { exact, LocalId } from '../common/identity.js'
 import { canonicalJson } from '../common/json.js'
 import { NetworkAllowlistSchema, normalizeNetworkAllowlist } from '../tasks/network-policy.js'
@@ -30,7 +30,7 @@ export const ScheduleCommandTargetSchema = Type.Object(
     cwd: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
     timeoutSeconds: Type.Integer({ minimum: 1, maximum: SCHEDULE_PROCESS_TIMEOUT_MAX_SECONDS }),
     permissionPreset: Type.Enum(['read-only', 'workspace-write']),
-    networkAllowlist: Type.Optional(NetworkAllowlistSchema),
+    networkAllowlist: NetworkAllowlistSchema,
   },
   exact,
 )
@@ -41,7 +41,7 @@ export const ScheduleScriptTargetSchema = Type.Object(
     kind: Type.Literal('script'),
     timeoutSeconds: Type.Integer({ minimum: 1, maximum: SCHEDULE_PROCESS_TIMEOUT_MAX_SECONDS }),
     permissionPreset: Type.Enum(['read-only', 'workspace-write']),
-    networkAllowlist: Type.Optional(NetworkAllowlistSchema),
+    networkAllowlist: NetworkAllowlistSchema,
   },
   exact,
 )
@@ -55,7 +55,7 @@ export const ScheduleNewSessionTargetSchema = Type.Object(
     route: ModelRouteStateSchema,
     worktree: Type.Optional(ScheduleWorktreeSchema),
     executionPolicy: Type.Optional(ScheduleExecutionPolicySchema),
-    networkAllowlist: Type.Optional(NetworkAllowlistSchema),
+    networkAllowlist: NetworkAllowlistSchema,
   },
   exact,
 )
@@ -66,6 +66,7 @@ export type ScheduleTarget = Static<typeof ScheduleTargetSchema>
 
 /** Renderer/tool wish input: the server resolves the persisted route fingerprint itself. */
 export const ScheduleSessionTargetWishSchema = Type.Object({ kind: Type.Literal('session'), sessionId: LocalId }, exact)
+export type ScheduleSessionTargetWish = Static<typeof ScheduleSessionTargetWishSchema>
 export const ScheduleNewSessionTargetWishSchema = Type.Object(
   {
     kind: Type.Literal('new-session'),
@@ -76,7 +77,28 @@ export const ScheduleNewSessionTargetWishSchema = Type.Object(
   },
   exact,
 )
-export const ScheduleTargetWishSchema = Type.Union([ScheduleSessionTargetWishSchema, ScheduleNewSessionTargetWishSchema, ScheduleCommandTargetSchema, ScheduleScriptTargetSchema])
+export const ScheduleCommandTargetWishSchema = Type.Object(
+  {
+    kind: Type.Literal('command'),
+    cwd: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
+    timeoutSeconds: Type.Integer({ minimum: 1, maximum: SCHEDULE_PROCESS_TIMEOUT_MAX_SECONDS }),
+    permissionPreset: Type.Enum(['read-only', 'workspace-write']),
+    networkAllowlist: Type.Optional(NetworkAllowlistSchema),
+  },
+  exact,
+)
+export type ScheduleCommandTargetWish = Static<typeof ScheduleCommandTargetWishSchema>
+export const ScheduleScriptTargetWishSchema = Type.Object(
+  {
+    kind: Type.Literal('script'),
+    timeoutSeconds: Type.Integer({ minimum: 1, maximum: SCHEDULE_PROCESS_TIMEOUT_MAX_SECONDS }),
+    permissionPreset: Type.Enum(['read-only', 'workspace-write']),
+    networkAllowlist: Type.Optional(NetworkAllowlistSchema),
+  },
+  exact,
+)
+export type ScheduleScriptTargetWish = Static<typeof ScheduleScriptTargetWishSchema>
+export const ScheduleTargetWishSchema = Type.Union([ScheduleSessionTargetWishSchema, ScheduleNewSessionTargetWishSchema, ScheduleCommandTargetWishSchema, ScheduleScriptTargetWishSchema])
 export type ScheduleNewSessionTargetWish = Static<typeof ScheduleNewSessionTargetWishSchema>
 export type ScheduleTargetWish = Static<typeof ScheduleTargetWishSchema>
 
@@ -114,7 +136,7 @@ export const scheduleTargetNetworkAllowlist = (target: NetworkAllowlistTarget): 
 }
 
 /** Canonicalize target-carried allowlists before persistence or comparison. */
-export const normalizeScheduleTarget = <T extends ScheduleTarget>(target: T): T => {
+export const normalizeScheduleTarget = <T extends ScheduleTargetWish>(target: T): T => {
   if (target.kind === 'session') return target
   if (target.kind === 'command' || target.kind === 'script') {
     return target.networkAllowlist === undefined ? target : ({ ...target, networkAllowlist: normalizeScheduleNetworkAllowlist(target.networkAllowlist) } as T)
@@ -134,6 +156,18 @@ export const normalizeScheduleTarget = <T extends ScheduleTarget>(target: T): T 
   } as T
 }
 
+/** Target shape accepted at write boundaries before the explicit allowlist snapshot is taken. */
+export type ScheduleResolvedTargetWish = ScheduleSessionTargetWish | (ScheduleNewSessionTargetWish & { route: ModelRouteState }) | ScheduleCommandTargetWish | ScheduleScriptTargetWish
+export type PersistedScheduleTarget<T> = T extends { kind: 'session' }
+  ? T
+  : T extends { kind: 'new-session' }
+    ? ScheduleNewSessionTarget
+    : T extends { kind: 'command' }
+      ? ScheduleCommandTarget
+      : T extends { kind: 'script' }
+        ? ScheduleScriptTarget
+        : never
+
 /** Shared group fields excluding per-replica network allowlist snapshots. */
 export const scheduleGroupTargetSignature = (target: ScheduleTarget): string =>
   target.kind === 'new-session'
@@ -146,19 +180,16 @@ export const scheduleGroupTargetSignature = (target: ScheduleTarget): string =>
       })
     : canonicalJson(target)
 
-/**
- * Materialize a schedule's effective allowlist as an explicit snapshot at creation/update/reconfirm.
- * Unattended schedules never inherit future project allowlist changes; missing legacy values mean deny-all.
- */
-export const snapshotScheduleTargetNetworkAllowlist = <T extends ScheduleTarget>(target: T, projectAllowlist: readonly string[]): T => {
-  if (target.kind === 'session') return target
+/** Materialize a schedule's effective allowlist as an explicit snapshot at creation/update/reconfirm. */
+export const snapshotScheduleTargetNetworkAllowlist = <T extends ScheduleResolvedTargetWish>(target: T, projectAllowlist: readonly string[]): PersistedScheduleTarget<T> => {
+  if (target.kind === 'session') return target as PersistedScheduleTarget<T>
   const snapshot = normalizeScheduleNetworkAllowlist(scheduleTargetNetworkAllowlist(target) ?? projectAllowlist)
-  if (target.kind === 'command' || target.kind === 'script') return normalizeScheduleTarget({ ...target, networkAllowlist: snapshot } as T)
+  if (target.kind === 'command' || target.kind === 'script') return normalizeScheduleTarget({ ...target, networkAllowlist: snapshot }) as PersistedScheduleTarget<T>
   return normalizeScheduleTarget({
     ...target,
     networkAllowlist: snapshot,
     ...(target.executionPolicy ? { executionPolicy: { ...target.executionPolicy, networkAllowlist: snapshot } } : {}),
-  } as T)
+  }) as PersistedScheduleTarget<T>
 }
 
 /** Persisted target invariants shared by schedule tasks and event triggers. */
@@ -167,7 +198,7 @@ export const assertScheduleTarget = (target: ScheduleTarget): void => {
     const extras = target as unknown as Record<string, unknown>
     if ('worktree' in extras) throw new ScheduleInputError('invalid_rule', '命令目标不能使用 Worktree。')
     if ('executionPolicy' in extras) throw new ScheduleInputError('invalid_rule', '命令目标不能使用 executionPolicy。')
-    if (target.networkAllowlist !== undefined) normalizeScheduleNetworkAllowlist(target.networkAllowlist)
+    normalizeScheduleNetworkAllowlist(target.networkAllowlist)
     if (target.permissionPreset !== 'read-only' && target.permissionPreset !== 'workspace-write') {
       throw new ScheduleInputError('invalid_rule', 'command permissionPreset 仅支持 read-only 或 workspace-write。')
     }
@@ -185,7 +216,7 @@ export const assertScheduleTarget = (target: ScheduleTarget): void => {
     if ('executionPolicy' in extras) throw new ScheduleInputError('invalid_rule', '脚本目标不能使用 executionPolicy。')
     if ('model' in extras) throw new ScheduleInputError('invalid_rule', '脚本目标不能使用 model。')
     if ('cwd' in extras) throw new ScheduleInputError('invalid_rule', '脚本目标不支持 cwd。')
-    if (target.networkAllowlist !== undefined) normalizeScheduleNetworkAllowlist(target.networkAllowlist)
+    normalizeScheduleNetworkAllowlist(target.networkAllowlist)
     if (target.permissionPreset !== 'read-only' && target.permissionPreset !== 'workspace-write') {
       throw new ScheduleInputError('invalid_rule', 'script permissionPreset 仅支持 read-only 或 workspace-write。')
     }
@@ -195,9 +226,9 @@ export const assertScheduleTarget = (target: ScheduleTarget): void => {
     return
   }
   if (target.kind === 'new-session') {
-    const directAllowlist = target.networkAllowlist === undefined ? undefined : normalizeScheduleNetworkAllowlist(target.networkAllowlist)
+    const directAllowlist = normalizeScheduleNetworkAllowlist(target.networkAllowlist)
     const policyAllowlist = target.executionPolicy?.networkAllowlist === undefined ? undefined : normalizeScheduleNetworkAllowlist(target.executionPolicy.networkAllowlist)
-    if (directAllowlist !== undefined && policyAllowlist !== undefined && canonicalJson(directAllowlist) !== canonicalJson(policyAllowlist)) {
+    if (policyAllowlist !== undefined && canonicalJson(directAllowlist) !== canonicalJson(policyAllowlist)) {
       throw new ScheduleInputError('invalid_rule', 'networkAllowlist 与 executionPolicy.networkAllowlist 不一致。')
     }
     if (target.worktree !== undefined) {

@@ -92,7 +92,7 @@ const setLocalSnapshot = (projects: ReturnType<typeof projectRow>[], modelIds = 
   })
 }
 const setSessions = (entries: SessionEntry[]): void => {
-  useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries } } })
+  useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries } } })
 }
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 const runningAnimations = (): Animation[] => document.getAnimations().filter((animation) => animation.playState === 'running')
@@ -184,7 +184,7 @@ const openHistory = async (): Promise<void> => clickTab('收件箱 / 运行历�
 test('rrule editor validates and previews rules, enforces read-only worktree restriction and sends worktree cleanup days', async () => {
   const creates: unknown[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     createSchedule: async (input) => {
       creates.push(input)
       return undefined as never
@@ -279,15 +279,17 @@ test('editing a legacy read-only worktree target warns and blocks saving', async
       route,
       worktree: { repository: '/tmp/repo', from: 'main' },
       executionPolicy: { permissionPreset: 'read-only', approvalPolicy: 'never' },
+      networkAllowlist: [],
     },
     record: { id: 'legacy-readonly', title: 'Legacy Readonly Worktree', prompt: 'Prompt', kind: 'at', scheduledAt: '2026-02-01T00:00:00.000Z' },
+    completedRuns: 0,
     status: 'active',
     deliveries: [],
     earlierRecordsPruned: false,
     runs: [],
   }
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [legacyTask] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [legacyTask] }),
   })
   try {
     await settleBrowserTest(() => {
@@ -313,6 +315,7 @@ const sessionTask = (
   projectId: scope.projectId,
   target: { kind: 'session', sessionId: scope.conversationId },
   record,
+  completedRuns: 0,
   status: 'active',
   deliveries: [],
   earlierRecordsPruned: false,
@@ -332,10 +335,10 @@ test('active schedules run now, pending launches disable actions and recurring s
   const inactiveOneShot = sessionTask({ id: 'session-once', title: 'Finished Once', prompt: 'Prompt', kind: 'at', scheduledAt: '2025-12-31T00:00:00.000Z' }, { status: 'inactive' })
   const pendingRecurring = sessionTask(
     { id: 'session-pending', title: 'Pending Session', prompt: 'Prompt', kind: 'every', everySeconds: 60, scheduledAt: '2026-02-01T00:00:00.000Z' },
-    { pendingLaunch: { runId: 'pending-run', occurrenceAt: '2026-02-01T00:00:00.000Z', startedAt: '2026-02-01T00:00:01.000Z' } },
+    { pendingLaunch: { runId: 'pending-run', source: 'timer', occurrenceAt: '2026-02-01T00:00:00.000Z', startedAt: '2026-02-01T00:00:01.000Z' } },
   )
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [activeRecurring, pausedRecurring, inactiveOneShot, pendingRecurring] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [activeRecurring, pausedRecurring, inactiveOneShot, pendingRecurring] }),
     runSchedule: async (input) => {
       runInputs.push(input)
       return {
@@ -462,7 +465,7 @@ test('schedule inbox paginates, tracks server unread state, archives, opens resu
     return { filtered, unreadCount }
   }
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     listScheduleRuns: async (input) => {
       listInputs.push(input)
       const { filtered, unreadCount } = listPage(input)
@@ -606,12 +609,14 @@ test('history uses server unreadCount, unread/schedule/trigger filters and mark-
     target: { kind: 'session', sessionId: scope.conversationId },
     serverName: 'mcp-one',
     method: 'notifications/message',
+    completedRuns: 0,
     status: 'active',
     runs: [],
   }
   const fixture = mountBrowserTest({
     getSchedules: async (input) => ({
       revision: 1,
+      eventTriggers: [],
       tasks: input.projectId && input.projectId !== historyTask.projectId ? [] : [historyTask],
     }),
     getScheduleEventTriggers: async () => ({ revision: 1, eventTriggers: [historyTrigger] }),
@@ -732,7 +737,7 @@ test('history discards stale load-more responses and keeps loaded records when r
   let resolveStale: ((output: HistoryPage) => void) | undefined
   let fail = false
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     listScheduleRuns: async (input) => {
       listInputs.push(input)
       if (fail) throw new Error('历史读取失败')
@@ -817,7 +822,7 @@ test('history reports refresh progress and hides previous filter results while l
   let held: { resolve: (page: HistoryPage) => void } | undefined
   const listInputs: { archived?: boolean }[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     listScheduleRuns: async (input) => {
       listInputs.push(input)
       const result: HistoryPage = input.archived === true ? { revision: 1, records: [archived], unreadCount: 0 } : { revision: 1, records: [initial], unreadCount: 1 }
@@ -892,7 +897,7 @@ test('history hides a failed filter error after switching filters and loads the 
   let resolveArchived: ((page: HistoryPage) => void) | undefined
   const listInputs: { archived?: boolean }[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     listScheduleRuns: async (input) => {
       listInputs.push(input)
       if (input.archived === true) {
@@ -960,7 +965,7 @@ test('history ignores a stale record update response after the unread filter cha
   ]
   let resolveUpdate: (() => void) | undefined
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     listScheduleRuns: async (input) => {
       const matching = records.filter((record) => record.projectId === input.projectId && (input.archived === undefined || (record.archivedAt !== undefined) === input.archived))
       const unreadCount = matching.filter((record) => record.readAt === undefined).length
@@ -1010,7 +1015,7 @@ test('worktree cleanup false refreshes history and shows the recorded blocked re
   const cleanups: unknown[] = []
   const listInputs: unknown[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     listScheduleRuns: async (input) => {
       listInputs.push(input)
       return {
@@ -1069,7 +1074,11 @@ test('worktree cleanup false refreshes history and shows the recorded blocked re
   }
 })
 
-const toPersistedTarget = (target: ScheduleEventTargetWish): ScheduleEventTrigger['target'] => (target.kind === 'new-session' ? { ...target, route } : target)
+const toPersistedTarget = (target: ScheduleEventTargetWish): ScheduleEventTrigger['target'] => {
+  if (target.kind === 'session') return target
+  const networkAllowlist = target.networkAllowlist ?? (target.kind === 'new-session' ? target.executionPolicy?.networkAllowlist : undefined) ?? []
+  return target.kind === 'new-session' ? { ...target, route, networkAllowlist } : { ...target, networkAllowlist }
+}
 const eventTrigger = (): ScheduleEventTrigger => ({
   id: 'trigger-1',
   title: 'Existing Trigger',
@@ -1081,6 +1090,7 @@ const eventTrigger = (): ScheduleEventTrigger => ({
     route,
     worktree: { repository: '/tmp/repo', from: 'main', cleanupAfterDays: 4 },
     executionPolicy: { permissionPreset: 'workspace-write', approvalPolicy: 'never' },
+    networkAllowlist: [],
   },
   serverName: 'mcp-one',
   method: 'notifications/message',
@@ -1108,7 +1118,7 @@ test('MCP event triggers list, edit, clear filters, validate enabled servers, cr
   const updates: { clearFilter?: boolean; filter?: unknown; target?: unknown; id?: string }[] = []
   const deletes: unknown[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     getScheduleEventTriggers: async () => ({ revision: 1, eventTriggers: triggers }),
     getMcpSettings: async () => ({
       revision: 1,
@@ -1318,7 +1328,7 @@ test('event trigger command and script cards show target policy limits completed
     id: 'trigger-cmd',
     title: 'Command Trigger',
     prompt: 'echo <b>cmd</b>',
-    target: { kind: 'command', cwd: '/tmp', timeoutSeconds: 45, permissionPreset: 'read-only' },
+    target: { kind: 'command', cwd: '/tmp', timeoutSeconds: 45, permissionPreset: 'read-only', networkAllowlist: [] },
     policy: { expiresAt: commandExpiresAt, maxRuns: 3 },
     completedRuns: 1,
     status: 'active',
@@ -1341,7 +1351,7 @@ test('event trigger command and script cards show target policy limits completed
     id: 'trigger-script',
     title: 'Script Trigger',
     prompt: "console.log('<script>alert(1)</script>')",
-    target: { kind: 'script', timeoutSeconds: 60, permissionPreset: 'workspace-write' },
+    target: { kind: 'script', timeoutSeconds: 60, permissionPreset: 'workspace-write', networkAllowlist: [] },
     policy: { expiresAt: scriptExpiresAt, maxRuns: 2 },
     completedRuns: 1,
     status: 'active',
@@ -1352,10 +1362,10 @@ test('event trigger command and script cards show target policy limits completed
     id: 'trigger-script-pending',
     title: 'Pending Script Trigger',
     prompt: 'console.log("pending")',
-    target: { kind: 'script', timeoutSeconds: 30, permissionPreset: 'read-only' },
+    target: { kind: 'script', timeoutSeconds: 30, permissionPreset: 'read-only', networkAllowlist: [] },
     completedRuns: 0,
     status: 'active',
-    pendingLaunch: { runId: 'trigger-pending', occurrenceAt: '2026-01-01T00:00:00.000Z', startedAt: '2026-01-01T00:00:01.000Z' },
+    pendingLaunch: { runId: 'trigger-pending', source: 'mcp-event', occurrenceAt: '2026-01-01T00:00:00.000Z', startedAt: '2026-01-01T00:00:01.000Z' },
     runs: [],
   }
   const historyRecords: ScheduleHistoryRecord[] = [
@@ -1365,6 +1375,7 @@ test('event trigger command and script cards show target policy limits completed
       eventTriggerId: 'trigger-cmd',
       title: 'Command Trigger',
       source: 'mcp-event',
+      executionKind: 'command',
       finishedAt: '2026-01-01T00:00:02.000Z',
       command: { exitCode: 0, output: '<b>cmd out</b>', durationMs: 12, timedOut: false, truncated: false },
       taskId: 'result-task',
@@ -1387,7 +1398,7 @@ test('event trigger command and script cards show target policy limits completed
   const creates: unknown[] = []
   const updates: unknown[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     getScheduleEventTriggers: async () => ({ revision: 1, eventTriggers: triggers }),
     listScheduleRuns: async () => ({ revision: 1, records: historyRecords, unreadCount: historyRecords.length }),
     getMcpSettings: async () => ({
@@ -1640,7 +1651,7 @@ test('expired event trigger policy stays omitted on untouched edits, clearing se
     id: 'trigger-expired',
     title: 'Expired Trigger',
     prompt: 'echo expired',
-    target: { kind: 'command', timeoutSeconds: 30, permissionPreset: 'read-only' },
+    target: { kind: 'command', timeoutSeconds: 30, permissionPreset: 'read-only', networkAllowlist: [] },
     policy: { expiresAt: expiredAt },
     completedRuns: 1,
     status: 'active',
@@ -1649,7 +1660,7 @@ test('expired event trigger policy stays omitted on untouched edits, clearing se
   const updates: unknown[] = []
   const creates: unknown[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     getScheduleEventTriggers: async () => ({ revision: 1, eventTriggers: [expiredTrigger] }),
     listScheduleRuns: async () => ({ revision: 1, records: [], unreadCount: 0 }),
     getMcpSettings: async () => ({
@@ -1733,7 +1744,7 @@ test('event trigger recent output follows the latest history record without show
     id,
     title,
     prompt: 'echo latest',
-    target: { kind: 'command', timeoutSeconds: 30, permissionPreset: 'read-only' },
+    target: { kind: 'command', timeoutSeconds: 30, permissionPreset: 'read-only', networkAllowlist: [] },
     status: 'active',
     completedRuns: 0,
     runs: [],
@@ -1805,7 +1816,7 @@ test('event trigger recent output follows the latest history record without show
     }),
   ]
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     getScheduleEventTriggers: async () => ({ revision: 1, eventTriggers: [skippedTrigger, failedTrigger, commandTrigger] }),
     listScheduleRuns: async () => ({ revision: 1, records, unreadCount: records.length }),
   })
@@ -1848,7 +1859,7 @@ test('event trigger recent output follows the latest history record without show
 
 test('event trigger panel surfaces MCP server catalog and trigger history read failures', async () => {
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     getScheduleEventTriggers: async () => ({ revision: 1, eventTriggers: [] }),
     getMcpSettings: async () => {
       throw new Error('MCP 目录读取失败')
@@ -1879,10 +1890,10 @@ test('event trigger panel surfaces MCP server catalog and trigger history read f
 test('pending event trigger disables edit, delete and status changes', async () => {
   const pending = {
     ...eventTrigger(),
-    pendingLaunch: { runId: 'pending-launch', occurrenceAt: '2026-01-01T00:00:00.000Z', startedAt: '2026-01-01T00:00:01.000Z' },
+    pendingLaunch: { runId: 'pending-launch', source: 'mcp-event', occurrenceAt: '2026-01-01T00:00:00.000Z', startedAt: '2026-01-01T00:00:01.000Z' },
   } satisfies ScheduleEventTrigger
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     getScheduleEventTriggers: async () => ({ revision: 1, eventTriggers: [pending] }),
     getMcpSettings: async () => ({ revision: 1, servers: [], secretRefs: [], protectedStorage: false, connections: [] }),
   })
@@ -2046,8 +2057,10 @@ test('group copy load failure keeps the current project copy and shows a warning
       model: { provider: 'local', model: 'm1' },
       route,
       executionPolicy: { permissionPreset: 'read-only', approvalPolicy: 'never' },
+      networkAllowlist: [],
     },
     record: { id: 'group-copy', title: 'Fallback Group', prompt: 'Prompt', kind: 'every', everySeconds: 60, scheduledAt: '2026-02-01T00:00:00.000Z' },
+    completedRuns: 0,
     status: 'active',
     deliveries: [],
     earlierRecordsPruned: false,
@@ -2057,6 +2070,7 @@ test('group copy load failure keeps the current project copy and shows a warning
   const fixture = mountBrowserTest({
     getSchedules: async (input) => ({
       revision: 1,
+      eventTriggers: [],
       tasks: input.projectId === projectOne.id ? [groupFirst] : [],
     }),
     getScheduleGroup: async () =>
@@ -2105,6 +2119,7 @@ test('group copy result sessions from another project open across projects while
     model: { provider: 'local', model: 'm1' },
     route,
     executionPolicy: { permissionPreset: 'read-only', approvalPolicy: 'never' },
+    networkAllowlist: [],
   }
   const archivedSession: SessionEntry = {
     ...session,
@@ -2130,6 +2145,7 @@ test('group copy result sessions from another project open across projects while
     groupId: 'group-sessions',
     target,
     record: { id: 'gs1', title: 'Group Sessions', prompt: 'Prompt', kind: 'every', everySeconds: 120, scheduledAt: '2026-02-01T00:00:00.000Z' },
+    completedRuns: 0,
     status: 'active',
     deliveries: [],
     earlierRecordsPruned: false,
@@ -2165,9 +2181,10 @@ test('group copy result sessions from another project open across projects while
   const fixture = mountBrowserTest({
     getSchedules: async (input) => ({
       revision: 1,
+      eventTriggers: [],
       tasks: input.projectId === projectOne.id ? [groupFirst] : [],
     }),
-    getScheduleGroup: async () => ({ revision: 2, tasks: [groupFirst, groupSecond] }),
+    getScheduleGroup: async () => ({ revision: 2, eventTriggers: [], tasks: [groupFirst, groupSecond] }),
     getWorkbenchSnapshot: async () => ({
       ...workbenchSnapshot(scope, 1),
       projects: [
@@ -2175,7 +2192,7 @@ test('group copy result sessions from another project open across projects while
         { id: projectTwo.id, name: 'Project Two' },
       ],
       projectAccess: { [projectOne.id]: 'a'.repeat(64), [projectTwo.id]: 'a'.repeat(64) },
-      sessions: { revision: 1, sort: 'recent' as const, entries },
+      sessions: { revision: 1, sort: 'recent' as const, projectSorts: {}, entries },
       control: null,
       localTasks: [],
     }),
@@ -2217,12 +2234,14 @@ test('multi-project schedule groups load every copy from getScheduleGroup, edit 
     model: { provider: 'local', model: 'm1' },
     route,
     executionPolicy: { permissionPreset: 'read-only', approvalPolicy: 'never' },
+    networkAllowlist: [],
   }
   const groupFirst: ScheduleTask = {
     projectId: projectOne.id,
     groupId: 'group-1',
     target,
     record: { id: 'g1', title: 'Group Schedule', prompt: 'Group prompt', kind: 'every', everySeconds: 120, scheduledAt: '2026-02-01T00:00:00.000Z' },
+    completedRuns: 0,
     status: 'active',
     deliveries: [],
     earlierRecordsPruned: false,
@@ -2244,11 +2263,11 @@ test('multi-project schedule groups load every copy from getScheduleGroup, edit 
     getSchedules: async (input) => {
       listInputs.push(input)
       const allTasks = [groupFirst, groupSecond]
-      return { revision: 1, tasks: allTasks.filter((task) => !input.projectId || task.projectId === input.projectId) }
+      return { revision: 1, eventTriggers: [], tasks: allTasks.filter((task) => !input.projectId || task.projectId === input.projectId) }
     },
     getScheduleGroup: async (input) => {
       groupGets.push(input)
-      return { revision: 2, tasks: [groupFirst, groupSecond] }
+      return { revision: 2, eventTriggers: [], tasks: [groupFirst, groupSecond] }
     },
     createSchedule: async (input) => {
       singleCreates.push(input)
@@ -2256,11 +2275,11 @@ test('multi-project schedule groups load every copy from getScheduleGroup, edit 
     },
     createScheduleGroup: async (input) => {
       groupCreates.push(input)
-      return { revision: 2, tasks: [groupFirst, groupSecond] }
+      return { revision: 2, eventTriggers: [], tasks: [groupFirst, groupSecond] }
     },
     updateScheduleGroup: async (input) => {
       groupUpdates.push(input)
-      return { revision: 2, tasks: [groupFirst, groupSecond] }
+      return { revision: 2, eventTriggers: [], tasks: [groupFirst, groupSecond] }
     },
     deleteScheduleGroup: async (input) => {
       groupDeletes.push(input)
@@ -2368,14 +2387,14 @@ test('command editor creates supervised shell target with supported policy field
   const creates: unknown[] = []
   const groupCreates: unknown[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     createSchedule: async (input) => {
       creates.push(input)
       return undefined as never
     },
     createScheduleGroup: async (input) => {
       groupCreates.push(input)
-      return { revision: 2, tasks: [] }
+      return { revision: 2, eventTriggers: [], tasks: [] }
     },
   })
   try {
@@ -2460,7 +2479,7 @@ test('command schedule cards summarize policy, run now, pause, reconfirm and edi
   const expiresAt = '2099-12-31T02:00:00.000Z'
   const activeCommand: ScheduleTask = {
     projectId: scope.projectId,
-    target: { kind: 'command', cwd: '/tmp/work', timeoutSeconds: 90, permissionPreset: 'read-only' },
+    target: { kind: 'command', cwd: '/tmp/work', timeoutSeconds: 90, permissionPreset: 'read-only', networkAllowlist: [] },
     record: { id: 'cmd-active', title: 'Active Command', prompt: 'echo old', kind: 'every', everySeconds: 60, scheduledAt: '2026-02-01T00:00:00.000Z' },
     policy: { jitterSeconds: 15, expiresAt, maxRuns: 5, overlap: 'parallel', retry: { maxRetries: 1, backoffSeconds: 30 } },
     completedRuns: 2,
@@ -2490,7 +2509,7 @@ test('command schedule cards summarize policy, run now, pause, reconfirm and edi
     ...pendingBase,
     record: { id: 'cmd-pending', title: 'Pending Command', prompt: 'echo pending', kind: 'every', everySeconds: 60, scheduledAt: '2026-02-01T00:00:00.000Z' },
     status: 'active',
-    pendingLaunch: { runId: 'pending-command', occurrenceAt: '2026-02-01T00:00:00.000Z', startedAt: '2026-02-01T00:00:01.000Z' },
+    pendingLaunch: { runId: 'pending-command', source: 'timer', occurrenceAt: '2026-02-01T00:00:00.000Z', startedAt: '2026-02-01T00:00:01.000Z' },
     runs: [],
   }
   const runInputs: unknown[] = []
@@ -2498,7 +2517,7 @@ test('command schedule cards summarize policy, run now, pause, reconfirm and edi
   const reconfirms: unknown[] = []
   const updates: unknown[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [activeCommand, pausedCommand, pendingCommand] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [activeCommand, pausedCommand, pendingCommand] }),
     runSchedule: async (input) => {
       runInputs.push(input)
       return { runId: 'run-cmd', source: 'manual', occurrenceAt: '2026-02-01T00:00:00.000Z', startedAt: '2026-02-01T00:00:01.000Z', status: 'launched' }
@@ -2579,7 +2598,7 @@ test('command schedule cards summarize policy, run now, pause, reconfirm and edi
           expected: { record: activeCommand.record, target: activeCommand.target },
           title: 'Active Command',
           prompt: 'echo updated',
-          target: { kind: 'command', cwd: '/tmp/work', timeoutSeconds: 90, permissionPreset: 'read-only' },
+          target: { kind: 'command', cwd: '/tmp/work', timeoutSeconds: 90, permissionPreset: 'read-only', networkAllowlist: [] },
           policy: { jitterSeconds: 15, expiresAt, maxRuns: 5 },
         },
       },
@@ -2605,14 +2624,14 @@ test('script editor creates supervised Node sandbox target with supported policy
   const creates: unknown[] = []
   const groupCreates: unknown[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     createSchedule: async (input) => {
       creates.push(input)
       return undefined as never
     },
     createScheduleGroup: async (input) => {
       groupCreates.push(input)
-      return { revision: 2, tasks: [] }
+      return { revision: 2, eventTriggers: [], tasks: [] }
     },
   })
   try {
@@ -2698,7 +2717,7 @@ test('script schedule cards summarize target and policy, disable pending actions
   const expiresAt = '2099-12-31T02:00:00.000Z'
   const activeScript: ScheduleTask = {
     projectId: scope.projectId,
-    target: { kind: 'script', timeoutSeconds: 90, permissionPreset: 'read-only' },
+    target: { kind: 'script', timeoutSeconds: 90, permissionPreset: 'read-only', networkAllowlist: [] },
     record: { id: 'script-active', title: 'Active Script', prompt: "console.log('<b>old</b>')", kind: 'every', everySeconds: 60, scheduledAt: '2026-02-01T00:00:00.000Z' },
     policy: { jitterSeconds: 15, expiresAt, maxRuns: 5, overlap: 'parallel', retry: { maxRetries: 1, backoffSeconds: 30 } },
     completedRuns: 2,
@@ -2738,7 +2757,7 @@ test('script schedule cards summarize target and policy, disable pending actions
     ...pendingBase,
     record: { id: 'script-pending', title: 'Pending Script', prompt: 'console.log("pending")', kind: 'every', everySeconds: 60, scheduledAt: '2026-02-01T00:00:00.000Z' },
     status: 'active',
-    pendingLaunch: { runId: 'pending-script', occurrenceAt: '2026-02-01T00:00:00.000Z', startedAt: '2026-02-01T00:00:01.000Z' },
+    pendingLaunch: { runId: 'pending-script', source: 'timer', occurrenceAt: '2026-02-01T00:00:00.000Z', startedAt: '2026-02-01T00:00:01.000Z' },
     runs: [],
   }
   const runInputs: unknown[] = []
@@ -2746,7 +2765,7 @@ test('script schedule cards summarize target and policy, disable pending actions
   const reconfirms: unknown[] = []
   const updates: unknown[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [activeScript, pausedScript, exhaustedScript, pendingScript] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [activeScript, pausedScript, exhaustedScript, pendingScript] }),
     runSchedule: async (input) => {
       runInputs.push(input)
       return { runId: 'run-script', source: 'manual', occurrenceAt: '2026-02-01T00:00:00.000Z', startedAt: '2026-02-01T00:00:01.000Z', status: 'launched' }
@@ -2833,7 +2852,7 @@ test('script schedule cards summarize target and policy, disable pending actions
           expected: { record: activeScript.record, target: activeScript.target },
           title: 'Active Script',
           prompt: 'console.log("updated")',
-          target: { kind: 'script', timeoutSeconds: 90, permissionPreset: 'read-only' },
+          target: { kind: 'script', timeoutSeconds: 90, permissionPreset: 'read-only', networkAllowlist: [] },
           policy: { jitterSeconds: 15, expiresAt, maxRuns: 5 },
         },
       },
@@ -2864,6 +2883,7 @@ test('schedule policy editor echoes, updates, clears, preserves retry state summ
       model: { provider: 'local', model: 'm1' },
       route,
       executionPolicy: { permissionPreset: 'workspace-write', approvalPolicy: 'never' },
+      networkAllowlist: [],
     },
     record: { id: 'policy-task', title: 'Policy Task', prompt: 'Prompt', kind: 'every', everySeconds: 60, scheduledAt: '2026-02-01T00:00:00.000Z' },
     policy: { jitterSeconds: 20, expiresAt, maxRuns: 3, overlap: 'parallel', retry: { maxRetries: 2, backoffSeconds: 60 } },
@@ -2889,7 +2909,7 @@ test('schedule policy editor echoes, updates, clears, preserves retry state summ
   const updates: unknown[] = []
   const creates: unknown[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [policyTask, exhaustedTask, sessionPolicyTask] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [policyTask, exhaustedTask, sessionPolicyTask] }),
     updateSchedule: async (input) => {
       updates.push(input)
       return { ...policyTask.record, title: input.request.title ?? policyTask.record.title }
@@ -2985,7 +3005,7 @@ test('schedule editor blocks past expiry changes and omits an unchanged expired 
   }
   const updates: unknown[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [expiredTask] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [expiredTask] }),
     updateSchedule: async (input) => {
       updates.push(input)
       return { ...expiredTask.record, title: input.request.title ?? expiredTask.record.title }
@@ -3029,6 +3049,7 @@ test('history status filter queries command runs and renders safe output while s
       title: 'Shell OK',
       status: 'launched',
       scheduleId: 'sched-cmd',
+      executionKind: 'command',
       finishedAt: '2026-01-01T00:00:05.000Z',
       command: { exitCode: 0, output: '<b>hello</b>\nline2', durationMs: 123, timedOut: false, truncated: false },
     }),
@@ -3037,6 +3058,7 @@ test('history status filter queries command runs and renders safe output while s
       title: 'Shell Fail',
       status: 'failed',
       scheduleId: 'sched-cmd',
+      executionKind: 'command',
       finishedAt: '2026-01-01T00:00:06.000Z',
       reason: '命令超时',
       command: { exitCode: null, output: '', durationMs: 500, timedOut: true, truncated: true },
@@ -3051,7 +3073,7 @@ test('history status filter queries command runs and renders safe output while s
   ]
   const listInputs: { status?: string; unread?: boolean; archived?: boolean; projectId?: string; limit?: number }[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     listScheduleRuns: async (input) => {
       listInputs.push(input)
       const matching = records.filter(
@@ -3112,14 +3134,15 @@ test('history status filter queries command runs and renders safe output while s
   }
 })
 
-test('history labels legacy command output and script output by executionKind without result session links', async () => {
+test('history renders command and script output by explicit executionKind without result session links', async () => {
   const records: ScheduleHistoryRecord[] = [
     historyRecord({
-      runId: 'legacy-cmd',
-      title: 'Legacy Command',
+      runId: 'command-ok',
+      title: 'Command Run',
       scheduleId: 'sched-cmd',
+      executionKind: 'command',
       finishedAt: '2026-01-01T00:00:05.000Z',
-      command: { exitCode: 0, output: '<b>legacy</b>', durationMs: 12, timedOut: false, truncated: false },
+      command: { exitCode: 0, output: '<b>command output</b>', durationMs: 12, timedOut: false, truncated: false },
       taskId: 'result-task',
       sessionId: 'result-session',
     }),
@@ -3133,9 +3156,18 @@ test('history labels legacy command output and script output by executionKind wi
       taskId: 'result-task',
       sessionId: 'result-session',
     }),
+    historyRecord({
+      runId: 'missing-kind',
+      title: 'Missing Kind Run',
+      scheduleId: 'sched-cmd',
+      finishedAt: '2026-01-01T00:00:07.000Z',
+      command: { exitCode: 0, output: 'unlabeled output', durationMs: 8, timedOut: false, truncated: false },
+      taskId: 'result-task',
+      sessionId: 'result-session',
+    }),
   ]
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     listScheduleRuns: async () => ({ revision: 1, records, unreadCount: records.length }),
   })
   try {
@@ -3146,12 +3178,15 @@ test('history labels legacy command output and script output by executionKind wi
     })
     await openHistory()
     await waitUntil(() => document.querySelector('[data-schedule-run-id="script-ok"]') !== null, '脚本历史加载')
-    const legacyCard = document.querySelector('[data-schedule-run-id="legacy-cmd"]')!
-    expect(legacyCard.textContent).toContain('命令 · 退出码：0')
-    expect(legacyCard.textContent).not.toContain('脚本 · 退出码：0')
-    expect(legacyCard.textContent).not.toContain('打开结果会话')
-    expect(legacyCard.textContent).not.toContain('结果会话不可用')
-    expect(legacyCard.querySelector('[data-slot="button"][aria-label*="结果会话"]')).toBeNull()
+    const commandCard = document.querySelector('[data-schedule-run-id="command-ok"]')!
+    expect(commandCard.textContent).toContain('命令 · 退出码：0')
+    expect(commandCard.textContent).not.toContain('脚本 · 退出码：0')
+    expect(commandCard.textContent).not.toContain('打开结果会话')
+    expect(commandCard.textContent).not.toContain('结果会话不可用')
+    expect(commandCard.querySelector('[data-slot="button"][aria-label*="结果会话"]')).toBeNull()
+    const missingKindCard = document.querySelector('[data-schedule-run-id="missing-kind"]')!
+    expect(missingKindCard.querySelector('[data-command-output]')).toBeNull()
+    expect(missingKindCard.textContent).not.toContain('unlabeled output')
     const scriptCard = document.querySelector('[data-schedule-run-id="script-ok"]')!
     expect(scriptCard.textContent).toContain('脚本 · 退出码：0')
     expect(scriptCard.textContent).toContain('耗时 34 ms')
@@ -3179,7 +3214,7 @@ test('history labels API-triggered schedule runs', async () => {
     readAt: '2026-01-01T00:01:00.000Z',
   })
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     listScheduleRuns: async () => ({ revision: 1, records: [record], unreadCount: 0 }),
   })
   try {
@@ -3201,7 +3236,7 @@ test('history labels API-triggered schedule runs', async () => {
 
 test('policy validation errors stay visible when the policy disclosure is collapsed and block saving', async () => {
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
   })
   try {
     await cdp().send('Emulation.setTimezoneOverride', { timezoneId: 'America/New_York' })
@@ -3288,7 +3323,7 @@ test('expired or exhausted inactive recurring schedules hide reconfirm and show 
   )
   const reconfirms: unknown[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [expiredTask, exhaustedTask, bothTask, normalInactive] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [expiredTask, exhaustedTask, bothTask, normalInactive] }),
     reconfirmSchedule: async (input) => {
       reconfirms.push(input)
       return normalInactive.record
@@ -3333,6 +3368,7 @@ test('multi-project group editor updates policy and clears it with an empty poli
     model: { provider: 'local', model: 'm1' },
     route,
     executionPolicy: { permissionPreset: 'workspace-write', approvalPolicy: 'never' },
+    networkAllowlist: [],
   }
   let currentPolicy: SchedulePolicy | undefined = { jitterSeconds: 5, maxRuns: 10 }
   const groupFirstBase: Omit<ScheduleTask, 'policy'> = {
@@ -3340,6 +3376,7 @@ test('multi-project group editor updates policy and clears it with an empty poli
     groupId: 'group-policy',
     target,
     record: { id: 'gp1', title: 'Group Policy', prompt: 'Group prompt', kind: 'every', everySeconds: 120, scheduledAt: '2026-02-01T00:00:00.000Z' },
+    completedRuns: 0,
     status: 'active',
     deliveries: [],
     earlierRecordsPruned: false,
@@ -3358,13 +3395,14 @@ test('multi-project group editor updates policy and clears it with an empty poli
   const fixture = mountBrowserTest({
     getSchedules: async (input) => ({
       revision: 1,
+      eventTriggers: [],
       tasks: groupTasks().filter((task) => !input.projectId || task.projectId === input.projectId),
     }),
-    getScheduleGroup: async () => ({ revision: 2, tasks: groupTasks() }),
+    getScheduleGroup: async () => ({ revision: 2, eventTriggers: [], tasks: groupTasks() }),
     updateScheduleGroup: async (input) => {
       updates.push(input)
       currentPolicy = input.request.policy && Object.keys(input.request.policy).length ? input.request.policy : undefined
-      return { revision: 2, tasks: groupTasks() }
+      return { revision: 2, eventTriggers: [], tasks: groupTasks() }
     },
   })
   try {
@@ -3404,7 +3442,7 @@ test('multi-project group editor updates policy and clears it with an empty poli
 test('schedule editor save failures use toast while validation stays inline', async () => {
   let saves = 0
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     createSchedule: async () => {
       saves++
       throw new Error('保存未确认，请刷新后重试。')
@@ -3485,7 +3523,7 @@ test('schedule actions and history mutations use toast feedback while read error
   let pauseCalls = 0
   let updateCalls = 0
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [activeTask] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [activeTask] }),
     pauseSchedule: async () => {
       pauseCalls++
       throw new Error('暂停未确认。')

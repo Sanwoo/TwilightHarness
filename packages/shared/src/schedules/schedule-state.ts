@@ -1,14 +1,14 @@
 import { parseDto } from '../common/validation.js'
 import { canonicalizeCronExpression } from './cron-expression.js'
 import { canonicalizeRruleExpression } from './rrule-expression.js'
-import { validateScheduleEventTrigger, type ScheduleEventTrigger } from './schedule-events.js'
+import { validateScheduleEventTrigger } from './schedule-events.js'
 import { assertSchedulePolicyForTarget, validateSchedulePolicy } from './schedule-policy.js'
 import { parseDailyInput, parseWeeklyInput } from './schedule-records.js'
 import { SCHEDULE_RUN_LIMIT, type ScheduleRun, type ScheduleRunSource } from './schedule-run.js'
 import { canonicalScheduleInstant } from './schedule-instant-schema.js'
 import { ScheduleInputError, canonicalizeTimeZone } from './schedule-validation.js'
 import { assertScheduleTarget } from './schedule-target.js'
-import { ScheduleDiskStateSchema, type ScheduleDiskState, type ScheduleDiskTask, type ScheduleRecord, type ScheduleState, type ScheduleTask } from './schedule.js'
+import { ScheduleDiskStateSchema, type ScheduleRecord, type ScheduleState, type ScheduleTask } from './schedule.js'
 
 const validateScheduleInstant = (text: string, label: string): void => {
   if (!canonicalScheduleInstant(text)) throw new Error(`Invalid ${label} instant`)
@@ -46,32 +46,6 @@ const validateScheduleRecord = (record: ScheduleRecord): void => {
   validateScheduleRecurrence(record)
 }
 
-const normalizePendingLaunch = <Pending extends { source?: ScheduleRunSource }>(pending: Pending, source: ScheduleRunSource): Pending =>
-  pending.source !== undefined ? pending : { ...pending, source }
-
-const normalizeDiskTask = (task: ScheduleDiskTask): ScheduleTask =>
-  'target' in task
-    ? {
-        ...task,
-        completedRuns: task.completedRuns ?? 0,
-        ...(task.pendingLaunch !== undefined ? { pendingLaunch: normalizePendingLaunch(task.pendingLaunch, 'timer') } : {}),
-      }
-    : {
-        projectId: task.projectId,
-        target: { kind: 'session', sessionId: task.sessionId },
-        record: task.record,
-        status: task.status,
-        deliveries: task.deliveries,
-        earlierRecordsPruned: task.earlierRecordsPruned,
-        completedRuns: 0,
-        runs: [],
-      }
-
-const normalizeEventTrigger = (trigger: ScheduleEventTrigger): ScheduleEventTrigger => {
-  const normalized = { ...trigger, completedRuns: trigger.completedRuns ?? 0 }
-  return trigger.pendingLaunch !== undefined && trigger.pendingLaunch.source === undefined ? { ...normalized, pendingLaunch: normalizePendingLaunch(trigger.pendingLaunch, 'mcp-event') } : normalized
-}
-
 const RUN_SOURCES: readonly ScheduleRunSource[] = ['timer', 'manual', 'mcp-event', 'api']
 const RECORD_KINDS: readonly ScheduleRecord['kind'][] = ['after', 'at', 'every', 'daily', 'weekly', 'cron', 'rrule']
 const LOCAL_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/
@@ -107,7 +81,7 @@ const validateScheduleTask = (task: ScheduleTask): void => {
     validateSchedulePolicy(task.policy)
     assertSchedulePolicyForTarget(task.policy, task.target)
   }
-  if (task.completedRuns !== undefined && (!Number.isSafeInteger(task.completedRuns) || task.completedRuns < 0)) throw new Error('Invalid Schedule completedRuns')
+  if (!Number.isSafeInteger(task.completedRuns) || task.completedRuns < 0) throw new Error('Invalid Schedule completedRuns')
   if (task.retryState !== undefined) {
     validateScheduleInstant(task.retryState.occurrenceAt, 'Schedule retry occurrence')
     validateScheduleInstant(task.retryState.dueAt, 'Schedule retry due')
@@ -128,33 +102,26 @@ const validateScheduleTask = (task: ScheduleTask): void => {
   if (task.pendingLaunch) {
     validateScheduleInstant(task.pendingLaunch.occurrenceAt, 'Schedule pending launch')
     validateScheduleInstant(task.pendingLaunch.startedAt, 'Schedule pending launch')
-    if (task.pendingLaunch.source !== undefined && !RUN_SOURCES.includes(task.pendingLaunch.source)) throw new Error('Invalid Schedule pending launch source')
+    if (!RUN_SOURCES.includes(task.pendingLaunch.source)) throw new Error('Invalid Schedule pending launch source')
     if (task.runs.some((run) => run.runId === task.pendingLaunch!.runId)) throw new Error('Duplicate Schedule pending launch identity')
   }
 }
 
-/** Parse legacy/new disk records and normalize them into the current target shape without writing storage. */
-export const normalizeScheduleState = (value: unknown): ScheduleState => {
-  const disk: ScheduleDiskState = parseDto(ScheduleDiskStateSchema, value)
-  return {
-    revision: disk.revision,
-    tasks: disk.tasks.map(normalizeDiskTask),
-    eventTriggers: (disk.eventTriggers ?? []).map(normalizeEventTrigger),
-  }
-}
-
-/** Validate normalized schedule state invariants; idempotent for legacy input. */
-export const validateScheduleState = (value: unknown): ScheduleState => {
-  const state = normalizeScheduleState(value)
+const validateParsedState = (state: ScheduleState): ScheduleState => {
   if (new Set(state.tasks.map((task) => task.record.id)).size !== state.tasks.length) throw new Error('Duplicate Schedule identity')
   state.tasks.forEach(validateScheduleTask)
-  const triggers = state.eventTriggers ?? []
-  if (new Set(triggers.map((trigger) => trigger.id)).size !== triggers.length) throw new Error('Duplicate Schedule event trigger identity')
-  triggers.forEach((trigger) => {
+  if (new Set(state.eventTriggers.map((trigger) => trigger.id)).size !== state.eventTriggers.length) throw new Error('Duplicate Schedule event trigger identity')
+  state.eventTriggers.forEach((trigger) => {
     validateScheduleEventTrigger(trigger)
   })
   return state
 }
+
+/** Parse disk records against the current precise schema without rewriting storage. */
+export const parseScheduleState = (value: unknown): ScheduleState => parseDto(ScheduleDiskStateSchema, value)
+
+/** Validate schedule state invariants. */
+export const validateScheduleState = (value: unknown): ScheduleState => validateParsedState(parseScheduleState(value))
 
 /** Append one bounded run summary newest-first. */
 export const appendScheduleRun = <T extends { runs: ScheduleRun[] }>(item: T, run: ScheduleRun): T => ({

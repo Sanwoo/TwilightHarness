@@ -1197,7 +1197,7 @@ test('session worktree phase reads ignore snapshot noise and phase changes do no
     useWorkbench.setState({
       snapshot: {
         ...workbenchSnapshot(sessionScope, revision),
-        sessions: { revision: 1, sort: 'recent', entries: [entry] },
+        sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [entry] },
         control: { tasks, commands: [] },
       },
     })
@@ -1313,7 +1313,7 @@ test('session worktree ignores snapshot task identity from another scope generat
       useWorkbench.setState({
         snapshot: {
           ...workbenchSnapshot({ ...sessionScope, generation: 'stale-generation' }, 1),
-          sessions: { revision: 1, sort: 'recent', entries: [sessionEntry({ taskId: 'stale-entry-task' })] },
+          sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [sessionEntry({ taskId: 'stale-entry-task' })] },
           control: { tasks: [taskRow('running', 'stale-entry-task')], commands: [] },
         },
       })
@@ -1326,7 +1326,7 @@ test('session worktree ignores snapshot task identity from another scope generat
       useWorkbench.setState({
         snapshot: {
           ...workbenchSnapshot(sessionScope, 2),
-          sessions: { revision: 1, sort: 'recent', entries: [sessionEntry()] },
+          sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [sessionEntry()] },
           control: { tasks: [taskRow('running', 'other-task', sessionScope.conversationId)], commands: [] },
         },
       })
@@ -1353,7 +1353,7 @@ test('session worktree prefers a scope-matching snapshot entry task and rejects 
       useWorkbench.setState({
         snapshot: {
           ...workbenchSnapshot(sessionScope, 1),
-          sessions: { revision: 1, sort: 'recent', entries: [sessionEntry({ taskId: 'entry-task' })] },
+          sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [sessionEntry({ taskId: 'entry-task' })] },
           control: { tasks: [taskRow('running', 'entry-task', sessionScope.conversationId)], commands: [] },
         },
       })

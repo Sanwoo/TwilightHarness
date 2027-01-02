@@ -444,8 +444,7 @@ test('execution settings save and secondary pages report plugin failures without
     expect(fixture.container.textContent).toContain('保存时需系统原生确认')
     expect(fixture.container.textContent).not.toContain('恢复默认')
     await clickButton('保存')
-    expect(saves[0]?.settings.maxActiveSubagents).toBe(64)
-    expect(saves[0]?.settings.maxDepth).toBe(2)
+    expect(saves[0]?.settings).toEqual({ permissionPreset: 'workspace-write', approvalPolicy: 'never' })
     expect(saves[0]?.settings.permissionPreset).toBe('workspace-write')
     expect(saves[0]?.settings.approvalPolicy).toBe('never')
     expect('allowParallelInProgress' in saves[0]!.settings).toBe(false)
@@ -485,7 +484,7 @@ test('execution settings save stays available without changing permission or app
   let current: LocalSnapshot = {
     ...base,
     scopeId: 'execution-unchanged',
-    executionSettings: { revision: 1, settings: { maxActiveSubagents: 64, maxDepth: 2, permissionPreset: 'workspace-write', approvalPolicy: 'ask' } },
+    executionSettings: { revision: 1, settings: { permissionPreset: 'workspace-write', approvalPolicy: 'ask' } },
   }
   const saves: Parameters<DesktopBridge['saveExecutionSettings']>[0][] = []
   const fixture = mountBrowserTest({
@@ -527,7 +526,7 @@ test('execution settings save failure retains draft and revision then reuses toa
   let current: LocalSnapshot = {
     ...base,
     scopeId,
-    executionSettings: { revision: 3, settings: { maxActiveSubagents: 64, maxDepth: 2, permissionPreset: 'workspace-write', approvalPolicy: 'ask' } },
+    executionSettings: { revision: 3, settings: { permissionPreset: 'workspace-write', approvalPolicy: 'ask' } },
   }
   const saves: Parameters<DesktopBridge['saveExecutionSettings']>[0][] = []
   const pendingSave = Promise.withResolvers<LocalSnapshot['executionSettings']>()
@@ -589,7 +588,7 @@ test('missing approval policy falls back to preset default and switching sandbox
   const snapshot: LocalSnapshot = {
     ...base,
     scopeId: 'legacy-execution-authority',
-    executionSettings: { revision: 1, settings: { maxActiveSubagents: 64, maxDepth: 2, permissionPreset: 'danger-full-access' } },
+    executionSettings: { revision: 1, settings: { permissionPreset: 'danger-full-access' } },
   }
   const fixture = mountBrowserTest({
     getLocalSnapshot: async () => snapshot,

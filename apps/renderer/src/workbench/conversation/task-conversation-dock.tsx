@@ -70,27 +70,8 @@ const ConversationFailedSubmissions = ({
 
 /** Bottom dock retaining composer, queue and command/error feedback. */
 export const ConversationDock = ({ controller }: { controller: TaskConversationController }): ReactElement => {
-  const {
-    reading,
-    message,
-    busy,
-    error,
-    acknowledgeInput,
-    receipts,
-    commandId,
-    firstReceipt,
-    failedSubmissions,
-    submission,
-    restore,
-    historyInput,
-    task,
-    row,
-    disabled,
-    session,
-    legacyFakeReadOnly,
-    status,
-    send,
-  } = controller
+  const { reading, message, busy, error, acknowledgeInput, receipts, commandId, firstReceipt, failedSubmissions, submission, restore, historyInput, task, row, disabled, session, status, send } =
+    controller
   return (
     <div className="conversation-dock">
       {!reading.following ? (
@@ -114,7 +95,7 @@ export const ConversationDock = ({ controller }: { controller: TaskConversationC
           send={send}
           restore={restore}
         />
-        <ConversationComposer row={row} archived={!!session?.archived} disabled={disabled} readOnly={legacyFakeReadOnly} status={status} submission={submission} />
+        <ConversationComposer row={row} archived={!!session?.archived} disabled={disabled} readOnly={false} status={status} submission={submission} />
       </div>
     </div>
   )

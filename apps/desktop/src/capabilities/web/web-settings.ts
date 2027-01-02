@@ -1,54 +1,28 @@
 /**
  * Module: capabilities/web/web-settings
- * Responsibility: validate, migrate and persist generic own-search provider settings and plaintext local API keys.
+ * Responsibility: validate and persist generic own-search provider settings and plaintext local API keys.
  * Boundary: main-process profile storage; credentials remain bound to provider endpoint/reference and never cross IPC.
  */
 import { Type } from 'typebox'
 import { type WebInput, type WebSettings, type WebSearchConfig, defaultWebSearchConfig, WebSearchConfigSchema, webSearchConfigCredentialBinding } from '@workspace/shared/capabilities'
 import { exact, parseDto } from '@workspace/shared/common'
 import { openDurableStore, type DurableStore } from '../../storage/durable-store.ts'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
 
-const LegacyWebSearchConfigSchema = Type.Object(
-  {
-    baseURL: Type.String({ minLength: 1, maxLength: 2048 }),
-    credentialRef: Type.String({ pattern: '^[A-Za-z][A-Za-z0-9_]{0,79}$' }),
-    model: Type.String({ minLength: 1, maxLength: 160 }),
-    maxTokens: Type.Integer({ minimum: 1, maximum: 65536 }),
-    maxUses: Type.Integer({ minimum: 1, maximum: 20 }),
-  },
-  exact,
-)
-type LegacyWebSearchConfig = import('typebox').Static<typeof LegacyWebSearchConfigSchema> & { kind?: never }
-type StoredConfig = WebSearchConfig | LegacyWebSearchConfig
-const StoredConfigSchema = Type.Union([WebSearchConfigSchema, LegacyWebSearchConfigSchema])
 const StoredKeySchema = Type.Union([Type.String({ maxLength: 4096 }), Type.Null()])
-const StateSchema = Type.Object({ revision: Type.Integer({ minimum: 0 }), config: StoredConfigSchema, key: StoredKeySchema }, exact)
+const StateSchema = Type.Object({ revision: Type.Integer({ minimum: 0 }), config: WebSearchConfigSchema, key: StoredKeySchema }, exact)
 
 interface StoredWebSettings {
   revision: number
-  config: StoredConfig
+  config: WebSearchConfig
   key: string | null
 }
 
-/** Drop retired encrypted keys and fill missing plaintext keys before exact validation; old ciphertext is never read. */
-const normalizeWebSettingsState = (value: unknown): unknown => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
-  const state = { ...(value as Record<string, unknown>) }
-  delete state.encrypted
-  if (!Object.hasOwn(state, 'key')) state.key = null
-  return state
-}
-
-const isLegacyConfig = (config: StoredConfig): config is LegacyWebSearchConfig => !('kind' in config)
-const migrateConfig = (config: StoredConfig): WebSearchConfig => (isLegacyConfig(config) ? { kind: 'anthropic-messages', ...config } : config)
-const currentConfig = (state: StoredWebSettings): WebSearchConfig => migrateConfig(state.config)
 const requiresKey = (config: WebSearchConfig): boolean => config.kind !== 'keyless' && !(config.kind === 'custom-http' && config.auth === 'none')
 
-/** Bind credentials to the exact provider endpoint/reference; legacy and migrated Messages providers share the old binding. */
-export const webSearchCredentialBinding = (config: WebSearchConfig | LegacyWebSearchConfig): string =>
-  isLegacyConfig(config) ? JSON.stringify([config.baseURL, config.credentialRef]) : webSearchConfigCredentialBinding(config)
+/** Bind credentials to the exact provider endpoint/reference. */
+export const webSearchCredentialBinding = (config: WebSearchConfig): string => webSearchConfigCredentialBinding(config)
 
 const normalizeBaseURL = (value: string, label: string): string => {
   let endpoint: URL
@@ -100,7 +74,7 @@ interface WebSettingsState {
 const resolveWebSearchKey = async (state: WebSettingsState): Promise<ResolvedWebSearchConfig> => {
   if (state.closed) throw new ToolExecutionError('WEB_PROVIDER_ERROR', '网页搜索设置已关闭。')
   const saved = state.store.read()
-  const config = currentConfig(saved)
+  const config = saved.config
   if (!requiresKey(config)) return { config, key: null }
   if (!saved.key) throw new ToolExecutionError('WEB_PROVIDER_CREDENTIAL_MISSING', '未配置可用搜索凭据，请在本机设置 → 网页检索配置 API Key。')
   return { config, key: saved.key }
@@ -124,7 +98,7 @@ const refreshWebReadiness = async (state: WebSettingsState): Promise<void> => {
 
 const webSettingsView = (state: WebSettingsState): WebSettings => {
   const saved = state.store.read()
-  const config = currentConfig(saved)
+  const config = saved.config
   return {
     revision: saved.revision,
     config,
@@ -139,8 +113,7 @@ const saveWebSettings = async (state: WebSettingsState, input: WebInput<'saveWeb
   if (state.closed) throw new LocalOperationError('网页搜索设置已关闭。')
   const config = normalizeWebSearchSaveConfig(input)
   const previous = state.store.read()
-  const previousConfig = currentConfig(previous)
-  const previousBinding = webSearchCredentialBinding(previousConfig)
+  const previousBinding = webSearchCredentialBinding(previous.config)
   const nextBinding = webSearchCredentialBinding(config)
   const changed = previousBinding !== nextBinding
   const key = requiresKey(config) ? (input.key ? input.key : changed || input.clearKey ? null : previous.key) : null
@@ -156,18 +129,6 @@ const saveWebSettings = async (state: WebSettingsState, input: WebInput<'saveWeb
   return webSettingsView(state)
 }
 
-const migrateLegacyConfig = async (state: WebSettingsState): Promise<void> => {
-  const saved = state.store.read()
-  if (!isLegacyConfig(saved.config)) return
-  await state.store.commit(
-    saved.revision,
-    () => {
-      if (state.closed) throw new Error('Web settings closed')
-    },
-    (current) => ({ revision: current.revision + 1, config: migrateConfig(current.config), key: current.key }),
-  )
-}
-
 /** Search credentials belong to this exact configured endpoint and reference, never to a chat route. */
 export const openWebSettings = async (directory: string, freeze: () => void): Promise<WebSettingsStore> => {
   const store = await openDurableStore<StoredWebSettings>({
@@ -175,11 +136,10 @@ export const openWebSettings = async (directory: string, freeze: () => void): Pr
     name: 'web-search',
     limit: 32768,
     initial: { revision: 0, config: defaultWebSearchConfig(), key: null },
-    validate: (value) => parseDto(StateSchema, normalizeWebSettingsState(value)),
+    validate: (value) => parseDto(StateSchema, value),
     onWriteFailure: freeze,
   })
   const state: WebSettingsState = { store, closed: false, reason: null, activeMode: 'keyless' }
-  await migrateLegacyConfig(state)
   await refreshWebReadiness(state)
   return {
     view: () => webSettingsView(state),

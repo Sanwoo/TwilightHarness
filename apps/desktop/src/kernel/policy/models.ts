@@ -127,7 +127,7 @@ export const realModelAnswerConfirmation = (input: {
     ...realModelRouteDetailLines(input),
     `问题：${jsonText(input.question.items)}`,
     `回答：${jsonText(input.answer)}`,
-    input.question.status === 'pending' ? '回答将作为后续消息发送到上述端点。' : '模型将收到回答并继续请求上述端点。',
+    '模型将收到回答并继续请求上述端点。',
   ].join('\n'),
   confirmLabel: '确认提交回答',
   cancelLabel: '取消',

@@ -71,6 +71,11 @@ test('current projects schema preserves file references across backup and reject
   row.draft = null
   await writeFile(persistedPath, JSON.stringify(persisted))
   assert.throws(() => collectBackup(profileDirectory), /Invalid request or response/)
+  delete row.draft
+  delete row.networkAllowlist
+  await writeFile(persistedPath, JSON.stringify(persisted))
+  assert.throws(() => collectBackup(profileDirectory), /Invalid request or response/)
+  await assert.rejects(openInboxProfile(sourceUserData), /Invalid request or response/)
 })
 
 test('DurableStore removes only its own stale partial files when opened', async (context): Promise<void> => {
@@ -162,17 +167,19 @@ test('weak safeStorage backend is memory only with no plaintext fallback', async
   await assert.rejects(storage.read('provider', null), /closed/)
 })
 
-test('legacy ui-preferences density is ignored on open, accepted by backup validation and dropped on first confirmed write', async (context): Promise<void> => {
+test('legacy ui-preferences density is rejected by profile open and backup validation while current preferences persist', async (context): Promise<void> => {
   const { initializeProfile } = await import('../src/profile/directory.ts')
   const { openInboxProfile } = await import('./fixtures/inbox.ts')
   const { collectBackup } = await import('../src/storage/local-backup-collect.ts')
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-legacy-preferences-'))
   context.after(() => rm(directory, { recursive: true, force: true }))
   const profileDirectory = initializeProfile(directory, { profileId: 'inbox', deviceId: 'device' })
-  await writeFile(
-    join(profileDirectory, 'ui-preferences.json'),
-    JSON.stringify({ snapshot: { version: 1, state: { revision: 1, preferences: { density: 'comfortable', showRuntimeDetails: true, theme: 'dark' } } } }),
-  )
+  const preferencesPath = join(profileDirectory, 'ui-preferences.json')
+  await writeFile(preferencesPath, JSON.stringify({ snapshot: { version: 1, state: { revision: 1, preferences: { density: 'comfortable', showRuntimeDetails: true, theme: 'dark' } } } }))
+  assert.throws(() => collectBackup(profileDirectory), /Invalid request or response/)
+  await assert.rejects(openInboxProfile(directory), /Invalid request or response/)
+
+  await writeFile(preferencesPath, JSON.stringify({ snapshot: { version: 1, state: { revision: 1, preferences: { showRuntimeDetails: true, theme: 'dark' } } } }))
   assert.equal(collectBackup(profileDirectory).has('ui-preferences.json'), true)
   const opened = await openInboxProfile(directory)
   try {
@@ -181,55 +188,55 @@ test('legacy ui-preferences density is ignored on open, accepted by backup valid
     assert.deepEqual(loaded.preferences, { showRuntimeDetails: true, theme: 'dark' })
     const saved = await opened.resources.savePreferences({ ...opened.resources.scope, expectedRevision: 1, preferences: { ...loaded.preferences, theme: 'light' } })
     assert.equal(saved.revision, 2)
-    const persisted = JSON.parse(await readFile(join(profileDirectory, 'ui-preferences.json'), 'utf8')) as { snapshot: { state: { preferences: Record<string, unknown> } } }
-    assert.equal('density' in persisted.snapshot.state.preferences, false)
-    assert.equal(persisted.snapshot.state.preferences.theme, 'light')
+    const persisted = JSON.parse(await readFile(preferencesPath, 'utf8')) as { snapshot: { state: { preferences: Record<string, unknown> } } }
+    assert.deepEqual(persisted.snapshot.state.preferences, { showRuntimeDetails: true, theme: 'light' })
   } finally {
     await opened.close()
   }
 })
 
-test('legacy execution settings fields are ignored on open, accepted by backup validation and dropped on first confirmed write', async (context): Promise<void> => {
+test('execution settings reject persisted subagent fields while current settings persist', async (context): Promise<void> => {
   const { initializeProfile } = await import('../src/profile/directory.ts')
   const { openInboxProfile } = await import('./fixtures/inbox.ts')
   const { collectBackup } = await import('../src/storage/local-backup-collect.ts')
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-legacy-execution-'))
   context.after(() => rm(directory, { recursive: true, force: true }))
   const profileDirectory = initializeProfile(directory, { profileId: 'inbox', deviceId: 'device' })
-  await writeFile(
-    join(profileDirectory, 'execution-settings.json'),
-    JSON.stringify({
-      snapshot: {
-        version: 1,
-        state: {
-          revision: 1,
-          settings: {
-            maxActiveSubagents: 100,
-            maxDepth: 9,
-            maxParallelToolCalls: 9,
-            allowParallelInProgress: false,
-            userQuestions: { mode: 'timed', timeout: 60 },
-          },
-        },
-      },
-    }),
-  )
+  const settingsPath = join(profileDirectory, 'execution-settings.json')
+  const writeSettings = async (settings: Record<string, unknown>): Promise<void> => {
+    await writeFile(settingsPath, JSON.stringify({ snapshot: { version: 1, state: { revision: 1, settings } } }))
+  }
+  await writeSettings({
+    maxActiveSubagents: 64,
+    maxDepth: 2,
+    maxParallelToolCalls: 9,
+    allowParallelInProgress: false,
+    userQuestions: { mode: 'timed', timeout: 60 },
+  })
+  assert.throws(() => collectBackup(profileDirectory), /Invalid request or response/)
+  await assert.rejects(openInboxProfile(directory), /Invalid request or response/)
+  await writeSettings({ maxActiveSubagents: 100, maxDepth: 9 })
+  assert.throws(() => collectBackup(profileDirectory), /Invalid request or response/)
+  await writeSettings({ maxActiveSubagents: 64, maxDepth: 2 })
+  assert.throws(() => collectBackup(profileDirectory), /Invalid request or response/)
+
+  await writeSettings({ permissionPreset: 'workspace-write' })
   assert.equal(collectBackup(profileDirectory).has('execution-settings.json'), true)
   const opened = await openInboxProfile(directory)
   try {
     const loaded = opened.resources.executionSettings()
     assert.equal(loaded.revision, 1)
-    assert.deepEqual(loaded.settings, { maxActiveSubagents: 64, maxDepth: 2 })
+    assert.deepEqual(loaded.settings, { permissionPreset: 'workspace-write' })
     const saved = await opened.resources.saveExecutionSettings({ ...opened.resources.scope, expectedRevision: 1, settings: loaded.settings })
     assert.equal(saved.revision, 2)
-    const persisted = JSON.parse(await readFile(join(profileDirectory, 'execution-settings.json'), 'utf8')) as { snapshot: { state: { settings: Record<string, unknown> } } }
-    assert.deepEqual(persisted.snapshot.state.settings, { maxActiveSubagents: 64, maxDepth: 2 })
+    const persisted = JSON.parse(await readFile(settingsPath, 'utf8')) as { snapshot: { state: { settings: Record<string, unknown> } } }
+    assert.deepEqual(persisted.snapshot.state.settings, { permissionPreset: 'workspace-write' })
   } finally {
     await opened.close()
   }
 })
 
-test('legacy execution-settings backup restores into a fresh profile and normalizes on first confirmed write', async (context): Promise<void> => {
+test('execution-settings backup rejects persisted subagent fields while current backup restores exact bytes', async (context): Promise<void> => {
   const { initializeProfile, localDirectory } = await import('../src/profile/directory.ts')
   const { openInboxProfile } = await import('./fixtures/inbox.ts')
   const { restoreBackup, verifyBackup, writeBackup } = await import('../src/storage/local-backup.ts')
@@ -242,8 +249,9 @@ test('legacy execution-settings backup restores into a fresh profile and normali
   })
   const identity = { profileId: 'inbox', deviceId: 'device' }
   const sourceProfile = initializeProfile(sourceUserData, identity)
+  const settingsPath = join(sourceProfile, 'execution-settings.json')
   await writeFile(
-    join(sourceProfile, 'execution-settings.json'),
+    settingsPath,
     JSON.stringify({
       snapshot: {
         version: 1,
@@ -260,23 +268,28 @@ test('legacy execution-settings backup restores into a fresh profile and normali
       },
     }),
   )
+  assert.throws(() => writeBackup(sourceProfile, backupParent, identity, 'test'), /Invalid request or response/)
+
+  const currentBytes = Buffer.from(JSON.stringify({ snapshot: { version: 1, state: { revision: 1, settings: { permissionPreset: 'workspace-write' } } } }))
+  await writeFile(settingsPath, currentBytes)
   const backup = writeBackup(sourceProfile, backupParent, identity, 'test')
   assert.ok(verifyBackup(backup, 'test').files.some((file): boolean => file.path === 'execution-settings.json'))
   const restored = restoreBackup(backup, backupParent, identity, 'test')
   assert.equal(await readFile(join(restored, 'RESTORE-REQUIRES-REVIEW.json'), 'utf8').then((text) => JSON.parse(text).executionEnabled), false)
+  assert.deepEqual(await readFile(join(restored, 'execution-settings.json')), currentBytes)
   initializeProfile(restoredUserData, identity)
   await cp(restored, localDirectory(restoredUserData, identity), { recursive: true })
   const opened = await openInboxProfile(restoredUserData)
   try {
     const loaded = opened.resources.executionSettings()
     assert.equal(loaded.revision, 1)
-    assert.deepEqual(loaded.settings, { maxActiveSubagents: 64, maxDepth: 2 })
+    assert.deepEqual(loaded.settings, { permissionPreset: 'workspace-write' })
     const saved = await opened.resources.saveExecutionSettings({ ...opened.resources.scope, expectedRevision: 1, settings: loaded.settings })
     assert.equal(saved.revision, 2)
     const persisted = JSON.parse(await readFile(join(localDirectory(restoredUserData, identity), 'execution-settings.json'), 'utf8')) as {
       snapshot: { state: { settings: Record<string, unknown> } }
     }
-    assert.deepEqual(persisted.snapshot.state.settings, { maxActiveSubagents: 64, maxDepth: 2 })
+    assert.deepEqual(persisted.snapshot.state.settings, { permissionPreset: 'workspace-write' })
   } finally {
     await opened.close()
   }
@@ -302,8 +315,8 @@ test('backup manifests reject legacy formats explicitly and accept the current f
   assert.equal(verifyBackup(backup, 'test').identity.profileId, 'profile')
 })
 
-test('Profile startup archives v1 stores and never overwrites unknown data', async (context): Promise<void> => {
-  const { initializeProfile, localDirectory } = await import('../src/profile/directory.ts')
+test('Profile startup accepts current format and rejects old or unknown formats without archiving data', async (context): Promise<void> => {
+  const { initializeProfile } = await import('../src/profile/directory.ts')
   const { mkdir } = await import('node:fs/promises')
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-profile-format-'))
   context.after(() => rm(directory, { recursive: true, force: true }))
@@ -315,46 +328,40 @@ test('Profile startup archives v1 stores and never overwrites unknown data', asy
   assert.equal(await readFile(join(current, 'projects.json'), 'utf8'), 'valuable')
 
   await writeFile(join(current, 'store-format'), 'conversation-v1\n')
-  assert.equal(initializeProfile(directory, identity), current)
-  assert.equal(await readFile(join(current, 'store-format'), 'utf8'), 'conversation-v2\n')
-  await assert.rejects(readFile(join(current, 'projects.json')))
-  const backups = (await readdir(join(directory, 'profiles'))).filter((name) => name.includes('.conversation-v1-backup-'))
-  assert.equal(backups.length, 1)
-  assert.equal(await readFile(join(directory, 'profiles', backups[0]!, 'projects.json'), 'utf8'), 'valuable')
+  assert.throws(
+    () => initializeProfile(directory, identity),
+    (error: unknown) => error instanceof Error && error.message.includes(current) && error.message.includes('清理') && !error.message.includes('兼容版本'),
+  )
+  assert.equal(await readFile(join(current, 'store-format'), 'utf8'), 'conversation-v1\n')
+  assert.equal(await readFile(join(current, 'projects.json'), 'utf8'), 'valuable')
+  assert.deepEqual(
+    (await readdir(join(directory, 'profiles'))).filter((name) => name.includes('.conversation-v1-backup-')),
+    [],
+  )
 
-  // A valid v1 profile may coexist with pre-profile legacy files at the old userData root; it still archives normally.
-  const mixed = join(directory, 'mixed')
-  await mkdir(mixed, { recursive: true })
-  const mixedProfile = initializeProfile(mixed, identity)
-  await writeFile(join(mixedProfile, 'projects.json'), 'mixed')
-  await writeFile(join(mixedProfile, 'store-format'), 'conversation-v1\n')
-  await mkdir(join(mixed, 'local-v2'), { recursive: true })
-  await writeFile(join(mixed, 'local-v2', 'data'), 'legacy')
-  assert.equal(initializeProfile(mixed, identity), mixedProfile)
-  assert.equal(await readFile(join(mixedProfile, 'store-format'), 'utf8'), 'conversation-v2\n')
-  await assert.rejects(readFile(join(mixedProfile, 'projects.json')))
-  assert.equal(await readFile(join(mixed, 'local-v2', 'data'), 'utf8'), 'legacy')
-  const mixedBackups = (await readdir(join(mixed, 'profiles'))).filter((name) => name.includes('.conversation-v1-backup-'))
-  assert.equal(mixedBackups.length, 1)
-  assert.equal(await readFile(join(mixed, 'profiles', mixedBackups[0]!, 'projects.json'), 'utf8'), 'mixed')
-
-  await writeFile(join(current, 'projects.json'), 'valuable')
   for (const marker of ['conversation-v999\n', 'damaged', null]) {
     if (marker === null) await rm(join(current, 'store-format'))
     else await writeFile(join(current, 'store-format'), marker)
     assert.throws(
       () => initializeProfile(directory, identity),
-      (error: unknown) => error instanceof Error && error.message.includes(current),
+      (error: unknown) => error instanceof Error && error.message.includes(current) && !error.message.includes('兼容版本'),
     )
     assert.equal(await readFile(join(current, 'projects.json'), 'utf8'), 'valuable')
     if (marker !== null) assert.equal(await readFile(join(current, 'store-format'), 'utf8'), marker)
   }
-  const legacyRoot = join(directory, 'legacy')
+
+  const legacyRoot = join(directory, 'legacy-root')
   await mkdir(join(legacyRoot, 'local-v2'), { recursive: true })
   await writeFile(join(legacyRoot, 'local-v2', 'data'), 'legacy')
-  assert.throws(() => initializeProfile(legacyRoot, identity), /local-v2/)
+  await writeFile(join(legacyRoot, 'auth-secrets.bin'), 'secrets')
+  await writeFile(join(legacyRoot, 'installation-device.json'), 'device')
+  await writeFile(join(legacyRoot, 'shell-state.json'), 'probe')
+  const fresh = initializeProfile(legacyRoot, identity)
+  assert.equal(await readFile(join(fresh, 'store-format'), 'utf8'), 'conversation-v2\n')
   assert.equal(await readFile(join(legacyRoot, 'local-v2', 'data'), 'utf8'), 'legacy')
-  await assert.rejects(readFile(join(localDirectory(legacyRoot, identity), 'store-format')))
+  assert.equal(await readFile(join(legacyRoot, 'auth-secrets.bin'), 'utf8'), 'secrets')
+  assert.equal(await readFile(join(legacyRoot, 'installation-device.json'), 'utf8'), 'device')
+  assert.equal(await readFile(join(legacyRoot, 'shell-state.json'), 'utf8'), 'probe')
 })
 
 test('async credentials preserve encrypted bytes, reject late results after close and never cache protected plaintext', async (): Promise<void> => {

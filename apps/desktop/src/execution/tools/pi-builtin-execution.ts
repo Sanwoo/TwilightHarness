@@ -1,6 +1,6 @@
 import { type BlobRef, type JsonValue, parseDto } from '@workspace/shared/common'
 import type { CapabilityState } from '@workspace/shared/capabilities'
-import { AskUserQuestionSchema, type TaskState, defaultExecutionSettings, piToolSchemas, subagentToolSchemas, teamToolSchemas } from '@workspace/shared/tasks'
+import { AskUserQuestionSchema, type TaskState, piToolSchemas, subagentDeploymentLimits, subagentToolSchemas, teamToolSchemas } from '@workspace/shared/tasks'
 import { scheduleToolSchemas } from '@workspace/shared/schedules'
 import type { PiActorChange, PiActorState } from '../agent/pi-actor.ts'
 import { executeCapabilityTool } from '../agent/pi-capabilities.ts'
@@ -125,7 +125,6 @@ const runQuestionTool = async (context: BuiltinContext, name: string, args: unkn
   return {
     ...(await userQuestions(context.resources).ask({
       ...request,
-      config: { mode: 'legacy' },
       questions: input.questions.map(({ multi_select, ...question }) => ({ ...question, ...(multi_select !== undefined ? { multiSelect: multi_select } : {}) })),
     })),
   }
@@ -173,13 +172,11 @@ const executeDelegationBuiltin = async (context: BuiltinContext, intent: { id: s
           .projectSnapshot(context.task.projectId)!
           .files.filter((file): boolean => file.readable && context.allowedInputs.includes(file.id))
           .map((file): string => file.id)
-        const settings = context.resources.executionSettings?.().settings ?? defaultExecutionSettings()
         const delegated = delegateBatch(value, batch, context.step, context.blob, liveInputs, {
           requestId: key,
           parentId: context.actorId,
           parentAttempt: context.actorAttempt,
-          settings,
-          reserve: (id) => reserve(id, context.actorId, 1, settings.maxActiveSubagents),
+          reserve: (id) => reserve(id, context.actorId, 1, subagentDeploymentLimits.maxActiveSubagents),
         })
         for (const child of delegated.children)
           if (child.work && !value.children.some((old): boolean => old.id === child.id))

@@ -1,10 +1,10 @@
 /** Scheduler main loop: reconciliation, turn-idle reporting, closing claims and child admission. */
-import { type ChildState, emptyDependencies, mergeDependencies, type TaskState } from '@workspace/shared/tasks'
+import { type ChildState, emptyDependencies, mergeDependencies, type TaskState, subagentDeploymentLimits } from '@workspace/shared/tasks'
 import { hasUnknownPiEffects } from './pi-recovery.ts'
 import { startSchedulerActor } from './pi-scheduler-actor.ts'
 import type { SchedulerRuntime } from './pi-scheduler-contract.ts'
 import { deliverSchedulerFollowup, joinScheduler } from './pi-scheduler-joins.ts'
-import { schedulerBlob, schedulerCurrent, schedulerSettings, schedulerTerminal } from './pi-scheduler-runtime.ts'
+import { schedulerBlob, schedulerCurrent, schedulerTerminal } from './pi-scheduler-runtime.ts'
 import { subagentHost } from './subagent-host.ts'
 
 const reportTurnIdle = async (runtime: SchedulerRuntime, root: TaskState): Promise<void> => {
@@ -112,9 +112,8 @@ const resolveStartRejection = (
 ): string | null => {
   if (failedDependency) return 'DEPENDENCY_NOT_ADMITTED'
   if (resident) return null
-  const settings = schedulerSettings(runtime)
-  if (child.work!.depth > settings.maxDepth) return 'DEPTH_LIMIT_REACHED'
-  return reserve(child.id, child.work!.parentId, child.attempt, settings.maxActiveSubagents) ? null : 'ACTIVATION_LIMIT_REACHED'
+  if (child.work!.depth > subagentDeploymentLimits.maxDepth) return 'DEPTH_LIMIT_REACHED'
+  return reserve(child.id, child.work!.parentId, child.attempt, subagentDeploymentLimits.maxActiveSubagents) ? null : 'ACTIVATION_LIMIT_REACHED'
 }
 
 const applyChildStartUpdate = (runtime: SchedulerRuntime, saved: TaskState, child: ChildState, rejection: string | null, parked: boolean): TaskState => {

@@ -32,6 +32,13 @@ const createFixture = (
   revoke: () => void
 } => {
   const settings: PtcSettings = { ...defaultPtcSettings(), maxMessageBytes: 65536, maxOutputBytes: 16384 }
+  const workerLimits = {
+    maxMessageBytes: settings.maxMessageBytes,
+    maxOldGenerationSizeMb: settings.maxOldGenerationSizeMb,
+    timeoutMs: settings.timeoutMs,
+    maxOutputBytes: settings.maxOutputBytes,
+    maxPendingCalls: settings.maxPendingCalls,
+  }
   const cwd = options.cwd ?? process.cwd()
   const traffic: string[] = []
   const frames: number[] = []
@@ -51,7 +58,7 @@ const createFixture = (
     startNode: async (_program, options, signal, rpc, guard) => {
       assert.ok(rpc)
       guard?.()
-      const child = spawn(process.execPath, [fileURLToPath(new URL('../src/execution/ptc/ptc-worker.ts', import.meta.url)), String(settings.maxMessageBytes)], {
+      const child = spawn(process.execPath, [fileURLToPath(new URL('../src/execution/ptc/ptc-worker.ts', import.meta.url)), JSON.stringify(workerLimits)], {
         cwd: options.cwd,
         // Windows requires FILE_FLAG_OVERLAPPED for the full-duplex control pipe wrapped by the worker's net.Socket.
         stdio: ['ignore', 'ignore', 'pipe', 'ignore', 'ignore', 'ignore', 'ignore', 'overlapped'],
@@ -204,6 +211,7 @@ test('default PTC mode consumes complete grep values above the blob limit while 
       name: 'Project',
       files: [],
       permissions: { fileAccess: true },
+      networkAllowlist: [],
       grants: [{ id: 'grant', name: 'Workspace', root: directory, active: true, device: String(stat.dev), inode: String(stat.ino) }],
     }),
     cwd: () => directory,

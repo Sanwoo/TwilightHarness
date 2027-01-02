@@ -64,7 +64,7 @@ const findAnswerQuestion = (conversation: GuardConversation, action: SubmitFormA
     action.sessionId !== conversation.id ||
     action.task !== question.taskId ||
     action.version !== question.version ||
-    (question.status !== 'open' && question.status !== 'pending')
+    question.status !== 'open'
   )
     return null
   return question

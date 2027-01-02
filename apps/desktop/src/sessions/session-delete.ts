@@ -6,7 +6,7 @@
 import type { SessionMetadata } from '@workspace/shared/sessions'
 import type { BlobRef } from '@workspace/shared/common'
 import { hasUnknownPiEffects } from '../execution/agent/pi-recovery.ts'
-import { LocalOperationError } from '../storage/local-error.ts'
+import { LocalOperationError } from '../kernel/errors/domain-error.ts'
 import type { SessionManagerResources } from './session-manager.ts'
 
 type DeleteArtifact = NonNullable<SessionMetadata['deleteArtifacts']>[number]
@@ -314,15 +314,11 @@ export const deleteProjectSessions = async (resources: SessionManagerResources, 
     await finishSessionDelete(resources, entry)
   }
   const catalog = resources.conversations.catalog()
-  if (catalog.projectSorts && Object.hasOwn(catalog.projectSorts, projectId)) {
-    await resources.conversations.editCatalog((saved) => {
-      const { projectSorts: existingSorts, ...withoutSorts } = saved
-      const nextSorts = Object.fromEntries(Object.entries(existingSorts ?? {}).filter(([key]): boolean => key !== projectId))
-      return {
-        ...withoutSorts,
-        ...(Object.keys(nextSorts).length ? { projectSorts: nextSorts } : {}),
-      }
-    })
+  if (Object.hasOwn(catalog.projectSorts, projectId)) {
+    await resources.conversations.editCatalog((saved) => ({
+      ...saved,
+      projectSorts: Object.fromEntries(Object.entries(saved.projectSorts).filter(([key]): boolean => key !== projectId)),
+    }))
   }
 }
 

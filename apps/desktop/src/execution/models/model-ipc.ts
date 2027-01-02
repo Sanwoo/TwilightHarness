@@ -9,7 +9,7 @@ import { transcriptHasImages } from '../agent/context-compaction.ts'
 import { compactTaskContext } from '../agent/context-maintenance.ts'
 import { projectPiActor } from '../agent/pi-actor.ts'
 import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 import { captureTaskContext, commitTaskModelSelection, restoreTaskContext } from './model-switch-commit.ts'
 
 const safeModelMessages = new Set([

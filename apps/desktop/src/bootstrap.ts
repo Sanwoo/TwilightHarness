@@ -175,7 +175,6 @@ const startDesktop = async (input: {
       preloadPath,
       profileId: profile.profileId,
       trustedConfirmation,
-      allowFakeModel,
       ...(options.registerHarnessIpc ? { registerHarnessIpc: options.registerHarnessIpc } : {}),
     })
   /** Background launch stays windowless while a tray or Dock recovery entry exists; otherwise fall back to a visible window. */

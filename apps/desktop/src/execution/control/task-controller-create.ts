@@ -6,7 +6,7 @@ import { modelRouteState } from '../../kernel/policy/index.ts'
 import { admitChatInput, buildChatContext, readChatSubmission, type ChatSubmission } from '../../sessions/chat-service.ts'
 import type { ConversationState } from '../../sessions/conversation-store.ts'
 import { createForkTask } from '../../sessions/session-fork.ts'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 import { transcriptHasImages } from '../agent/context-compaction.ts'
 import { projectPiActor } from '../agent/pi-actor.ts'
 import { initializeTaskAgent } from './task-agent-initialization.ts'
@@ -18,7 +18,6 @@ import { setupSubmissionConversation, type SubmissionPlan } from './task-control
 export interface TaskCreateContext {
   resources: TaskControllerResources
   deviceId: string
-  allowFakeModel?: boolean | undefined
   wake: () => void
 }
 
@@ -26,7 +25,6 @@ interface InitialTaskInput {
   projectId: string
   deviceId: string
   agent: PiCreate
-  allowFakeModel?: boolean | undefined
   branchId?: string | undefined
   session?: ConversationState | undefined
   headVersion: number
@@ -135,8 +133,8 @@ const prepareSubmissionPlan = (resources: TaskControllerResources, agent: PiCrea
 }
 
 const createInitialTaskState = async (resources: TaskControllerResources, input: InitialTaskInput): Promise<TaskState> => {
-  const { projectId, deviceId, agent, allowFakeModel, branchId, session, headVersion, chat, chatContext, taskId } = input
-  if (branchId) return createForkTask(resources, projectId, branchId, agent, headVersion, chatContext, { allowFakeModel })
+  const { projectId, deviceId, agent, branchId, session, headVersion, chat, chatContext, taskId } = input
+  if (branchId) return createForkTask(resources, projectId, branchId, agent, headVersion, chatContext)
   if (session)
     return resources.createTurnTask({
       taskId: session.rootTaskId,
@@ -189,7 +187,7 @@ const applyCreateAgentState = async (
 }
 
 const assertSubmissionPolicy = (context: TaskCreateContext, agent: PiCreate, branchId: string | undefined, entry: { source?: { mode?: 'fake' | 'real' } } | undefined): void => {
-  if (context.allowFakeModel === true) return
+  if (context.resources.executionPolicy.allowFakeModel) return
   if (agent.mode === 'fake') throw new LocalOperationError('演示会话仅用于开发与测试，不能继续执行。')
   if (branchId && entry?.source?.mode === 'fake') throw new LocalOperationError('演示会话不能作为正式任务的分支来源。')
 }
@@ -230,7 +228,6 @@ export const createTaskSubmission = async (
     projectId,
     deviceId,
     agent,
-    allowFakeModel: context.allowFakeModel,
     branchId,
     session,
     headVersion,

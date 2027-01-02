@@ -2,10 +2,9 @@ import { createHash } from 'node:crypto'
 import type { AutomationApiSaveResult, AutomationApiSettings, LocalInput, LocalOutput, LocalProject, LocalSnapshot } from '@workspace/shared/shell'
 import { AutomationApiSettingsSchema } from '@workspace/shared/shell'
 import { canonicalJson, parseDto } from '@workspace/shared/common'
-import { effectiveNetworkAllowlist, normalizeExecutionSettings, normalizeNetworkAllowlist, type ApprovalPolicyFact, type ExecutionSettingsState, type SetApprovalPolicy } from '@workspace/shared/tasks'
+import { effectiveNetworkAllowlist, parseExecutionSettings, normalizeNetworkAllowlist, type ApprovalPolicyFact, type ExecutionSettingsState, type SetApprovalPolicy } from '@workspace/shared/tasks'
 import { operationApprovals } from '../../execution/approvals/operation-approvals.ts'
-import { isReadOnlyFakeSession } from '../../execution/control/legacy-fake.ts'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 import { projectFolderName, resolveDirectoryGrant } from '../../storage/local-files.ts'
 import { existingProjectFolderResult } from '../../storage/project-state.ts'
 import { assertProjectRemovable, removeProjectData } from '../project-removal.ts'
@@ -36,7 +35,7 @@ export const saveExecutionSettingsGuarded = async (
   trusted: TrustedConfirmation,
   input: LocalInput<'saveExecutionSettings'>,
 ): Promise<ExecutionSettingsState> => {
-  const settings = normalizeExecutionSettings(input.settings)
+  const settings = parseExecutionSettings(input.settings)
   return guardedProfileOperation({
     controller,
     trusted,
@@ -144,7 +143,7 @@ export const setProjectNetworkAllowlistGuarded = async (
       resources.assertScope(input)
       const project = resources.projectSnapshot(input.projectId)
       if (!project) throw new LocalOperationError('项目不存在或已删除，请刷新后重试。')
-      const previous = parseNetworkAllowlist(project.networkAllowlist ?? [])
+      const previous = parseNetworkAllowlist(project.networkAllowlist)
       return {
         ...(requiresNetworkAllowlistConfirmation(previous, next)
           ? { request: networkAllowlistConfirmation({ scope: 'project', project: { id: project.id, name: project.name }, previous, next }) }
@@ -209,7 +208,7 @@ const projectScheduleDigest = (resources: Pick<ProfileResources, 'scheduleStore'
       retryState: row.retryState,
       pendingLaunch: row.pendingLaunch,
     }))
-  const eventTriggers = (state.eventTriggers ?? [])
+  const eventTriggers = state.eventTriggers
     .filter((row): boolean => row.projectId === projectId)
     .map((row) => ({
       id: row.id,
@@ -282,7 +281,7 @@ export const removeProjectGuarded = async (
         ])
         const scheduleState = resources.scheduleStore.read()
         const scheduleTaskCount = scheduleState.tasks.filter((row): boolean => row.projectId === input.projectId).length
-        const eventTriggerCount = (scheduleState.eventTriggers ?? []).filter((row): boolean => row.projectId === input.projectId).length
+        const eventTriggerCount = scheduleState.eventTriggers.filter((row): boolean => row.projectId === input.projectId).length
         const scheduleDigest = projectScheduleDigest(resources, input.projectId)
         return {
           request: projectRemovalConfirmation({
@@ -384,12 +383,7 @@ export const openProjectFolderGuarded = async (
   })
 }
 
-export const setApprovalPolicyGuarded = async (
-  controller: Pick<ProfileController, 'use'>,
-  trusted: TrustedConfirmation,
-  input: SetApprovalPolicy,
-  options: { allowFakeModel?: boolean | undefined } = {},
-): Promise<ApprovalPolicyFact> => {
+export const setApprovalPolicyGuarded = async (controller: Pick<ProfileController, 'use'>, trusted: TrustedConfirmation, input: SetApprovalPolicy): Promise<ApprovalPolicyFact> => {
   const clearAllowlist = input.clearNetworkAllowlist === true
   if (clearAllowlist && input.networkAllowlist !== undefined) throw new LocalOperationError('不能同时设置和清除网络白名单。')
   const requestedAllowlist = clearAllowlist || input.networkAllowlist === undefined ? undefined : parseNetworkAllowlist(input.networkAllowlist)
@@ -408,11 +402,12 @@ export const setApprovalPolicyGuarded = async (
       if (!identity) throw new LocalOperationError('会话不存在或不属于此项目，请刷新会话后重试。')
       const project = resources.projectSnapshot(input.projectId)
       if (!project) throw new LocalOperationError('项目不存在或已删除，请刷新会话后重试。')
-      if (isReadOnlyFakeSession(resources, identity, options.allowFakeModel)) throw new LocalOperationError('演示会话仅用于开发与测试，不能继续执行。')
+      if (!resources.executionPolicy.allowFakeModel && [identity.rootTaskId, identity.latestTaskId].some((id) => !!id && resources.findTask(id)?.agent?.mode === 'fake'))
+        throw new LocalOperationError('演示会话仅用于开发与测试，不能继续执行。')
       const fact = operationApprovals(resources).policyForConversation(input.conversationId, input.sessionId)
       if (!fact) throw new LocalOperationError('当前会话的审批策略不可用，请刷新后重试。')
       if (fact.id !== input.expectedPolicyId) throw new LocalOperationError('审批策略已变化，请刷新后重新选择。')
-      const projectAllowlist = parseNetworkAllowlist(project.networkAllowlist ?? [])
+      const projectAllowlist = parseNetworkAllowlist(project.networkAllowlist)
       const previousEffective = effectiveNetworkAllowlist(projectAllowlist, fact.networkAllowlist)
       const nextEffective = clearAllowlist
         ? effectiveNetworkAllowlist(projectAllowlist)

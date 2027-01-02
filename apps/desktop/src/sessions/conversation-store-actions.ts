@@ -59,17 +59,8 @@ const readWorktreeBindings = (ctx: ConversationStoreContext): { id: string; work
     if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return []
     const record = metadata as { id?: unknown; worktree?: unknown }
     if (typeof record.id !== 'string') return []
-    if (Object.hasOwn(record, 'worktree')) {
-      const worktree = conversationWorktree(record.worktree)
-      return worktree ? [{ id: record.id, worktree }] : []
-    }
-    // Legacy entries predate the lightweight metadata summary; read only the binding field and skip unreadable rows.
-    try {
-      const worktree = ctx.journal.read(entry, (value) => conversationWorktree(value && typeof value === 'object' && !Array.isArray(value) ? (value as { worktree?: unknown }).worktree : undefined))
-      return worktree ? [{ id: record.id, worktree }] : []
-    } catch {
-      return []
-    }
+    const worktree = conversationWorktree(record.worktree)
+    return worktree ? [{ id: record.id, worktree }] : []
   })
 }
 

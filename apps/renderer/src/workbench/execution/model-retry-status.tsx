@@ -16,8 +16,7 @@ export const ModelRetryStatus = ({ execution, stop, disabled }: { execution: Tur
             <TraceIcon status="running" />
             <div className="min-w-0 flex-1">
               <TraceTitle>
-                {retry.provider} · {retry.status === 'waiting' ? `等待 ${(retry.delayMs / 1000).toFixed(1)} 秒后重试` : '正在重试'} · 第 {retry.retry}
-                {retry.maxRetries === undefined ? ' 次（不限次数）' : ` / ${retry.maxRetries} 次`} · {retry.failure.code}
+                {retry.provider} · {retry.status === 'waiting' ? `等待 ${(retry.delayMs / 1000).toFixed(1)} 秒后重试` : '正在重试'} · 第 {retry.retry} / {retry.maxRetries} 次 · {retry.failure.code}
               </TraceTitle>
               <TraceDescription>已发送 {execution.requestCount ?? 0} 次模型请求</TraceDescription>
             </div>

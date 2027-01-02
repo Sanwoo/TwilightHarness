@@ -8,6 +8,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { test, type TestContext } from 'node:test'
 import { compactTaskContext } from '../src/execution/agent/context-maintenance.ts'
 import { ContextCompactionError, createContextCompactor, transcriptHasImages } from '../src/execution/agent/context-compaction.ts'
+import { snapshotModelRoute } from '../src/execution/models/model-route-snapshot.ts'
 import { contextTokens } from '../src/execution/agent/context-compaction-helpers.ts'
 
 const route = (provider: string, id: string, contextWindow: number, maxTokens: number, compaction?: ModelRoute['compaction']): ModelRoute => ({
@@ -68,7 +69,7 @@ const createSummaryHarness = (
     agent: {
       mode: 'real',
       model: { provider: 'agent-b', model: 'b' },
-      ...(requestModel ? { requestModel } : {}),
+      ...(requestModel ? { requestModel: snapshotModelRoute(requestModel) } : {}),
       context: [],
       contextVersion: 0,
       checkpointMessages: 0,

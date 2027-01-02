@@ -3,7 +3,6 @@ import { Sha256Schema } from '../common/hash.js'
 import { type IpcMethod, type IpcMethodsBridge } from '../common/ipc-contract.js'
 import { ImagePolicySchema } from '../resources/images.js'
 import { CompactionPolicySchema } from '../tasks/compaction.js'
-import { RetryPolicySchema } from '../tasks/model-retry.js'
 import { exact } from '../common/identity.js'
 
 export const defaultModelCatalogMaxAgeMs = 600000
@@ -104,17 +103,12 @@ export const ModelRouteStateSchema = Type.Object(
   },
   exact,
 )
-/** Routes keep the legacy retryPolicy field readable for historical journal facts; new routes never emit it. */
 export const ModelRouteSchema = Type.Refine(
-  Type.Object(
-    { ...ModelDefinitionSchema.properties, provider: id, baseURL: ModelProviderSchema.properties.baseURL, api: ModelProviderSchema.properties.api, retryPolicy: Type.Optional(RetryPolicySchema) },
-    exact,
-  ),
+  Type.Object({ ...ModelDefinitionSchema.properties, provider: id, baseURL: ModelProviderSchema.properties.baseURL, api: ModelProviderSchema.properties.api }, exact),
   consistentModelReasoning,
 )
 export const ModelRouteSnapshotSchema = Type.Refine(Type.Object({ ...Type.Omit(ModelRouteSchema, ['baseURL']).properties, routeHash: Sha256Schema }, exact), consistentModelReasoning)
-/** Existing full-route facts remain readable; new journal writes use snapshots. */
-export const RecordedModelRouteSchema = Type.Union([ModelRouteSnapshotSchema, ModelRouteSchema])
+export const RecordedModelRouteSchema = ModelRouteSnapshotSchema
 export const ModelBadgeSchema = Type.Object({ text: Type.String({ minLength: 1, maxLength: 80 }), tone: Type.Optional(Type.Enum(['neutral', 'info', 'success', 'warning', 'danger'])) }, exact)
 export const CatalogModelSchema = Type.Refine(Type.Object({ ...ModelDefinitionSchema.properties, badge: Type.Optional(ModelBadgeSchema) }, exact), consistentModelReasoning)
 export const ModelCatalogSchema = Type.Object(
@@ -166,9 +160,9 @@ export const reasoningLevelsFromPi = (reasoning: boolean, map?: ThinkingLevelMap
       })
     : []
 
-/** Validate a stored level; models without a resolved capability keep legacy permissive behavior. */
+/** Validate a stored level against the model's resolved optional capability. */
 export const supportsReasoningLevel = (model: { reasoning: boolean; reasoningCapability?: ModelReasoningCapability | undefined }, level: PiThinkingLevel): boolean =>
-  model.reasoning && (model.reasoningCapability ? model.reasoningCapability.levels.includes(level) : true)
+  model.reasoning && (model.reasoningCapability?.levels.includes(level) ?? false)
 
 export type ModelInput<M extends keyof typeof modelMethods> = Static<(typeof modelMethods)[M]['input']>
 export type ModelOutput<M extends keyof typeof modelMethods> = Static<(typeof modelMethods)[M]['output']>

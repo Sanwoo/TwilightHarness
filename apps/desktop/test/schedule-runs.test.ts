@@ -35,13 +35,13 @@ const settle = async (check: () => boolean): Promise<void> => {
   assert.fail('schedule runtime did not settle')
 }
 
-const fixture = async (context: TestContext, initial?: { revision: number; tasks: ScheduleTask[] }) => {
+const fixture = async (context: TestContext, initial?: ScheduleState) => {
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-schedule-runs-'))
   const store = await openDurableStore({
     directory,
     name: 'schedules',
     limit: 2 * 1024 * 1024,
-    initial: initial ?? { revision: 0, tasks: [] },
+    initial: initial ?? { revision: 0, tasks: [], eventTriggers: [] },
     validate: validateScheduleState,
   })
   let now = baseNow
@@ -168,13 +168,14 @@ test('startup pendingLaunch recovery marks existing tasks launched and missing t
     projectId: 'project',
     target: newSessionTarget,
     record: { id, title: 'Pending', prompt: 'Prompt', kind: 'every', everySeconds: 60, scheduledAt: '2026-01-01T01:00:00.000Z' },
+    completedRuns: 0,
     status: 'active',
     deliveries: [],
     earlierRecordsPruned: false,
-    pendingLaunch: { runId, occurrenceAt: '2026-01-01T00:00:00.000Z', startedAt: '2026-01-01T00:00:01.000Z' },
+    pendingLaunch: { runId, source: 'timer', occurrenceAt: '2026-01-01T00:00:00.000Z', startedAt: '2026-01-01T00:00:01.000Z' },
     runs: [],
   })
-  const f = await fixture(context, { revision: 0, tasks: [pendingTask('found', 'run-found'), pendingTask('missing', 'run-missing')] })
+  const f = await fixture(context, { revision: 0, tasks: [pendingTask('found', 'run-found'), pendingTask('missing', 'run-missing')], eventTriggers: [] })
   let launches = 0
   f.doubles.launch = async () => {
     launches++
@@ -426,9 +427,7 @@ test('pendingLaunch rejects schedule update/delete/pause and event trigger updat
         ...state,
         revision: state.revision + 1,
         tasks: state.tasks.map((task) => (task.record.id === periodic.id || task.record.id === session.id ? { ...task, pendingLaunch: pending(`run-${task.record.id}`) } : task)),
-        eventTriggers: ((state as unknown as ScheduleState).eventTriggers ?? []).map((row) =>
-          row.id === trigger.id ? { ...row, pendingLaunch: { ...pending('run-trigger'), source: 'mcp-event' as const } } : row,
-        ),
+        eventTriggers: state.eventTriggers.map((row) => (row.id === trigger.id ? { ...row, pendingLaunch: { ...pending('run-trigger'), source: 'mcp-event' as const } } : row)),
       }) as never,
   )
   await assert.rejects(f.schedules.update({ projectId: 'project' }, { id: periodic.id, expected: { record: periodic, target: newSessionTarget }, title: 'Blocked' }), /启动中/)
@@ -448,7 +447,7 @@ test('pendingLaunch rejects schedule update/delete/pause and event trigger updat
   assert.ok(f.task(session.id).pendingLaunch)
   assert.equal(f.task(periodic.id).record.title, 'Pending periodic')
   assert.equal(f.task(session.id).record.title, 'Pending session')
-  const storedTrigger = ((f.store.read() as unknown as ScheduleState).eventTriggers ?? []).find((row: ScheduleEventTrigger) => row.id === trigger.id)!
+  const storedTrigger = f.store.read().eventTriggers.find((row: ScheduleEventTrigger) => row.id === trigger.id)!
   assert.equal(storedTrigger.pendingLaunch?.runId, 'run-trigger')
   assert.equal(storedTrigger.title, 'Pending trigger')
 })

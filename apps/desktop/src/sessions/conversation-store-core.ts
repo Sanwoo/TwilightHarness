@@ -59,7 +59,7 @@ export const createConversationStoreContext = (journal: SessionJournal, guard: (
     base,
     'catalog',
     'catalog',
-    { revision: 0, sort: 'recent', entries: [] } as SessionCatalog,
+    { revision: 0, sort: 'recent', projectSorts: {}, entries: [] } satisfies SessionCatalog,
     (value) => parseDto(SessionCatalogSchema, value),
     (value) => ({ revision: value.revision }),
   )

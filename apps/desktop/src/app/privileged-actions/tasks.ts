@@ -1,9 +1,9 @@
 import { canonicalJson } from '@workspace/shared/common'
 import type { CreatedTask, TaskInput } from '@workspace/shared/tasks'
 import { committedPiTranscript, restorePiTranscript } from '../../execution/agent/pi-recovery.ts'
-import { realModelChatContext } from '../../execution/control/real-model-command-guard.ts'
+import { realModelChatContext } from '../../execution/control/real-model-guard/index.ts'
 import { parseForkSeed } from '../../sessions/history-pin.ts'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 import { externalLinkConfirmation, modelRouteState, modelSummary, openSourceFileConfirmation, type TrustedConfirmation } from '../../kernel/policy/index.ts'
 import { requireConfirmation } from '../guarded-operation.ts'
 import type { ProfileController } from '../profile-controller.ts'
@@ -36,7 +36,7 @@ const planRealLocalTask = (controller: Pick<ProfileController, 'use'>, input: Ta
           const source = seed.task
           if (!source.agent || source.taskId !== forkSource.taskId || source.version !== forkSource.version || source.attempt !== forkSource.attempt || seed.boundary !== forkSource.boundary)
             throw new LocalOperationError('分支来源身份无法核验。')
-          if (source.agent.mode === 'fake') throw new LocalOperationError('演示会话不能作为正式任务的分支来源。')
+          if (source.agent.mode === 'fake' && !resources.executionPolicy.allowFakeModel) throw new LocalOperationError('演示会话不能作为正式任务的分支来源。')
           const messages = committedPiTranscript(restorePiTranscript(source.agent, source.messages, (ref) => resources.readArtifact(input.projectId, ref))).filter(
             (message) => message.role !== 'system',
           )

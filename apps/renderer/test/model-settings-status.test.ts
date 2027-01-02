@@ -104,25 +104,24 @@ test('schedule model options preserve resolved reasoning capability and normaliz
   assert.equal(modelSelectionLabel({ provider: 'openai', model: 'reasoner', reasoningEffort: 'high' }, catalog), 'openai/reasoner · high')
 })
 
-test('schedule model normalization keeps legacy explicit efforts and strips non-reasoning leftovers', (): void => {
+test('schedule model normalization strips unsupported efforts and non-reasoning leftovers', (): void => {
   const capability: ModelReasoningCapability = {
     levels: ['high'],
     map: { off: null, minimal: null, low: null, medium: null, high: 'high', xhigh: null, max: null },
     default: 'high',
   }
-  const legacy = provider({
+  const unresolved = provider({
     models: [],
-    catalog: { revision: 1, status: 'ready', updatedAt: 1, error: null, models: [{ ...model, id: 'legacy', name: 'Legacy', reasoning: true }] },
+    catalog: { revision: 1, status: 'ready', updatedAt: 1, error: null, models: [{ ...model, id: 'unresolved', name: 'Unresolved', reasoning: true }] },
   })
   const nonReasoning = provider({
     models: [],
     catalog: { revision: 1, status: 'ready', updatedAt: 1, error: null, models: [{ ...model, id: 'plain', name: 'Plain', reasoning: false, reasoningCapability: capability }] },
   })
-  const catalog = models([legacy, nonReasoning], null)
-  assert.deepEqual(availableModelSelection(catalog, { provider: 'openai', model: 'legacy', reasoningEffort: 'max' }), {
+  const catalog = models([unresolved, nonReasoning], null)
+  assert.deepEqual(availableModelSelection(catalog, { provider: 'openai', model: 'unresolved', reasoningEffort: 'max' }), {
     provider: 'openai',
-    model: 'legacy',
-    reasoningEffort: 'max',
+    model: 'unresolved',
   })
   assert.deepEqual(availableModelSelection(catalog, { provider: 'openai', model: 'plain', reasoningEffort: 'high' }), {
     provider: 'openai',
@@ -130,17 +129,17 @@ test('schedule model normalization keeps legacy explicit efforts and strips non-
   })
 })
 
-test('renderer reasoning helpers respect the model reasoning flag and legacy tool capability', (): void => {
+test('renderer reasoning helpers respect the model reasoning flag and resolved capability', (): void => {
   const capability: ModelReasoningCapability = {
     levels: ['off', 'low', 'high'],
     map: { off: 'none', minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: null },
     default: 'high',
   }
   const reasoner = { reasoning: true, reasoningCapability: capability }
-  const legacy = { reasoning: true }
+  const unresolved = { reasoning: true }
   const nonReasoning = { reasoning: false, reasoningCapability: capability }
   const selection = { provider: 'openai', model: 'reasoner', reasoningEffort: 'high' as const }
-  const legacySelection = { provider: 'openai', model: 'reasoner', reasoningEffort: 'max' as const }
+  const unresolvedSelection = { provider: 'openai', model: 'reasoner', reasoningEffort: 'max' as const }
 
   assert.deepEqual(reasoningOptions(reasoner), [
     { value: 'default', label: '默认（高）' },
@@ -148,34 +147,24 @@ test('renderer reasoning helpers respect the model reasoning flag and legacy too
     { value: 'low', label: '低' },
     { value: 'high', label: '高' },
   ])
-  assert.deepEqual(reasoningOptions(reasoner, 'max'), [
-    { value: 'default', label: '默认（高）' },
-    { value: 'off', label: '关闭' },
-    { value: 'low', label: '低' },
-    { value: 'high', label: '高' },
-  ])
-  assert.deepEqual(reasoningOptions(legacy), [{ value: 'default', label: '默认' }])
-  assert.deepEqual(reasoningOptions(legacy, 'max'), [
-    { value: 'default', label: '默认' },
-    { value: 'max', label: '最高' },
-  ])
+  assert.deepEqual(reasoningOptions(unresolved), [{ value: 'default', label: '默认' }])
   assert.deepEqual(reasoningOptions(nonReasoning), [{ value: 'default', label: '默认' }])
 
   assert.equal(selectedReasoningValue(selection, reasoner), 'high')
-  assert.equal(selectedReasoningValue(legacySelection, legacy), 'max')
-  assert.equal(selectedReasoningValue(selection, legacy), 'high')
+  assert.equal(selectedReasoningValue(unresolvedSelection, unresolved), 'default')
+  assert.equal(selectedReasoningValue(selection, unresolved), 'default')
   assert.equal(selectedReasoningValue(selection, nonReasoning), 'default')
 
   assert.equal(selectionNeedsReasoningNormalization(selection, reasoner), false)
   assert.equal(selectionNeedsReasoningNormalization({ ...selection, reasoningEffort: 'max' }, reasoner), true)
-  assert.equal(selectionNeedsReasoningNormalization(legacySelection, legacy), false)
+  assert.equal(selectionNeedsReasoningNormalization(unresolvedSelection, unresolved), true)
   assert.equal(selectionNeedsReasoningNormalization(selection, nonReasoning), true)
 
   assert.deepEqual(applyReasoningValue(selection, 'default', reasoner), { provider: 'openai', model: 'reasoner' })
   assert.deepEqual(applyReasoningValue(selection, 'off', reasoner), { provider: 'openai', model: 'reasoner', reasoningEffort: 'off' })
-  assert.equal(applyReasoningValue(legacySelection, 'max', legacy), legacySelection)
-  assert.equal(applyReasoningValue(legacySelection, 'high', legacy), legacySelection)
-  assert.deepEqual(applyReasoningValue(legacySelection, 'default', legacy), { provider: 'openai', model: 'reasoner' })
+  assert.equal(applyReasoningValue(unresolvedSelection, 'max', unresolved), unresolvedSelection)
+  assert.equal(applyReasoningValue(unresolvedSelection, 'high', unresolved), unresolvedSelection)
+  assert.deepEqual(applyReasoningValue(unresolvedSelection, 'default', unresolved), { provider: 'openai', model: 'reasoner' })
   assert.deepEqual(applyReasoningValue(selection, 'high', nonReasoning), selection)
 })
 

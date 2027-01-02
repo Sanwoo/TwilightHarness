@@ -6,7 +6,6 @@ import { chatText } from '@workspace/shared/sessions'
 import type { ConversationHistoryRequest } from '@workspace/shared/resources'
 import type { LocalScopeInput } from '@workspace/shared/shell'
 import type { TaskViewRow } from '@workspace/shared/tasks'
-import { isTestHarness } from '../../app/clients/desktop-bridge.ts'
 import { useWorkbench } from '../workbench-state.ts'
 import { conversationEntries, conversationTurns } from '../execution/task-presentation.ts'
 import { currentStructuredDraft } from './editor/structured-drafts.ts'
@@ -35,9 +34,8 @@ const useTaskConversationReading = ({ scope, row, visible }: { scope: LocalScope
   const navigationTargetRef = useRef<string | null>(null)
   const branchSource = session?.source
   const pi = details?.pi.find((item): boolean => item.taskId === task.task_id)
-  const modelMode = pi?.mode ?? task.mode ?? session?.source?.mode ?? 'real'
-  const legacyFakeReadOnly = modelMode === 'fake' && !isTestHarness()
-  return { task, connected, access, session, details, historyInput, viewportRef, reading, conversation, outline, navigationTargetRef, branchSource, pi, modelMode, legacyFakeReadOnly }
+  const modelMode = pi?.mode ?? task.mode ?? session?.source?.mode
+  return { task, connected, access, session, details, historyInput, viewportRef, reading, conversation, outline, navigationTargetRef, branchSource, pi, modelMode }
 }
 
 /** Own the task submission binding and deferred draft restoration confirmation. */
@@ -83,7 +81,7 @@ export const useTaskConversationController = ({ scope, row, visible }: { scope: 
   )
   const entries = conversationEntries(reading.conversation, receipts, task.conversation)
   const status = taskDisplayState(row, reading.connected)
-  const disabled = submission.busy || !!reading.session?.archived || !reading.connected || reading.legacyFakeReadOnly
+  const disabled = submission.busy || !!reading.session?.archived || !reading.connected
   const groups = conversationTurns(reading.conversation, entries, {
     id: task.conversation?.turns.find((turn): boolean => turn.taskId === task.task_id)?.id ?? task.conversation?.firstTurnId ?? task.task_id,
     taskId: task.task_id,
@@ -102,5 +100,5 @@ export const useTaskConversationController = ({ scope, row, visible }: { scope: 
 /** Complete controller state consumed by the task conversation container and sections. */
 export type TaskConversationController = ReturnType<typeof useTaskConversationController>
 
-/** Model mode shared with docked composers without threading it through every section prop. */
-export const TaskModelModeContext = createContext<'real' | 'fake'>('real')
+/** Model mode shared with docked composers; undefined means the mode is not yet known. */
+export const TaskModelModeContext = createContext<'real' | 'fake' | undefined>(undefined)

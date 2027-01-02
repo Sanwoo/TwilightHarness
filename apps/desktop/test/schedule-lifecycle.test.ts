@@ -24,12 +24,11 @@ test('session schedule pause and reconfirm use guarded confirmation, reject fake
   assert.equal(f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!.status, 'inactive')
   const paused = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!
   f.setNow(Date.parse('2026-01-01T00:00:30.000Z'))
-  const renewed = await reconfirmScheduleGuarded(
-    controller,
-    trusted,
-    { ...f.resources.scope, projectId: f.project.id, request: { id: created.id, expected: { record: paused.record, target: paused.target } } },
-    { allowFakeModel: true },
-  )
+  const renewed = await reconfirmScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    request: { id: created.id, expected: { record: paused.record, target: paused.target } },
+  })
   assert.equal(requests.at(-1)?.title, '重新确认并启用会话日程')
   const detail = requests.at(-1)?.detail ?? ''
   assert.match(detail, /Check session/)
@@ -51,7 +50,6 @@ test('session schedule pause and reconfirm use guarded confirmation, reject fake
         },
       },
       { ...f.resources.scope, projectId: f.project.id, request: { id: created.id, expected: { record: pausedAgain.record, target: pausedAgain.target } } },
-      { allowFakeModel: true },
     ),
     /已变化/,
   )
@@ -62,33 +60,34 @@ test('session schedule pause and reconfirm use guarded confirmation, reject fake
   const once = await f.schedules.createSession({ projectId: f.project.id, sessionId: session.id }, { title: 'Once', prompt: 'Once', after_seconds: 3600 })
   await assert.rejects(f.schedules.pause({ projectId: f.project.id }, once.id), /周期性/)
   await assert.rejects(
-    reconfirmScheduleGuarded(
-      controller,
-      trusted,
-      { ...f.resources.scope, projectId: f.project.id, request: { id: once.id, expected: { record: once, target: { kind: 'session', sessionId: session.id } } } },
-      { allowFakeModel: true },
-    ),
+    reconfirmScheduleGuarded(controller, trusted, {
+      ...f.resources.scope,
+      projectId: f.project.id,
+      request: { id: once.id, expected: { record: once, target: { kind: 'session', sessionId: session.id } } },
+    }),
     /周期性/,
   )
 
-  // A session whose root task is fake is rejected unless the test harness explicitly allows it.
-  const created2 = await f.schedules.createSession({ projectId: f.project.id, sessionId: session.id }, { title: 'Fake session', prompt: 'Check', every_seconds: 60 })
-  await f.schedules.pause({ projectId: f.project.id }, created2.id)
-  const pausedFake = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created2.id)!
-  const originalFindTask = f.resources.findTask
-  const sessionIdentity = f.resources.conversations.identities().find((row) => row.id === session.id)!
-  f.resources.findTask = (id) =>
+  // A session whose root task is fake is rejected in a product composition without the test-only opt-in.
+  const strict = await openScheduleProfileFixture(context, { allowFakeModel: false })
+  const strictController = { use: async <T>(operation: (value: typeof strict.resources) => T | Promise<T>): Promise<T> => operation(strict.resources) } as never
+  const strictSession = await createSession(strict.resources, { ...strict.resources.scope, projectId: strict.project.id })
+  const created2 = await strict.schedules.createSession({ projectId: strict.project.id, sessionId: strictSession.id }, { title: 'Fake session', prompt: 'Check', every_seconds: 60 })
+  await strict.schedules.pause({ projectId: strict.project.id }, created2.id)
+  const pausedFake = strict.schedules.list({ projectId: strict.project.id }).tasks.find((task) => task.record.id === created2.id)!
+  const originalFindTask = strict.resources.findTask
+  const sessionIdentity = strict.resources.conversations.identities().find((row) => row.id === strictSession.id)!
+  strict.resources.findTask = (id) =>
     id === sessionIdentity.rootTaskId || id === sessionIdentity.latestTaskId ? ({ ...(originalFindTask(id) ?? {}), agent: { mode: 'fake' } } as never) : originalFindTask(id)
   await assert.rejects(
-    reconfirmScheduleGuarded(
-      controller,
-      trusted,
-      { ...f.resources.scope, projectId: f.project.id, request: { id: created2.id, expected: { record: pausedFake.record, target: pausedFake.target } } },
-      { allowFakeModel: false },
-    ),
+    reconfirmScheduleGuarded(strictController, trusted, {
+      ...strict.resources.scope,
+      projectId: strict.project.id,
+      request: { id: created2.id, expected: { record: pausedFake.record, target: pausedFake.target } },
+    }),
     /演示会话/,
   )
-  f.resources.findTask = originalFindTask
+  strict.resources.findTask = originalFindTask
   void manageSession
 })
 
@@ -98,45 +97,30 @@ test('unattended executionPolicy is confirmed, persisted and applied to launched
   const { createScheduleGuarded } = await import('../src/app/privileged-actions/index.ts')
   const { requests, trusted } = createTrustedRecorder(() => true)
   const { operationApprovals } = await import('../src/execution/approvals/operation-approvals.ts')
-  const workspace = await createScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      target: { kind: 'new-session', model: f.model, executionPolicy: { permissionPreset: 'workspace-write', approvalPolicy: 'never' } },
-      request: { title: 'Unattended workspace', prompt: 'Check files', after_seconds: 5 },
-    },
-    { allowFakeModel: true },
-  )
+  const workspace = await createScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    target: { kind: 'new-session', model: f.model, executionPolicy: { permissionPreset: 'workspace-write', approvalPolicy: 'never' } },
+    request: { title: 'Unattended workspace', prompt: 'Check files', after_seconds: 5 },
+  })
   const detail = requests.at(-1)?.detail ?? ''
   assert.match(detail, /执行策略：workspace-write（工作区可写）· never（不等待审批/)
   assert.match(detail, /不自动批准工具或创建子 Agent/)
   const stored = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === workspace.id)!
   assert.equal(stored.target.kind === 'new-session' ? stored.target.executionPolicy?.permissionPreset : undefined, 'workspace-write')
 
-  const readOnly = await createScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      target: { kind: 'new-session', model: f.model, executionPolicy: { permissionPreset: 'read-only', approvalPolicy: 'never' } },
-      request: { title: 'Unattended read-only', prompt: 'Inspect only', after_seconds: 5 },
-    },
-    { allowFakeModel: true },
-  )
-  const defaultSchedule = await createScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      target: { kind: 'new-session', model: f.model },
-      request: { title: 'Default policy', prompt: 'Default', after_seconds: 5 },
-    },
-    { allowFakeModel: true },
-  )
+  const readOnly = await createScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    target: { kind: 'new-session', model: f.model, executionPolicy: { permissionPreset: 'read-only', approvalPolicy: 'never' } },
+    request: { title: 'Unattended read-only', prompt: 'Inspect only', after_seconds: 5 },
+  })
+  const defaultSchedule = await createScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    target: { kind: 'new-session', model: f.model },
+    request: { title: 'Default policy', prompt: 'Default', after_seconds: 5 },
+  })
   f.setNow(Date.parse('2026-01-01T00:00:05.000Z'))
   f.schedules.requestDrive()
   await settle(() => {
@@ -193,7 +177,6 @@ test('unattended executionPolicy is confirmed, persisted and applied to launched
           target: { kind: 'new-session', model: f.model, executionPolicy: { permissionPreset: 'workspace-write', approvalPolicy: 'never' } },
         },
       },
-      { allowFakeModel: true },
     ),
     /已变化/,
   )
@@ -209,17 +192,12 @@ test('rrule schedules validate, preview, advance and reconfirm through desktop s
   const { createScheduleGuarded, reconfirmScheduleGuarded, updateScheduleGuarded } = await import('../src/app/privileged-actions/index.ts')
   const { requests, trusted } = createTrustedRecorder(() => true)
   const rrule = { expression: 'FREQ=DAILY', time_zone: 'UTC', start_at: '2026-01-01T00:00:00Z' }
-  const created = await createScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      target: { kind: 'new-session', model: f.model },
-      request: { title: 'Daily rrule', prompt: 'RRULE prompt', rrule },
-    },
-    { allowFakeModel: true },
-  )
+  const created = await createScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    target: { kind: 'new-session', model: f.model },
+    request: { title: 'Daily rrule', prompt: 'RRULE prompt', rrule },
+  })
   const detail = requests.at(-1)?.detail ?? ''
   assert.match(detail, /RRULE FREQ=DAILY（UTC）/)
   assert.match(detail, / · 下次 /)
@@ -238,20 +216,15 @@ test('rrule schedules validate, preview, advance and reconfirm through desktop s
   assert.equal(afterRun.record.scheduledAt, '2026-01-03T00:00:00.000Z')
   assert.equal(afterRun.record.kind, 'rrule')
 
-  const updated = await updateScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      request: {
-        id: created.id,
-        expected: { record: afterRun.record, target: afterRun.target },
-        change: { kind: 'rrule', rrule: { expression: 'FREQ=WEEKLY;BYDAY=MO', time_zone: 'UTC', start_at: '2026-01-01T00:00:00Z' } },
-      },
+  const updated = await updateScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    request: {
+      id: created.id,
+      expected: { record: afterRun.record, target: afterRun.target },
+      change: { kind: 'rrule', rrule: { expression: 'FREQ=WEEKLY;BYDAY=MO', time_zone: 'UTC', start_at: '2026-01-01T00:00:00Z' } },
     },
-    { allowFakeModel: true },
-  )
+  })
   assert.equal(updated.kind, 'rrule')
   if (updated.kind === 'rrule') assert.equal(updated.expression, 'FREQ=WEEKLY;BYDAY=MO')
   assert.match(requests.at(-1)?.detail ?? '', /RRULE FREQ=WEEKLY;BYDAY=MO（UTC）/)
@@ -259,38 +232,31 @@ test('rrule schedules validate, preview, advance and reconfirm through desktop s
 
   await f.schedules.pause({ projectId: f.project.id }, created.id)
   const paused = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!
-  const reconfirmed = await reconfirmScheduleGuarded(
-    controller,
-    trusted,
-    { ...f.resources.scope, projectId: f.project.id, request: { id: created.id, expected: { record: paused.record, target: paused.target } } },
-    { allowFakeModel: true },
-  )
+  const reconfirmed = await reconfirmScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    request: { id: created.id, expected: { record: paused.record, target: paused.target } },
+  })
   assert.equal(reconfirmed.kind, 'rrule')
   assert.equal(f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!.status, 'active')
 
   // Session-target rrule schedules also pause and reconfirm.
   const { createSession } = await import('../src/sessions/session-manager.ts')
   const session = await createSession(f.resources, { ...f.resources.scope, projectId: f.project.id })
-  const sessionRrule = await createScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      target: { kind: 'session', sessionId: session.id },
-      request: { title: 'Session rrule', prompt: 'Remind', rrule },
-    },
-    { allowFakeModel: true },
-  )
+  const sessionRrule = await createScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    target: { kind: 'session', sessionId: session.id },
+    request: { title: 'Session rrule', prompt: 'Remind', rrule },
+  })
   assert.equal(sessionRrule.kind, 'rrule')
   await f.schedules.pause({ projectId: f.project.id }, sessionRrule.id)
   const pausedSession = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === sessionRrule.id)!
-  const reconfirmedSession = await reconfirmScheduleGuarded(
-    controller,
-    trusted,
-    { ...f.resources.scope, projectId: f.project.id, request: { id: sessionRrule.id, expected: { record: pausedSession.record, target: pausedSession.target } } },
-    { allowFakeModel: true },
-  )
+  const reconfirmedSession = await reconfirmScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    request: { id: sessionRrule.id, expected: { record: pausedSession.record, target: pausedSession.target } },
+  })
   assert.equal(reconfirmedSession.kind, 'rrule')
   assert.equal(f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === sessionRrule.id)!.target.kind, 'session')
 })
@@ -312,12 +278,14 @@ test('persisted rrule schedules validate on reload and advance from the saved oc
           dtstart: '2026-01-01T00:00:00.000Z',
           scheduledAt: '2026-01-01T00:00:00.000Z',
         },
+        completedRuns: 0,
         status: 'active' as const,
         deliveries: [],
         earlierRecordsPruned: false,
         runs: [],
       },
     ],
+    eventTriggers: [],
   }
   const f = await openScheduleServiceFixture(context, { history: true, initial })
   f.schedules.requestDrive()
@@ -335,19 +303,19 @@ test('persisted rrule schedules validate on reload and advance from the saved oc
 const ofRecordExpression = (task: { record: { kind: string; expression?: string } }): string | undefined => (task.record.kind === 'rrule' ? task.record.expression : undefined)
 
 test('formal session schedule entry fails closed for missing/non-real session modes before confirmation', async (context) => {
-  const f = await openScheduleProfileFixture(context)
+  const f = await openScheduleProfileFixture(context, { allowFakeModel: false })
   const controller = { use: async <T>(operation: (value: typeof f.resources) => T | Promise<T>): Promise<T> => operation(f.resources) } as never
   const { createScheduleGuarded } = await import('../src/app/privileged-actions/index.ts')
   const { createSession } = await import('../src/sessions/session-manager.ts')
   const session = await createSession(f.resources, { ...f.resources.scope, projectId: f.project.id })
   const { requests, trusted } = createTrustedRecorder(() => true)
   await assert.rejects(
-    createScheduleGuarded(
-      controller,
-      trusted,
-      { ...f.resources.scope, projectId: f.project.id, target: { kind: 'session', sessionId: session.id }, request: { title: 'Missing mode', prompt: 'Prompt', every_seconds: 3600 } },
-      { allowFakeModel: false },
-    ),
+    createScheduleGuarded(controller, trusted, {
+      ...f.resources.scope,
+      projectId: f.project.id,
+      target: { kind: 'session', sessionId: session.id },
+      request: { title: 'Missing mode', prompt: 'Prompt', every_seconds: 3600 },
+    }),
     /真实模型/,
   )
   assert.equal(requests.length, 0)
@@ -358,12 +326,12 @@ test('formal session schedule entry fails closed for missing/non-real session mo
   const originalFindTask = f.resources.findTask
   f.resources.findTask = (id) => (id === identity.rootTaskId || id === identity.latestTaskId ? ({ ...(originalFindTask(id) ?? {}), agent: { mode: 'fake' } } as never) : originalFindTask(id))
   await assert.rejects(
-    createScheduleGuarded(
-      controller,
-      trusted,
-      { ...f.resources.scope, projectId: f.project.id, target: { kind: 'session', sessionId: fakeSession.id }, request: { title: 'Fake', prompt: 'Prompt', every_seconds: 3600 } },
-      { allowFakeModel: false },
-    ),
+    createScheduleGuarded(controller, trusted, {
+      ...f.resources.scope,
+      projectId: f.project.id,
+      target: { kind: 'session', sessionId: fakeSession.id },
+      request: { title: 'Fake', prompt: 'Prompt', every_seconds: 3600 },
+    }),
     /演示会话/,
   )
   assert.equal(requests.length, 0)

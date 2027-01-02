@@ -7,7 +7,7 @@ import { canonicalJson, createSerialQueue, parseDto } from '@workspace/shared/co
 import { createCredentials, type SecretCrypto } from '../../storage/credential-storage.ts'
 import { openDurableStore, type DurableStore } from '../../storage/durable-store.ts'
 import { unsafeControlCode } from '../../kernel/policy/shared.ts'
-import { LocalOperationError, OperationCancelledError, RevisionConflict } from '../../storage/local-error.ts'
+import { LocalOperationError, OperationCancelledError, RevisionConflict } from '../../kernel/errors/domain-error.ts'
 
 const unsafeControlChar = (value: string): boolean => [...value].some((char) => unsafeControlCode(char.codePointAt(0)!))
 
@@ -575,21 +575,6 @@ export const validatePluginMcpServers = (servers: readonly McpServer[], manualSe
   return normalizeMcpServers(servers)
 }
 
-const stripManualOAuthFields = (value: unknown): unknown => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
-  const state = value as Record<string, unknown>
-  if (!Array.isArray(state.servers)) return value
-  const servers = state.servers.map((entry) => {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry
-    const server = entry as Record<string, unknown>
-    if (server.transport !== 'streamable-http' || !('authScope' in server)) return entry
-    // Legacy manual state could carry plugin-owned authScope/oauth; manual OAuth now uses its own exact oauth field without authScope.
-    const { authScope: _authScope, oauth: _oauth, ...rest } = server
-    return rest
-  })
-  return { ...state, servers, configRevision: typeof state.configRevision === 'number' ? state.configRevision : state.revision }
-}
-
 export const openMcpSettings = async (directory: string, crypto: SecretCrypto, platform: string, freeze: () => void): Promise<McpSettingsStore> => {
   const credentials = await createCredentials(crypto, platform)
   const memoryRefs = new Set<string>()
@@ -600,7 +585,7 @@ export const openMcpSettings = async (directory: string, crypto: SecretCrypto, p
     name: 'mcp-settings',
     limit: 1024 * 1024,
     initial: { revision: 0, configRevision: 0, servers: [], pluginServers: [], encrypted: {} },
-    validate: (value) => parseDto(StateSchema, stripManualOAuthFields(value)),
+    validate: (value) => parseDto(StateSchema, value),
     onWriteFailure: freeze,
   })
   let closed = false

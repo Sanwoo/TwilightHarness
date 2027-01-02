@@ -12,7 +12,7 @@ const snapshot = (revision = 1, access = 'a'): WorkbenchSnapshot => ({
   ...scope,
   revision,
   connected: true,
-  sessions: { revision: 1, sort: 'recent', entries: [] },
+  sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [] },
   projects: [{ id: 'project', name: 'Project' }],
   projectAccess: { project: access.repeat(64) },
   control: null,

@@ -204,7 +204,7 @@ export const NewSessionFields = ({
             value={selectedReasoningValue(model, selectedOption)}
             disabled={busy}
             onValueChange={(value): void => onChange({ model: applyReasoningValue(model, value, selectedOption) })}
-            options={reasoningOptions(selectedOption, model.reasoningEffort)}
+            options={reasoningOptions(selectedOption)}
           />
         </Field>
       ) : null}

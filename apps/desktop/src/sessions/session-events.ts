@@ -17,8 +17,6 @@ const keyed = {
   reservations: 'request/record',
   tools: 'tool/intent',
   runs: 'run/record',
-  inbox: 'delivery/record',
-  outbox: 'delivery/record',
   entries: 'catalog/record',
   turns: 'conversation/record',
   receipts: 'receipt/record',

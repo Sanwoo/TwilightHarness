@@ -7,7 +7,7 @@ import { openInboxProfile } from './fixtures/inbox.ts'
 import { createTestProject } from './fixtures/projects.ts'
 import { createSession, listSessions, manageSession } from '../src/sessions/session-manager.ts'
 
-test('session sorting persists per project while legacy catalogs inherit their default sort', async (context): Promise<void> => {
+test('session sorting persists per project while catalogs without overrides inherit their default sort', async (context): Promise<void> => {
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-session-sort-'))
   const opened = await openInboxProfile(directory)
   context.after(async (): Promise<void> => {
@@ -23,20 +23,23 @@ test('session sorting persists per project while legacy catalogs inherit their d
   const b2 = await createSession(resources, { ...resources.scope, projectId: second.project.id })
 
   await listSessions(resources, resources.scope)
-  // Simulate a pre-feature catalog: single legacy sort, no per-project map.
-  await resources.conversations.editCatalog((catalog) => {
-    const legacy = {
-      ...catalog,
-      sort: 'manual' as const,
-      entries: catalog.entries.map((entry, index) => ({
-        ...entry,
-        updatedAt: entry.id === a1.id || entry.id === b1.id ? 30 : 10,
-        order: entry.id === a2.id || entry.id === b2.id ? 10 : 20 + index,
-      })),
-    }
-    delete legacy.projectSorts
-    return legacy
-  })
+  await resources.conversations.editCatalog((catalog) => ({
+    ...catalog,
+    sort: 'manual' as const,
+    projectSorts: {},
+    entries: catalog.entries.map((entry, index) => ({
+      ...entry,
+      updatedAt: entry.id === a1.id || entry.id === b1.id ? 30 : 10,
+      order: entry.id === a2.id || entry.id === b2.id ? 10 : 20 + index,
+    })),
+  }))
+  await assert.rejects(
+    resources.conversations.editCatalog((catalog) => {
+      const { projectSorts: _projectSorts, ...missing } = catalog
+      return missing as never
+    }),
+    /Invalid request or response/,
+  )
   const legacy = await listSessions(resources, resources.scope)
   assert.equal(legacy.sort, 'manual')
   assert.deepEqual(legacy.projectSorts, {})
@@ -52,7 +55,7 @@ test('session sorting persists per project while legacy catalogs inherit their d
     [a1.id, a2.id, b2.id, b1.id],
   )
 
-  await resources.conversations.editCatalog((catalog) => ({ ...catalog, projectSorts: { ...(catalog.projectSorts ?? {}), 'removed-project': 'manual' } }))
+  await resources.conversations.editCatalog((catalog) => ({ ...catalog, projectSorts: { ...catalog.projectSorts, 'removed-project': 'manual' } }))
   const filtered = await listSessions(resources, resources.scope)
   assert.deepEqual(filtered.projectSorts, { [first.project.id]: 'recent' })
 

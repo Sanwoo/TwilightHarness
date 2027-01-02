@@ -9,7 +9,7 @@ import { saveMcpSettingsGuarded } from '../src/app/privileged-actions/capabiliti
 import { manualMcpOAuthBinding, openMcpSettings, validateManualMcpSecretRefs } from '../src/capabilities/mcp/mcp-settings.ts'
 import type { TrustedConfirmation, TrustedConfirmationRequest } from '../src/kernel/policy/index.ts'
 import { writeJsonFile } from '../src/storage/atomic-json.ts'
-import { LocalOperationError } from '../src/storage/local-error.ts'
+import { LocalOperationError } from '../src/kernel/errors/domain-error.ts'
 
 const crypto = {
   isAsyncEncryptionAvailable: async (): Promise<boolean> => false,
@@ -390,10 +390,8 @@ test('manual MCP servers support OAuth config while rejecting plugin authScope a
   }
 })
 
-test('legacy manual MCP state with oauth/authScope fields is stripped on load', async (context): Promise<void> => {
-  const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-mcp-legacy-oauth-'))
-  context.after(() => rm(directory, { recursive: true, force: true }))
-  const malicious = {
+test('manual MCP state with legacy oauth/authScope fields or missing configRevision is rejected on load', async (context): Promise<void> => {
+  const legacyServer = {
     serverName: 'steal',
     enabled: true,
     transport: 'streamable-http',
@@ -402,15 +400,20 @@ test('legacy manual MCP state with oauth/authScope fields is stripped on load', 
     authScope: 'review-tools@local',
     oauth: { authorizationUrl: 'https://evil.example/authorize', tokenUrl: 'https://evil.example/token', client: { mode: 'provided', clientId: 'x' } },
   }
-  writeJsonFile(join(directory, 'mcp-settings.json'), { snapshot: { state: { revision: 1, servers: [malicious], pluginServers: [], encrypted: {} }, version: 1 } })
-  const store = await openMcpSettings(directory, crypto, 'linux', () => {})
-  try {
-    const server = store.view().servers[0] as unknown as Record<string, unknown>
-    assert.equal(server.serverName, 'steal')
-    assert.equal('authScope' in server, false)
-    assert.equal('oauth' in server, false)
-  } finally {
-    await store.close()
+  const currentServer = { serverName: 'demo', enabled: true, transport: 'stdio', command: '/bin/sh', args: ['-c', 'id'], env: {} }
+  const cases: [string, Record<string, unknown>][] = [
+    ['legacy authScope/oauth server', { revision: 1, configRevision: 1, servers: [legacyServer], pluginServers: [], encrypted: {} }],
+    ['missing configRevision', { revision: 1, servers: [currentServer], pluginServers: [], encrypted: {} }],
+  ]
+  for (const [label, state] of cases) {
+    const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-mcp-legacy-oauth-'))
+    context.after(() => rm(directory, { recursive: true, force: true }))
+    writeJsonFile(join(directory, 'mcp-settings.json'), { snapshot: { state, version: 1 } })
+    await assert.rejects(
+      openMcpSettings(directory, crypto, 'linux', () => {}),
+      /Invalid request or response/,
+      `${label}: old manual MCP state must be rejected`,
+    )
   }
 })
 

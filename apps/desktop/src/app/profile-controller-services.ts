@@ -54,7 +54,6 @@ const createTaskControlService = (context: ProfileServiceContext): ProfileServic
       resources,
       deviceId: context.options.identity.deviceId,
       verify: context.verify,
-      allowFakeModel: context.options.allowFakeModel,
       /** Start only from a persisted host-owned command wake; Zustand subscriptions never execute tools. */
       agentExecutor: createTaskExecutor(context, resources),
     })
@@ -121,7 +120,7 @@ const createForgeService = (context: ProfileServiceContext): ProfileServiceDefin
 const createSchedulesService = (context: ProfileServiceContext): ProfileServiceDefinition => ({
   create: (resources): void => {
     resources.processHost = context.options.processHost
-    resources.schedules = createSchedules(resources, { allowFakeModel: context.options.allowFakeModel, ...(context.options.processHost ? { processHost: context.options.processHost } : {}) })
+    resources.schedules = createSchedules(resources, { ...(context.options.processHost ? { processHost: context.options.processHost } : {}) })
     context.stopped.delete('schedules')
   },
   stop: (resources): Promise<void> | undefined => resources.schedules?.dispose(),
@@ -164,7 +163,7 @@ export const quiesceProfile = async (context: ProfileControllerContext, services
     ['forge', () => stopService(services, 'forge', resources, mode)],
     ['automationApi', () => stopService(services, 'automationApi', resources, mode)],
     ['schedules', () => stopService(services, 'schedules', resources, mode)],
-    ['approvals', () => (storage.writable() ? cancelProfileApprovals(resources, context.options.allowFakeModel === true, 'cancelled') : undefined)],
+    ['approvals', () => (storage.writable() ? cancelProfileApprovals(resources, 'cancelled') : undefined)],
     [
       'confirmation',
       () => {

@@ -7,16 +7,18 @@ import type { ModelRouteState, ModelSelection } from '@workspace/shared/capabili
 import type { NetworkAllowlist } from '@workspace/shared/tasks'
 import {
   DEFAULT_SCHEDULE_WORKTREE_CLEANUP_DAYS,
-  type ScheduleCommandTarget,
+  type ScheduleCommandTargetWish,
   type ScheduleCreate,
   type ScheduleEventTrigger,
   type ScheduleExecutionPolicy,
   type ScheduleHistoryWorktree,
   type ScheduleNewSessionTarget,
+  type ScheduleNewSessionTargetWish,
   type SchedulePolicy,
   type ScheduleRecord,
-  type ScheduleScriptTarget,
+  type ScheduleScriptTargetWish,
   type ScheduleTarget,
+  type ScheduleTargetWish,
   type ScheduleUpdate,
   type ScheduleWorktree,
 } from '@workspace/shared/schedules'
@@ -37,7 +39,7 @@ const automationRouteLines = (route: ConfirmedModelRouteDisplay): string[] => [
 ]
 
 const networkAllowlistText = (allowlist?: readonly string[]): string =>
-  allowlist === undefined ? '未指定（旧数据按空列表，默认断网；不回退项目白名单）' : allowlist.length === 0 ? '无（默认断网）' : allowlist.map(escapedText).join('、')
+  allowlist === undefined ? '未指定（默认断网）' : allowlist.length === 0 ? '无（默认断网）' : allowlist.map(escapedText).join('、')
 
 const sameNetworkAllowlist = (left: readonly string[] | undefined, right: readonly string[] | undefined): boolean =>
   left === undefined ? right === undefined : right !== undefined && left.length === right.length && left.every((value, index): boolean => value === right[index])
@@ -144,13 +146,13 @@ const schedulePolicyDiffLines = (current: SchedulePolicy | undefined, next: Sche
   return [`策略：${before} → ${after}`]
 }
 
-const commandTargetDetailLines = (target: ScheduleCommandTarget, defaultCwd?: string, projectAllowlist?: readonly string[]): string[] => [
+const commandTargetDetailLines = (target: ScheduleCommandTargetWish, defaultCwd?: string, projectAllowlist?: readonly string[]): string[] => [
   `目标：Shell 命令 · ${pathLabel(target.cwd ?? defaultCwd ?? '默认工作目录')} · 超时 ${target.timeoutSeconds}s · 沙箱 ${escapedText(target.permissionPreset)}`,
   networkAllowlistLine(target.networkAllowlist, projectAllowlist),
 ]
 const commandCaveats = ['在本机沙箱执行，输出写入历史；不创建模型会话；不自动批准工具，失败不重试。']
 
-const scriptTargetDetailLines = (target: ScheduleScriptTarget, defaultCwd?: string, projectAllowlist?: readonly string[]): string[] => [
+const scriptTargetDetailLines = (target: ScheduleScriptTargetWish, defaultCwd?: string, projectAllowlist?: readonly string[]): string[] => [
   `目标：Node 脚本 · ${pathLabel(defaultCwd ?? '默认工作目录')} · 超时 ${target.timeoutSeconds}s · 沙箱 ${escapedText(target.permissionPreset)}`,
   networkAllowlistLine(target.networkAllowlist, projectAllowlist),
 ]
@@ -347,7 +349,7 @@ export const scheduleUpdateConfirmation = (input: {
   }
 }
 
-const targetDetailLines = (target: ScheduleTarget, route?: ConfirmedModelRouteDisplay, commandDefaultCwd?: string, projectAllowlist?: readonly string[]): string[] => {
+const targetDetailLines = (target: ScheduleTargetWish, route?: ConfirmedModelRouteDisplay, commandDefaultCwd?: string, projectAllowlist?: readonly string[]): string[] => {
   if (target.kind === 'session') return [`目标：已有会话 ${escapedText(target.sessionId)}`]
   if (target.kind === 'command') return commandTargetDetailLines(target, commandDefaultCwd, projectAllowlist)
   if (target.kind === 'script') return scriptTargetDetailLines(target, commandDefaultCwd, projectAllowlist)
@@ -460,7 +462,7 @@ const projectsLines = (projects: readonly { id: string; name: string }[]): strin
 
 /** Confirmation for creating copies of one schedule across multiple projects. */
 export const scheduleGroupCreateConfirmation = (input: {
-  projects: readonly { id: string; name: string; networkAllowlist?: readonly string[] | undefined }[]
+  projects: readonly { id: string; name: string; networkAllowlist: readonly string[] }[]
   schedule: ScheduleCreate
   model: ModelSelection
   route: ConfirmedModelRouteDisplay
@@ -486,7 +488,7 @@ export const scheduleGroupCreateConfirmation = (input: {
       executionPolicyLine(input.executionPolicy),
       input.networkAllowlist !== undefined
         ? networkAllowlistLine(input.networkAllowlist)
-        : `网络白名单：保存时按各项目当前白名单快照（${input.projects.map((project): string => `${escapedText(project.name)}：${networkAllowlistText(project.networkAllowlist ?? [])}`).join('；')}）（之后项目白名单变化不自动生效；${networkBoundarySuffix}）`,
+        : `网络白名单：保存时按各项目当前白名单快照（${input.projects.map((project): string => `${escapedText(project.name)}：${networkAllowlistText(project.networkAllowlist)}`).join('；')}）（之后项目白名单变化不自动生效；${networkBoundarySuffix}）`,
       ...newSessionScheduleCaveats,
     ].join('\n'),
     confirmLabel: '确认创建多项目日程',
@@ -496,7 +498,7 @@ export const scheduleGroupCreateConfirmation = (input: {
 
 const policySummaryText = (policy?: ScheduleExecutionPolicy): string => (policy ? `${policy.permissionPreset}/${policy.approvalPolicy}` : '未指定')
 
-const targetSummaryText = (target: ScheduleTarget): string =>
+const targetSummaryText = (target: ScheduleTargetWish): string =>
   target.kind === 'session'
     ? `已有会话 ${escapedText(target.sessionId)}`
     : target.kind === 'command'
@@ -521,7 +523,7 @@ export const scheduleGroupUpdateConfirmation = (input: {
   currentTarget?: ScheduleNewSessionTarget | undefined
   currentPolicy?: SchedulePolicy | undefined
   request: ScheduleUpdate
-  nextTarget: ScheduleNewSessionTarget
+  nextTarget: ScheduleNewSessionTargetWish & { route: ModelRouteState }
   nextPolicy?: SchedulePolicy | undefined
   nextAt?: string | undefined
 }): TrustedConfirmationRequest => {
@@ -558,7 +560,7 @@ export const scheduleGroupUpdateConfirmation = (input: {
       executionPolicyLine(input.nextTarget.executionPolicy),
       (() => {
         const requested = input.request.target ? scheduleTargetAllowlist(input.request.target) : undefined
-        if (requested === undefined) return `网络白名单：保留各副本现有网络白名单快照（不改变、不重算；旧数据缺失按空列表，默认断网；${networkBoundarySuffix}）`
+        if (requested === undefined) return `网络白名单：保留各副本现有网络白名单快照（不改变、不重算；${networkBoundarySuffix}）`
         const unified = scheduleTargetAllowlist(input.nextTarget) ?? requested
         return `网络白名单：各副本将统一为 ${networkAllowlistText(unified)}（将覆盖全部副本；${networkBoundarySuffix}）`
       })(),
@@ -603,7 +605,7 @@ export const scheduleEventTriggerConfirmation = (input: {
   serverName: string
   method: string
   filter?: unknown
-  target: ScheduleTarget
+  target: ScheduleTargetWish
   route?: ConfirmedModelRouteDisplay
   currentPolicy?: SchedulePolicy | undefined
   policy?: SchedulePolicy | undefined
@@ -668,13 +670,13 @@ export const scheduleEventTriggerDeleteConfirmation = (input: {
   cancelLabel: '取消',
 })
 
-const commandCwdLine = (target: ScheduleCommandTarget, defaultCwd?: string): string => pathLabel(target.cwd ?? defaultCwd ?? '默认工作目录')
+const commandCwdLine = (target: ScheduleCommandTargetWish, defaultCwd?: string): string => pathLabel(target.cwd ?? defaultCwd ?? '默认工作目录')
 
 /** Confirmation for creating a fixed shell command schedule. */
 export const scheduleCommandCreateConfirmation = (input: {
   project: { id: string; name: string }
   schedule: ScheduleCreate
-  target: ScheduleCommandTarget
+  target: ScheduleCommandTargetWish
   permissions?: ProjectPermissions | undefined
   defaultCwd?: string | undefined
   projectAllowlist?: readonly string[] | undefined
@@ -704,10 +706,10 @@ export const scheduleCommandCreateConfirmation = (input: {
 export const scheduleCommandUpdateConfirmation = (input: {
   project: { id: string; name: string }
   currentRecord: ScheduleRecord
-  currentTarget: ScheduleCommandTarget
+  currentTarget: ScheduleCommandTargetWish
   currentPolicy?: SchedulePolicy | undefined
   request: ScheduleUpdate
-  nextTarget: ScheduleCommandTarget
+  nextTarget: ScheduleCommandTargetWish
   nextPolicy?: SchedulePolicy | undefined
   permissions?: ProjectPermissions | undefined
   defaultCwd?: string | undefined
@@ -746,7 +748,7 @@ export const scheduleCommandUpdateConfirmation = (input: {
 export const scheduleCommandReconfirmConfirmation = (input: {
   project: { id: string; name: string }
   record: ScheduleRecord
-  target: ScheduleCommandTarget
+  target: ScheduleCommandTargetWish
   policy?: SchedulePolicy | undefined
   permissions: ProjectPermissions
   defaultCwd?: string | undefined
@@ -777,7 +779,7 @@ export const scheduleCommandReconfirmConfirmation = (input: {
 export const scheduleScriptCreateConfirmation = (input: {
   project: { id: string; name: string }
   schedule: ScheduleCreate
-  target: ScheduleScriptTarget
+  target: ScheduleScriptTargetWish
   permissions?: ProjectPermissions | undefined
   defaultCwd?: string | undefined
   projectAllowlist?: readonly string[] | undefined
@@ -807,10 +809,10 @@ export const scheduleScriptCreateConfirmation = (input: {
 export const scheduleScriptUpdateConfirmation = (input: {
   project: { id: string; name: string }
   currentRecord: ScheduleRecord
-  currentTarget: ScheduleScriptTarget
+  currentTarget: ScheduleScriptTargetWish
   currentPolicy?: SchedulePolicy | undefined
   request: ScheduleUpdate
-  nextTarget: ScheduleScriptTarget
+  nextTarget: ScheduleScriptTargetWish
   nextPolicy?: SchedulePolicy | undefined
   permissions?: ProjectPermissions | undefined
   defaultCwd?: string | undefined
@@ -849,7 +851,7 @@ export const scheduleScriptUpdateConfirmation = (input: {
 export const scheduleScriptReconfirmConfirmation = (input: {
   project: { id: string; name: string }
   record: ScheduleRecord
-  target: ScheduleScriptTarget
+  target: ScheduleScriptTargetWish
   policy?: SchedulePolicy | undefined
   permissions: ProjectPermissions
   defaultCwd?: string | undefined

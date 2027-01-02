@@ -2,7 +2,7 @@ import type { ModelInput, ModelRoute, ModelSettings } from '@workspace/shared/ca
 import type { TaskState } from '@workspace/shared/tasks'
 import { canonicalJson } from '@workspace/shared/common'
 import type { ExecutionResources, ModelChatResources, TaskApi } from '../../kernel/contracts/profile.ts'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 
 type ConfirmedModelRoute = Pick<ModelRoute, 'provider' | 'id' | 'baseURL' | 'api'>
 type AgentState = NonNullable<TaskState['agent']>

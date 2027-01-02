@@ -6,7 +6,7 @@ import type { ProfileController } from '../../kernel/contracts/controller.ts'
 import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
 import { requestNativeOsPermissionGuarded } from '../../app/privileged-actions/index.ts'
 import { resourceTaskIds } from '../../resources/resource-service.ts'
-import { LocalOperationError, localErrorMessage } from '../../storage/local-error.ts'
+import { LocalOperationError, localErrorMessage } from '../../kernel/errors/domain-error.ts'
 import { ToolExecutionError } from '../../execution/tools/tool-registry.ts'
 import type { NativeService } from './native-service.ts'
 

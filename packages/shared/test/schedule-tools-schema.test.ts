@@ -188,6 +188,7 @@ test('multi-project group IPC schemas require 2-20 unique projects, new-session 
       kind: 'new-session' as const,
       model: { provider: 'p', model: 'm' },
       route: { provider: 'p', model: 'm', baseURL: 'https://example.invalid/v1', api: 'openai-completions' as const, summary: { provider: 'p', model: 'm' } },
+      networkAllowlist: [],
     },
   }
   assert.doesNotThrow(() =>

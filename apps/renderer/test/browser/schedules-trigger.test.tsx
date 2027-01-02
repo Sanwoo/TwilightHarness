@@ -21,8 +21,9 @@ const route = {
 }
 const task = (overrides: Partial<ScheduleTask> = {}): ScheduleTask => ({
   projectId: scope.projectId,
-  target: { kind: 'new-session', model: { provider: 'local', model: 'm1' }, route },
+  target: { kind: 'new-session', model: { provider: 'local', model: 'm1' }, route, networkAllowlist: [] },
   record: { id: 'schedule-one', title: 'Daily schedule', prompt: 'Prompt', kind: 'every', everySeconds: 60, scheduledAt: '2026-01-01T00:00:00.000Z' },
+  completedRuns: 0,
   status: 'active',
   deliveries: [],
   earlierRecordsPruned: false,
@@ -87,7 +88,7 @@ const openTrigger = async (title: string): Promise<HTMLElement> => {
 
 test('schedule detail copies a loopback trigger command with ids, payload example and token placeholder when running', async () => {
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [task()] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [task()] }),
     getAutomationApi: async () => view(),
   })
   const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
@@ -175,7 +176,7 @@ test('schedule detail shows short unavailable states with a disabled copy action
     {
       getAutomationApi: async () => view(),
       task: task({
-        pendingLaunch: { runId: 'run-pending', occurrenceAt: '2026-01-01T00:00:00.000Z', startedAt: '2026-01-01T00:00:01.000Z' },
+        pendingLaunch: { runId: 'run-pending', source: 'timer', occurrenceAt: '2026-01-01T00:00:00.000Z', startedAt: '2026-01-01T00:00:01.000Z' },
       }),
       status: '日程正在启动',
       hint: '日程正在启动，暂不能触发。',
@@ -183,7 +184,7 @@ test('schedule detail shows short unavailable states with a disabled copy action
   ]
   for (const scenario of cases) {
     const fixture = mountBrowserTest({
-      getSchedules: async () => ({ revision: 1, tasks: [scenario.task ?? task()] }),
+      getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [scenario.task ?? task()] }),
       getAutomationApi: scenario.getAutomationApi,
     })
     try {

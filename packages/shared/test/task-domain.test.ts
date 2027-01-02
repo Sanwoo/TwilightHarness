@@ -106,6 +106,7 @@ test('projectTurnExecution reduces turn, step, request and retry lifecycle event
     policy: { mode: 'normal' as const },
     policyKey: 'provider:normal',
     retry: 1,
+    maxRetries: 5,
     delayMs: 100,
     failure: { code: 'RATE_LIMIT' as const, message: 'slow down' },
   }
@@ -146,6 +147,7 @@ test('projectTurnExecution isolates a new turn and resets step-local state', ():
         policy: { mode: 'normal' },
         policyKey: 'provider:normal',
         retry: 1,
+        maxRetries: 5,
         delayMs: 100,
         failure: { code: 'SERVER', message: 'failed' },
       },

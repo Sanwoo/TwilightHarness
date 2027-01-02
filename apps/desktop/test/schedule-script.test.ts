@@ -28,6 +28,7 @@ const scriptTarget = (overrides: Partial<{ timeoutSeconds: number; permissionPre
   kind: 'script' as const,
   timeoutSeconds: overrides.timeoutSeconds ?? 30,
   permissionPreset: overrides.permissionPreset ?? ('read-only' as const),
+  networkAllowlist: [] as string[],
 })
 
 const okResult: ScheduleScriptExecutionResult = {
@@ -451,17 +452,12 @@ test('real createSchedules host runs script through startNode with cwd/policy/ti
   const { createScheduleGuarded, updateScheduleGuarded, reconfirmScheduleGuarded, runScheduleGuarded } = await import('../src/app/privileged-actions/index.ts')
   const { requests, trusted } = createTrustedRecorder(() => true)
   const expiresAt = new Date(Date.now() + 3_600_000).toISOString()
-  const created = await createScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      target: scriptTarget({ timeoutSeconds: 20, permissionPreset: 'read-only' }),
-      request: { title: 'Host script', prompt: 'console.log("host")', every_seconds: 60, policy: { jitterSeconds: 4, expiresAt, maxRuns: 3 } },
-    },
-    { allowFakeModel: true },
-  )
+  const created = await createScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    target: scriptTarget({ timeoutSeconds: 20, permissionPreset: 'read-only' }),
+    request: { title: 'Host script', prompt: 'console.log("host")', every_seconds: 60, policy: { jitterSeconds: 4, expiresAt, maxRuns: 3 } },
+  })
   const createDetail = requests.at(-1)?.detail ?? ''
   assert.match(createDetail, /目标：Node 脚本/)
   assert.match(createDetail, /脚本：.*console\.log/)
@@ -487,22 +483,17 @@ test('real createSchedules host runs script through startNode with cwd/policy/ti
   assert.equal(history.command?.output, 'script host ok')
 
   const current = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!
-  await updateScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      request: {
-        id: created.id,
-        expected: { record: current.record, target: current.target },
-        prompt: 'console.log("updated")',
-        target: scriptTarget({ timeoutSeconds: 15, permissionPreset: 'workspace-write' }),
-        policy: { maxRuns: 5 },
-      },
+  await updateScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    request: {
+      id: created.id,
+      expected: { record: current.record, target: current.target },
+      prompt: 'console.log("updated")',
+      target: scriptTarget({ timeoutSeconds: 15, permissionPreset: 'workspace-write' }),
+      policy: { maxRuns: 5 },
     },
-    { allowFakeModel: true },
-  )
+  })
   const updateDetail = requests.at(-1)?.detail ?? ''
   assert.match(updateDetail, /脚本：.*console\.log\(\\"host\\"\).* → .*console\.log\(\\"updated\\"\)/)
   assert.match(updateDetail, /超时：20s → 15s · 沙箱 read-only → workspace-write/)
@@ -513,17 +504,12 @@ test('real createSchedules host runs script through startNode with cwd/policy/ti
 
   await f.schedules.pause({ projectId: f.project.id }, created.id)
   const paused = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!
-  await reconfirmScheduleGuarded(
-    controller,
-    trusted,
-    { ...f.resources.scope, projectId: f.project.id, request: { id: created.id, expected: { record: paused.record, target: paused.target } } },
-    { allowFakeModel: true },
-  )
+  await reconfirmScheduleGuarded(controller, trusted, { ...f.resources.scope, projectId: f.project.id, request: { id: created.id, expected: { record: paused.record, target: paused.target } } })
   assert.equal(requests.at(-1)?.title, '重新确认并启用固定脚本日程')
   assert.match(requests.at(-1)?.detail ?? '', /脚本：.*console\.log/)
   assert.match(requests.at(-1)?.detail ?? '', /沙箱 workspace-write/)
 
-  const run = await runScheduleGuarded(controller, trusted, { ...f.resources.scope, projectId: f.project.id, id: created.id }, { allowFakeModel: true })
+  const run = await runScheduleGuarded(controller, trusted, { ...f.resources.scope, projectId: f.project.id, id: created.id })
   assert.equal(run.status, 'launched')
   assert.equal(requests.at(-1)?.title, '立即运行固定脚本日程')
   assert.match(requests.at(-1)?.detail ?? '', /内容：.*console\.log/)
@@ -608,50 +594,40 @@ test('host rejects missing processHost, fileAccess, unauthorized timeout/policy 
   const { createScheduleGuarded } = await import('../src/app/privileged-actions/index.ts')
   const { trusted } = createTrustedRecorder(() => true)
   await assert.rejects(
-    createScheduleGuarded(
-      controller,
-      trusted,
-      { ...f.resources.scope, projectId: f.project.id, target: scriptTarget(), request: { title: 'No host', prompt: 'console.log(1)', after_seconds: 60 } },
-      { allowFakeModel: true },
-    ),
+    createScheduleGuarded(controller, trusted, { ...f.resources.scope, projectId: f.project.id, target: scriptTarget(), request: { title: 'No host', prompt: 'console.log(1)', after_seconds: 60 } }),
     /进程执行宿主不可用/,
   )
   const snapshot = f.resources.snapshot()
   const permissions = snapshot.projects.find((row) => row.id === f.project.id)!.permissions
   await f.resources.permissions({ ...f.resources.scope, projectId: f.project.id, expectedRevision: snapshot.revision, permissions: { ...permissions, fileAccess: false } })
   await assert.rejects(
-    createScheduleGuarded(
-      controller,
-      trusted,
-      { ...f.resources.scope, projectId: f.project.id, target: scriptTarget(), request: { title: 'No file access', prompt: 'console.log(1)', after_seconds: 60 } },
-      { allowFakeModel: true },
-    ),
+    createScheduleGuarded(controller, trusted, {
+      ...f.resources.scope,
+      projectId: f.project.id,
+      target: scriptTarget(),
+      request: { title: 'No file access', prompt: 'console.log(1)', after_seconds: 60 },
+    }),
     /文件访问权限未授权/,
   )
   const fake = createFakeScriptHost()
   const f2 = await openScheduleProfileFixture(context, { processHost: fake.host })
   const c2 = { use: async <T>(operation: (value: typeof f2.resources) => T | Promise<T>): Promise<T> => operation(f2.resources) } as never
   await assert.rejects(
-    createScheduleGuarded(
-      c2,
-      trusted,
-      { ...f2.resources.scope, projectId: f2.project.id, target: scriptTarget({ timeoutSeconds: 301 }), request: { title: 'Too long', prompt: 'console.log(1)', after_seconds: 60 } },
-      { allowFakeModel: true },
-    ),
+    createScheduleGuarded(c2, trusted, {
+      ...f2.resources.scope,
+      projectId: f2.project.id,
+      target: scriptTarget({ timeoutSeconds: 301 }),
+      request: { title: 'Too long', prompt: 'console.log(1)', after_seconds: 60 },
+    }),
     /1-300|timeoutSeconds/,
   )
   await assert.rejects(
-    createScheduleGuarded(
-      c2,
-      trusted,
-      {
-        ...f2.resources.scope,
-        projectId: f2.project.id,
-        target: scriptTarget(),
-        request: { title: 'Bad policy', prompt: 'console.log(1)', after_seconds: 60, policy: { retry: { maxRetries: 1, backoffSeconds: 30 } } },
-      },
-      { allowFakeModel: true },
-    ),
+    createScheduleGuarded(c2, trusted, {
+      ...f2.resources.scope,
+      projectId: f2.project.id,
+      target: scriptTarget(),
+      request: { title: 'Bad policy', prompt: 'console.log(1)', after_seconds: 60, policy: { retry: { maxRetries: 1, backoffSeconds: 30 } } },
+    }),
     /retry|重试/,
   )
   const originalCwd = f2.resources.workspace.cwd
@@ -704,6 +680,7 @@ test('script domain jitter/expiresAt/maxRuns policy skips, final claim rechecks 
         scriptTask('script-expired', { policy: { expiresAt: new Date(scheduleBaseNow + 60_000).toISOString() } }),
         scriptTask('script-capped', { policy: { maxRuns: 1 } }),
       ],
+      eventTriggers: [],
     },
   })
   f.setNow(scheduleBaseNow + 60_000)
@@ -771,7 +748,7 @@ test('script timer final claim rechecks expiresAt and maxRuns after async prefli
       ...scriptTask(kind === 'expired' ? 'script-claim-expired' : 'script-claim-capped'),
       policy: kind === 'expired' ? { expiresAt: new Date(scheduleBaseNow + 70_000).toISOString() } : { maxRuns: 1 },
     }
-    const f = await openScheduleServiceFixture(context, { history: true, script: script.runtime, initial: { revision: 1, tasks: [record] } })
+    const f = await openScheduleServiceFixture(context, { history: true, script: script.runtime, initial: { revision: 1, tasks: [record], eventTriggers: [] } })
     f.setNow(scheduleBaseNow + 60_000)
     f.schedules.requestDrive()
     await quick(waited)
@@ -822,7 +799,6 @@ test('guarded script create/update/reconfirm/run reject binding drift before com
         },
       },
       { ...f.resources.scope, projectId: f.project.id, target: scriptTarget(), request: { title: 'Drifted create', prompt: 'console.log(1)', after_seconds: 60 } },
-      { allowFakeModel: true },
     ),
     /已变化/,
   )
@@ -831,12 +807,12 @@ test('guarded script create/update/reconfirm/run reject binding drift before com
     false,
   )
   const { trusted } = createTrustedRecorder(() => true)
-  const created = await createScheduleGuarded(
-    controller,
-    trusted,
-    { ...f.resources.scope, projectId: f.project.id, target: scriptTarget(), request: { title: 'Guarded script drift', prompt: 'console.log("base")', every_seconds: 3600 } },
-    { allowFakeModel: true },
-  )
+  const created = await createScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    target: scriptTarget(),
+    request: { title: 'Guarded script drift', prompt: 'console.log("base")', every_seconds: 3600 },
+  })
   const initial = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!
   await assert.rejects(
     updateScheduleGuarded(
@@ -849,7 +825,6 @@ test('guarded script create/update/reconfirm/run reject binding drift before com
         },
       },
       { ...f.resources.scope, projectId: f.project.id, request: { id: created.id, expected: { record: initial.record, target: initial.target }, prompt: 'console.log("changed")' } },
-      { allowFakeModel: true },
     ),
     /已变化/,
   )
@@ -866,16 +841,10 @@ test('guarded script create/update/reconfirm/run reject binding drift before com
         },
       },
       { ...f.resources.scope, projectId: f.project.id, request: { id: created.id, expected: { record: paused.record, target: paused.target } } },
-      { allowFakeModel: true },
     ),
     /已变化/,
   )
-  await reconfirmScheduleGuarded(
-    controller,
-    trusted,
-    { ...f.resources.scope, projectId: f.project.id, request: { id: created.id, expected: { record: paused.record, target: paused.target } } },
-    { allowFakeModel: true },
-  )
+  await reconfirmScheduleGuarded(controller, trusted, { ...f.resources.scope, projectId: f.project.id, request: { id: created.id, expected: { record: paused.record, target: paused.target } } })
   await assert.rejects(
     runScheduleGuarded(
       controller,
@@ -886,7 +855,6 @@ test('guarded script create/update/reconfirm/run reject binding drift before com
         },
       },
       { ...f.resources.scope, projectId: f.project.id, id: created.id },
-      { allowFakeModel: true },
     ),
     /已变化/,
   )

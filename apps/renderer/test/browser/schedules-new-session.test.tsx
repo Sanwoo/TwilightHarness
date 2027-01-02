@@ -46,7 +46,8 @@ const session: SessionEntry = {
 const resultSession: SessionEntry = { ...session, id: 'result-session', rootTaskId: 'result-task', taskId: 'result-task', title: 'Result Session', order: 2 }
 const newSessionTask = (overrides: Partial<ScheduleTask> & Pick<ScheduleTask, 'record'>): ScheduleTask => ({
   projectId: scope.projectId,
-  target: { kind: 'new-session', model: { provider: 'local', model: 'm1' }, route },
+  target: { kind: 'new-session', model: { provider: 'local', model: 'm1' }, route, networkAllowlist: [] },
+  completedRuns: 0,
   status: 'active',
   deliveries: [],
   earlierRecordsPruned: false,
@@ -110,7 +111,7 @@ test('project-level schedule view lists new-session schedules, exposes run recov
   const fixture = mountBrowserTest({
     getSchedules: async (input) => {
       listed.push(input)
-      return { revision: 1, tasks: [activeTask, pausedTask, failedTask] }
+      return { revision: 1, eventTriggers: [], tasks: [activeTask, pausedTask, failedTask] }
     },
     createSchedule: async (input) => {
       creates.push(input)
@@ -134,7 +135,7 @@ test('project-level schedule view lists new-session schedules, exposes run recov
   })
   try {
     await settleBrowserTest(() => {
-      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session, resultSession] } } })
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [session, resultSession] } } })
       useLocalView.setState({
         snapshot: localSnapshot(scope, {
           projects: [
@@ -300,6 +301,7 @@ test('periodic new-session editor allows worktree cleanup while editing persists
   const periodicFixture = mountBrowserTest({
     getSchedules: async () => ({
       revision: 1,
+      eventTriggers: [],
       tasks: [
         newSessionTask({
           record: { id: 'periodic-worktree', title: 'Periodic', prompt: 'Run periodically', kind: 'every', everySeconds: 60, scheduledAt: '2026-01-01T00:00:00.000Z' },
@@ -309,7 +311,7 @@ test('periodic new-session editor allows worktree cleanup while editing persists
   })
   try {
     await settleBrowserTest(() => {
-      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [session] } } })
       setLocalBrowserSnapshot([{ id: 'm1', name: 'M1' }])
       periodicFixture.root.render(
         <MemoryRouter>
@@ -335,10 +337,10 @@ test('periodic new-session editor allows worktree cleanup while editing persists
   const updates: unknown[] = []
   const worktreeTask = newSessionTask({
     record: { id: 'worktree-task', title: 'Worktree', prompt: 'Prompt', kind: 'at', scheduledAt: '2026-01-01T00:00:00.000Z' },
-    target: { kind: 'new-session', model: { provider: 'local', model: 'm1' }, route, worktree: { repository: '/tmp/repo', from: 'main' } },
+    target: { kind: 'new-session', model: { provider: 'local', model: 'm1' }, route, worktree: { repository: '/tmp/repo', from: 'main' }, networkAllowlist: [] },
   })
   const editFixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [worktreeTask] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [worktreeTask] }),
     updateSchedule: async (input) => {
       updates.push(input)
       return { ...worktreeTask.record, title: input.request.title ?? worktreeTask.record.title, prompt: input.request.prompt ?? worktreeTask.record.prompt }
@@ -346,7 +348,7 @@ test('periodic new-session editor allows worktree cleanup while editing persists
   })
   try {
     await settleBrowserTest(() => {
-      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [session] } } })
       setLocalBrowserSnapshot([
         { id: 'm1', name: 'M1' },
         { id: 'm2', name: 'M2' },
@@ -405,10 +407,10 @@ test('new-session schedule uses the profile selection only as optional prefill a
     await settleBrowserTest()
   }
 
-  const emptyFixture = mountBrowserTest({ getSchedules: async () => ({ revision: 1, tasks: [] }) })
+  const emptyFixture = mountBrowserTest({ getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }) })
   try {
     await settleBrowserTest(() => {
-      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [session] } } })
       useLocalView.setState({ snapshot: localSnapshot(scope, { projects: project, models: { selection: null, providers: [] } }), projectAccess: {}, accessKey: '{}', busy: false, error: null })
       emptyFixture.root.render(
         <MemoryRouter>
@@ -425,10 +427,10 @@ test('new-session schedule uses the profile selection only as optional prefill a
     clearWorkbench()
   }
 
-  const readyFixture = mountBrowserTest({ getSchedules: async () => ({ revision: 1, tasks: [] }) })
+  const readyFixture = mountBrowserTest({ getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }) })
   try {
     await settleBrowserTest(() => {
-      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [session] } } })
       const ready = browserLocalSnapshot([{ id: 'm1', name: 'M1' }])
       useLocalView.setState({
         snapshot: { ...ready, models: { ...ready.models, selection: null } },
@@ -475,10 +477,10 @@ test('new-session schedule model options exclude non-ready catalogs even when st
   }
 
   for (const status of ['error', 'loading'] as const) {
-    const fixture = mountBrowserTest({ getSchedules: async () => ({ revision: 1, tasks: [] }) })
+    const fixture = mountBrowserTest({ getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }) })
     try {
       await settleBrowserTest(() => {
-        useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+        useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [session] } } })
         const ready = browserLocalSnapshot([{ id: 'm1', name: 'M1' }])
         const provider = ready.models.providers[0]!
         useLocalView.setState({
@@ -532,10 +534,10 @@ test('stale profile selection never becomes a saved new-session schedule model',
     await settleBrowserTest()
   }
 
-  const removedFixture = mountBrowserTest({ getSchedules: async () => ({ revision: 1, tasks: [] }) })
+  const removedFixture = mountBrowserTest({ getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }) })
   try {
     await settleBrowserTest(() => {
-      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [session] } } })
       useLocalView.setState({
         snapshot: localSnapshot(scope, { projects: project, models: { selection: { provider: 'removed', model: 'gone' }, providers: [] } }),
         projectAccess: {},
@@ -561,7 +563,7 @@ test('stale profile selection never becomes a saved new-session schedule model',
 
   const creates: unknown[] = []
   const readyFixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     createSchedule: async (input) => {
       creates.push(input)
       return {
@@ -576,7 +578,7 @@ test('stale profile selection never becomes a saved new-session schedule model',
   })
   try {
     await settleBrowserTest(() => {
-      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [session] } } })
       const ready = browserLocalSnapshot([{ id: 'm1', name: 'M1' }])
       useLocalView.setState({
         snapshot: { ...ready, models: { ...ready.models, selection: { provider: 'removed', model: 'gone' } } },
@@ -635,7 +637,7 @@ test('stale profile selection never becomes a saved new-session schedule model',
 test('new-session schedule exposes the selected model Pi levels and saves explicit off distinctly from default', async () => {
   const creates: unknown[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     createSchedule: async (input) => {
       creates.push(input)
       return {
@@ -650,7 +652,7 @@ test('new-session schedule exposes the selected model Pi levels and saves explic
   })
   try {
     await settleBrowserTest(() => {
-      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [session] } } })
       const ready = browserLocalSnapshot([{ id: 'm1', name: 'M1' }])
       const provider = ready.models.providers[0]!
       const capability = {
@@ -722,10 +724,10 @@ test('new-session schedule draft drops stale reasoning effort and does not reviv
   const updates: unknown[] = []
   const staleTask = newSessionTask({
     record: { id: 'stale-reasoning', title: 'Stale Reasoning', prompt: 'Prompt', kind: 'at', scheduledAt: '2026-01-01T00:00:00.000Z' },
-    target: { kind: 'new-session', model: { provider: 'local', model: 'm1', reasoningEffort: 'max' }, route },
+    target: { kind: 'new-session', model: { provider: 'local', model: 'm1', reasoningEffort: 'max' }, route, networkAllowlist: [] },
   })
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [staleTask] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [staleTask] }),
     updateSchedule: async (input) => {
       updates.push(input)
       return { ...staleTask.record, title: input.request.title ?? staleTask.record.title, prompt: input.request.prompt ?? staleTask.record.prompt }
@@ -733,7 +735,7 @@ test('new-session schedule draft drops stale reasoning effort and does not reviv
   })
   try {
     await settleBrowserTest(() => {
-      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [session] } } })
       setBrowserReasoningSnapshot(['off', 'low', 'high', 'max'])
       fixture.root.render(
         <MemoryRouter>
@@ -772,9 +774,10 @@ test('new-session event trigger draft drops stale reasoning effort and does not 
     title: 'Stale Trigger',
     prompt: 'Prompt',
     projectId: scope.projectId,
-    target: { kind: 'new-session', model: { provider: 'local', model: 'm1', reasoningEffort: 'max' }, route },
+    target: { kind: 'new-session', model: { provider: 'local', model: 'm1', reasoningEffort: 'max' }, route, networkAllowlist: [] },
     serverName: 'mcp-one',
     method: 'notifications/message',
+    completedRuns: 0,
     status: 'active',
     runs: [],
   }
@@ -842,11 +845,11 @@ test('schedule editor backfills saved and default models once the catalog become
   const ready = { ...base, models: { ...base.models, selection: { provider: 'local', model: 'm2' } } }
   const task = newSessionTask({
     record: { id: 'catalog-backfill', title: 'Catalog Backfill', prompt: 'Prompt', kind: 'every', everySeconds: 60, scheduledAt: '2026-01-01T00:00:00.000Z' },
-    target: { kind: 'new-session', model: { provider: 'local', model: 'm1' }, route },
+    target: { kind: 'new-session', model: { provider: 'local', model: 'm1' }, route, networkAllowlist: [] },
   })
   const updates: unknown[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [task] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [task] }),
     updateSchedule: async (input) => {
       updates.push(input)
       return { ...task.record, title: input.request.title ?? task.record.title, prompt: input.request.prompt ?? task.record.prompt }
@@ -854,7 +857,7 @@ test('schedule editor backfills saved and default models once the catalog become
   })
   try {
     await settleBrowserTest(() => {
-      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [session] } } })
       useLocalView.setState({ snapshot: loading, projectAccess: {}, accessKey: '{}', busy: false, error: null })
       fixture.root.render(
         <MemoryRouter>
@@ -904,10 +907,10 @@ test('schedule editor backfills saved and default models once the catalog become
     clearWorkbench()
   }
 
-  const defaultFixture = mountBrowserTest({ getSchedules: async () => ({ revision: 1, tasks: [] }) })
+  const defaultFixture = mountBrowserTest({ getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }) })
   try {
     await settleBrowserTest(() => {
-      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [session] } } })
       useLocalView.setState({ snapshot: loading, projectAccess: {}, accessKey: '{}', busy: false, error: null })
       defaultFixture.root.render(
         <MemoryRouter>
@@ -958,9 +961,10 @@ test('event trigger editor backfills saved and default models once the catalog b
     title: 'Trigger Catalog Backfill',
     prompt: 'Prompt',
     projectId: scope.projectId,
-    target: { kind: 'new-session', model: { provider: 'local', model: 'm1' }, route },
+    target: { kind: 'new-session', model: { provider: 'local', model: 'm1' }, route, networkAllowlist: [] },
     serverName: 'mcp-one',
     method: 'notifications/message',
+    completedRuns: 0,
     status: 'active',
     runs: [],
   }
@@ -1047,9 +1051,10 @@ test('event trigger editor saves default and explicit off reasoning effort with 
     title: `Trigger ${id}`,
     prompt: 'Prompt',
     projectId: scope.projectId,
-    target: { kind: 'new-session', model, route },
+    target: { kind: 'new-session', model, route, networkAllowlist: [] },
     serverName: 'mcp-one',
     method: 'notifications/message',
+    completedRuns: 0,
     status: 'active',
     runs: [],
   })
@@ -1122,37 +1127,38 @@ test('event trigger editor saves default and explicit off reasoning effort with 
     await renderEditor('edit-default', makeTrigger('edit-default', { provider: 'local', model: 'm1' }))
     await submitTrigger()
     expect(updates).toHaveLength(1)
-    expect(updates[0]!.target).toEqual({ kind: 'new-session', model: { provider: 'local', model: 'm1' } })
+    expect(updates[0]!.target).toEqual({ kind: 'new-session', model: { provider: 'local', model: 'm1' }, networkAllowlist: [] })
 
     await renderEditor('edit-off', makeTrigger('edit-off', { provider: 'local', model: 'm1', reasoningEffort: 'off' }))
     await expect.element(page.getByRole('combobox', { name: '推理强度' })).toHaveTextContent('关闭')
     await submitTrigger()
     expect(updates).toHaveLength(2)
-    expect(updates[1]!.target).toEqual({ kind: 'new-session', model: { provider: 'local', model: 'm1', reasoningEffort: 'off' } })
+    expect(updates[1]!.target).toEqual({ kind: 'new-session', model: { provider: 'local', model: 'm1', reasoningEffort: 'off' }, networkAllowlist: [] })
   } finally {
     await fixture.dispose()
   }
 })
 
-test('event trigger editor edits and saves legacy reasoning effort without capability', async () => {
+test('event trigger editor drops unsupported reasoning effort when the model has no resolved capability', async () => {
   const base = browserLocalSnapshot([{ id: 'm1', name: 'M1' }])
   const provider = base.models.providers[0]!
-  const legacyModel = { ...provider.catalog.models[0]!, reasoning: true }
+  const unresolvedModel = { ...provider.catalog.models[0]!, reasoning: true }
   const snapshot = {
     ...base,
     models: {
       selection: { provider: 'local', model: 'm1', reasoningEffort: 'max' as const },
-      providers: [{ ...provider, models: [legacyModel], catalog: { ...provider.catalog, models: [legacyModel] } }],
+      providers: [{ ...provider, models: [unresolvedModel], catalog: { ...provider.catalog, models: [unresolvedModel] } }],
     },
   }
   const trigger: ScheduleEventTrigger = {
-    id: 'trigger-legacy-reasoning',
-    title: 'Legacy Trigger',
+    id: 'trigger-unresolved-reasoning',
+    title: 'Unresolved Trigger',
     prompt: 'Prompt',
     projectId: scope.projectId,
-    target: { kind: 'new-session', model: { provider: 'local', model: 'm1', reasoningEffort: 'max' }, route },
+    target: { kind: 'new-session', model: { provider: 'local', model: 'm1', reasoningEffort: 'max' }, route, networkAllowlist: [] },
     serverName: 'mcp-one',
     method: 'notifications/message',
+    completedRuns: 0,
     status: 'active',
     runs: [],
   }
@@ -1182,28 +1188,14 @@ test('event trigger editor edits and saves legacy reasoning effort without capab
       )
     })
     const reasoning = page.getByRole('combobox', { name: '推理强度' })
-    await expect.element(reasoning).toHaveTextContent('最高')
+    await expect.element(reasoning).toHaveTextContent('默认')
     await act(async () => {
       await reasoning.click()
     })
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 100))
     })
-    expect([...document.querySelectorAll('[role="option"]')].map((node) => node.textContent?.trim())).toEqual(['默认', '最高'])
-    await act(async () => {
-      await page.getByRole('option', { name: '最高', exact: true }).click()
-    })
-    await expect.poll(() => document.querySelectorAll('[data-slot="select-content"]').length, { timeout: 2000 }).toBe(0)
-    await settleBrowserTest()
-    await act(async () => {
-      document.querySelector<HTMLButtonElement>('form button[type="submit"]')!.click()
-    })
-    await settleBrowserTest()
-    expect(updates).toHaveLength(1)
-    expect(updates[0]!.target).toEqual({ kind: 'new-session', model: { provider: 'local', model: 'm1', reasoningEffort: 'max' } })
-    await act(async () => {
-      await reasoning.click()
-    })
+    expect([...document.querySelectorAll('[role="option"]')].map((node) => node.textContent?.trim())).toEqual(['默认'])
     await act(async () => {
       await page.getByRole('option', { name: '默认', exact: true }).click()
     })
@@ -1213,8 +1205,8 @@ test('event trigger editor edits and saves legacy reasoning effort without capab
       document.querySelector<HTMLButtonElement>('form button[type="submit"]')!.click()
     })
     await settleBrowserTest()
-    expect(updates).toHaveLength(2)
-    expect(updates[1]!.target).toEqual({ kind: 'new-session', model: { provider: 'local', model: 'm1' } })
+    expect(updates).toHaveLength(1)
+    expect(updates[0]!.target).toEqual({ kind: 'new-session', model: { provider: 'local', model: 'm1' }, networkAllowlist: [] })
   } finally {
     await fixture.dispose()
   }
@@ -1253,7 +1245,7 @@ test('schedule and event trigger lists normalize stale reasoning labels with the
   const task = (id: string, title: string, providerId: string, reasoningEffort: 'max' | 'low' | 'high') =>
     newSessionTask({
       record: { id, title, prompt: 'Prompt', kind: 'every', everySeconds: 60, scheduledAt: '2026-01-01T00:00:00.000Z' },
-      target: { kind: 'new-session', model: { provider: providerId, model: 'm1', reasoningEffort }, route: routeFor(providerId) },
+      target: { kind: 'new-session', model: { provider: providerId, model: 'm1', reasoningEffort }, route: routeFor(providerId), networkAllowlist: [] },
     })
   const staleTask = task('stale-label', 'Stale Label', 'local', 'max')
   const validTask = task('valid-label', 'Valid Label', 'local', 'low')
@@ -1263,7 +1255,7 @@ test('schedule and event trigger lists normalize stale reasoning labels with the
     title,
     prompt: 'Prompt',
     projectId: scope.projectId,
-    target: { kind: 'new-session', model: { provider: providerId, model: 'm1', reasoningEffort }, route: routeFor(providerId) },
+    target: { kind: 'new-session', model: { provider: providerId, model: 'm1', reasoningEffort }, route: routeFor(providerId), networkAllowlist: [] },
     serverName: 'mcp-one',
     method: 'notifications/message',
     status: 'active',
@@ -1271,7 +1263,7 @@ test('schedule and event trigger lists normalize stale reasoning labels with the
     runs: [],
   })
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [staleTask, validTask, flatTask] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [staleTask, validTask, flatTask] }),
     getScheduleEventTriggers: async () => ({
       revision: 1,
       eventTriggers: [trigger('trigger-stale-label', 'Trigger Stale', 'local', 'max'), trigger('trigger-flat-label', 'Trigger Flat', 'plain', 'high')],
@@ -1281,7 +1273,7 @@ test('schedule and event trigger lists normalize stale reasoning labels with the
   })
   try {
     await settleBrowserTest(() => {
-      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [session] } } })
       useLocalView.setState({ snapshot, projectAccess: {}, accessKey: '{}', busy: false, error: null })
       fixture.root.render(
         <MemoryRouter>
@@ -1316,11 +1308,11 @@ test('schedule and event trigger lists normalize stale reasoning labels with the
 
 test('session-level schedule entry does not offer the new-session target', async () => {
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
   })
   try {
     await settleBrowserTest(() => {
-      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [session] } } })
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [session] } } })
       setLocalBrowserSnapshot([{ id: 'm1', name: 'M1' }])
       fixture.root.render(
         <MemoryRouter>

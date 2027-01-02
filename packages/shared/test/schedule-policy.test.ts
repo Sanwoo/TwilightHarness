@@ -110,6 +110,7 @@ test('schedule create/update and IPC requests carry policy while empty object cl
             kind: 'new-session',
             model: { provider: 'p', model: 'm' },
             route: { provider: 'p', model: 'm', baseURL: 'https://example.invalid/v1', api: 'openai-completions', summary: { provider: 'p', model: 'm' } },
+            networkAllowlist: [],
           },
         },
         policy: { jitterSeconds: 10 },

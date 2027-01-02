@@ -96,6 +96,7 @@ test('create without sessionPolicy keeps profile default approval policies and d
   assert.equal(policy.preset, 'read-only')
   assert.equal(policy.policy, 'ask')
   assert.equal(policy.source, 'profile')
+  assert.equal(policy.parentSessionId, null)
 
   await approvals.initialize(task, 'delegated-session', true)
   const delegated = approvals.policy(taskId, 'delegated-session')
@@ -103,6 +104,7 @@ test('create without sessionPolicy keeps profile default approval policies and d
   assert.equal(delegated.preset, 'read-only')
   assert.equal(delegated.policy, 'never')
   assert.equal(delegated.source, 'delegation')
+  assert.equal(delegated.parentSessionId, null)
 })
 
 test('new-session sessionPolicy applies workspace-write and never before the first turn and is idempotent on retry', async (context): Promise<void> => {
@@ -191,6 +193,7 @@ test('delegated child facts inherit parent allowlist and cascade tighten, empty 
   const approvals = operationApprovals(f.resources)
   const parentSessionId = conversation.id
   const parent = approvals.policy(taskId, parentSessionId)!
+  assert.equal(parent.parentSessionId, null)
   assert.deepEqual(parent.networkAllowlist, ['parent.example.com'])
   const taskWithChildren = {
     ...task,

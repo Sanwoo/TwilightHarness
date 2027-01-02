@@ -15,7 +15,7 @@ import { createPiRuntimeHost } from '../../src/execution/runtime/pi-agent-runtim
 import { createPiBroker } from '../../src/execution/agent/pi-broker.ts'
 import type { PiResources } from '../../src/execution/agent/pi-resources.ts'
 
-type FixtureResources = PiResources & PluginRuntime & { snapshot: () => LocalSnapshot }
+type FixtureResources = PiResources & PluginRuntime & { snapshot: () => LocalSnapshot; executionPolicy: { allowFakeModel: boolean } }
 
 /** Build a deterministic main capability createPiFixture; the Agent and its loop remain the installed real code. */
 export const createPiFixture = async (): Promise<{
@@ -77,7 +77,8 @@ export const createPiFixture = async (): Promise<{
     conversations,
     readImageAttachment: (_projectId, ref) => images.read(ref),
     requestImageAttachment: (_projectId, ref, route, signal) => images.request(ref, route, signal),
-    executionSettings: () => ({ revision: 0, settings: { maxActiveSubagents: 8, maxDepth: 1 } }),
+    executionSettings: () => ({ revision: 0, settings: {} }),
+    executionPolicy: { allowFakeModel: true },
     revision: () => resources.snapshot().revision,
     readTaskVersion: (id, version) => {
       if (id !== task.taskId || version !== task.version) throw new Error('Task version unavailable')
@@ -112,7 +113,7 @@ export const createPiFixture = async (): Promise<{
       sequence: 0,
       models: { providers: [], selection: null },
       protectedStorage: false,
-      executionSettings: { revision: 0, settings: { maxActiveSubagents: 8, maxDepth: 1 } },
+      executionSettings: { revision: 0, settings: {} },
       projects: [
         {
           id: task.projectId,

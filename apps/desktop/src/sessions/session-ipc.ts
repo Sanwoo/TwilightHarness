@@ -4,19 +4,13 @@ import { sessionMethods } from '@workspace/shared/sessions'
 import { clipboard, ipcMain, type BrowserWindow } from 'electron'
 import type { ProfileController } from '../kernel/contracts/controller.ts'
 import { createIpcRegistration } from '../platform/ipc/ipc-registration.ts'
-import { localErrorMessage } from '../storage/local-error.ts'
+import { localErrorMessage } from '../kernel/errors/domain-error.ts'
 import { createConversationHistory } from './conversation-history.ts'
 import { readConversationTask } from './history-pin.ts'
 import { createSession, forkSession, listSessions, manageSession } from './session-manager.ts'
 import { createSessionSearch } from './session-search.ts'
 
-export const registerSessionIpc = (
-  controller: ProfileController,
-  window: BrowserWindow,
-  url: string,
-  history: ReturnType<typeof createConversationHistory>,
-  options: { allowFakeModel?: boolean } = {},
-): (() => void) => {
+export const registerSessionIpc = (controller: ProfileController, window: BrowserWindow, url: string, history: ReturnType<typeof createConversationHistory>): (() => void) => {
   const fallback = '会话操作未完成，请刷新工作区并检查本机存储后重试。'
   const registration = createIpcRegistration(ipcMain, window, url, {
     fallback,
@@ -29,7 +23,7 @@ export const registerSessionIpc = (
   registration.method(sessionMethods.listSessions, (input) => controller.use((resources) => listSessions(resources, input)))
   registration.method(sessionMethods.createSession, (input) => controller.use((resources) => createSession(resources, input)))
   registration.method(sessionMethods.manageSession, (input) => controller.use((resources) => manageSession(resources, input)))
-  registration.method(sessionMethods.forkSession, (input) => controller.use((resources) => forkSession(resources, input, options)))
+  registration.method(sessionMethods.forkSession, (input) => controller.use((resources) => forkSession(resources, input)))
   registration.method(sessionMethods.searchSessions, (input) => controller.use((resources) => search.search(resources, input)))
   registration.method(workbenchMethods.getReadingAnchor, async (input): Promise<ReadingAnchor | null> =>
     controller.use((resources): ReadingAnchor | null => {

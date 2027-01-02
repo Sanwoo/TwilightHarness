@@ -112,7 +112,7 @@ test('profile read failure appears as a persistent alert toast and retries from 
 
 test('pending quit input appears as a status toast with explicit open and close actions', async () => {
   const taskScope = { scopeId: scope.scopeId, generation: scope.generation, projectId: entry.projectId, conversationId: entry.id, taskId: entry.taskId }
-  const snapshot = { ...workbenchSnapshot(taskScope, 1), sessions: { revision: 1, sort: 'recent' as const, entries: [entry] } }
+  const snapshot = { ...workbenchSnapshot(taskScope, 1), sessions: { revision: 1, sort: 'recent' as const, projectSorts: {}, entries: [entry] } }
   const input = { scopeId: scope.scopeId, generation: scope.generation, projectId: entry.projectId, conversationId: entry.id }
   const fixture = mountBrowserTest(
     baseBridge({

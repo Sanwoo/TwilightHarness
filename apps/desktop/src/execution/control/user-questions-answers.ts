@@ -19,7 +19,6 @@ import {
 } from '@workspace/shared/tasks'
 import { canonicalJson, parseDto } from '@workspace/shared/common'
 import type { ConversationState } from '../../sessions/conversation-store.ts'
-import { appendInbox } from '../../sessions/inbox-execution.ts'
 import { ToolExecutionError } from '../tools/tool-registry.ts'
 import type { QuestionRequest, QuestionResources, QuestionReviewChannel, QuestionWait } from './user-questions-types.ts'
 
@@ -58,14 +57,13 @@ export const attachReviewChannelFlow = (current: () => QuestionReviewChannel | u
 }
 
 /** Run a plan review through the active interactive review channel. */
-export const reviewUserQuestion = async (context: ReviewContext, request: Omit<QuestionRequest, 'questions' | 'config' | 'timeout'>, review: Review): Promise<ReviewResult> => {
+export const reviewUserQuestion = async (context: ReviewContext, request: Omit<QuestionRequest, 'questions'>, review: Review): Promise<ReviewResult> => {
   const channel = context.channel()
   if (!channel?.available()) throw new ToolExecutionError('NO_PROVIDER', 'No interactive review channel is available; use /plan off to leave plan mode.')
   const result = await context.ask({
     ...request,
     signal: AbortSignal.any([request.signal, channel.lifetime.signal]),
     tool: request.tool ?? 'review',
-    config: { mode: 'legacy' },
     questions: [
       {
         id: 'review',
@@ -82,7 +80,6 @@ export const reviewUserQuestion = async (context: ReviewContext, request: Omit<Q
   })
   if (context.channel() !== channel || channel.lifetime.signal.aborted || !channel.available())
     throw new ToolExecutionError('NO_PROVIDER', 'The review channel is no longer available; present the plan again.')
-  if ('pending' in result) throw new Error('A review requires a submitted decision')
   const answer = result.answers[0]!
   return { ...result, decision: questionAnswerSkipped(answer) ? 'skipped' : answer.selected.length === 1 && answer.selected[0] === 'approve' && !answer.custom ? 'approve' : 'keep-planning' }
 }
@@ -113,7 +110,7 @@ export const answerUserQuestion = async (
 }
 
 const applyAnswerUpdate = (state: ConversationState, context: AnswerUpdateContext): AnswerUpdateResult => {
-  const { resources, command, action } = context
+  const { command, action } = context
   const previous = state.receipts.find((row) => row.command.command_id === command.command_id)
   if (previous) {
     if (canonicalJson(previous.command) !== canonicalJson(command)) throw new Error('Command id reused')
@@ -127,7 +124,6 @@ const applyAnswerUpdate = (state: ConversationState, context: AnswerUpdateContex
       answers: context.answer.answers.map((item) => ({ id: item.id, selected: item.selected, ...(item.custom?.trim() ? { custom: item.custom } : {}) })),
     }
     settled = { ...question, answer: normalized, status: normalized.answers.every(questionAnswerSkipped) ? 'skipped' : 'answered', settledAt: Date.now() }
-    if (question.status === 'pending') appendPendingAnswer(resources, state, question, normalized)
     if (state.questions) state.questions = state.questions.map((row) => (row.questionId === question.questionId ? settled! : row))
   }
   const receipt: TaskReceipt = {
@@ -159,7 +155,7 @@ const answerFormRejection = (resources: QuestionResources, action: SubmitFormAct
 }
 
 const questionAvailabilityRejection = (waits: Map<string, QuestionWait>, question: UserQuestionState | undefined): string | null => {
-  if (question && !['open', 'pending'].includes(question.status)) return 'question_settled'
+  if (question && question.status !== 'open') return 'question_settled'
   if (question?.status === 'open' && (!waits.has(question.questionId) || waits.get(question.questionId)!.signal.aborted)) return 'question_unavailable'
   return null
 }
@@ -169,22 +165,4 @@ const questionValueRejection = (question: UserQuestionState | undefined, answer:
   if (rejected) return rejected
   if (answer.answers.some((item) => item.custom && !safeCommandText(item.custom))) return 'sensitive_input'
   return rejected
-}
-
-const appendPendingAnswer = (resources: QuestionResources, state: ConversationState, question: UserQuestionState, answer: UserQuestionAnswer): void => {
-  const text = JSON.stringify({ kind: 'answer_to_pending_question', tool: question.tool, callId: question.callId, questions: question.questions, answers: answer.answers })
-  const latest = resources.readTask(state.latestTaskId)
-  appendInbox(
-    state,
-    latest,
-    {
-      id: question.questionId,
-      requestId: question.questionId,
-      source: { kind: 'user-question-reply', questionId: question.questionId, callId: question.callId, outcome: 'answered' },
-      content: Array.from({ length: Math.ceil(text.length / 8000) }, (_, index) => ({ kind: 'text' as const, text: text.slice(index * 8000, (index + 1) * 8000) })),
-      target: 'next-step',
-      wakeup: true,
-    },
-    resources.revision(),
-  )
 }

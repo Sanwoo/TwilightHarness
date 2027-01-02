@@ -61,7 +61,7 @@ export const ApprovalPolicyFactSchema = Type.Object(
     source: Type.Enum(['profile', 'delegation', 'user']),
     at: Revision,
     networkAllowlist: Type.Optional(NetworkAllowlistSchema),
-    parentSessionId: Type.Optional(LocalId),
+    parentSessionId: Type.Union([LocalId, Type.Null()]),
   },
   exact,
 )

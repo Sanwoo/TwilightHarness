@@ -94,7 +94,7 @@ const setWorkbench = (sessions: SessionEntry[] = [session]): void => {
         { id: 'project', name: '项目一' },
         { id: 'project-two', name: '项目二' },
       ],
-      sessions: { revision: 1, sort: 'recent', entries: sessions },
+      sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: sessions },
     },
     projectId: scope.projectId,
   })
@@ -153,6 +153,7 @@ const listTask = (id: string, title: string, target: ScheduleTask['target']): Sc
   projectId: scope.projectId,
   target,
   record: { id, title, prompt: 'echo old', kind: 'at', scheduledAt: '2030-01-01T00:00:00.000Z' },
+  completedRuns: 0,
   status: 'active',
   deliveries: [],
   earlierRecordsPruned: false,
@@ -162,7 +163,7 @@ const listTask = (id: string, title: string, target: ScheduleTask['target']): Sc
 test('new-session schedule network allowlist defaults to inherit and sends explicit empty custom lists', async () => {
   const creates: unknown[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     createSchedule: async (input) => {
       creates.push(input)
       return undefined as never
@@ -206,7 +207,7 @@ test('new-session schedule network allowlist defaults to inherit and sends expli
 test('command and script schedules normalize custom network allowlists and validate invalid entries inline', async () => {
   const creates: unknown[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     createSchedule: async (input) => {
       creates.push(input)
       return undefined as never
@@ -281,10 +282,10 @@ test('command and script schedules normalize custom network allowlists and valid
 test('multi-project group schedules send and clear explicit network allowlists', async () => {
   const groupCreates: unknown[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [] }),
     createScheduleGroup: async (input) => {
       groupCreates.push(input)
-      return { revision: 2, tasks: [] }
+      return { revision: 2, eventTriggers: [], tasks: [] }
     },
     createSchedule: async () => undefined as never,
   })
@@ -326,6 +327,7 @@ test('multi-project group schedules send and clear explicit network allowlists',
     groupId: 'group-network',
     target: groupTarget,
     record: { id: 'group-network-task', title: 'Group Custom', prompt: 'Prompt', kind: 'at', scheduledAt: '2030-01-01T00:00:00.000Z' },
+    completedRuns: 0,
     status: 'active',
     deliveries: [],
     earlierRecordsPruned: false,
@@ -333,11 +335,11 @@ test('multi-project group schedules send and clear explicit network allowlists',
   }
   const updates: unknown[] = []
   const groupFixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [task] }),
-    getScheduleGroup: async () => ({ revision: 2, tasks: [task] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [task] }),
+    getScheduleGroup: async () => ({ revision: 2, eventTriggers: [], tasks: [task] }),
     updateScheduleGroup: async (input) => {
       updates.push(input)
-      return { revision: 2, tasks: [task] }
+      return { revision: 2, eventTriggers: [], tasks: [task] }
     },
   })
   try {
@@ -413,6 +415,7 @@ test('group edit submits an explicit empty allowlist matching the source snapsho
     groupId: 'group-empty-source',
     target: sourceTarget,
     record: { id: 'group-empty-source-task', title: 'Group Empty Source', prompt: 'Prompt', kind: 'at', scheduledAt: '2030-01-01T00:00:00.000Z' },
+    completedRuns: 0,
     status: 'active',
     deliveries: [],
     earlierRecordsPruned: false,
@@ -426,11 +429,11 @@ test('group edit submits an explicit empty allowlist matching the source snapsho
   }
   const updates: unknown[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [sourceTask] }),
-    getScheduleGroup: async () => ({ revision: 2, tasks: [sourceTask, otherTask] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [sourceTask] }),
+    getScheduleGroup: async () => ({ revision: 2, eventTriggers: [], tasks: [sourceTask, otherTask] }),
     updateScheduleGroup: async (input) => {
       updates.push(input)
-      return { revision: 2, tasks: [sourceTask, otherTask] }
+      return { revision: 2, eventTriggers: [], tasks: [sourceTask, otherTask] }
     },
   })
   try {
@@ -489,8 +492,10 @@ test('editing existing custom targets backfills and allows switching back to inh
       model: { provider: 'local', model: 'm1' },
       route,
       executionPolicy: { permissionPreset: 'workspace-write', approvalPolicy: 'never', networkAllowlist: ['cdn.example.com'] },
+      networkAllowlist: ['cdn.example.com'],
     },
     record: { id: 'new-session-custom', title: 'Active New', prompt: 'Prompt', kind: 'at', scheduledAt: '2030-01-01T00:00:00.000Z' },
+    completedRuns: 0,
     status: 'active',
     deliveries: [],
     earlierRecordsPruned: false,
@@ -498,7 +503,7 @@ test('editing existing custom targets backfills and allows switching back to inh
   }
   const updates: unknown[] = []
   const fixture = mountBrowserTest({
-    getSchedules: async () => ({ revision: 1, tasks: [commandTask, newSessionTask] }),
+    getSchedules: async () => ({ revision: 1, eventTriggers: [], tasks: [commandTask, newSessionTask] }),
     updateSchedule: async (input) => {
       updates.push(input)
       return commandTask.record
@@ -542,7 +547,7 @@ test('editing existing custom targets backfills and allows switching back to inh
   }
 })
 
-test('event trigger editor drafts, validates and submits network allowlists and omits inherit on legacy targets', async () => {
+test('event trigger editor drafts, validates and submits network allowlists and omits inherit updates', async () => {
   const creates: Parameters<DesktopBridge['createScheduleEventTrigger']>[0][] = []
   const updates: Parameters<DesktopBridge['updateScheduleEventTrigger']>[0][] = []
   const trigger = (id: string, target: ScheduleEventTrigger['target']): ScheduleEventTrigger => ({
@@ -553,6 +558,7 @@ test('event trigger editor drafts, validates and submits network allowlists and 
     target,
     serverName: 'mcp-one',
     method: 'notifications/message',
+    completedRuns: 0,
     status: 'active',
     runs: [],
   })
@@ -630,14 +636,6 @@ test('event trigger editor drafts, validates and submits network allowlists and 
       networkAllowlist: ['api.example.com', '127.0.0.1:8080'],
     })
 
-    await renderEditor('legacy', trigger('legacy', { kind: 'new-session', model: { provider: 'local', model: 'm1' }, route }))
-    expect(page.getByRole('combobox', { name: '网络白名单', exact: true }).element().textContent).toContain('继承项目白名单')
-    expect(document.querySelector('#schedule-network-allowlist')).toBeNull()
-    await submitTrigger()
-    expect(updates).toHaveLength(1)
-    expect(updates[0]!.target).toMatchObject({ kind: 'new-session' })
-    expect(updates[0]!.target).not.toHaveProperty('networkAllowlist')
-
     await renderEditor(
       'custom',
       trigger('custom', {
@@ -645,15 +643,16 @@ test('event trigger editor drafts, validates and submits network allowlists and 
         model: { provider: 'local', model: 'm1' },
         route,
         executionPolicy: { permissionPreset: 'read-only', approvalPolicy: 'never', networkAllowlist: ['cdn.example.com'] },
+        networkAllowlist: ['cdn.example.com'],
       }),
     )
     expect(page.getByRole('combobox', { name: '网络白名单', exact: true }).element().textContent).toContain('自定义白名单')
     expect(document.querySelector<HTMLTextAreaElement>('#schedule-network-allowlist')?.value).toBe('cdn.example.com')
     await choose('网络白名单', '继承项目白名单')
     await submitTrigger()
-    expect(updates).toHaveLength(2)
-    expect(updates[1]!.target).toMatchObject({ kind: 'new-session' })
-    expect(updates[1]!.target).not.toHaveProperty('networkAllowlist')
+    expect(updates).toHaveLength(1)
+    expect(updates[0]!.target).toMatchObject({ kind: 'new-session' })
+    expect(updates[0]!.target).not.toHaveProperty('networkAllowlist')
   } finally {
     await fixture.dispose()
     clearWorkbench()
@@ -670,6 +669,7 @@ test('event trigger switching from a session target to a new target inherits pro
     target: { kind: 'session', sessionId: session.id },
     serverName: 'mcp-one',
     method: 'notifications/message',
+    completedRuns: 0,
     status: 'active',
     runs: [],
   }
