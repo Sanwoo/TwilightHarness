@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { GoalActivation, GoalMutation, GoalState, GoalView, TaskState, GoalSource } from '@workspace/shared/tasks'
 import type { ConversationTurn } from '@workspace/shared/sessions'
 import type { ConversationState, ConversationStore } from '../../sessions/conversation-store.ts'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 
 export class GoalError extends LocalOperationError {
   readonly code: string

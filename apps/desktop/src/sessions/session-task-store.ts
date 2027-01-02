@@ -5,7 +5,7 @@ import { Type, type Static } from 'typebox'
 
 import type { SessionJournal, JournalEntry } from './session-journal.ts'
 import type { DurableStore, MutableState, ReadonlyState } from '../storage/durable-store.ts'
-import { RevisionConflict } from '../storage/local-error.ts'
+import { RevisionConflict } from '../kernel/errors/domain-error.ts'
 import { snapshotTaskModelRoutes } from '../execution/models/model-route-snapshot.ts'
 
 export const PersistedTaskSchema = Type.Object(

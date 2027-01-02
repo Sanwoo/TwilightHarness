@@ -6,7 +6,7 @@ import type { PiOperation, PiResponse } from '../runtime/runtime-protocol.ts'
 import type { PiBrokerContext } from './pi-broker-contract.ts'
 import { brokerCancellationOutcome, brokerEndTurn, brokerState, recordBrokerEvent, saveBrokerState } from './pi-broker-core.ts'
 import { loadBrokerActor } from './pi-broker-load.ts'
-import { ModelUnavailableError } from '../../storage/local-error.ts'
+import { ModelUnavailableError } from '../../kernel/errors/domain-error.ts'
 import { settleBrokerBoundary } from './pi-broker-settlement.ts'
 import { admitBrokerIntent, commitBrokerMessage, loadBrokerCapabilities, startBrokerStep } from './pi-broker-step.ts'
 

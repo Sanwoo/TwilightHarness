@@ -1,5 +1,5 @@
 import { ValidationError } from '@workspace/shared/common'
-import { StorageRecoveryError } from '../../storage/local-error.ts'
+import { StorageRecoveryError } from '../../kernel/errors/domain-error.ts'
 
 /** Preserve a paused human session only for storage recovery, never for lost account authority. */
 export const retainPausedBrowser = (paused: boolean, error: unknown): boolean => paused && error instanceof StorageRecoveryError

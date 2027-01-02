@@ -1,6 +1,6 @@
 /** Runtime prepare reconciliation and failure freezing for the Pi broker. */
 import { taskTerminal } from '@workspace/shared/tasks'
-import { ModelUnavailableError } from '../../storage/local-error.ts'
+import { ModelUnavailableError } from '../../kernel/errors/domain-error.ts'
 import { operationApprovals } from '../approvals/operation-approvals.ts'
 import { pendingPiCalls, committedPiTranscript, hasUnknownPiEffects } from './pi-recovery.ts'
 import { prepareFailureState } from './pi-boundary.ts'

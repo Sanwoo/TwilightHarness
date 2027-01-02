@@ -5,7 +5,7 @@ import { isReservedMcpSecretRef, mcpAutoCleanedSecretRefs, normalizeMcpServers, 
 import type { NativeService } from '../../capabilities/native/native-service.ts'
 import { normalizeWebSearchSaveConfig, webSearchCredentialBinding } from '../../capabilities/web/web-settings.ts'
 import type { PluginManager, PluginOperationAuthority } from '../../extensions/plugins/plugin-manager.ts'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 import {
   forgeActionConfirmation,
   mcpSettingsConfirmation,

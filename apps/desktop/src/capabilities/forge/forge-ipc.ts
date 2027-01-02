@@ -7,7 +7,7 @@ import type { ProfileController } from '../../kernel/contracts/controller.ts'
 import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
 import { actForgeGuarded } from '../../app/privileged-actions/index.ts'
 import { forgeFailure } from './forge-cli.ts'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 import type { Forge } from './forge-service.ts'
 
 type ForgeRegistration = ReturnType<typeof createIpcRegistration>

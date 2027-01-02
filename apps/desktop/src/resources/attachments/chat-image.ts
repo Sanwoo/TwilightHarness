@@ -1,7 +1,7 @@
 import type { ImageAttachmentRef } from '@workspace/shared/capabilities'
 import { type ImageMediaType, type ImagePolicy, imageAdmissionLimits, imageDimensions, imageNormalization, requestImageDimensions } from '@workspace/shared/resources'
 import type { Metadata, Sharp } from 'sharp'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 
 export type ChatImageType = ImageMediaType
 export class ImageAttachmentError extends LocalOperationError {

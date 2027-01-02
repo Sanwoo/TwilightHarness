@@ -7,7 +7,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { McpOAuthConfig } from '@workspace/shared/capabilities'
 import type { McpOAuthClient, McpOAuthEndpoints, McpOAuthState, McpOAuthTokens, McpSettingsStore } from './mcp-settings.ts'
-import { LocalOperationError, OperationCancelledError } from '../../storage/local-error.ts'
+import { LocalOperationError, OperationCancelledError } from '../../kernel/errors/domain-error.ts'
 
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>
 

@@ -6,7 +6,7 @@
 import { parseDto, type IpcMethod } from '@workspace/shared/common'
 import type { BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
 import { Type, type Static, type TSchema } from 'typebox'
-import { LocalOperationError, domainErrorCode } from '../../storage/local-error.ts'
+import { LocalOperationError, domainErrorCode } from '../../kernel/errors/domain-error.ts'
 import { isTrustedDocument } from '../electron/window-policy.ts'
 import { notifyIpcFailure } from './ipc-observer.ts'
 

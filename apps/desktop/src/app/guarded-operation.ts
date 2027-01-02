@@ -1,7 +1,7 @@
 import { canonicalJson } from '@workspace/shared/common'
 import type { TrustedConfirmation, TrustedConfirmationRequest } from '../kernel/policy/index.ts'
 import type { ProfileScopePort } from '../kernel/contracts/profile.ts'
-import { LocalOperationError, OperationCancelledError } from '../storage/local-error.ts'
+import { LocalOperationError, OperationCancelledError } from '../kernel/errors/domain-error.ts'
 
 /** A renderer-requested change is planned from current main state, optionally confirmed, then committed only if that state still matches. */
 interface GuardedInspection<Binding = string> {

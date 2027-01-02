@@ -4,7 +4,7 @@
  * Boundary: read-only inspection of current main state.
  */
 import { goalAutomationConfirmation } from '../../../kernel/policy/index.ts'
-import { LocalOperationError } from '../../../storage/local-error.ts'
+import { LocalOperationError } from '../../../kernel/errors/domain-error.ts'
 import { canonicalJson, realModelConversation, realModelRoute, type RealModelCommandGuardResources, type RealModelTurnBinding, type SendTaskCommandInput } from './shared.ts'
 
 type ManageGoalAction = Extract<SendTaskCommandInput['command']['action'], { kind: 'manage_goal' }>

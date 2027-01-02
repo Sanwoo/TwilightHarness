@@ -4,7 +4,7 @@ import type { normalizeContext } from '@earendil-works/pi-ai'
 import type { ModelRoute } from '@workspace/shared/capabilities'
 import type { BlobRef } from '@workspace/shared/common'
 import type { CompactionEvent, resolveCompactionPolicy } from '@workspace/shared/tasks'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 import type { PiActorChange, PiActorState } from './pi-actor.ts'
 import type { PiResources } from './pi-resources.ts'
 

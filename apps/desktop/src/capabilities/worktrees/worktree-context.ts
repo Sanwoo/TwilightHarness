@@ -10,7 +10,7 @@ import { delimiter, join } from 'node:path'
 import type { ConversationResources, ProfileScopeResources, TaskApi, WorkspaceResources } from '../../kernel/contracts/profile.ts'
 import type { ProcessHost } from '../../platform/process/process-host.ts'
 import { executablePath, systemPath } from '../../platform/sandbox/sandbox.ts'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 
 /** Resources required by worktree operations. */
 export type WorktreeResources = Pick<ConversationResources, 'conversations'> & Pick<ProfileScopeResources, 'projectSnapshot'> & Pick<TaskApi, 'readTask'> & Pick<WorkspaceResources, 'workspace'>

@@ -4,7 +4,7 @@
  * Boundary: provider metadata and credentials stay on this profile's Host; renderer gets redacted views.
  */
 import type { ModelInput, ModelRoute, ModelSelection, ModelSettings } from '@workspace/shared/capabilities'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 import { loadModelListing, modelEndpoint } from './model-listing.ts'
 import {
   isConsistentModelDefinitionReasoning,

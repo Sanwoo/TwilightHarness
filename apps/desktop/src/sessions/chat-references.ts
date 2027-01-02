@@ -5,7 +5,7 @@ import { type TaskState } from '@workspace/shared/tasks'
 import type { ChatServiceResources } from './chat-service.ts'
 import { verifyPiInputs } from '../execution/agent/pi-verifier.ts'
 import { ImageAttachmentError } from '../resources/attachments/chat-image.ts'
-import { LocalOperationError } from '../storage/local-error.ts'
+import { LocalOperationError } from '../kernel/errors/domain-error.ts'
 import { readHistoryPin } from './history-pin.ts'
 
 /** Convert safe imported metadata into a version-pinned reference. */

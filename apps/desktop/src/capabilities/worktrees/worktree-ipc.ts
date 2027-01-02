@@ -7,7 +7,7 @@ import type { ProfileResourceSet } from '../../kernel/contracts/profile.ts'
 import { worktreeRemovalConfirmation, type TrustedConfirmationRequest } from '../../kernel/policy/index.ts'
 import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
 import { assertSessionScope } from '../../sessions/session-manager.ts'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 import { assertWorktreeProjectAccess, worktreeRemovalBlocker } from './worktree-context.ts'
 import { assertWorktreeUnshared } from './worktree-operations.ts'
 

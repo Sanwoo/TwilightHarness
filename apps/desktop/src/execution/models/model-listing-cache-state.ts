@@ -5,7 +5,7 @@
  */
 import { createHash } from 'node:crypto'
 import { defaultModelCatalogMaxAgeMs, type CatalogModel, type ModelCatalog } from '@workspace/shared/capabilities'
-import { localErrorMessage } from '../../storage/local-error.ts'
+import { localErrorMessage } from '../../kernel/errors/domain-error.ts'
 import { loadModelListing, type ListingSettings } from './model-listing.ts'
 
 /** Published provider listing state exposed to catalog projections. */

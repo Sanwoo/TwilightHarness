@@ -19,7 +19,7 @@ import {
   type LocalScopeInput,
 } from '@workspace/shared/shell'
 import { ScheduleInputError, type ScheduleRun } from '@workspace/shared/schedules'
-import { LocalOperationError, RevisionConflict } from '../../storage/local-error.ts'
+import { LocalOperationError, RevisionConflict } from '../../kernel/errors/domain-error.ts'
 import type { Schedules } from '../schedules/schedule-service.ts'
 import { ScheduleTargetUnavailableError } from '../schedules/schedule-errors.ts'
 import { automationApiTokenHint, type AutomationApiStorage, type AutomationApiTokenUpdate } from './automation-api-storage.ts'

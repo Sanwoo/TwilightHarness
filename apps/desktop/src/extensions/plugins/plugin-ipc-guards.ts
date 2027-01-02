@@ -6,7 +6,7 @@
 import type { BrowserWindow } from 'electron'
 import type { ProfileScopeResources } from '../../kernel/contracts/profile.ts'
 import { isTrustedDocument } from '../../platform/electron/window-policy.ts'
-import { LocalOperationError, OperationCancelledError } from '../../storage/local-error.ts'
+import { LocalOperationError, OperationCancelledError } from '../../kernel/errors/domain-error.ts'
 
 /** Reusable guards shared by plugin management and settings IPC handlers. */
 export interface PluginIpcGuards {

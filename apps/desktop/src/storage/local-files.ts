@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, parse, relative, sep } from 'node:
 import { createHash, randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import type { DirectoryGrant, ImportedFile } from './profile-storage-schema.ts'
-import { LocalOperationError } from './local-error.ts'
+import { LocalOperationError } from '../kernel/errors/domain-error.ts'
 
 export const importLimits = { file: 10_000_000, count: 100, total: 50_000_000 } as const
 const sensitive = /(^|[._ -])(secrets?|credentials?|passwords?|tokens?|api[-_]?keys?|private[-_]?keys?|id_rsa|id_ed25519|env)([._ -]|$)/i
