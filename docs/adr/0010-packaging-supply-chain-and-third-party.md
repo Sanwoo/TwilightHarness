@@ -2,6 +2,7 @@
 
 - 状态：已接受；合并自原 ADR-0010、ADR-0013、ADR-0020。历史修订：原 ADR-0010 的 PR 漏洞审计去重方式已由原 ADR-0027（现 [ADR-0009](0009-testing-ci-and-quality-gates.md)）取代，本 ADR 记录当前有效规则；原 ADR-0013 的自写 Gregorian 日程实现已被原 ADR-0020 的 `@js-temporal/polyfill` + `croner` 方案取代，但其 TypeBox 校验编译缓存与历史索引/日程时区有界缓存等决策继续有效；原 ADR-0020 中应用身份授权与会话允许/拒绝/撤销、逐应用同意部分已由原 ADR-0039（现 [ADR-0017](0017-capabilities-credentials-and-permissions.md)）取代。
 - 合并来源：ADR-0010、ADR-0013、ADR-0020
+- 当前有效修订：原 Windows ACL 沙箱方案（含 `@deepseek-ai/dsh-sandbox-windows-acl` 与自写 runner）已由 [ADR-0043](0043-sandbox-runtime-full-migration.md) 全面替换为 `@anthropic-ai/sandbox-runtime` 0.0.84；下列 Windows ACL 段落与相关依赖/打包条目保留为历史记录，当前以 ADR-0043 为准。
 - 日期：2026-12-23
 - 影响范围：`apps/desktop/scripts/`、`platform/primary-runtime/`、`.github/workflows/`、`scripts/license-policy.json`、`docs/reference/policies-and-diagnostics.md`、`packages/shared/src/schedules/*`、`packages/shared/src/common/validation.ts`、`apps/desktop/src/sessions/conversation-history*.ts`、`apps/desktop/src/capabilities/native/*`、`apps/desktop/src/platform/sandbox/*`、`apps/desktop/src/execution/ptc/*`、`apps/renderer/src/workbench/resources/spreadsheet-*`、打包与许可证清单
 
@@ -26,12 +27,12 @@ Twilight 在 CUA（macOS Swift 原生 helper）、Windows ACL 沙箱、日程 Te
 
 ### 供应链安全门禁与依赖更新
 
-- **许可证**：`scripts/check-licenses.mjs` 读取 `pnpm licenses list --json` 并按 `scripts/license-policy.json` 校验；宽松许可证允许，弱 copyleft 需登记策略，LGPL 原生二进制等仅允许明确包模式的复核例外，未知许可证或未复核 copyleft 直接失败。策略文档见 `docs/reference/policies-and-diagnostics.md`。`dependency-policy.yml` 在依赖清单/锁文件变化时只执行 `pnpm check:licenses`。
+- **许可证**：`scripts/check-licenses.mjs` 读取 `pnpm licenses list --json` 并按 `scripts/license-policy.json` 校验；宽松许可证允许，弱 copyleft 需登记策略，LGPL 原生二进制等仅允许明确包模式的复核例外，未知许可证或未复核 copyleft 直接失败。`pnpm check:licenses` 仅覆盖 npm 依赖元数据；`audit-package.ts` 按源码清单 `apps/desktop/scripts/srt-vendor-manifest.json` 校验 lockfile tarball integrity、整个 `@anthropic-ai/sandbox-runtime` 包的完整文件摘要（安装/暂存树要求集合与摘要精确一致，打包树拒绝额外文件并确保 `package.json`、`LICENSE`、全部运行时 `dist/**/*.js` 与 5 个 vendor 文件齐全）以及 POSIX 可执行位；vendor 内嵌组件、版权归属与许可证全文由 `apps/desktop/scripts/srt-vendor-notices.ts` 从固定清单生成到打包资源 `SRT-VENDOR-NOTICES.md`（`THIRD-PARTY-NOTICES.md` 仅引用该文件，不复制固定事实），发布 SBOM 由 `apps/desktop/scripts/srt-vendor-sbom.ts` 扩展。`apply-seccomp` 静态链接 glibc 的 `LGPL-2.1-or-later` 例外与 `blessing`、`Unicode-3.0` 已登记在 `scripts/license-policy.json`，由 `srt-vendor.test.ts` 校验 manifest 许可证 token 均被策略允许或覆盖。策略文档见 `docs/reference/policies-and-diagnostics.md`。`dependency-policy.yml` 在依赖清单/锁文件变化时只执行 `pnpm check:licenses`。
 - **PR 依赖审查**：`actions/dependency-review-action` 拦截新增高危/严重漏洞与不合规许可证，负责 PR 漏洞增量。
 - **漏洞审计**：`pnpm check:audit`（包装 `pnpm audit --prod --json`）阻塞 `high`/`critical` 级别，保留在 `security.yml` 的每周定时与手动触发中；豁免必须登记在 `scripts/audit-allowlist.json`，包含 `advisory`、`package`、`reason`、`reviewBy`（YYYY-MM-DD），过期或缺失字段视为失败，未使用条目提示清理；策略见 `docs/reference/policies-and-diagnostics.md`。原 ADR-0010 曾让 PR 与 Nightly 同时运行 `pnpm check:audit`，该 PR 去重方式已由原 ADR-0027 取代为当前规则。
 - **SAST**：公开仓库或启用 GHAS 时使用 CodeQL（`security-extended`）；否则以 Semgrep OSS 或等价开源规则集替代，并保证本地可复现。
 - **密钥扫描**：`gitleaks/gitleaks-action` 对提交范围扫描，配合 GitHub Secret Scanning / Push Protection 仓库设置。
-- **SBOM**：发布矩阵在安装依赖与打包前扫描源码树与 `pnpm-lock.yaml`（不扫描 `node_modules`/安装包产物），由 `anchore/sbom-action` 生成 CycloneDX JSON 根文件 `sbom-*.cdx.json`，随安装包制品上传，与现有 `supply-lock.json`/哈希审计并存而非替代。
+- **SBOM**：发布矩阵在安装依赖与打包前扫描源码树与 `pnpm-lock.yaml`（不扫描 `node_modules`/安装包产物），由 `anchore/sbom-action` 生成 CycloneDX JSON 根文件 `sbom-*.cdx.json`，随安装包制品上传，与现有 `supply-lock.json`/哈希审计并存而非替代。该 SBOM 与 `pnpm check:licenses` 覆盖 npm 依赖元数据；`srt` vendor 文件固定哈希与内嵌组件由 `apps/desktop/scripts/srt-vendor-sbom.ts` 合并进 `sbom-*.cdx.json`，runtime 组件标记 `scope=required` 与 `embeddedIn`，构建期 crate 标记 `scope=excluded` 与 `buildInputFor`，随后由 `srt-vendor-sbom.ts --check` 验证扩展完整；`audit-package.ts` 用源码固定清单 `apps/desktop/scripts/srt-vendor-manifest.json` 校验版本、完整包文件固定 SHA-256、lockfile tarball integrity 与安装/暂存/打包副本一致性；内嵌组件、版权归属与许可证全文随 `SRT-VENDOR-NOTICES.md` 打包。
 - **Actions 引用与自动依赖更新**：所有第三方 GitHub Actions 固定到完整 commit SHA；`.github/dependabot.yml` 维护 Actions 与依赖升级（不自动合并 major 升级），且为默认且唯一启用的配置。如管理员安装 Renovate App 并决定切换，必须先移除 Dependabot 配置，二者不得同时启用。
 
 ### 第三方底层库替换
@@ -45,7 +46,9 @@ Twilight 在 CUA（macOS Swift 原生 helper）、Windows ACL 沙箱、日程 Te
 - PoC 在本机 macOS 实测了用法、权限查询、应用选择/启动、窗口列表、快照/元素与日志输出；屏幕录制未授权的拒绝路径也保持 `PERMISSION_DENIED`。
 - 缺少的带按键/修饰键拖拽与 `holdMs` 按住点击由 `@crowecawcaw/xa11y` 的 `InputSim.drag` / `moveTo+keyDown+mouseDown+mouseUp+keyUp` 补底层（取消时先平衡释放按键/鼠标再报告取消）；旧 Swift `CuaNative` 与 `build-native.ts` 删除后保留 agent-desktop + xa11y 的纯适配，不保留 Swift helper。
 
-#### Windows ACL 沙箱
+#### Windows ACL 沙箱（历史记录，当前由 ADR-0043 取代）
+
+**当前有效规则**：Windows 进程沙箱改用 `@anthropic-ai/sandbox-runtime`（`srt`）的 `srt-win` 后端（不使用 MXC）；`support()` 通过 `checkWindowsSandboxStatusAsync` 检测 `provisioned`/`credPresent`、安装/版本匹配、WFP（含非提权 `cannot-read` 与 `loopback-mismatch`）与 `seclogon`，状态非 ready 时 `available=false`，探测失败返回固定脱敏中文状态且不回显原始错误文本。`sandbox.ts` 提供 `getWindowsSandboxSetupStatus()`、`installWindowsSandbox()` 与 `uninstallWindowsSandbox()`（`skipProfileGrant: true`、`allowLoopback: false`；安装/卸载异步非阻塞 main、串行互斥，退出状态拒绝发起新的安装/卸载调用，退出流程等待在途操作最多 5 秒，超时后取消并尽力终止 helper 进程树（已提权 UAC 子进程的终止行为待在 Windows 真机验证），UAC 取消保留已有状态，结果按返回状态提示）；共享契约 `packages/shared/src/capabilities/process.ts` 提供无输入 `getWindowsSandboxSetup`/`installWindowsSandbox`/`uninstallWindowsSandbox`（channel `harness:process:windows-sandbox-*`，输出 `{ required, installed, versionMatches, message }`），`main-window.ts` 已注册三个固定 IPC handler，Renderer 执行设置在 Windows UA 下挂载 `windows-sandbox-setup.tsx` 显示状态并提供安装/卸载入口（未安装/版本不匹配显示“安装 Windows 沙箱组件”，就绪显示“卸载 Windows 沙箱组件”并在卸载前二次确认），升级后版本不匹配可通过同一入口重装；Windows 受限子进程 HOME/TEMP/APPDATA 使用 `srt-sandbox` 账户自身 profile/temp 而非每进程私有目录。上述入口仅在 macOS 通过 typecheck/lint、单元与 browser mock 测试；Windows 真机 UAC、`checkWindowsSandboxStatusAsync`（尤其非提权 `cannot-read`、`seclogon`、`loopback-mismatch`、`credPresent`）与卸载流程尚未验证。`.github/workflows/delivery.yml` 的 Linux test/package job 已配置安装 `bubblewrap`/`socat`/`ripgrep` 并保留 AppArmor userns sysctl；Windows 仅在 package job 保留 `installWindowsSandboxAsync({ skipProfileGrant: true, allowLoopback: false })`（显式 `VENDORED_SRT_WIN_EXE`）准备步骤及安装后 `checkWindowsSandboxStatusAsync` 状态校验（步骤 `timeout-minutes: 10`；test job 不执行机器级 UAC 安装，当前 Windows 测试不依赖已安装沙盒），但尚未在真实三平台运行验证；Linux/Windows 真机隔离与 Windows 安装/状态/清理测试仍待补齐。旧 `@deepseek-ai/dsh-sandbox-windows-acl` 依赖、自写 runner 与打包项已移除。三平台沙箱目标、网络白名单、敏感读拒绝与当前验证状态见 [ADR-0043](0043-sandbox-runtime-full-migration.md)。以下原决策仅保留为历史说明：
 
 - 使用 `@deepseek-ai/dsh-sandbox-windows-acl` 的 `AclSandbox` / `AclWriteGrant` / `workspaceWriteSid` 程序化 API，经新的薄 runner 适配 `sandbox.ts` 的 `ConfinedProcess` 与 `ProcessHost` 契约。
 - workspace-write 保留私有 temp 目录（`dsh-*`）、TMP/TEMP 重写、workspace ACE 常驻复用、temp ACE 退出撤销；read-only 零 grant；兼容包的 `--write-sid` seam-managed 参数形状。
@@ -80,25 +83,26 @@ Twilight 在 CUA（macOS Swift 原生 helper）、Windows ACL 沙箱、日程 Te
 - `agent-desktop` 1.4.1：npm 元数据与包 README 标注 Apache-2.0；仓库 LICENSE 文件在离线环境未能直接取回，正式发布前须核对上游仓库实际 LICENSE 并随包保留全文（与 npm 元数据不一致时停止发布）。
 - 以下第三方依赖锁定精确版本并纳入 `pnpm-workspace.yaml` catalog 与 lockfile：
 
-| 依赖                                   | 版本       | 许可证                                       | 用途/备注               |
-| -------------------------------------- | ---------- | -------------------------------------------- | ----------------------- |
-| `agent-desktop`                        | 1.4.1      | Apache-2.0（npm 元数据，待核对上游 LICENSE） | macOS CUA 原生 CLI      |
-| `@crowecawcaw/xa11y`                   | 0.17.0     | MIT                                          | 拖拽/按住点击输入底层   |
-| `@deepseek-ai/dsh-sandbox-windows-acl` | 0.0.1-rc.1 | BSD-3-Clause                                 | Windows ACL 沙箱        |
-| `@js-temporal/polyfill`                | 0.5.1      | ISC                                          | 日程时区/时间计算       |
-| `croner`                               | 11.2.0     | MIT                                          | cron 模式解析与字段展开 |
-| `@earendil-works/pi-codemode`          | 1.11.0     | MIT                                          | PTC QuickJS WASM        |
-| `quickjs-wasi`                         | —          | MIT                                          | PTC QuickJS WASM 运行时 |
-| `@tanstack/react-virtual`              | 3.15.4     | MIT                                          | 表格虚拟化              |
+| 依赖                                   | 版本       | 许可证                                       | 用途/备注                                         |
+| -------------------------------------- | ---------- | -------------------------------------------- | ------------------------------------------------- |
+| `agent-desktop`                        | 1.4.1      | Apache-2.0（npm 元数据，待核对上游 LICENSE） | macOS CUA 原生 CLI                                |
+| `@crowecawcaw/xa11y`                   | 0.17.0     | MIT                                          | 拖拽/按住点击输入底层                             |
+| `@anthropic-ai/sandbox-runtime`        | 0.0.84     | Apache-2.0                                   | 三平台进程沙箱（研究预览；当前有效，见 ADR-0043） |
+| `@deepseek-ai/dsh-sandbox-windows-acl` | 0.0.1-rc.1 | BSD-3-Clause                                 | 历史：Windows ACL 沙箱，已随 ADR-0043 移除        |
+| `@js-temporal/polyfill`                | 0.5.1      | ISC                                          | 日程时区/时间计算                                 |
+| `croner`                               | 11.2.0     | MIT                                          | cron 模式解析与字段展开                           |
+| `@earendil-works/pi-codemode`          | 1.11.0     | MIT                                          | PTC QuickJS WASM                                  |
+| `quickjs-wasi`                         | —          | MIT                                          | PTC QuickJS WASM 运行时                           |
+| `@tanstack/react-virtual`              | 3.15.4     | MIT                                          | 表格虚拟化                                        |
 
-- `quickjs.wasm`、codemode worker、agent-desktop helper 与 Windows ACL adapter 进入 `execution-manifest` 的 unpacked 清单；新增 `THIRD-PARTY-NOTICES.md` 与 `electron-builder.json` 的 `agent-desktop` / `dsh-sandbox-windows-acl` unpack 规则；`pnpm check:licenses`、`check:audit`、`check:unused`、`check:bundle-budget` 通过。
+- `quickjs.wasm`、codemode worker 与 agent-desktop helper 进入 `execution-manifest` 的 unpacked 清单；`@anthropic-ai/sandbox-runtime` 包通过 `electron-builder.json` 的 `asarUnpack` 解包，由 `package.ts` 注入 `onNodeModuleFile` hook（`apps/desktop/scripts/electron-builder-hooks.ts`）强制保留非 Windows 目标下会被 electron-builder 从 `node_modules` 剔除的 `srt-win.exe`，并由 `extraResources` 将会被 electron-builder 清理字段的 `package.json` 还原为上游原文以保持固定摘要，随后由 `audit-package.ts` 按固定清单 `apps/desktop/scripts/srt-vendor-manifest.json` 校验完整包文件集合与 SHA-256（安装/暂存树精确一致，打包树拒绝额外文件且运行时文件齐全）、lockfile tarball integrity 与 vendor 存在性/可执行位（仅 POSIX 下 `apply-seccomp` 检查 `X_OK`，其余 vendor 文件仅 `F_OK`；**不列入** `execution-manifest` 的 `executionUnpackedFiles`）；`audit-package.ts` 递归检查嵌套 `node_modules/**/package.json`（如 `@anthropic-ai/sandbox-runtime/node_modules/zod` 等嵌套副本）的直接父包声明及父包在 `pnpm-lock.yaml` snapshot 中的解析版本，并将去重后的 `name@version` 列入交付清单；`THIRD-PARTY-NOTICES.md` 已移除 DSH 并加入 `srt` 0.0.84、vendor 二进制与传递依赖（`zod`/`commander`/`node-forge`/`@pondwader/socks5-server`）；`pnpm check:licenses` 覆盖 npm 依赖元数据；发布 SBOM 由 `srt-vendor-sbom.ts` 扩展 vendor 文件哈希与内嵌组件（runtime `required`/`embeddedIn`、build `excluded`/`buildInputFor`）并由 `--check` 验证；`THIRD-PARTY-NOTICES.md` 引用打包的 `SRT-VENDOR-NOTICES.md`（内嵌/构建组件、版权归属与许可证全文，由 `srt-vendor-notices.ts` 从固定清单生成，并含 glibc LGPL 源码/重链接说明）；`audit-package.ts` 断言旧 `@deepseek-ai/dsh-sandbox-windows-acl` 包与旧 worker `dist/sandbox-windows-acl.cjs` 不得打包；原 `dsh-sandbox-windows-acl` unpack 规则随 [ADR-0043](0043-sandbox-runtime-full-migration.md) 移除（历史记录保留）。`check:unused` 与 `check:maintainability` 均已通过（maintainability 登记 43 个文件和 201 个函数基线豁免）。
 - 第三方库对象仅在 main/helper 进程内部使用，不传递给 Renderer 或 LLM。
 
 ## 回退与删除条件
 
 - 每个模块独立适配层保留原有公共 DTO/API；如第三方行为与真实平台测试不兼容，可在对应 adapter 边界回退到原实现，不改变上层调用方。
 - 旧 CUA Swift 源码、`build-native.ts` 与 Swift manifest/sha256 预期的删除条件：macOS 真机通过权限、应用发现/启动、观察、点击、截图（授权后）、取消与 helper 退出清理回归。
-- 旧 Windows ACL 源码的删除条件：Windows 真机通过上述等价条件与打包审计；非 Windows 本地测试仅验证接口与打包映射。
+- 旧 Windows ACL 源码的删除条件（历史）：Windows 真机通过上述等价条件与打包审计；非 Windows 本地测试仅验证接口与打包映射。**当前修订**：旧 ACL 源码、依赖与打包项已由 [ADR-0043](0043-sandbox-runtime-full-migration.md) 迁移删除，不再保留回退路径。
 - PTC 持久化语义变更不可静默回退到 live 变量承诺；如回退 Node worker，必须同步恢复指令/设置/测试并更新本 ADR。
 - 旧自写日程实现与表格窗口计算已删除；若 polyfill/croner 或 react-virtual 在后续 bundle/性能预算回归中不可接受，按本 ADR 记录替代选型后再移除当前实现。
 
@@ -114,13 +118,13 @@ Twilight 在 CUA（macOS Swift 原生 helper）、Windows ACL 沙箱、日程 Te
 ## 后果
 
 - 正向：打包漂移在发布前失败；供应链可追溯，许可证与漏洞问题在 PR/定时任务中可见；CUA、Windows ACL 沙箱、PTC 与表格虚拟化收敛到已验证的第三方库与薄适配层，减少自写底层维护；TypeBox 校验编译缓存与历史索引/日程时区有界缓存继续提供大 DTO 校验与历史读取性能收益。
-- 成本与风险：新增原生依赖需同步打包配置、审计清单、许可证策略与平台矩阵；安全 workflow 可能因上游 advisory 噪声失败，需人工复核豁免与基线；第三方库引入额外许可证与 unpack 清单维护义务，Windows ACL 等价行为须依赖 Windows 真机/CI 验证；日程底层改回 polyfill + croner 后，仍需通过差分测试锁定错误契约、日历白名单与 DST 语义，新增日历类型需显式实现或拒绝。
+- 成本与风险：新增原生依赖需同步打包配置、审计清单、许可证策略与平台矩阵；安全 workflow 可能因上游 advisory 噪声失败，需人工复核豁免与基线；第三方库引入额外许可证与 unpack 清单维护义务，Windows ACL 等价行为须依赖 Windows 真机/CI 验证；日程底层改回 polyfill + croner 后，仍需通过差分测试锁定错误契约、日历白名单与 DST 语义，新增日历类型需显式实现或拒绝。**当前修订**：`@anthropic-ai/sandbox-runtime` `0.0.84` 为研究预览，Windows 后端为 alpha（enforcement partial、Schannel 客户端限制；应用内已提供最小执行设置状态/安装/卸载入口与三个固定 IPC，升级后版本不匹配可重装，卸载前二次确认，状态检测覆盖 `credPresent`/`seclogon`/`loopback-mismatch`，但仅在 macOS 经 typecheck/lint、单元与 browser mock 测试，Windows 真机 UAC、`checkWindowsSandboxStatusAsync`（尤其非提权 `cannot-read`）与卸载流程尚未验证），`@anthropic-ai/sandbox-runtime` 整包由 `asarUnpack` 解包并由 `audit-package.ts` 按固定清单校验完整文件摘要、lockfile tarball integrity 与 vendor 存在性/可执行位（仅 POSIX `apply-seccomp` 检查 `X_OK`，其余仅 `F_OK`），列入 `THIRD-PARTY-NOTICES.md` 引用的 `SRT-VENDOR-NOTICES.md`；`pnpm check:licenses` 覆盖 npm 依赖元数据，vendor 的 `LGPL-2.1-or-later` 静态链接例外与 `blessing`/`Unicode-3.0` 已登记策略并由测试覆盖；发布 SBOM 已由 `srt-vendor-sbom.ts` 扩展并校验 scope/embeddedIn/buildInputFor；升级前需目标平台真实隔离回归（当前仅 macOS 自动化隔离，Linux/Windows 真机回归待补；CI 已配置 Linux test/package 沙箱系统包并仅在 Windows package job 保留安装准备步骤，但尚未在真实三平台运行验证）；详见 [ADR-0043](0043-sandbox-runtime-full-migration.md)。
 - 不变量：生产产物必须存在 `dist/main.js`、`preload.cjs`、runtime 锁与供应链清单；不得泄漏 retired 服务；未经复核不得使用新的 copyleft 依赖或未固定 SHA 的 Action；无效输入、范围/时区错误消息、DST gap/overlap 解析与字段 coercion 错误保持旧语义；历史租约与日志格式不变；PTC 持久状态受单值/总量上限约束且不承诺保留 live JS 变量；第三方库对象不得暴露给 Renderer 或 LLM。
 
 ## 验证
 
 - `pnpm package:installer`、`pnpm check:audit`、`pnpm check:licenses`、`apps/desktop/scripts/build-preload.ts`、`apps/desktop/scripts/audit-package.ts`、`.github/workflows/{delivery,security,dependency-policy}.yml`、`scripts/audit-allowlist.json`、`docs/reference/policies-and-diagnostics.md`、[ADR-0009](0009-testing-ci-and-quality-gates.md)。
 - 日程与校验缓存：`packages/shared/test/schedule-temporal-parity.test.ts`、`packages/shared/test/schedule-form.test.ts`、`packages/shared/test/schedule-occurrences.test.ts`、`packages/shared/test/common-json-validation.test.ts`、`apps/desktop/test/conversation-history.test.ts`、`apps/desktop/test/session-journal.test.ts`、`pnpm test:perf:shared`。
-- 第三方适配：`packages/shared/test/schedule-*.test.ts`、`apps/desktop/test/native-service.test.ts`、`windows-sandbox.test.ts`（需在 Windows 真机/CI 覆盖 read-only/workspace-write、私有 temp、ACL 复用/撤销、取消与退出 127、stdio/控制通道、Job 清理）、`ptc-result-transfer.test.ts`、`ptc-codemode.test.ts`、`apps/renderer/test/browser/spreadsheet-preview.test.tsx`、`native-settings.test.tsx`、`settings-*.test.tsx`。
-- 发布前核对 `agent-desktop` 上游实际 LICENSE 并保留全文；`THIRD-PARTY-NOTICES.md`、`electron-builder.json` unpack 规则与 `execution-manifest` unpacked 清单一致。
-- 门禁：`pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build`、`pnpm check:unused`、`pnpm check:architecture`、`pnpm check:comments`、`pnpm check:docs`、`pnpm check:maintainability`、`pnpm check:duplication`、`pnpm check:licenses`、`pnpm check:audit`、`pnpm test:scripts`、`pnpm test:coverage`、`pnpm check:bundle-budget`。
+- 第三方适配：`packages/shared/test/schedule-*.test.ts`、`apps/desktop/test/native-service.test.ts`、`apps/desktop/test/windows-sandbox.test.ts`（仍保留且仅在 Windows 做 `srt-win` 状态类型探测；Linux/Windows 真机隔离与 Windows 真机安装/状态/清理回归待验证，见 [ADR-0043](0043-sandbox-runtime-full-migration.md)）、`apps/desktop/test/sandbox-policy.test.ts`、`apps/desktop/test/network-policy.test.ts`、`apps/desktop/test/sandbox-runtime.test.ts`（仅 macOS 真实隔离）、`apps/renderer/test/browser/windows-sandbox-settings.test.tsx`（mock 客户端覆盖 Windows 设置入口挂载、卸载二次确认与安装/卸载 busy/`aria-busy`/状态/toast）、`apps/renderer/test/browser/project-settings-network.test.tsx`、`apps/renderer/test/browser/schedule-network-allowlist.test.tsx`、`ptc-result-transfer.test.ts`、`ptc-codemode.test.ts`、`apps/renderer/test/browser/spreadsheet-preview.test.tsx`、`native-settings.test.tsx`、`settings-*.test.tsx`。
+- 发布前核对 `agent-desktop` 上游实际 LICENSE 并保留全文；`THIRD-PARTY-NOTICES.md`、`electron-builder.json` 的 `asarUnpack` 规则与 `audit-package.ts` 的 `srt` vendor 校验（版本、存在性；仅 POSIX 下 `apply-seccomp` 检查 `X_OK`，其余仅 `F_OK`；打包副本对已安装 `node_modules` 副本的 SHA-256 一致，固定 SHA-256 来自源码清单 apps/desktop/scripts/srt-vendor-manifest.json，并校验 lockfile tarball integrity）一致（`srt` vendor 不列入 `execution-manifest`）；`check:licenses` 覆盖 npm 依赖元数据；`SRT-VENDOR-NOTICES.md` 由固定清单生成并与打包副本校验一致，`THIRD-PARTY-NOTICES.md` 仅引用该文件而不复制固定事实；`audit-package.ts` 对完整 srt 包文件清单校验安装/暂存树精确一致与打包树无额外文件；发布 SBOM 由 `srt-vendor-sbom.ts` 合并 vendor 文件哈希与组件，并经 `--check` 校验。
+- 门禁：`pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build`、`pnpm check:unused`、`pnpm check:architecture`、`pnpm check:comments`、`pnpm check:docs`、`pnpm check:maintainability`（43 文件/201 函数基线豁免）、`pnpm check:duplication`、`pnpm check:licenses`、`pnpm check:audit`、`pnpm test:scripts`、`pnpm test:coverage`、`pnpm check:bundle-budget`。

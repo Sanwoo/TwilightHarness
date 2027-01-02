@@ -21,7 +21,8 @@ stateDiagram-v2
 
 - `quitting` 为 true 覆盖 `quitting / draining / failed`；窗口创建、草稿准备与确认期间拒绝新操作。
 - 退出失败保留已完成步骤（`LifecycleRegistry.completedCount()`），重试从失败步骤继续；取消退出回到 `ready`。
-- 强制退出仍运行 finalizer（例如 outbound proxy、生命周期清理），随后 `exit`。
+- 强制退出仍运行 finalizer（例如 outbound proxy、生命周期清理），随后 `exit`；finalizer 抛错会记录诊断并继续退出，避免停在 `draining`。
+- 退出确认后、finalizer 前，`quit-flow.ts` 调用 `shutdownWindowsSandboxSetup()`：拒绝新的 Windows 沙箱安装/卸载，最多等待在途操作 5 秒，超时后取消并尽力终止 helper 进程树（Windows 使用 `taskkill /T /F`；已提权 UAC 子进程的终止行为待 Windows 真机验证）。
 
 ## Profile 状态机
 
