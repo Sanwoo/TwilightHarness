@@ -2,6 +2,7 @@
 
 import { createSessionDraft } from '../app/session-draft.ts'
 import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
 import type { PluginAction, PluginInspection, PluginManagerView, PluginRecord, PluginReceipt } from '@workspace/shared/capabilities'
 import type { LocalSnapshot } from '@workspace/shared/shell'
 import { usePluginClientState } from './plugin-client-state.ts'
@@ -24,34 +25,46 @@ interface PluginActionContext {
   generation: string | undefined
   catalog: CatalogController
   setInspection: (inspection: PluginInspection | null) => void
-  setBusy: (operationId: string | null) => void
-  setError: (error: string | null) => void
-  setErrorView: (view: string | null) => void
+  setSourceError: (error: string | null) => void
+  setBusy: (operation: { id: string; label: string } | null) => void
 }
 
-const performPluginAction = async (
-  { scopeId, generation, catalog, setInspection, setBusy, setError, setErrorView }: PluginActionContext,
-  request: PluginAction,
-  view: string,
-): Promise<PluginReceipt | null> => {
+const pluginActionLabels: Record<PluginAction['action'], string> = {
+  inspect: '检查插件来源',
+  list: '读取插件列表',
+  install: '安装插件',
+  enable: '启用插件',
+  disable: '停用插件',
+  remove: '移除插件',
+  update: '更新插件',
+  'trust-hooks': '信任插件 Hooks',
+  'revoke-hooks': '撤销插件 Hooks 信任',
+  'clear-retained-credentials': '清理插件凭据',
+}
+
+const performPluginAction = async ({ scopeId, generation, catalog, setInspection, setSourceError, setBusy }: PluginActionContext, request: PluginAction): Promise<PluginReceipt | null> => {
   if (!scopeId || !generation || !getDesktopBridge()) return null
   const operationId = crypto.randomUUID()
-  setBusy(operationId)
-  setError(null)
-  setErrorView(null)
+  setBusy({ id: operationId, label: pluginActionLabels[request.action] })
+  if (request.action === 'inspect') setSourceError(null)
   try {
     const receipt = await desktopClient.managePlugin({ scopeId, generation, operationId, ...request })
-    if (request.action === 'inspect') setInspection(receipt.inspection ?? null)
-    if (receipt.error) {
-      setError(receipt.error.message)
-      setErrorView(view)
+    if (request.action === 'inspect') {
+      setInspection(receipt.inspection ?? null)
+      if (receipt.error) setSourceError(receipt.error.message)
+    } else if (request.action === 'list') {
+      if (receipt.error) catalog.setReadError(receipt.error.message)
+    } else if (receipt.error) {
+      toast.error(`${pluginActionLabels[request.action]}失败：${receipt.error.message}`, { id: 'plugin-operation-error' })
     }
     catalog.setView(await desktopClient.getPluginManager({ scopeId, generation }))
-    catalog.setReadError(null)
+    if (request.action !== 'list' || !receipt.error) catalog.setReadError(null)
     return receipt
   } catch (error: unknown) {
-    setError(ipcErrorMessage(error, '插件操作未确认，请查看问题与诊断后再重试'))
-    setErrorView(view)
+    const message = ipcErrorMessage(error, `${pluginActionLabels[request.action]}失败，请查看问题与诊断后重试。`)
+    if (request.action === 'inspect') setSourceError(message)
+    else if (request.action === 'list') catalog.setReadError(message)
+    else toast.error(message, { id: 'plugin-operation-error' })
     return null
   } finally {
     setBusy(null)
@@ -77,7 +90,7 @@ const usePluginManagerCatalog = (scopeId: string | undefined, generation: string
           }
         })
         .catch((error: unknown) => {
-          if (active) setReadError(error instanceof Error ? error.message : '无法读取插件')
+          if (active) setReadError(ipcErrorMessage(error, '读取插件目录失败，请刷新后重试。'))
         })
     }
     const unsubscribe = desktopClient.onPluginManagerChanged(refresh)
@@ -96,36 +109,39 @@ const usePluginManagerCatalog = (scopeId: string | undefined, generation: string
   return { clients, view, setView, readError, setReadError, refreshCatalog }
 }
 
-/** Own plugin inspection, operation busy state, error reporting and source draft. */
+/** Own plugin inspection, operation busy state and source draft. */
 const usePluginManagerActions = (snapshot: LocalSnapshot | null, scopeId: string | undefined, generation: string | undefined, catalog: CatalogController) => {
   const draft = sourceDrafts.useDraft(snapshot, 'source', { source: '' })
   const { source } = draft.value
-  const setSource = (source: string): void => draft.change({ source })
   const [inspection, setInspection] = useState<PluginInspection | null>(null)
-  const [busy, setBusy] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [errorView, setErrorView] = useState<string | null>(null)
-  const context: PluginActionContext = { scopeId, generation, catalog, setInspection, setBusy, setError, setErrorView }
-  const run = (request: PluginAction, view: string): Promise<PluginReceipt | null> => performPluginAction(context, request, view)
-  const activeOperation = catalog.view?.operations.findLast((row) => row.phase === 'started')?.operationId ?? busy
-  const disabled = !!activeOperation || !getDesktopBridge()
-  const update = (record: Pick<PluginRecord, 'id' | 'source'>, view: string): void => {
-    // Detail updates use the installed record's source; the add-view draft must not redirect an installed plugin.
-    void run({ action: 'update', pluginId: pluginRecordId(record), source: record.source }, view)
+  const [sourceError, setSourceError] = useState<string | null>(null)
+  const [busy, setBusy] = useState<{ id: string; label: string } | null>(null)
+  const setSource = (source: string): void => {
+    setSourceError(null)
+    draft.change({ source })
   }
-  const cancel = (operationId: string, view: string): void => {
+  const context: PluginActionContext = { scopeId, generation, catalog, setInspection, setSourceError, setBusy }
+  const run = (request: PluginAction): Promise<PluginReceipt | null> => performPluginAction(context, request)
+  const activeOperationRow = catalog.view?.operations.findLast((row) => row.phase === 'started')
+  const activeOperation = activeOperationRow?.operationId ?? busy?.id
+  const operationLabel = activeOperationRow ? pluginActionLabels[activeOperationRow.request.action] : busy?.label
+  const disabled = !!activeOperation || !getDesktopBridge()
+  const update = (record: Pick<PluginRecord, 'id' | 'source'>): void => {
+    // Detail updates use the installed record's source; the add-view draft must not redirect an installed plugin.
+    void run({ action: 'update', pluginId: pluginRecordId(record), source: record.source })
+  }
+  const cancel = (operationId: string): void => {
     if (scopeId && generation)
       void getDesktopBridge()
         ?.cancelPluginOperation({ scopeId, generation, operationId })
         .catch((reason: unknown) => {
-          setError(String(reason))
-          setErrorView(view)
+          toast.error(ipcErrorMessage(reason, '取消插件操作失败，请刷新后重试。'), { id: 'plugin-operation-error' })
         })
   }
-  const retry = (receipt: { request: PluginAction; stage: string; inspection?: PluginInspection }, view: string): void => {
-    void run(receipt.stage === 'activate' && receipt.inspection ? { action: 'enable', pluginId: pluginInspectionId(receipt.inspection) } : receipt.request, view)
+  const retry = (receipt: { request: PluginAction; stage: string; inspection?: PluginInspection }): void => {
+    void run(receipt.stage === 'activate' && receipt.inspection ? { action: 'enable', pluginId: pluginInspectionId(receipt.inspection) } : receipt.request)
   }
-  return { source, setSource, inspection, setInspection, busy, error, errorView, activeOperation, disabled, run, update, cancel, retry }
+  return { source, setSource, inspection, setInspection, sourceError, setSourceError, busy, activeOperation, operationLabel, disabled, run, update, cancel, retry }
 }
 
 /** Whether a saved plugin differs from the running client or requires an application restart. */

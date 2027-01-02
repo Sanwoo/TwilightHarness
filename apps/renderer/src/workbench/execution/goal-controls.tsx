@@ -14,16 +14,12 @@ const goalDrafts = createSessionDraft<GoalDraft>()
 export const GoalControls = ({
   goal,
   disabled,
-  message,
-  error,
   send,
   scope,
   sessionId,
 }: {
   goal?: GoalView | undefined
   disabled: boolean
-  message: string
-  error: boolean
   send: (action: TaskCommand['action']) => Promise<boolean>
   scope: LocalScopeInput
   sessionId: string
@@ -60,11 +56,6 @@ export const GoalControls = ({
             send={send}
             onSaved={(): void => setOpen(false)}
           />
-        ) : null}
-        {message ? (
-          <p role={error ? 'alert' : 'status'} className="text-sm">
-            {message}
-          </p>
         ) : null}
       </DialogContent>
     </Dialog>

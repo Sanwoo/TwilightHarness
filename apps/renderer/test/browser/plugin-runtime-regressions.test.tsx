@@ -10,7 +10,7 @@ import { PluginProvider } from '../../src/plugins/plugin-runtime.tsx'
 import { PluginCatalogStatus } from '../../src/plugins/plugin-runtime-components.tsx'
 import { DeclarativeSetting } from '../../src/plugins/declarative-setting.tsx'
 import { parseDeclarativeSchemaForm } from '../../src/plugins/declarative-schema.ts'
-import { clickButton, mountBrowserTest, settleBrowserTest, localSnapshot } from './fixture.tsx'
+import { clearBrowserToasts, clickButton, mountBrowserTest, settleBrowserTest, localSnapshot } from './fixture.tsx'
 
 const local = localSnapshot({ scopeId: 'runtime-regressions', generation: 'one' })
 
@@ -120,6 +120,7 @@ test('declarative settings recover first reads, submit typed schema values, cach
     await clickButton('保存 browser')
     expect(writes.at(-1)).toMatchObject({ id: 'browser', expectedRevision: 1, value: { enabled: true, name: 'edited', limit: 2 } })
     await expect.poll(() => fixture.container.textContent).toContain('已保存')
+    await clearBrowserToasts()
 
     await settleBrowserTest(() => {
       fixture.root.render(
@@ -136,6 +137,7 @@ test('declarative settings recover first reads, submit typed schema values, cach
     await clickButton('保存 ptc')
     await expect.poll(() => fixture.container.textContent).toContain('请输入合法的 JSON 设置。')
     expect(writes).toHaveLength(1)
+    await clearBrowserToasts()
     await act(async () => {
       await page.getByRole('textbox', { name: 'general ptc', exact: true }).fill('{"nested":{"keep":false}}')
     })
@@ -143,6 +145,7 @@ test('declarative settings recover first reads, submit typed schema values, cach
     await clickButton('保存 ptc')
     await expect.poll(() => fixture.container.textContent).toContain('设置保存失败')
     expect(writes).toHaveLength(2)
+    await clearBrowserToasts()
     failWrite = false
     await clickButton('保存 ptc')
     await expect.poll(() => writes.at(-1)?.id).toBe('ptc')

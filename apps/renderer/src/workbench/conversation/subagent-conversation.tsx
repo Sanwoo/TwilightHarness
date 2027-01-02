@@ -31,7 +31,7 @@ const useConversationGroups = (conversation: TaskConversationView | undefined): 
 export const SubagentConversation = ({ scope, resource, visible: visibleInput }: { scope: ResourceScope; resource: SubagentResource; visible?: boolean }): ReactElement => {
   const visible = visibleInput === undefined ? true : visibleInput
   const input = useSubagentHistoryInput(scope, resource)
-  const { child, current, directoryError, text, delivery, pending, editable, canSend, canStop, notice, editText, editDelivery, send, stop, refresh } = useChildContinuation(scope, resource, visible)
+  const { child, current, directoryError, text, delivery, pending, editable, canSend, canStop, editText, editDelivery, send, stop, refresh } = useChildContinuation(scope, resource, visible)
   const connected = useWorkbench((state) => state.snapshot?.connected ?? false)
   const access = useWorkbench((state) => state.snapshot?.projectAccess[scope.projectId] ?? '')
   const revision = useWorkbench((state) => state.snapshot?.localTasks.find((row): boolean => row.taskId === resource.taskId)?.revision)
@@ -74,7 +74,6 @@ export const SubagentConversation = ({ scope, resource, visible: visibleInput }:
         pending={pending}
         editable={editable}
         canSend={canSend}
-        notice={notice}
         following={reading.following}
         canRead={canRead}
         onLatest={reading.latest}

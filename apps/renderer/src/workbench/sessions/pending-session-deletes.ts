@@ -63,7 +63,7 @@ const performDelete = async (entry: SessionEntry, scope: SessionScope): Promise<
   } catch (error: unknown) {
     forget(entry.id, scope)
     if (isCurrentScope(scope)) {
-      usePendingSessionDeletes.setState({ error: ipcErrorMessage(error, '会话删除未完成，请刷新后重试。') })
+      usePendingSessionDeletes.setState({ error: ipcErrorMessage(error, '会话删除失败，原会话已恢复；请刷新后重试。') })
       void refreshWorkbench(scope)
     }
     return

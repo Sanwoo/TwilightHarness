@@ -10,12 +10,13 @@ import { Skeleton } from '@workspace/ui/components/skeleton'
 import { useShallow } from 'zustand/react/shallow'
 import { acceptModelCatalogChange, useLocalView } from '../app/local-state.ts'
 import { desktopClient } from '../app/clients/settings.ts'
+import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { providerCatalogKey } from './model-status.ts'
 import { SettingsTextButton } from './settings-feedback.tsx'
 
 const catalogLabel = (provider: ModelProviderView, error: string): string => {
   const catalog = provider.catalog
-  if (error) return '刷新未完成'
+  if (error) return '刷新失败'
   if (catalog.status === 'error') return '目录刷新失败'
   if (catalog.status === 'idle' || catalog.status === 'disabled') return '尚未读取模型目录'
   if (catalog.updatedAt !== null) return `已同步 ${catalog.models.length} 个模型`
@@ -33,7 +34,7 @@ export const ProviderCatalogStatus = ({ provider }: { provider: ModelProviderVie
     void desktopClient
       .getModelCatalog({ scopeId: snapshot.scopeId, generation: snapshot.generation, providerId: provider.id, refresh: true })
       .then(acceptModelCatalogChange)
-      .catch((): void => setError('目录刷新未完成，请重试。'))
+      .catch((failure: unknown): void => setError(`模型目录刷新失败：${ipcErrorMessage(failure, '请重试。')}`))
   }
   return (
     <div className="provider-catalog-status" aria-label={`${provider.name} 模型目录`}>

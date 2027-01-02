@@ -14,6 +14,7 @@ import { PluginNotice, PluginViewHeader } from './plugin-manager-parts.tsx'
 interface PluginAddProps {
   source: string
   inspection: PluginInspection | null
+  sourceError: string | null
   disabled: boolean
   onSourceChange: (source: string) => void
   onInspect: () => void
@@ -229,11 +230,12 @@ const InspectPlaceholder = (): ReactElement => (
 
 const AddSourceColumn = ({
   source,
+  sourceError,
   disabled,
   canInspect,
   onSourceChange,
   onInspect,
-}: Pick<PluginAddProps, 'source' | 'disabled' | 'onSourceChange' | 'onInspect'> & { canInspect: boolean }): ReactElement => (
+}: Pick<PluginAddProps, 'source' | 'sourceError' | 'disabled' | 'onSourceChange' | 'onInspect'> & { canInspect: boolean }): ReactElement => (
   <div className="plugin-add-source">
     <label className="plugin-field" htmlFor="plugin-source">
       <span className="plugin-field-label">安装来源</span>
@@ -257,6 +259,11 @@ const AddSourceColumn = ({
         检查来源
       </Button>
     </div>
+    {sourceError ? (
+      <p role="alert" className="plugin-field-help">
+        {sourceError}
+      </p>
+    ) : null}
     <p className="plugin-field-help">
       本地插件绝对目录（portable Agent Plugins 或兼容的 .codex-plugin 布局）、{'marketplace:<绝对目录>#<插件名>'}（.agents/plugins/marketplace.json / .claude-plugin/marketplace.json），或 Git
       marketplace {'git:<url>?ref=<ref>#<插件名>'} / {'owner/repo#<插件名>'}（克隆固定提交并读取 catalog）。检查来源不会安装或执行任何内容。
@@ -289,13 +296,13 @@ const AddSourceColumn = ({
 )
 
 /** Source entry and inspection preview; all buttons honor operation lock and native confirmation boundaries. */
-export const PluginManagerAdd = ({ source, inspection, disabled, onSourceChange, onInspect, onInstall, onBack }: PluginAddProps): ReactElement => {
+export const PluginManagerAdd = ({ source, inspection, sourceError, disabled, onSourceChange, onInspect, onInstall, onBack }: PluginAddProps): ReactElement => {
   const canInspect = Boolean(source.trim())
   return (
     <div className="plugin-page">
       <PluginViewHeader title="添加插件" subtitle="从本地绝对目录或 marketplace / Git 来源安装。安装前先检查兼容性与将安装的内容。" onBack={onBack} />
       <div className="plugin-add-layout">
-        <AddSourceColumn source={source} disabled={disabled} canInspect={canInspect} onSourceChange={onSourceChange} onInspect={onInspect} />
+        <AddSourceColumn source={source} sourceError={sourceError} disabled={disabled} canInspect={canInspect} onSourceChange={onSourceChange} onInspect={onInspect} />
         <div aria-live="polite">
           {inspection ? <InspectionCard inspection={inspection} disabled={disabled} canInspect={canInspect} onInspect={onInspect} onInstall={onInstall} /> : <InspectPlaceholder />}
         </div>

@@ -8,6 +8,7 @@ import type { McpConnection, McpSettings, PluginAction, PluginManagerView, Plugi
 import { ipcErrorMessage } from '../app/ipc-error.ts'
 import { settleAsync } from '../app/async-result.ts'
 import { useEffect, useState, type ReactElement } from 'react'
+import { toast } from 'sonner'
 import { useLocalView } from '../app/local-state.ts'
 import { desktopClient as settingsClient, getDesktopBridge } from '../app/clients/settings.ts'
 import { desktopClient as pluginClient } from '../app/clients/plugins.ts'
@@ -194,8 +195,6 @@ const PluginMcpStatus = ({ record, disabled }: Pick<PluginDetailProps, 'record' 
   const [secretDrafts, setSecretDrafts] = useState<Record<string, string>>({})
   const [oauthSecretDrafts, setOauthSecretDrafts] = useState<Record<string, string>>({})
   const [oauthBusy, setOauthBusy] = useState<string | null>(null)
-  const [oauthError, setOauthError] = useState<string | null>(null)
-  const [secretError, setSecretError] = useState<string | null>(null)
   const [secretBusy, setSecretBusy] = useState<string | null>(null)
   const scopeId = snapshot?.scopeId
   const generation = snapshot?.generation
@@ -255,7 +254,6 @@ const PluginMcpStatus = ({ record, disabled }: Pick<PluginDetailProps, 'record' 
     if (!scopeId || !generation) return
     const draftKey = `${scopeId}:${pluginId}:${serverName}.${key}`
     setSecretBusy(draftKey)
-    setSecretError(null)
     const outcome = await settleAsync(() =>
       pluginClient.setPluginMcpSecret({
         operationId: crypto.randomUUID(),
@@ -273,14 +271,13 @@ const PluginMcpStatus = ({ record, disabled }: Pick<PluginDetailProps, 'record' 
       setMcpState({ scopeId, pluginId, view: outcome.value })
       setSecretDrafts((current) => ({ ...current, [draftKey]: '' }))
     } else {
-      setSecretError(ipcErrorMessage(outcome.error, '插件 MCP 秘密保存失败。'))
+      toast.error(`插件 MCP 秘密（${serverName} · ${key}）保存失败：${ipcErrorMessage(outcome.error, '请重试。')}`, { id: 'plugin-mcp-secret' })
     }
     setSecretBusy(null)
   }
   const authorizeServer = async (server: NonNullable<PluginRecord['manifest']['mcpServers']>[number]): Promise<void> => {
     if (!scopeId || !generation) return
     setOauthBusy(server.serverName)
-    setOauthError(null)
     const draftKey = `${scopeId}:${pluginId}:${server.serverName}`
     const clientSecret = oauthSecretDrafts[draftKey] ?? ''
     const outcome = await settleAsync(() =>
@@ -297,17 +294,16 @@ const PluginMcpStatus = ({ record, disabled }: Pick<PluginDetailProps, 'record' 
       setMcpState({ scopeId, pluginId, view: outcome.value })
       setOauthSecretDrafts((current) => ({ ...current, [draftKey]: '' }))
     } else {
-      setOauthError(ipcErrorMessage(outcome.error, '插件 MCP OAuth 授权失败。'))
+      toast.error(`插件 MCP（${server.serverName}）OAuth 授权失败：${ipcErrorMessage(outcome.error, '请重试。')}`, { id: 'plugin-mcp-oauth' })
     }
     setOauthBusy(null)
   }
   const clearOAuth = async (serverName: string): Promise<void> => {
     if (!scopeId || !generation) return
     setOauthBusy(serverName)
-    setOauthError(null)
     const outcome = await settleAsync(() => pluginClient.clearPluginMcpAuth({ scopeId, generation, pluginId, serverName }))
     if (outcome.ok) setMcpState({ scopeId, pluginId, view: outcome.value })
-    else setOauthError(ipcErrorMessage(outcome.error, '插件 MCP OAuth 清除失败。'))
+    else toast.error(`插件 MCP（${serverName}）OAuth 清除失败：${ipcErrorMessage(outcome.error, '请重试。')}`, { id: 'plugin-mcp-oauth' })
     setOauthBusy(null)
   }
   return (
@@ -409,16 +405,6 @@ const PluginMcpStatus = ({ record, disabled }: Pick<PluginDetailProps, 'record' 
           )
         })}
       </ul>
-      {secretError ? (
-        <div role="alert" className="plugin-field-help">
-          {secretError}
-        </div>
-      ) : null}
-      {oauthError ? (
-        <div role="alert" className="plugin-field-help">
-          {oauthError}
-        </div>
-      ) : null}
     </section>
   )
 }

@@ -27,7 +27,7 @@ export class PluginBoundary extends Component<Props, State> {
     if (this.state.failed)
       return (
         <div className="flex flex-col gap-2">
-          <p role="alert">此扩展界面暂时无法显示。</p>
+          <p role="alert">插件界面加载失败，已隔离影响；可重试显示。</p>
           {this.props.fallback}
           <Button variant="outline" size="sm" onClick={() => this.setState({ failed: false })}>
             重试显示

@@ -146,7 +146,7 @@ export const pluginIssueItems = (activationErrors: Readonly<Record<string, strin
     key: `receipt:${receipt.operationId}`,
     kind: 'receipt',
     title: pluginReceiptLabel(receipt),
-    description: receipt.error ? `${receipt.error.code}: ${receipt.error.message}` : '插件操作失败',
+    description: receipt.error ? `${receipt.error.code}: ${receipt.error.message}` : '插件操作失败，请查看问题与诊断。',
     receipt,
   }))
   return [...activation, ...failed]

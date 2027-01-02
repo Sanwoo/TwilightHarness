@@ -121,7 +121,6 @@ interface SessionActionDialogProps {
   dialog: 'rename' | 'archive' | 'delete' | null
   title: string
   busy: boolean
-  error: string
   trigger: { current: HTMLButtonElement | null }
   composingRef: { current: boolean }
   submit: (action: SessionAction) => Promise<void>
@@ -130,7 +129,7 @@ interface SessionActionDialogProps {
   onTitleChange: (title: string) => void
 }
 
-/** Render rename/archive dialog content while keeping composition guards and rejected-commit errors visible. */
+/** Render rename/archive dialog content while keeping composition guards and the dialog open on failure. */
 export const SessionActionDialog = (props: SessionActionDialogProps): ReactElement => (
   <Dialog
     open={!!props.dialog}
@@ -173,11 +172,6 @@ export const SessionActionDialog = (props: SessionActionDialogProps): ReactEleme
             {props.entry.title} · {props.entry.status}
           </p>
         )}
-        {props.error ? (
-          <p role="alert" className="text-destructive text-sm">
-            {props.error}
-          </p>
-        ) : null}
         <SessionDialogFooter dialog={props.dialog ?? 'archive'} busy={props.busy} canSubmit={props.dialog !== 'rename' || !!props.title.trim()} onClose={props.onClose} />
       </form>
     </DialogContent>

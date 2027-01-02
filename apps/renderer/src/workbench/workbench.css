@@ -73,6 +73,15 @@
 .sidebar-command-primary:hover {
   background: var(--accent);
 }
+.sidebar-command:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+.sidebar-command-primary:disabled,
+.sidebar-command-primary:disabled:hover,
+.sidebar-command-primary:disabled:active {
+  background: var(--sidebar-hover);
+}
 .sidebar-command-meta {
   margin-left: auto;
   color: var(--muted-foreground);
@@ -87,19 +96,6 @@
   color: var(--muted-foreground);
   font-size: 11.5px;
   font-weight: 500;
-}
-.sidebar-commands + .sidebar-hint {
-  padding: 4px 22px 8px;
-  line-height: 18px;
-}
-.sidebar-hint {
-  padding: 12px 24px;
-  font-size: 12px;
-  line-height: 20px;
-  color: var(--muted-foreground);
-}
-[data-slot='sidebar-group'] .sidebar-hint {
-  padding-inline: 8px;
 }
 [data-slot='sidebar-footer'] > [data-slot='button'] {
   height: 36px;
@@ -155,6 +151,17 @@
 }
 .workspace-toolbar h1 {
   color: var(--foreground);
+}
+.workspace-toolbar-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .workspace-breadcrumb {
   display: flex;
@@ -284,50 +291,110 @@
   justify-content: flex-end;
   margin-top: 24px;
 }
-.project-folder-card {
+.project-start {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
-  padding: 32px 24px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  width: min(420px, 100%);
   text-align: center;
+  transform: translateY(-4px);
 }
-.project-folder-icon {
-  display: flex;
+.project-start-mark {
+  width: 72px;
+  height: 72px;
+  flex-shrink: 0;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 20px rgb(0 0 0 / 10%));
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.dark .project-start-mark {
+  filter: drop-shadow(0 10px 24px rgb(0 0 0 / 32%));
+}
+.project-start-mark-dark,
+.dark .project-start-mark-light {
+  display: none;
+}
+.dark .project-start-mark-dark {
+  display: block;
+}
+.project-start h1 {
+  margin: 20px 0 0;
+  color: var(--foreground);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 34px;
+  letter-spacing: -0.025em;
+}
+.project-start-action {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  gap: 7px;
+  height: 40px;
+  margin-top: 28px;
+  padding: 0 18px;
+  border: 0;
   border-radius: 10px;
-  background: var(--muted);
-  color: var(--muted-foreground);
-}
-.project-folder-icon svg {
-  width: 22px;
-  height: 22px;
-}
-.project-folder-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-width: 420px;
-}
-.project-folder-copy h2 {
-  font-size: 16px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 13.5px;
   font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.005em;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 12%),
+    inset 0 1px 0 rgb(255 255 255 / 10%);
+  transition:
+    transform 150ms var(--ease-out),
+    background-color 150ms var(--ease-out),
+    opacity 150ms var(--ease-out),
+    box-shadow 150ms var(--ease-out);
 }
-.project-folder-copy p {
-  color: var(--muted-foreground);
-  font-size: 13px;
-  line-height: 20px;
+.project-start-action svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.7;
 }
-.project-folder-notice {
-  margin-top: 12px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  line-height: 18px;
+.project-start-action:hover {
+  background: color-mix(in srgb, var(--primary) 88%, var(--foreground));
+}
+.project-start-action:active {
+  transform: scale(0.985);
+  opacity: 0.92;
+}
+.project-start-action:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--ring) 22%, transparent),
+    0 1px 2px rgb(0 0 0 / 12%);
+}
+.project-start-action:disabled {
+  cursor: default;
+  opacity: 0.45;
+  transform: none;
+}
+.dark .project-start-action {
+  box-shadow: 0 1px 2px rgb(0 0 0 / 35%);
+}
+.dark .project-start-action:focus-visible {
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--ring) 22%, transparent),
+    0 1px 2px rgb(0 0 0 / 35%);
+}
+.project-start-spinner {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border: 1.5px solid color-mix(in srgb, var(--primary-foreground) 30%, transparent);
+  border-top-color: var(--primary-foreground);
+  border-radius: 50%;
+  animation: project-start-spin 700ms linear infinite;
+}
+@keyframes project-start-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 .workspace-status {
   display: flex;
@@ -496,30 +563,6 @@
 [data-slot='sidebar-menu-sub-button'][data-active='true']:hover {
   background: var(--nav-selected-hover);
 }
-.sidebar-empty-projects {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 12px 8px;
-  color: var(--muted-foreground);
-  font-size: 12.5px;
-  line-height: 18px;
-}
-.sidebar-empty-projects p {
-  margin: 0;
-}
-.sidebar-empty-projects [data-slot='button'] {
-  height: 30px;
-  padding: 0 6px;
-  color: var(--foreground-secondary);
-  font-size: 12.5px;
-  font-weight: 400;
-}
-.sidebar-empty-projects [data-slot='button'] svg {
-  width: 15px;
-  height: 15px;
-}
 .app-toast {
   display: flex;
   align-items: center;
@@ -589,6 +632,26 @@
 [data-sonner-toast][data-dismissible='false'] .app-toast [data-slot='button'] {
   pointer-events: auto;
 }
+[data-app-toaster] [data-sonner-toaster] {
+  max-height: calc(100vh - var(--offset-top, 56px) - 24px);
+  max-height: calc(100dvh - var(--offset-top, 56px) - 24px);
+  height: var(--app-toast-stack-height, auto);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+@media (min-width: 601px) {
+  [data-app-toaster] [data-sonner-toaster] {
+    width: calc(var(--width) + 16px);
+  }
+}
+@media (max-width: 600px) {
+  [data-app-toaster] [data-sonner-toaster] {
+    max-height: calc(100vh - var(--mobile-offset-top, 56px) - 16px);
+    max-height: calc(100dvh - var(--mobile-offset-top, 56px) - 16px);
+  }
+}
 
 @media (max-width: 600px) {
   .workspace-toolbar > div:last-child {
@@ -618,6 +681,14 @@
     padding: 32px 20px 20px;
   }
   .welcome-heading h2 {
+    font-size: 24px;
+    line-height: 32px;
+  }
+  .welcome-view-start {
+    justify-content: center;
+    padding: 24px 24px 72px;
+  }
+  .project-start h1 {
     font-size: 24px;
     line-height: 32px;
   }

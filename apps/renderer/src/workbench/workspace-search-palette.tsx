@@ -108,7 +108,7 @@ const SearchPaletteBody = ({ controller, inputRef }: { controller: SessionSideba
       </div>
       {controller.needle && controller.search.error ? (
         <p role="alert" className="search-palette-notice">
-          正文搜索未完成，请修改查询重试。
+          正文搜索失败，请修改查询后重试。
         </p>
       ) : null}
       <PaletteResults

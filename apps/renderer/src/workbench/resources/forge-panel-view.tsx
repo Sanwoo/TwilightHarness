@@ -16,6 +16,17 @@ import { ForgeSnapshotSummary } from './forge-snapshot-summary.tsx'
 import { desktopClient } from '../../app/clients/resources.ts'
 import type { ForgePanelModel } from './forge-panel-model.ts'
 
+const forgeActionLabels: Record<'ready' | 'merge', string> = { ready: '标记 Ready', merge: '合并 PR' }
+
+const forgeActionOutcomeLabels: Record<NonNullable<ForgeView['action']>['outcome'], string> = {
+  pending: '执行中，结果待确认',
+  succeeded: '已成功',
+  failed: '失败',
+  unknown: '结果未知，请刷新确认',
+  stale: '已过期，未按旧状态执行',
+  denied: '已拒绝',
+}
+
 const ForgeHeader = ({ view, busy, onRefresh }: { view: ForgeView | null; busy: boolean; onRefresh: () => void }): ReactElement => (
   <div className="flex flex-wrap items-center justify-between gap-2">
     <h3 className="font-medium">GitHub PR</h3>
@@ -132,7 +143,7 @@ const ForgeNotices = ({
       {view?.action ? (
         <div role="status" className="rounded-md border p-3">
           <p>
-            {view.action.action} · {view.action.outcome === 'pending' ? '结果尚未确认' : view.action.outcome}
+            {forgeActionLabels[view.action.action]} · {forgeActionOutcomeLabels[view.action.outcome]}
           </p>
           <p>{view.action.message}</p>
         </div>

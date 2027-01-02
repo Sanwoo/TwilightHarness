@@ -99,7 +99,7 @@ const FileChangeContent = ({ content }: { content: Extract<ResourceContent, { ki
 const FileContent = ({ content, offsets, setOffsets }: { content: Extract<ResourceContent, { kind: 'file' }>; offsets: number[]; setOffsets: (offsets: number[]) => void }): ReactElement => (
   <>
     <p className="text-muted-foreground text-xs">
-      {content.name} · 已授权的本机导入快照 · 字符 {content.offset + 1}–{content.offset + content.text.length} / {content.total}
+      {content.name} · 已授权的本机文件 · 字符 {content.offset + 1}–{content.offset + content.text.length} / {content.total}
     </p>
     {!content.text && content.total === 0 ? (
       <EmptyFileBlock />

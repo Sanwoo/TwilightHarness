@@ -73,7 +73,7 @@ export const PluginSettings = ({ pluginId, settingId }: { pluginId?: string; set
 export const PluginResource = ({ pluginId, id, value }: { pluginId: string; id: string; value: unknown }): ReactElement => {
   const slots = useSyncExternalStore(subscribe, snapshot)
   const Render = slots.get(`resources:${pluginId}:${id}`)
-  return Render ? <PluginSlot renderer={Render} value={value} /> : <p role="status">资源模块不可用。</p>
+  return Render ? <PluginSlot renderer={Render} value={value} /> : <p role="status">此资源的插件界面模块不可用，请刷新插件或更新后重试。</p>
 }
 
 const isCancelledToolError = (code: string | undefined): boolean => code === 'WEB_ABORTED' || code === 'ABORTED' || code === 'ABORTED_BEFORE_DISPATCH'

@@ -73,7 +73,7 @@ const useDeclarativeSnapshot = (pluginId: string, id: string, scope: LocalScopeI
         setReading({ key: request, error: '' })
       })
       .catch((error: unknown) => {
-        if (active) setReading({ key: request, error: String(error) })
+        if (active) setReading({ key: request, error: ipcErrorMessage(error, '读取插件设置失败，请重试。') })
       })
     return () => {
       active = false
@@ -131,9 +131,9 @@ export const useDeclarativeSettingController = (pluginId: string, id: string, sc
     if (outcome.ok) {
       accept(outcome.value)
       editor.reset(editor.value)
-      toast.success('已保存', { id: feedbackId })
+      toast.success('插件设置已保存。', { id: feedbackId })
     } else {
-      toast.error(ipcErrorMessage(outcome.error, '设置保存失败'), { id: feedbackId })
+      toast.error(ipcErrorMessage(outcome.error, '插件设置保存失败，请重试。'), { id: feedbackId })
       setAttempt((value) => value + 1)
     }
   }

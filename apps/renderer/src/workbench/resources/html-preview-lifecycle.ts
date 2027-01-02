@@ -29,7 +29,7 @@ const htmlAssets = (source: string, interactive: boolean): HtmlPreviewAsset[] =>
     const kind = script ? 'script' : 'stylesheet'
     const key = `${kind}:${reference}`
     if (seen.has(key)) return
-    if (assets.length >= previewLimits.assets) throw new Error('HTML 直接资产超过 64 项上限，可切换查看源码。')
+    if (assets.length >= previewLimits.assets) throw new Error('HTML 直接引用的脚本和样式超过 64 项上限，请切换为源码预览。')
     assets.push({ kind, reference })
     seen.add(key)
   })

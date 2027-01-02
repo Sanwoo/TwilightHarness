@@ -65,7 +65,7 @@ const ConversationTurnNavigation = ({ controller }: { controller: TaskConversati
 
 /** Single compact toolbar plus conditional notices above the timeline. */
 export const ConversationHeader = ({ controller }: { controller: TaskConversationController }): ReactElement => {
-  const { scope, task, session, groups, conversation, busy, connected, historyInput, message, error, send, outline, legacyFakeReadOnly, branchSource } = controller
+  const { scope, task, session, groups, conversation, busy, connected, historyInput, send, outline, legacyFakeReadOnly, branchSource } = controller
   const locked = busy || !!session?.archived || !connected || legacyFakeReadOnly
   return (
     <header className="conversation-header">
@@ -73,7 +73,7 @@ export const ConversationHeader = ({ controller }: { controller: TaskConversatio
         {!legacyFakeReadOnly && groups.length && task.conversation && !conversation?.unavailable ? (
           <ForkSessionButton scope={scope} projectId={task.project_id} conversationId={task.conversation.id} turn={groups.at(-1)!.turn} label="从最近完成轮次分支" />
         ) : null}
-        <GoalControls scope={scope} sessionId={historyInput.conversationId} goal={task.conversation?.goal} disabled={locked} message={message} error={error} send={send} />
+        <GoalControls scope={scope} sessionId={historyInput.conversationId} goal={task.conversation?.goal} disabled={locked} send={send} />
         {legacyFakeReadOnly ? null : <SchedulesButton scope={scope} sessionId={historyInput.conversationId} />}
         {outline && outline.length > 1 ? <ConversationTurnNavigation controller={controller} /> : null}
       </div>
