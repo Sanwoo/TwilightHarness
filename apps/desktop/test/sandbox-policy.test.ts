@@ -12,6 +12,7 @@ import { appendWindowsSandboxEnvironment, buildSandboxInvocation, posixShellComm
 import { createSandboxConfig, createSandboxWrapConfig, defaultWriteDenyPaths, sandboxSessionKey } from '../src/platform/sandbox/sandbox-policy.ts'
 import { createSandbox } from '../src/platform/sandbox/sandbox.ts'
 import { sensitiveReadPaths } from '../src/platform/sandbox/sensitive-paths.ts'
+import { assertProcessInputSupported } from '../src/platform/process/process-launch.ts'
 import { createProcessHandle, createProcessSession, type ProcessSessionInput } from '../src/platform/process/process-session.ts'
 
 const policy = (overrides: Partial<ProcessPolicy> = {}): ProcessPolicy => ({
@@ -139,6 +140,21 @@ test('sandbox invocation preserves executable and argument boundaries on POSIX a
   const windowsNoArgs = buildSandboxInvocation('C:\\Program Files\\tool.exe', [], 'win32')
   assert.equal(windowsNoArgs.binShell, 'cmd.exe')
   assert.equal(windowsNoArgs.command, '"C:\\Program Files\\tool.exe"')
+})
+
+test('Windows restricted launches reject PTY and non-empty stdin that srt-win cannot forward', (): void => {
+  const restricted = policy({ mode: 'read-only', workspaceRoot: 'C:\\work' })
+  assert.throws(
+    () => assertProcessInputSupported({ pty: true, policy: restricted }, 'win32'),
+    (error: unknown) => error instanceof ToolExecutionError && error.code === 'PROCESS_UNSUPPORTED_MODE',
+  )
+  assert.throws(
+    () => assertProcessInputSupported({ pty: false, input: 'secret', policy: restricted }, 'win32'),
+    (error: unknown) => error instanceof ToolExecutionError && error.code === 'PROCESS_UNSUPPORTED_MODE',
+  )
+  assert.doesNotThrow(() => assertProcessInputSupported({ pty: false, input: '', policy: restricted }, 'win32'))
+  assert.doesNotThrow(() => assertProcessInputSupported({ pty: true, input: 'x', policy: policy({ mode: 'danger-full-access', workspaceRoot: 'C:\\work' }) }, 'win32'))
+  assert.doesNotThrow(() => assertProcessInputSupported({ pty: true, input: 'x', policy: restricted }, 'darwin'))
 })
 
 test('Windows sandbox environment overlay is inserted before the srt-win command separator without mutating the wrapper', (): void => {

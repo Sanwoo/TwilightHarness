@@ -154,7 +154,7 @@ export const sandboxBoundary = [
   '读取全盘但拒绝内置敏感路径（Profile、密钥配置、浏览器配置等，非穷尽）；网络默认拒绝，仅允许白名单域名；loopback 默认禁止（Linux 使用独立网络命名空间）。',
   'macOS 为 full；Linux 为 full 但依赖系统 bwrap、socat、ripgrep 与可用 user namespace，缺失时拒绝受限执行，且 bubblewrap 无 preserve-fds 支持，fd 7 控制通道仅 macOS 可用。',
   'Windows srt-win 为 partial 且处于 alpha，需一次性 UAC 安装；不支持逐命令 allowWrite，同域进程共享沙箱临时根写入，受限子进程以 srt-sandbox 账户运行并使用该账户自身的 profile 与临时目录（机器级共享，不采用 process-launch 构造的 HOME/TEMP）。',
-  'Windows 沙箱内 Schannel 客户端（PowerShell Invoke-WebRequest、.NET、winget、Schannel Git）不可用，PTY/ConPTY 与 fd 7 功能受限。',
+  'Windows 沙箱内 Schannel 客户端（PowerShell Invoke-WebRequest、.NET、winget、Schannel Git）不可用；srt-win 0.0.84 子进程无控制台/TTY 且不转发 stdin，受限模式拒绝 PTY 与非空 stdin（显式 danger-full-access 可用交互 PTY），fd 7 转发待真机验证。',
   'MCP stdio、插件 hooks、Browser 与 Native 能力不在 shell/Node 沙箱内。POSIX 清理覆盖进程组与已观察后代，无法保证发现未观察到的逃逸后代。danger-full-access 无沙箱，仍遵守调用审批策略。',
 ].join('')
 

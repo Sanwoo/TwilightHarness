@@ -24,6 +24,17 @@ export interface PreparedProcessLaunch {
   env: Record<string, string>
 }
 
+/** srt-win children have no console/TTY and receive no stdin; fail closed instead of silently degrading interactive processes. */
+export const assertProcessInputSupported = (launch: Pick<ProcessLaunch, 'pty' | 'input' | 'policy'>, platform: NodeJS.Platform = process.platform): void => {
+  if (platform !== 'win32' || launch.policy.mode === 'danger-full-access') return
+  if (launch.pty)
+    throw new ToolExecutionError(
+      'PROCESS_UNSUPPORTED_MODE',
+      'Windows sandbox does not support PTY processes because srt-win provides no console or stdin forwarding; use a non-PTY command or danger-full-access',
+    )
+  if (launch.input) throw new ToolExecutionError('PROCESS_UNSUPPORTED_MODE', 'Windows sandbox does not forward stdin to restricted processes; remove input or use danger-full-access')
+}
+
 const assertHostCapacity = (context: ProcessHostContext): void => {
   if (context.state.closing || context.active.size + context.starts.size >= 32) throw new ToolExecutionError('PROCESS_HOST_UNAVAILABLE', 'Process host is closed or at capacity')
 }
@@ -122,6 +133,7 @@ export const prepareProcessLaunch = async (
   node: boolean,
 ): Promise<PreparedProcessLaunch> => {
   const launch = structuredClone(parseDto(ProcessLaunchSchema, input))
+  assertProcessInputSupported(launch)
   assertHostCapacity(context)
   signal.throwIfAborted()
   const paths = await waitWithAbort(context.runtime.resolve(), signal)
