@@ -8,7 +8,7 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import type { ProcessPolicy } from '@workspace/shared/capabilities'
 import { ToolExecutionError } from '../src/execution/tools/tool-registry.ts'
-import { buildSandboxInvocation, posixShellCommand, quotePosixShellArg, replaceWrapperTmpdir } from '../src/platform/sandbox/sandbox-command.ts'
+import { appendWindowsSandboxEnvironment, buildSandboxInvocation, posixShellCommand, quotePosixShellArg, replaceWrapperTmpdir } from '../src/platform/sandbox/sandbox-command.ts'
 import { createSandboxConfig, createSandboxWrapConfig, defaultWriteDenyPaths, sandboxSessionKey } from '../src/platform/sandbox/sandbox-policy.ts'
 import { createSandbox } from '../src/platform/sandbox/sandbox.ts'
 import { sensitiveReadPaths } from '../src/platform/sandbox/sensitive-paths.ts'
@@ -57,6 +57,15 @@ test('sandbox config maps writes, read denies, default exceptions and network po
   const windows = createSandboxConfig({ policy: policy(), sessionTempRoot: 'C:\\tmp\\session', home: 'C:\\Users\\tester', platform: 'win32', srtWinPath: 'C:\\srt\\srt-win.exe' })
   assert.deepEqual(literals(windows.filesystem.allowWrite), ['/work', 'C:\\tmp\\session'])
   assert.ok(windows.filesystem.denyWrite.every((entry) => !String(typeof entry === 'string' ? entry : entry.path).includes('/tmp/claude')))
+
+  const windowsReadOnly = createSandboxConfig({
+    policy: policy({ mode: 'read-only', workspaceRoot: 'C:\\work', additionalWritableRoots: ['D:\\extra'], readAllowPaths: ['C:\\runtime'] }),
+    home: 'C:\\Users\\tester',
+    platform: 'win32',
+    srtWinPath: 'C:\\srt\\srt-win.exe',
+  })
+  assert.deepEqual(windowsReadOnly.filesystem.allowWrite, [])
+  assert.deepEqual(literals(windowsReadOnly.filesystem.allowRead), ['C:\\runtime', 'C:\\work', 'D:\\extra'])
 
   const withReadAllow = createSandboxConfig({
     policy: policy({ readAllowPaths: ['/allow/a', '/allow/a'] }),
@@ -130,6 +139,23 @@ test('sandbox invocation preserves executable and argument boundaries on POSIX a
   const windowsNoArgs = buildSandboxInvocation('C:\\Program Files\\tool.exe', [], 'win32')
   assert.equal(windowsNoArgs.binShell, 'cmd.exe')
   assert.equal(windowsNoArgs.command, '"C:\\Program Files\\tool.exe"')
+})
+
+test('Windows sandbox environment overlay is inserted before the srt-win command separator without mutating the wrapper', (): void => {
+  const argv = ['C:\\srt\\srt-win.exe', 'exec', '--quiet', '--', 'node.exe', '-e', 'console.log(1)']
+  assert.deepEqual(appendWindowsSandboxEnvironment(argv, undefined), argv)
+  assert.deepEqual(appendWindowsSandboxEnvironment(argv, { TERM: 'xterm-256color', 'BAD=KEY': 'x', 'BAD\0KEY2': 'x' }), [
+    'C:\\srt\\srt-win.exe',
+    'exec',
+    '--quiet',
+    '--env',
+    'TERM=xterm-256color',
+    '--',
+    'node.exe',
+    '-e',
+    'console.log(1)',
+  ])
+  assert.throws(() => appendWindowsSandboxEnvironment(['C:\\srt\\srt-win.exe', 'exec'], { TERM: 'xterm-256color' }), /separator/)
 })
 
 test('wrapper TMPDIR replacement only rewrites srt first assignment and keeps user command intact', (): void => {

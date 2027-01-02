@@ -22,6 +22,7 @@ export interface SandboxSessionWrapRequest {
   binShell: string | WindowsBinShell
   cwd: string
   privateTempDir?: string | undefined
+  env?: Record<string, string> | undefined
 }
 
 export interface SandboxSessionCleanupRequest {
@@ -44,6 +45,8 @@ const isStringArray = (value: unknown): value is string[] => Array.isArray(value
 
 const isBinShell = (value: unknown): boolean => typeof value === 'string' || (isRecord(value) && typeof value.exe === 'string' && isStringArray(value.args))
 
+const isStringRecord = (value: unknown): value is Record<string, string> => isRecord(value) && Object.values(value).every((item) => typeof item === 'string')
+
 const isInitRequest = (value: Record<string, unknown>): boolean =>
   isRecord(value.policy) && typeof value.sessionTempRoot === 'string' && typeof value.path === 'string' && typeof value.home === 'string' && isStringArray(value.builtinReadDenyPaths)
 
@@ -52,7 +55,8 @@ const isWrapRequest = (value: Record<string, unknown>): boolean =>
   typeof value.command === 'string' &&
   isBinShell(value.binShell) &&
   typeof value.cwd === 'string' &&
-  (value.privateTempDir === undefined || typeof value.privateTempDir === 'string')
+  (value.privateTempDir === undefined || typeof value.privateTempDir === 'string') &&
+  (value.env === undefined || isStringRecord(value.env))
 
 export const isSandboxSessionRequest = (value: unknown): value is SandboxSessionRequest => {
   if (!isRecord(value)) return false

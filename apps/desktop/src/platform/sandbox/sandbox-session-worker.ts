@@ -5,7 +5,7 @@
  */
 import { SandboxManager, SandboxRuntimeConfigSchema, VENDORED_SRT_WIN_EXE, type SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime'
 import type { ProcessPolicy } from '@workspace/shared/capabilities'
-import { replaceWrapperTmpdir } from './sandbox-command.ts'
+import { appendWindowsSandboxEnvironment, replaceWrapperTmpdir } from './sandbox-command.ts'
 import { createSandboxConfig, createSandboxWrapConfig } from './sandbox-policy.ts'
 import { isSandboxSessionRequest, type SandboxSessionRequest, type SandboxSessionResponse } from './sandbox-session-protocol.ts'
 
@@ -74,7 +74,7 @@ const wrap = (request: Extract<SandboxSessionRequest, { type: 'wrap' }>): Promis
         process.chdir(request.cwd)
         const customConfig = sessionConfig && sessionPolicy ? createSandboxWrapConfig(sessionConfig, sessionPolicy, request.privateTempDir) : undefined
         const result = await SandboxManager.wrapWithSandboxArgv(request.command, request.binShell, customConfig, undefined, request.cwd)
-        const argv = [...result.argv]
+        const argv = process.platform === 'win32' ? appendWindowsSandboxEnvironment(result.argv, request.env) : [...result.argv]
         if (process.platform !== 'win32' && request.privateTempDir && argv.length >= 3 && argv[1] === '-c') argv[2] = replaceWrapperTmpdir(argv[2]!, request.privateTempDir, process.platform)
         await send({ type: 'wrapped', id: request.id, argv })
       } catch (error: unknown) {

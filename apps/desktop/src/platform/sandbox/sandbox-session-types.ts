@@ -11,6 +11,8 @@ export interface ConfineOptions {
   privateTempDir?: string | undefined
   /** Controlled PATH from ProcessHost; merged with the session PATH before session initialization. */
   path?: string | undefined
+  /** Windows srt-win ignores the caller environment and only applies explicit `--env` overlays. */
+  env?: Record<string, string> | undefined
 }
 
 export interface SandboxOptions {

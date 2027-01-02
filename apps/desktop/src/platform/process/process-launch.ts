@@ -61,10 +61,41 @@ const createProcessTempDirectory = async (context: ProcessHostContext, launch: P
   return temp
 }
 
-const buildProcessEnvironment = (paths: RuntimePaths, directory: string, path: string, rpc: ProcessRpc | undefined, tempDirectory: string, writableHome: boolean): Record<string, string> => {
+const WINDOWS_SANDBOX_ENV_EXCLUDED = new Set([
+  'PATH',
+  'PATHEXT',
+  'HOME',
+  'USERPROFILE',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'TEMP',
+  'TMP',
+  'TMPDIR',
+  'XDG_CACHE_HOME',
+  'PNPM_HOME',
+  'NPM_CONFIG_STORE_DIR',
+  'NPM_CONFIG_CACHE',
+])
+
+/** srt-win builds the child environment from its sandbox profile; forward only non-path controlled variables explicitly. */
+const windowsSandboxEnvironment = (env: Record<string, string>): Record<string, string> | undefined => {
+  if (process.platform !== 'win32') return undefined
+  const overlay = Object.fromEntries(Object.entries(env).filter(([name]) => !WINDOWS_SANDBOX_ENV_EXCLUDED.has(name.toUpperCase())))
+  return Object.keys(overlay).length ? overlay : undefined
+}
+
+const buildProcessEnvironment = (
+  paths: RuntimePaths,
+  directory: string,
+  path: string,
+  rpc: ProcessRpc | undefined,
+  tempDirectory: string,
+  writableHome: boolean,
+  pty: boolean,
+): Record<string, string> => {
   // POSIX sandbox children receive these HOME/TEMP/TMP paths and the workspace-write temp is allow-listed per exec.
-  // Windows srt-win children start from the shared srt-sandbox account profile/temp and only overlay PATH/PATHEXT
-  // plus proxy variables, so the HOME/TEMP values constructed here do not reach Windows restricted children.
+  // Windows srt-win children start from the shared srt-sandbox account profile/temp; only explicit env overlay values
+  // and srt-managed PATH/PATHEXT/proxy variables reach them.
   const envRoot = writableHome ? tempDirectory : directory
   return Object.fromEntries(
     Object.entries({
@@ -75,6 +106,7 @@ const buildProcessEnvironment = (paths: RuntimePaths, directory: string, path: s
       TMPDIR: tempDirectory,
       TMP: tempDirectory,
       TEMP: tempDirectory,
+      ...(pty ? { TERM: 'xterm-256color' } : {}),
       ...(rpc ? { TWILIGHT_PROCESS_CONTROL: 'pipe' } : {}),
     }).filter((entry): entry is [string, string] => entry[1] !== undefined),
   )
@@ -111,11 +143,11 @@ export const prepareProcessLaunch = async (
     signal.throwIfAborted()
     guard?.()
     assertHostOpen(context)
-    confined = await context.sandbox.confine(launch, paths.node, !!rpc, { privateTempDir: tempDirectory, path })
+    const env = buildProcessEnvironment(paths, directory, path, rpc, tempDirectory, launch.policy.mode === 'workspace-write', launch.pty)
+    confined = await context.sandbox.confine(launch, paths.node, !!rpc, { privateTempDir: tempDirectory, path, env: windowsSandboxEnvironment(env) })
     signal.throwIfAborted()
     guard?.()
     assertHostOpen(context)
-    const env = buildProcessEnvironment(paths, directory, path, rpc, tempDirectory, launch.policy.mode === 'workspace-write')
     return { launch, paths, confined, directory, tempDirectory, env }
   } catch (error: unknown) {
     if (confined?.release) await confined.release().catch(() => {})

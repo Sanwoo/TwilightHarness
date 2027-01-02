@@ -454,6 +454,7 @@ const packagedAudits: Record<'search' | 'images' | 'pty', PackagedAudit> = {
     const host = createProcessHost({ resolve: async () => paths });
     (async () => {
       const cwd = await realpath(await mkdtemp(join(tmpdir(), 'TwilightHarness-packaged-pty-')));
+      let failure;
       try {
         const support = await host.support();
         assert.equal(support.shells.pty, true);
@@ -484,11 +485,23 @@ const packagedAudits: Record<'search' | 'images' | 'pty', PackagedAudit> = {
         assert.equal(cancelled.cancellationReason, 'package-audit');
         await new Promise(resolve => setTimeout(resolve, 100));
         for (const pid of [cancelled.pid, descendant]) assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
-        console.log('PACKAGED_PTY_OK ' + process.platform + '/' + process.arch + ', stock node-pty, sandbox, Unicode, exit, bounded output and tree cancellation');
-      } finally {
-        await host.close();
-        await rm(cwd, { recursive: true, force: true });
+      } catch (error) {
+        failure = error;
       }
+      try {
+        await host.close();
+      } catch (error) {
+        console.error('Packaged PTY host close failed:', error);
+        failure ??= error;
+      }
+      try {
+        await rm(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      } catch (error) {
+        console.error('Packaged PTY temp cleanup failed:', error);
+        failure ??= error;
+      }
+      if (failure) throw failure;
+      console.log('PACKAGED_PTY_OK ' + process.platform + '/' + process.arch + ', stock node-pty, sandbox, Unicode, exit, bounded output and tree cancellation');
     })().catch(error => { console.error(error); process.exitCode = 1; });
   `,
   },
