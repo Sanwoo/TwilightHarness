@@ -230,8 +230,8 @@ const verifySubagentModel = (resources: Resources, work: NonNullable<ChildState[
 
 const verifySubagentCapabilities = (resources: Resources, task: TaskState, work: NonNullable<ChildState['work']>): void => {
   const project = resources.projectSnapshot(task.projectId)
-  if (!project || (work.agent.mode === 'real' && (!project.permissions.modelSend || !work.subagent!.authorization.modelSend))) fail('PERMISSION_REVOKED', 'Child model permission is unavailable')
+  if (!project) fail('PERMISSION_REVOKED', 'Child project permission is unavailable')
   verifyPiInputs(resources.registry, task, work.agent, project)
   if (!work.agent.capabilities) fail('CONFIGURATION_UNAVAILABLE', 'The saved child tool composition is unavailable')
-  verifyCapabilities(work.agent.capabilities, 'agent', project.permissions.fileAccess && work.subagent!.authorization.fileAccess, resources.trustedSkills, false, resources.registry)
+  verifyCapabilities(work.agent.capabilities, 'agent', project.permissions.fileAccess && work.subagent!.authorization.fileAccess, resources.trustedSkills, resources.registry)
 }

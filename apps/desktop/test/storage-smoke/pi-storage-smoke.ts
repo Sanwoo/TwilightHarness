@@ -33,7 +33,7 @@ export const piStorageSmoke = async (profile: string, restart: boolean, stage: (
     mkdirSync(directory, { recursive: true })
     writeFileSync(join(directory, 'input.txt'), '项目 Pi 本机授权文本。\n')
     const { project } = await createTestProject(store, profile, 'Pi files', { folder: directory })
-    await store.importDirectory({ ...store.scope, expectedRevision: store.snapshot().revision, projectId: project.id, grantId: project.grants[0]!.id })
+    await store.importChatPaths({ ...store.scope, projectId: project.id }, [join(directory, 'input.txt')])
     const task = await store.createTask({
       ...store.scope,
       expectedRevision: store.snapshot().revision,

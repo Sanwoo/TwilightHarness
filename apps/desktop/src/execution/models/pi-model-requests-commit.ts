@@ -224,7 +224,6 @@ export const dispatch = async (ctx: ModelRequestContext, operation: Extract<PiOp
 /** Return the current model key only after role, authority and stable selection checks. */
 export const credentials = async (ctx: ModelRequestContext): Promise<PiResponse> => {
   await ctx.gate()
-  if ((ctx.initialChild?.work?.subagent?.authorization ?? ctx.task.authorization)?.modelSend === false) throw new Error('Model authority not inherited')
   if (ctx.state().agent!.mode !== 'real') throw new Error('Fake run cannot access credentials')
   const selection = ctx.state().agent!.model
   const model = ctx.resources.models?.resolve(selection).model

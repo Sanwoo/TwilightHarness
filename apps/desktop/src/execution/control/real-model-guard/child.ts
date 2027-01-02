@@ -8,7 +8,7 @@ import {
   canonicalJson,
   realModelConversation,
   realModelRouteBinding,
-  realModelSendProject,
+  realModelProject,
   type RealModelCommandGuardResources,
   type RealModelTurnBinding,
   type SendTaskCommandInput,
@@ -28,7 +28,7 @@ export const inspectRealModelChild = (resources: RealModelCommandGuardResources,
   const child = task.children.find((row) => row.id === action.childId)
   if (!child?.work || child.version !== task.version || child.attempt !== action.childAttempt || task.attempt !== action.parentAttempt) return null
   if (child.work.agent.mode !== 'real') return null
-  const project = realModelSendProject(resources, task)
+  const project = realModelProject(resources, task)
   const { latest, conversationId } = realModelConversation(resources, task)
   const route = realModelRouteBinding(resources, child.work.agent.model ?? latest.agent?.model ?? task.agent.model)
   const request = realModelChildConfirmation({
@@ -79,7 +79,7 @@ export const inspectRealModelChildRetry = (resources: RealModelCommandGuardResou
   const child = retryableChild(task, action)
   if (!child) return null
   const work = child.work!
-  const project = realModelSendProject(resources, task)
+  const project = realModelProject(resources, task)
   const { latest, conversationId } = realModelConversation(resources, task)
   const route = realModelRouteBinding(resources, work.agent.model ?? latest.agent?.model ?? task.agent.model)
   const request = realModelWakeConfirmation({

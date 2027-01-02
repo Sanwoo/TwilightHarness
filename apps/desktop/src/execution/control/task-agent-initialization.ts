@@ -31,7 +31,7 @@ export const initializeTaskAgent = (
       ...(agent.chatInputId ? { chatInputId: agent.chatInputId } : {}),
       prompt,
       context: chatContext?.context ?? [],
-      ...(modeOnly || chatContext?.context.length ? { capabilities: initialCapabilities('main', project.permissions.fileAccess, resources.trustedSkills, false, resources.registry) } : {}),
+      ...(modeOnly || chatContext?.context.length ? { capabilities: initialCapabilities('main', project.permissions.fileAccess, resources.trustedSkills, resources.registry) } : {}),
     }),
   }
 }

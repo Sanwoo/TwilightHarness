@@ -23,7 +23,7 @@ const prepareStepCapabilities = async (ctx: PiBrokerContext, commitPlan = false)
   const current = refreshCapabilityCatalog(pinned, ctx.role, ctx.skills, ctx.registry, observation)
   const plan = await preparePlanStep(ctx.resources, ctx.task.taskId, !!ctx.childId, commitPlan, ctx.signal)
   const access = brokerPermissions(ctx)
-  const next = activateStepCapabilities(current, ctx.role, access.file, access.browser, ctx.registry, !!ctx.initialChild?.work?.subagent, plan?.entered ?? false)
+  const next = activateStepCapabilities(current, ctx.role, access.file, ctx.registry, !!ctx.initialChild?.work?.subagent, plan?.entered ?? false)
   if (canonicalJson(pinned) !== canonicalJson(next))
     await saveBrokerState(ctx, (value): PiActorState => ({
       ...value,

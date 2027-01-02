@@ -1,6 +1,6 @@
 import { join } from 'node:path'
-import { type TaskState, TaskStateSchema, roleTools } from '@workspace/shared/tasks'
-import { type BlobRef, parseDto } from '@workspace/shared/common'
+import { type TaskState, parseTaskState, roleTools } from '@workspace/shared/tasks'
+import { type BlobRef } from '@workspace/shared/common'
 import type { ProjectState } from '../../storage/profile-storage-schema.ts'
 import { readBlob } from '../../storage/local-files.ts'
 
@@ -12,7 +12,7 @@ export const referenceAllowed = (row: ProjectState, ref: BlobRef): boolean => {
 
 /** Validate task ownership, scheduling limits and immutable references before hydration or commit. */
 export const validateTaskState = (value: unknown, artifacts: string, project: (id: string) => ProjectState, verified = new Map<string, BlobRef>()): TaskState => {
-  const state = parseDto(TaskStateSchema, value)
+  const state = parseTaskState(value)
   const owner = project(state.projectId)
   validateTaskIdentity(state)
   validateTaskControl(state)

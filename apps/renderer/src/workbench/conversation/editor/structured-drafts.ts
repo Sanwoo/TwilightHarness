@@ -102,7 +102,7 @@ const flushStructuredDraft = (scope: ChatScope): Promise<void> => {
         }
         if (current === epoch) patch(key, { saving: false, error: '草稿保存未确认，内容仍保留。请重试保存。' })
       }
-      throw new Error('Draft save unconfirmed')
+      throw new Error('草稿保存未确认，请重试保存。')
     })
     .finally((): void => {
       if (saves.get(key) === pending) saves.delete(key)

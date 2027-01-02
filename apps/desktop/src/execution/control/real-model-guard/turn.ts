@@ -34,8 +34,7 @@ export const inspectRealModelTurn = (resources: RealModelCommandGuardResources, 
 
 const validateTurnProject = (resources: RealModelCommandGuardResources, task: GuardTask): GuardProject => {
   const project = resources.projectSnapshot(task.projectId)
-  if (!project) throw new LocalOperationError('Local project required')
-  if (!project.permissions.modelSend) throw new LocalOperationError('Model send is not authorized')
+  if (!project) throw new LocalOperationError('项目不存在或已删除，请刷新工作区后重试。')
   return project
 }
 

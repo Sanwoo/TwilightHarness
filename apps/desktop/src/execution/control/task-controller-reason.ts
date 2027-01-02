@@ -42,8 +42,6 @@ const authorizeContinueChild = (context: ContinueChildContext, state: TaskState,
   try {
     authorizeSubagent(context.resources, state, child)
     if (child.work!.subagent) verifySubagentResume(context.resources, state, child)
-    const project = context.resources.projectSnapshot(state.projectId)
-    if (state.agent?.mode === 'real' && (!project?.permissions.modelSend || !state.authorization?.modelSend)) return 'model_permission_revoked'
   } catch (error: unknown) {
     return error instanceof SubagentError ? error.code.toLowerCase() : 'source_permission_revoked'
   }

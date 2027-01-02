@@ -50,10 +50,9 @@ export const realModelRouteBinding = (resources: Pick<ModelChatResources, 'model
   return { model: `${planned.route.provider}/${planned.route.id}`, baseURL: planned.route.baseURL, summary: modelSummary(providers, planned.route), routeState }
 }
 
-export const realModelSendProject = (resources: RealModelCommandGuardResources, task: TaskState) => {
+export const realModelProject = (resources: RealModelCommandGuardResources, task: TaskState) => {
   const project = resources.projectSnapshot(task.projectId)
-  if (!project) throw new LocalOperationError('Local project required')
-  if (!project.permissions.modelSend || !task.authorization?.modelSend) throw new LocalOperationError('Model send is not authorized')
+  if (!project) throw new LocalOperationError('项目不存在或已删除，请刷新工作区后重试。')
   return project
 }
 

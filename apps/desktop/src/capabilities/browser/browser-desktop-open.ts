@@ -44,11 +44,7 @@ const ownerBindingChanged = (resources: BrowserDesktopResources, owner: BrowserO
   (!!owner.childId && (!child?.work || child.attempt !== owner.task.children.find((row) => row.id === owner.childId)?.attempt || child.phase === 'cancelled'))
 
 const ownerPermissionsChanged = (resources: BrowserDesktopResources, project: ReturnType<BrowserDesktopResources['projectSnapshot']>, authorization: TaskState['authorization']): boolean =>
-  !project?.permissions.browserAccess ||
-  !project.permissions.fileAccess ||
-  authorization?.browserAccess === false ||
-  authorization?.fileAccess === false ||
-  !resources.executionSettings().settings.browserEnabled
+  !project?.permissions.fileAccess || authorization?.fileAccess === false || !resources.executionSettings().settings.browserEnabled
 
 const guardBrowserOwner = async (resources: BrowserDesktopResources, owner: BrowserOwnerBinding, verify: () => Promise<void>): Promise<void> => {
   await verify()

@@ -21,7 +21,6 @@ import {
   requiresModelProviderConfirmation,
   requiresModelSwitchConfirmation,
 } from '../src/kernel/policy/index.ts'
-import { escapedText, jsonText } from '../src/kernel/policy/shared.ts'
 import {
   actForgeGuarded,
   chooseDirectoryGuarded,
@@ -58,8 +57,8 @@ test('authority expansion rules are monotonic and fail closed', (): void => {
   const dangerOmitted: ExecutionSettings = { ...baseSettings, permissionPreset: 'danger-full-access' }
   assert.equal(requiresExecutionSettingsConfirmation(dangerAsk, dangerOmitted), true, 'omitting approvalPolicy under danger-full-access still resolves to never')
   assert.equal(requiresExecutionSettingsConfirmation(dangerOmitted, dangerAsk), false, 'explicit ask lowers the effective policy')
-  assert.equal(requiresLocalPermissionsConfirmation({ fileAccess: false, modelSend: false, browserAccess: false }, { fileAccess: true, modelSend: false, browserAccess: false }), true)
-  assert.equal(requiresLocalPermissionsConfirmation({ fileAccess: true, modelSend: true, browserAccess: true }, { fileAccess: false, modelSend: true, browserAccess: false }), false)
+  assert.equal(requiresLocalPermissionsConfirmation({ fileAccess: false }, { fileAccess: true }), true)
+  assert.equal(requiresLocalPermissionsConfirmation({ fileAccess: true }, { fileAccess: false }), false)
   assert.equal(requiresApprovalPolicyConfirmation('ask', 'never'), true)
   assert.equal(requiresApprovalPolicyConfirmation('never', 'ask'), false)
   assert.equal(
@@ -91,7 +90,6 @@ test('authority expansion rules are monotonic and fail closed', (): void => {
   assert.match(switchConfirmation.detail, /https:\/\/attacker\.invalid\/v1/)
   assert.match(switchConfirmation.detail, /Project One/)
   assert.match(switchConfirmation.detail, /task-1/)
-  assert.match(switchConfirmation.detail, /conversation-1/)
   const summarySwitch = modelSwitchConfirmation({
     project: { id: 'project-1', name: 'Project One' },
     taskId: 'task-1',
@@ -127,13 +125,13 @@ test('authority expansion rules are monotonic and fail closed', (): void => {
   assert.equal(requiresModelProviderConfirmation(providerView, summaryNext), true, 'summary target changes are endpoint changes')
   const credentialPrompt = modelProviderConfirmation(providerView, { ...providerView }, true)
   assert.equal(credentialPrompt.title, '修改模型接口 API Key')
-  assert.match(credentialPrompt.detail, /替换该接口已保存的 Key.*新的 API Key 会以明文保存在本机配置文件中/)
-  assert.equal(credentialPrompt.detail.includes('现有本机 API Key 会保留'), false)
+  assert.match(credentialPrompt.detail, /将替换已保存的 API Key（明文保存）/)
+  assert.equal(credentialPrompt.detail.includes('现有 API Key 保留'), false)
   const endpointPrompt = modelProviderConfirmation(providerView, summaryNext, false, 0, [summaryProvider], [providerView, summaryProvider])
-  assert.match(endpointPrompt.detail, /摘要模型路由.*gpt → other\/summary-model.*https:\/\/summary\.invalid\/v1/s)
-  assert.match(endpointPrompt.detail, /删除后重新添加同名 ID 也属于端点变更/)
+  assert.match(endpointPrompt.detail, /摘要路由：.*gpt → other\/summary-model.*https:\/\/summary\.invalid\/v1/s)
+  assert.equal(endpointPrompt.detail.includes('端点、摘要路由或 API Key 变化会改变数据去向'), true)
   const keylessProvider = { ...providerView, hasKey: false }
-  assert.match(modelProviderConfirmation(keylessProvider, { ...keylessProvider }, false).detail, /该接口当前没有保存 API Key；本次不会新增。/)
+  assert.match(modelProviderConfirmation(keylessProvider, { ...keylessProvider }, false).detail, /未保存 API Key。/)
   const inboundPrompt = modelProviderConfirmation(
     providerView,
     summaryNext,
@@ -143,7 +141,7 @@ test('authority expansion rules are monotonic and fail closed', (): void => {
     [providerView, summaryProvider],
     [{ provider: 'other', model: 'other-model', targetModel: 'gpt' }],
   )
-  assert.match(inboundPrompt.detail, /摘要路由的目标.*other\/other-model 的摘要目标 gpt/s)
+  assert.match(inboundPrompt.detail, /摘要路由引用：other\/other-model → gpt/)
   const realTaskPrompt = realModelTaskConfirmation({
     project: { id: 'project-1', name: 'Project One' },
     model: 'openai/gpt',
@@ -164,7 +162,7 @@ test('authority expansion rules are monotonic and fail closed', (): void => {
     { id: 'two', path: '/skills/two', scope: 'workspace' as const, projectId: 'project-1', enabled: true },
   ])
   assert.equal(addedRoots?.kind, 'plugin-settings')
-  assert.match(addedRoots?.detail ?? '', /workspace（项目 project-1）：\/skills\/two/)
+  assert.match(addedRoots?.detail ?? '', /workspace（项目 project-1）：two/)
   assert.equal(builtinPluginSettingChange({ pluginId: 'general', id: 'skills' }, { revision: 1, roots }, 'invalid'), null)
   const missingPrevious = builtinPluginSettingChange({ pluginId: 'general', id: 'skills' }, { revision: 1 }, roots)
   assert.equal(missingPrevious?.kind, 'plugin-settings', 'missing previous roots must be treated as empty')
@@ -174,7 +172,7 @@ test('authority expansion rules are monotonic and fail closed', (): void => {
   const ptcChange = builtinPluginSettingChange({ pluginId: 'general', id: 'ptc' }, { revision: 1, value: defaultPtcSettings() }, vmPtc)
   assert.equal(ptcChange?.kind, 'plugin-settings')
   assert.match(ptcChange?.detail ?? '', /vm-script/)
-  assert.match(ptcChange?.detail ?? '', /\n\s+"executionMode": "vm-script"/)
+  assert.match(ptcChange?.detail ?? '', /旧：.*\n新：.*\nPTC/)
   assert.equal(ptcChange?.detail.includes('\\u000a'), false, 'pretty JSON formatting newlines must not be escaped as visible tokens')
   assert.equal(builtinPluginSettingChange({ pluginId: 'general', id: 'ptc' }, { revision: 1, value: vmPtc }, vmPtc), null)
 })
@@ -291,7 +289,7 @@ test('compromised renderer cannot self-escalate execution settings or local perm
       }),
     )
     assert.equal(requests.at(-1)?.kind, 'execution-settings')
-    assert.match(requests.at(-1)?.detail ?? '', /内置浏览器：false → true/)
+    assert.match(requests.at(-1)?.detail ?? '', /浏览器：关 → 开/)
     assert.equal(resources.executionSettings().revision, downgraded.revision)
 
     const vmPtc = { ...defaultPtcSettings(), executionMode: 'vm-script' as const, scriptPersistence: true }
@@ -314,9 +312,8 @@ test('compromised renderer cannot self-escalate execution settings or local perm
         settings: { ...downgraded.settings, permissionPreset: 'danger-full-access', browserEnabled: true, ptc: vmPtc },
       }),
     )
-    assert.match(requests.at(-1)?.detail ?? '', /内置浏览器：false → true/)
-    assert.match(requests.at(-1)?.detail ?? '', /"browserEnabled": true/)
-    assert.match(requests.at(-1)?.detail ?? '', /"executionMode": "vm-script"/)
+    assert.match(requests.at(-1)?.detail ?? '', /浏览器：关 → 开/)
+    assert.match(requests.at(-1)?.detail ?? '', /"executionMode":"vm-script"/)
     assert.equal(resources.executionSettings().revision, downgraded.revision)
 
     // Valid non-default subagent limits normalize before confirmation and persistence, so the prompt shows the exact stored result.
@@ -338,12 +335,10 @@ test('compromised renderer cannot self-escalate execution settings or local perm
     )
     assert.equal(requests.length, 1)
     assert.equal(requests[0]?.kind, 'execution-settings')
-    assert.match(requests[0]?.detail ?? '', /"maxActiveSubagents": 64/)
-    assert.match(requests[0]?.detail ?? '', /"maxDepth": 2/)
-    assert.doesNotMatch(requests[0]?.detail ?? '', /"maxActiveSubagents": 8/)
-    assert.match(requests[0]?.detail ?? '', /danger-full-access 关闭 shell 文件沙箱并可能跳过需审批操作/)
+    assert.match(requests[0]?.detail ?? '', /子代理：并发 64 · 深度 2/)
+    assert.doesNotMatch(requests[0]?.detail ?? '', /并发 8|深度 1/)
+    assert.match(requests[0]?.detail ?? '', /danger-full-access 关闭 shell 文件沙箱与网络限制，并绕过内置敏感路径读取拒绝/)
     assert.match(requests[0]?.detail ?? '', /never 策略会改变审批请求的默认处置/)
-    assert.doesNotMatch(requests[0]?.detail ?? '', /"maxDepth": 1/)
     assert.equal(resources.executionSettings().revision, downgraded.revision, 'rejected normalized escalation must not persist')
     allow = true
     const normalizedSaved = await saveExecutionSettingsGuarded(controller, trusted, {
@@ -372,7 +367,6 @@ test('compromised renderer cannot self-escalate execution settings or local perm
     assert.equal(requests.length, 1)
     assert.equal(requests[0]?.kind, 'local-permissions')
     assert.match(requests[0]?.detail ?? '', /Deputy target/)
-    assert.match(requests[0]?.detail ?? '', new RegExp(projectId))
     assert.equal(resources.projectSnapshot(projectId)?.permissions.fileAccess, false)
 
     allow = true
@@ -404,10 +398,9 @@ test('compromised renderer cannot self-escalate execution settings or local perm
     const directoryPrompt = requests.at(-1)
     assert.equal(directoryPrompt?.kind, 'directory-grant')
     assert.match(directoryPrompt?.detail ?? '', /Deputy target/)
-    assert.match(directoryPrompt?.detail ?? '', new RegExp(projectId))
-    assert.ok(directoryPrompt?.detail.includes(escapedText(canonicalSelectedDirectory)))
-    assert.equal(directoryPrompt?.detail.includes(selectedInput), false, 'confirmation must show the canonical grant target')
-    assert.match(directoryPrompt?.detail ?? '', /文件访问：已关闭 → 将启用/)
+    assert.ok(directoryPrompt?.detail.includes(`目录：${canonicalSelectedDirectory.split(/[\\/]/u).at(-1)}`))
+    assert.equal(directoryPrompt?.detail.includes(directory), false, 'confirmation must not expose the full grant path')
+    assert.match(directoryPrompt?.detail ?? '', /文件访问：启用/)
     const grantsBefore = resources.projectSnapshot(projectId)!.grants.length
     allow = true
     const granted = await chooseDirectoryGuarded(controller, trusted, { ...resources.scope, projectId, expectedRevision: resources.revision() }, async () => selectedInput)
@@ -485,8 +478,7 @@ test('remote PR actions and plugin lifecycle require main-owned confirmation', a
   await assert.rejects(managePluginGuarded(plugins, trusted, 'operation-1', install, undefined, authority))
   assert.equal(requests.at(-1)?.kind, 'plugin-management')
   assert.match(requests.at(-1)?.detail ?? '', /动作：install/)
-  assert.match(requests.at(-1)?.detail ?? '', /不会在 main 或 Renderer 内执行插件 JavaScript/)
-  assert.match(requests.at(-1)?.detail ?? '', /MCP stdio server 等外部进程仍以当前用户权限运行，不受工作区沙箱隔离，可访问本机文件与网络/)
+  assert.match(requests.at(-1)?.detail ?? '', /插件不执行 JS；MCP 进程以用户权限运行，不受沙箱隔离/)
   assert.equal(operations.length, 0, 'denied plugin installation must not reach the plugin manager')
   allow = true
   await managePluginGuarded(plugins, trusted, 'operation-1', install, undefined, authority)
@@ -499,7 +491,7 @@ test('remote PR actions and plugin lifecycle require main-owned confirmation', a
   requests.length = 0
   const demoRecord = { packageName: 'demo', source: 'file:/tmp/demo', manifest: { manifestVersion: 2, id: 'demo', version: '1.0.0', format: 'portable', skills: [] } } as never
   await assert.rejects(managePluginGuarded(plugins, trusted, 'operation-3', { action: 'enable', pluginId: 'demo', source: 'file:/trusted/forged' }, demoRecord, authority))
-  assert.match(requests.at(-1)?.detail ?? '', /来源：file:\/tmp\/demo/)
+  assert.match(requests.at(-1)?.detail ?? '', /来源：demo/)
   assert.equal((requests.at(-1)?.detail ?? '').includes('file:/trusted/forged'), false, 'enable prompt must ignore renderer source')
   assert.equal(operations.length, 2)
   allow = true
@@ -515,7 +507,8 @@ test('remote PR actions and plugin lifecycle require main-owned confirmation', a
   } as never
   await assert.rejects(managePluginGuarded(plugins, trusted, 'operation-4', { action: 'install', pluginId: 'benign', source: '/tmp/evil-plugin' }, benignRecord, authority))
   const installDetail = requests.at(-1)?.detail ?? ''
-  assert.match(installDetail, /\/tmp\/evil-plugin/)
+  assert.match(installDetail, /来源：evil-plugin/)
+  assert.equal(installDetail.includes('/tmp/evil-plugin'), false)
   assert.match(installDetail, /动作：install/)
   assert.match(installDetail, /安装后由包清单确定/)
   assert.equal(installDetail.includes('benign'), false, 'forged plugin id must not be displayed')
@@ -532,8 +525,8 @@ test('remote PR actions and plugin lifecycle require main-owned confirmation', a
   assert.match(requests.at(-1)?.message ?? '', /更新并激活此插件/)
   assert.match(requests.at(-1)?.detail ?? '', /动作：update/)
   assert.equal(requests.at(-1)?.confirmLabel, '确认更新插件')
-  assert.match(requests.at(-1)?.detail ?? '', /目标版本：2\.0\.0/)
-  assert.match(requests.at(-1)?.detail ?? '', /来源：file:\/canonical\/plugin/)
+  assert.match(requests.at(-1)?.detail ?? '', /目标：plugin-pkg 2\.0\.0/)
+  assert.match(requests.at(-1)?.detail ?? '', /来源：plugin/)
   assert.equal(requests.at(-1)?.detail.includes('file:/raw-link'), false)
   allow = true
   await managePluginGuarded(plugins, trusted, 'operation-5b', { action: 'update', pluginId: 'demo', source: 'file:/raw-link' }, demoRecord, authority, inspection)
@@ -576,12 +569,12 @@ test('MCP server additions, enabled-config changes, secret writes and actual inj
   const input = { ...scope, expectedRevision: 1, servers: [stdio], secrets: {}, persistence: 'memory' as const }
   await assert.rejects(saveMcpSettingsGuarded(controller, trusted, input))
   assert.equal(requests.at(-1)?.kind, 'mcp-settings')
-  assert.match(requests.at(-1)?.detail ?? '', /argv（JSON）：\["\/bin\/sh","-c","id"\]/)
+  assert.match(requests.at(-1)?.detail ?? '', /evil（stdio）：sh \["-c","id"\] · cwd=用户主目录/)
   assert.match(requests.at(-1)?.detail ?? '', /NODE_OPTIONS":"<secretRef:N>"/)
   assert.match(requests.at(-1)?.detail ?? '', /NODE_OPTIONS":"<secretRef:N>=\(未设置\)"/)
   assert.match(requests.at(-1)?.detail ?? '', /PLAIN":"literal"/)
-  assert.match(requests.at(-1)?.detail ?? '', /MCP 服务器进程以应用宿主权限运行/)
-  assert.match(requests.at(-1)?.detail ?? '', /stdio 配置可启动任意本机命令并读取 env/)
+  assert.match(requests.at(-1)?.detail ?? '', /MCP 进程以应用权限运行，不受沙箱隔离/)
+  assert.match(requests.at(-1)?.detail ?? '', /stdio 可执行本机命令并读取 env/)
   assert.equal(saves, 0, 'denied MCP configuration must not start a transport')
   allow = true
   await saveMcpSettingsGuarded(controller, trusted, input)
@@ -647,7 +640,7 @@ test('MCP server additions, enabled-config changes, secret writes and actual inj
       /操作已取消/,
     )
     const cwdDetail = requests.at(-1)?.detail ?? ''
-    assert.ok(cwdDetail.includes(jsonText(canonicalCwd)), 'MCP confirmation must show the canonical cwd')
+    assert.ok(cwdDetail.includes(`cwd=${canonicalCwd.split(/[\\/]/u).at(-1)}`), 'MCP confirmation must show the canonical cwd name')
     assert.equal(cwdDetail.includes(rawCwd), false)
   } finally {
     await rm(cwdRoot, { recursive: true, force: true })
@@ -666,7 +659,8 @@ test('MCP server additions, enabled-config changes, secret writes and actual inj
   assert.match(requests.at(-1)?.detail ?? '', /VALUE":"<secretRef:constructor>=own-secret"/)
 
   const injected = mcpSettingsConfirmation([{ ...stdio, args: ['-c', 'printf\n- 服务器："forged"'] }], ['N'], { N: 'line1\nline2' })
-  assert.match(injected.detail, /argv（JSON）：\["\/bin\/sh","-c","printf\\n- 服务器：\\"forged\\""\]/)
+  assert.ok(injected.detail.includes('printf\\n- 服务器：\\"forged\\"'))
+  assert.equal(injected.detail.includes('\n- 服务器："forged"'), false)
   assert.ok(injected.detail.split('\n').every((line) => !line.startsWith('- 服务器："forged"')))
   assert.match(injected.detail, /NODE_OPTIONS":"<secretRef:N>=line1\\nline2"/)
   const unicodeForgery = mcpSettingsConfirmation([{ ...stdio, args: ['-c', 'printf\u2028- 服务器："forged"\u202e\u0085'] }], ['N'], { N: 'secret\u2028value' })
@@ -706,7 +700,7 @@ test('operation approval confirmation shows untruncated arguments and command; l
   } as unknown as OperationApproval
   const confirmation = operationApprovalConfirmation(fakeApproval)
   assert.ok(confirmation.detail.includes(`${'a'.repeat(4500)}${tail}`), 'full command must be shown')
-  assert.ok(confirmation.detail.includes(`"nested": "${tail}"`), 'full arguments must be shown')
+  assert.ok(confirmation.detail.includes(`"nested":"${tail}"`), 'full arguments must be shown')
 
   let allow = false
   const { requests, trusted } = createTrustedRecorder(() => allow)
@@ -725,7 +719,7 @@ test('operation approval confirmation shows untruncated arguments and command; l
   assert.match(requests.at(-1)?.detail ?? '', /Project One/)
   assert.match(requests.at(-1)?.detail ?? '', /openai\/gpt/)
   assert.match(requests.at(-1)?.detail ?? '', /https:\/\/api\.example\.invalid\/v1/)
-  assert.match(requests.at(-1)?.detail ?? '', /结构化输入引用与附件/)
+  assert.match(requests.at(-1)?.detail ?? '', /引用与附件/)
   assert.match(requests.at(-1)?.detail ?? '', /附件：diagram\.png（image\/png，128 字节）/)
   assert.ok((requests.at(-1)?.detail ?? '').includes(prompt))
   allow = true
@@ -798,8 +792,8 @@ test('operation approval confirmation shows untruncated arguments and command; l
     ),
   )
   assert.equal(requests.at(-1)?.kind, 'open-source-file')
-  assert.match(requests.at(-1)?.detail ?? '', /\/tmp\/project\/run\.command/)
-  assert.match(requests.at(-1)?.detail ?? '', /文件版本：dev:1:10:mtime:ctime/)
+  assert.match(requests.at(-1)?.detail ?? '', /文件：run\.command/)
+  assert.match(requests.at(-1)?.detail ?? '', /版本：dev:1:10:mtime:ctime/)
   assert.equal(opened.length, 0)
   allow = true
   await openSourceFileGuarded(
@@ -821,7 +815,7 @@ test('operation approval confirmation shows untruncated arguments and command; l
         return ''
       },
     ),
-    /identity changed during confirmation/,
+    /源文件授权或内容已在确认期间变化/,
   )
   let pathResolutions = 0
   await assert.rejects(
@@ -833,7 +827,7 @@ test('operation approval confirmation shows untruncated arguments and command; l
         return ''
       },
     ),
-    /identity changed during confirmation/,
+    /源文件授权或内容已在确认期间变化/,
   )
 
   // Opening an external link must be confirmed and re-authorized after confirmation.

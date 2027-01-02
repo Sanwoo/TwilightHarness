@@ -23,13 +23,14 @@ export const chatFile = (file: LocalFile): ChatFile => ({
 export const checkedSession = (resources: ChatServiceResources, projectId: string, reference: Extract<ChatReference, { kind: 'session' }>): TaskState => {
   const identity = resources.conversations.identities().find((row): boolean => row.id === reference.id && row.projectId === projectId)
   const session = identity ? resources.conversations.findById(identity.id) : undefined
-  if (!session || (session.rootTaskId !== reference.taskId && !session.turns.some((turn): boolean => turn.taskId === reference.taskId))) throw new Error('会话来源不再可读。')
+  if (!session || (session.rootTaskId !== reference.taskId && !session.turns.some((turn): boolean => turn.taskId === reference.taskId)))
+    throw new LocalOperationError('会话来源不再可读，请移除引用的会话或重新选择。')
   const task = resources.readTaskVersion(reference.taskId, reference.version)
   if (task.projectId !== projectId || task.owner_device_id !== session.ownerDeviceId || task.attempt !== reference.attempt || !task.agent || task.phase !== 'completed')
-    throw new Error('会话来源版本不再可读。')
+    throw new LocalOperationError('会话来源版本不再可读，请移除引用或重新选择已完成轮次。')
   const project = resources.projectSnapshot(projectId)
   for (const source of [task, ...(task.conversation?.history ?? []).map((pin): TaskState => readHistoryPin(resources, projectId, pin))]) {
-    if (source.projectId !== projectId || source.owner_device_id !== task.owner_device_id || !source.agent) throw new Error('会话历史归属已改变。')
+    if (source.projectId !== projectId || source.owner_device_id !== task.owner_device_id || !source.agent) throw new LocalOperationError('会话历史归属已改变，请移除该会话引用。')
     verifyPiInputs(resources.registry, source, source.agent, project)
   }
   return task
@@ -49,11 +50,11 @@ const checkImageReference = (resources: ChatServiceResources, projectId: string,
 /** Match a plain file against the exact readable project snapshot version. */
 const checkPlainFileReference = (resources: ChatServiceResources, projectId: string, reference: Extract<ChatReference, { kind: 'file' }>, readSnapshot: boolean): ChatReference => {
   const project = resources.projectSnapshot(projectId)
-  if (!project) throw new Error('项目不可用。')
+  if (!project) throw new LocalOperationError('项目不存在或不可访问，请刷新工作区后重试。')
   const file = project.files.find(
     (file): boolean => file.id === reference.id && file.version === reference.version && file.hash === reference.hash && file.readable && file.mediaType === reference.mediaType,
   )
-  if (!file) throw new Error('文件已撤权或快照版本不可用。')
+  if (!file) throw new LocalOperationError('文件已撤权或快照版本不可用，请重新添加该引用。')
   if (readSnapshot) {
     if (file.mediaType) resources.readChatImage(projectId, file.id)
     else resources.readText(projectId, file.id)
@@ -64,11 +65,11 @@ const checkPlainFileReference = (resources: ChatServiceResources, projectId: str
 /** Recheck frozen folder membership while keeping imported names presentation-only. */
 const checkFolderReference = (resources: ChatServiceResources, projectId: string, reference: Extract<ChatReference, { kind: 'folder' }>, readSnapshot: boolean): ChatReference => {
   const project = resources.projectSnapshot(projectId)
-  if (!project) throw new Error('项目不可用。')
+  if (!project) throw new LocalOperationError('项目不存在或不可访问，请刷新工作区后重试。')
   const grant = project.grants.find((grant): boolean => grant.id === reference.id && grant.active)
-  if (!grant || !project.permissions.fileAccess || !reference.files.length) throw new Error('文件夹已撤权或没有可读快照。')
+  if (!grant || !project.permissions.fileAccess || !reference.files.length) throw new LocalOperationError('文件夹已撤权或没有可读快照，请重新授权或移除该引用。')
   const grantFileIds = new Set(project.files.filter((item): boolean => item.grantId === grant.id).map((item): string => item.id))
-  if (reference.files.some((file): boolean => !grantFileIds.has(file.id))) throw new Error('文件夹成员归属已改变。')
+  if (reference.files.some((file): boolean => !grantFileIds.has(file.id))) throw new LocalOperationError('文件夹成员归属已改变，请重新选择该文件夹引用。')
   return {
     ...reference,
     label: grant.name,

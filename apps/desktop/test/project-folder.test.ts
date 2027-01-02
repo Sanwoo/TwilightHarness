@@ -5,7 +5,6 @@ import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import { openProjectFolderGuarded } from '../src/app/privileged-actions/index.ts'
 import type { TrustedConfirmation } from '../src/kernel/policy/index.ts'
-import { escapedText } from '../src/kernel/policy/shared.ts'
 import { openInboxProfile } from './fixtures/inbox.ts'
 import { createTrustedRecorder } from './fixtures/authorization.ts'
 import { createTestProject } from './fixtures/projects.ts'
@@ -36,7 +35,8 @@ test('opening a project folder confirms once, creates the project and grant atom
   assert.equal(requests[0]?.title, '打开并授权文件夹')
   assert.equal(requests[0]?.confirmLabel, '打开并授权')
   assert.match(requests[0]?.detail ?? '', /market-research/)
-  assert.ok(requests[0]?.detail.includes(`文件夹：${escapedText(canonical)}`))
+  assert.ok(requests[0]?.detail.includes(`文件夹：${basename(canonical)}`))
+  assert.equal(requests[0]?.detail.includes(canonical), false)
   assert.equal(requests[0]?.detail.includes('Renderer'), false)
   assert.equal(declined.snapshot.projects.length, 0)
 
@@ -54,8 +54,7 @@ test('opening a project folder confirms once, creates the project and grant atom
   assert.equal(project.folder?.path, canonical)
   assert.equal(project.folder?.name, basename(canonical))
   assert.equal(project.permissions.fileAccess, true)
-  assert.equal(project.permissions.modelSend, false)
-  assert.equal(project.permissions.browserAccess, false)
+  assert.deepEqual(Object.keys(project.permissions), ['fileAccess'])
   assert.equal(project.grants.length, 1)
   assert.equal(created.snapshot.revision, initial.revision + 1)
   assert.equal(requests.length, 1)
@@ -99,9 +98,10 @@ test('reopening an existing folder with file access disabled confirms and atomic
   assert.equal(requests[0]?.kind, 'directory-grant')
   assert.equal(requests[0]?.title, '重新启用文件访问')
   assert.equal(requests[0]?.confirmLabel, '重新启用文件访问')
-  assert.ok(requests[0]?.detail.includes(`目录：${escapedText(canonical)}`))
+  assert.ok(requests[0]?.detail.includes(`目录：${basename(canonical)}`))
+  assert.equal(requests[0]?.detail.includes(canonical), false)
   assert.ok(requests[0]?.detail.includes('恢复可读目录：market-research'))
-  assert.ok(requests[0]?.detail.includes('可随时在项目设置中撤销授权'))
+  assert.ok(requests[0]?.detail.includes('可在项目设置中撤销授权'))
   assert.equal(requests[0]?.detail.includes('Renderer'), false)
 
   allow = true
@@ -137,11 +137,11 @@ test('re-enabling file access rejects state drift during confirmation without pa
   const trusted: TrustedConfirmation = {
     confirm: async (): Promise<boolean> => {
       const snapshot = opened.resources.snapshot()
-      await opened.resources.saveDraft({
+      await opened.resources.permissions({
         ...opened.resources.scope,
         projectId: project.id,
         expectedRevision: snapshot.revision,
-        text: 'changed while confirmation was open',
+        permissions: { fileAccess: false },
       })
       return true
     },
@@ -246,11 +246,11 @@ test('project folder creation rejects revision drift during the trusted confirma
   const trusted: TrustedConfirmation = {
     confirm: async (): Promise<boolean> => {
       const snapshot = opened.resources.snapshot()
-      await opened.resources.saveDraft({
+      await opened.resources.permissions({
         ...opened.resources.scope,
         projectId: existing.id,
         expectedRevision: snapshot.revision,
-        text: 'changed while confirmation was open',
+        permissions: { ...existing.permissions },
       })
       return true
     },

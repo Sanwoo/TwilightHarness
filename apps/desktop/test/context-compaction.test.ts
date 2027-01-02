@@ -445,7 +445,7 @@ test('context maintenance persists compaction without leaking the actor browser 
       inputs: { complete: true, files: [], skills: [], tools: [] },
     },
   })
-  const project = { id: 'project-1', name: 'Project', permissions: { fileAccess: true, modelSend: false, browserAccess: false }, grants: [], files: [] }
+  const project = { id: 'project-1', name: 'Project', permissions: { fileAccess: true }, grants: [], files: [] }
   let saves = 0
   const resources = {
     scope: { scopeId: 'scope-1', generation: 'generation' },

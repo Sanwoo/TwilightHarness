@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -12,44 +12,65 @@ const validateStoreValue = (value: unknown): { revision: number; value: string }
   return { revision: value.revision, value: value.value }
 }
 
-test('project drafts round-trip through owned blobs, including empty text and retired scope rejection', async (context): Promise<void> => {
-  const { initializeProfile } = await import('../src/profile/directory.ts')
-  const { openProfileResources } = await import('../src/app/profile-resources.ts')
-  const { createBuiltinPlugins } = await import('../src/app/plugin-runtime.ts')
-  const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-draft-'))
-  context.after(() => rm(directory, { recursive: true, force: true }))
-  const identity = { profileId: 'draft-test', deviceId: 'local' }
-  initializeProfile(directory, identity)
-  const crypto = {
-    isAsyncEncryptionAvailable: async (): Promise<boolean> => false,
-    getSelectedStorageBackend: (): string => 'basic_text',
-    encryptStringAsync: async (): Promise<never> => {
-      throw new Error('Not used')
-    },
-    decryptStringAsync: async (): Promise<never> => {
-      throw new Error('Not used')
-    },
-  }
-  const opened = await openProfileResources(createBuiltinPlugins(), directory, identity, crypto, 'linux', () => {})
+test('current projects schema preserves file references across backup and rejects retired fields', async (context): Promise<void> => {
+  const { initializeProfile, localDirectory } = await import('../src/profile/directory.ts')
+  const { openInboxProfile } = await import('./fixtures/inbox.ts')
+  const { collectBackup } = await import('../src/storage/local-backup-collect.ts')
+  const { restoreBackup, verifyBackup, writeBackup } = await import('../src/storage/local-backup.ts')
+  const sourceUserData = await mkdtemp(join(tmpdir(), 'TwilightHarness-current-project-source-'))
+  const backupParent = await mkdtemp(join(tmpdir(), 'TwilightHarness-current-project-backup-'))
+  const restoredUserData = await mkdtemp(join(tmpdir(), 'TwilightHarness-current-project-restored-'))
+  context.after(async () => {
+    await Promise.all([sourceUserData, backupParent, restoredUserData].map((folder) => rm(folder, { recursive: true, force: true })))
+  })
+  const identity = { profileId: 'inbox', deviceId: 'device' }
+  initializeProfile(sourceUserData, identity)
+  const profileDirectory = localDirectory(sourceUserData, identity)
+  let projectId: string
+  let fileId: string
+  const opened = await openInboxProfile(sourceUserData)
   try {
-    const { resources } = opened
-    const { snapshot: created } = await createTestProject(resources, directory, '项目')
-    const input = { ...resources.scope, projectId: created.projects[0]!.id }
-    assert.deepEqual(resources.loadDraft(input), { revision: created.revision, draftId: null, text: '' })
-    const saved = await resources.saveDraft({ ...input, expectedRevision: created.revision, text: '项目草稿\n中文输入' })
-    const loaded = resources.loadDraft(input)
-    assert.equal(loaded.text, '项目草稿\n中文输入')
-    assert.equal(loaded.draftId, saved.projects[0]!.draftId)
-    assert.equal(loaded.revision, saved.revision)
-    assert.equal('text' in saved.projects[0]!, false)
-    await resources.saveDraft({ ...input, expectedRevision: saved.revision, text: '' })
-    assert.equal(resources.loadDraft(input).text, '')
-    assert.throws(() => resources.loadDraft({ ...input, generation: 'retired' }))
-    assert.throws(() => resources.loadDraft({ ...input, projectId: 'unowned' }))
+    const folder = join(sourceUserData, 'current-project')
+    await mkdir(folder, { recursive: true })
+    await writeFile(join(folder, 'note.txt'), 'current body')
+    const { project } = await createTestProject(opened.resources, sourceUserData, 'current-project', { folder })
+    projectId = project.id
+    await opened.resources.importChatPaths({ ...opened.resources.scope, projectId }, [join(folder, 'note.txt')])
+    const row = opened.resources.snapshot().projects.find((item) => item.id === projectId)!
+    assert.deepEqual(row.permissions, { fileAccess: true })
+    assert.equal(row.files.length, 1)
+    fileId = row.files[0]!.id
+    assert.equal(opened.resources.readText(projectId, fileId), 'current body')
   } finally {
-    await opened.storage.seal()
-    await opened.storage.release()
+    await opened.close()
   }
+
+  const files = collectBackup(profileDirectory)
+  assert.equal(files.has('projects.json'), true)
+  assert.equal([...files.keys()].filter((path): boolean => path.startsWith(`artifacts/${projectId}/`)).length, 1)
+  const backup = writeBackup(profileDirectory, backupParent, identity, 'test')
+  assert.ok(verifyBackup(backup, 'test').files.some((file): boolean => file.path === 'projects.json'))
+  const restored = restoreBackup(backup, backupParent, identity, 'test')
+  initializeProfile(restoredUserData, identity)
+  await cp(restored, localDirectory(restoredUserData, identity), { recursive: true })
+  const restoredOpened = await openInboxProfile(restoredUserData)
+  try {
+    assert.equal(restoredOpened.resources.snapshot().projects.find((item) => item.id === projectId)?.files[0]?.id, fileId)
+    assert.equal(restoredOpened.resources.readText(projectId, fileId), 'current body')
+  } finally {
+    await restoredOpened.close()
+  }
+
+  const persistedPath = join(profileDirectory, 'projects.json')
+  const persisted = JSON.parse(await readFile(persistedPath, 'utf8')) as { snapshot: { state: { projects: Record<string, unknown>[] } } }
+  const row = persisted.snapshot.state.projects[0]!
+  row.permissions = { fileAccess: true, modelSend: false }
+  await writeFile(persistedPath, JSON.stringify(persisted))
+  assert.throws(() => collectBackup(profileDirectory), /Invalid request or response/)
+  row.permissions = { fileAccess: true }
+  row.draft = null
+  await writeFile(persistedPath, JSON.stringify(persisted))
+  assert.throws(() => collectBackup(profileDirectory), /Invalid request or response/)
 })
 
 test('DurableStore removes only its own stale partial files when opened', async (context): Promise<void> => {

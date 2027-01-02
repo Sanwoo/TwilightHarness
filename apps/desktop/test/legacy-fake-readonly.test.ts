@@ -236,14 +236,16 @@ test('job cancellation rejects legacy fake sessions in product composition and r
     output: { earliest: 0, total: 0 },
   }
   let cancelled = 0
+  const cancelReasons: string[] = []
   const resources = {
     assertScope: (): void => {},
     projectSnapshot: () => ({ id: 'project' }),
     conversations: { identities: () => [{ id: 'conversation', projectId: 'project' }] },
     jobs: {
       list: () => [job],
-      cancel: async (): Promise<'requested'> => {
+      cancel: async (_id: string, _owner: string, reason: string): Promise<'requested'> => {
         cancelled++
+        cancelReasons.push(reason)
         return 'requested'
       },
       get: () => job,
@@ -282,4 +284,5 @@ test('job cancellation rejects legacy fake sessions in product composition and r
   } finally {
     disposeOrphan()
   }
+  assert.deepEqual(cancelReasons, ['用户请求取消', '用户请求取消'])
 })

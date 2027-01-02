@@ -1,6 +1,7 @@
 import { act, type ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
+import { toast } from 'sonner'
 import { page, userEvent } from 'vitest/browser'
 import type { SpeechStatus } from '@workspace/shared/capabilities'
 import { defaultPreferences, type DesktopBridge, type LocalSnapshot, type Preferences, type RuntimeStatus } from '@workspace/shared/shell'
@@ -27,10 +28,10 @@ const project = {
   id: 'project',
   name: '示例项目',
   folder: { grantId: 'grant', name: '示例项目', path: '/workspace/示例项目' },
-  permissions: { fileAccess: true, modelSend: false, browserAccess: false },
+  permissions: { fileAccess: true },
+  networkAllowlist: [],
   grants: [{ id: 'grant', name: '示例项目', active: true }],
   files: [{ id: 'file', grantId: 'grant', name: '需求说明.md', bytes: 12, hash: 'a'.repeat(64), version: 1 as const, source: 'directory-import' as const, readable: true }],
-  draftId: null,
 }
 
 const speechStatus: SpeechStatus = {
@@ -172,10 +173,9 @@ test('speech settings detail shows an accessible skeleton while speech status is
   }
 })
 
-test('sidebar project settings dialog edits permissions, grants and project files', async () => {
+test('sidebar project settings dialog edits file permission and grant actions without content tabs or snapshot import', async () => {
   let current: LocalSnapshot = { ...base, projects: [project] }
   const permissionInputs: { [key: string]: unknown }[] = []
-  const imported: string[] = []
   const revoked: string[] = []
   let chosen = 0
   const fixture = mountBrowserTest({
@@ -186,10 +186,6 @@ test('sidebar project settings dialog edits permissions, grants and project file
     },
     chooseDirectory: async () => {
       chosen++
-      return current
-    },
-    importDirectory: async (input) => {
-      imported.push(input.grantId)
       return current
     },
     revokeDirectory: async (input) => {
@@ -224,58 +220,116 @@ test('sidebar project settings dialog edits permissions, grants and project file
     })
     await settleBrowserTest()
     await expect.element(page.getByRole('dialog', { name: '项目设置 · 示例项目', exact: true })).toBeVisible()
-    await expect.element(page.getByRole('switch', { name: '模型发送', exact: true })).toBeVisible()
+    await expect.element(page.getByRole('switch', { name: '文件访问', exact: true })).toBeVisible()
     const dialog = (): HTMLElement => document.querySelector<HTMLElement>('[role="dialog"]')!
-    expect(dialog().textContent).toContain('/workspace/示例项目 · 已授权')
+    expect(dialog().textContent).toContain('/workspace/示例项目')
+    expect(dialog().textContent).not.toContain('/workspace/示例项目 · 已授权')
     expect(dialog().textContent).toContain('权限')
     expect(dialog().textContent).toContain('目录授权')
-    expect(dialog().textContent).toContain('需求说明.md')
+    expect(dialog().textContent).not.toContain('需求说明.md')
+    const path = dialog().querySelector<HTMLElement>('[data-slot="dialog-description"]')
+    expect(path?.textContent).toBe('/workspace/示例项目')
+    expect(path?.title).toBe('/workspace/示例项目')
     expect(dialog().querySelector('[data-slot="breadcrumb"]')).toBeNull()
-    expect(dialog().querySelector('#project-project-fileAccess')?.getAttribute('aria-describedby')).toBe('project-project-fileAccess-description')
+    expect(dialog().querySelector('#project-project-fileAccess')?.getAttribute('aria-describedby')).toBeNull()
+    expect(dialog().querySelectorAll('[role="switch"]')).toHaveLength(1)
+    expect(dialog().querySelector('[role="switch"][aria-label="模型发送"]')).toBeNull()
+    expect(dialog().querySelector('[role="switch"][aria-label="浏览器访问"]')).toBeNull()
+    expect(dialog().querySelector('[role="tab"]')).toBeNull()
+    expect(dialog().querySelectorAll('textarea')).toHaveLength(1)
+    expect(dialog().querySelector<HTMLTextAreaElement>('#project-project-network-allowlist')?.value).toBe('')
+    expect(dialog().querySelector('.project-settings-file')).toBeNull()
+    expect(dialog().textContent).not.toContain('文件快照')
+    expect(dialog().textContent).not.toContain('草稿')
 
     await act(async () => {
-      await page.getByRole('switch', { name: '模型发送', exact: true }).click()
+      await page.getByRole('switch', { name: '文件访问', exact: true }).click()
     })
     await settleBrowserTest()
-    expect(permissionInputs[0]).toMatchObject({ projectId: 'project', permissions: { fileAccess: true, modelSend: true, browserAccess: false } })
+    expect(permissionInputs[0]).toMatchObject({ projectId: 'project', permissions: { fileAccess: false } })
 
-    await clickButton('导入快照')
-    await clickButton('撤销授权')
-    await clickButton('添加授权目录')
-    expect(imported).toEqual(['grant'])
-    expect(revoked).toEqual(['grant'])
+    await clickButton('添加目录')
     expect(chosen).toBe(1)
-
     await act(async () => {
-      await page.getByText('项目文件（1）', { exact: true }).click()
+      await page.getByRole('button', { name: '示例项目 操作', exact: true }).click()
     })
-    const fileDetails = [...dialog().querySelectorAll<HTMLElement>('.settings-details')].find((node) =>
-      node.querySelector('[data-slot="collapsible-trigger"]')?.textContent?.startsWith('项目文件（1）'),
-    )
-    expect(fileDetails?.getAttribute('data-state')).toBe('open')
-    const disclosure = dialog().querySelector<HTMLElement>('.settings-disclosure')!
+    await expect.element(page.getByRole('menuitem', { name: '撤销授权', exact: true })).toBeVisible()
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent?.trim())).toEqual(['撤销授权'])
     await act(async () => {
-      disclosure.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')!.click()
+      await page.getByRole('menuitem', { name: '撤销授权', exact: true }).click()
     })
-    expect(disclosure.getAttribute('data-state')).toBe('open')
-    expect(disclosure.querySelector('[data-slot="collapsible-trigger"]')?.getAttribute('aria-expanded')).toBe('true')
-    await expect.element(page.getByText(/SHA-256/)).toBeVisible()
-    const fileTrigger = disclosure.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')!
-    await act(async () => {
-      fileTrigger.click()
-    })
-    expect(disclosure.getAttribute('data-state')).toBe('closed')
-    expect(fileTrigger.getAttribute('aria-expanded')).toBe('false')
-    await act(async () => {
-      fileTrigger.focus()
-      await userEvent.keyboard('{Enter}')
-    })
-    expect(disclosure.getAttribute('data-state')).toBe('open')
+    await settleBrowserTest()
+    expect(revoked).toEqual(['grant'])
+    await expect.poll(() => document.querySelector('[role="menu"]')).toBeNull()
+    await expect.element(page.getByText('已撤销', { exact: true })).toBeVisible()
+    expect(dialog().querySelector('button[aria-label="示例项目 操作"]')).toBeNull()
+    expect(dialog().textContent).not.toContain('已授权')
+    const addDirectory = page.getByRole('button', { name: '添加目录', exact: true })
+    await expect.poll(() => document.activeElement === addDirectory.element()).toBe(true)
     await act(async () => {
       await userEvent.keyboard('{Escape}')
     })
     await settleBrowserTest()
     await expect.poll(() => document.querySelector('[role="dialog"]')).toBeNull()
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('project settings shows revoked grants without snapshot import or file inventory', async () => {
+  const mutedProject = {
+    id: 'muted',
+    name: '归档项目',
+    folder: { grantId: 'grant', name: '归档项目', path: '/workspace/归档项目' },
+    permissions: { fileAccess: false },
+    networkAllowlist: [],
+    grants: [
+      { id: 'grant', name: '归档项目', active: true },
+      { id: 'revoked', name: 'old-snapshots', active: false },
+    ],
+    files: [{ id: 'locked', grantId: 'grant', name: 'tokens.json', bytes: 2048, hash: 'b'.repeat(64), version: 1 as const, source: 'directory-import' as const, readable: false }],
+  }
+  const fixture = mountBrowserTest({
+    loadUiPreferences: async () => ({ ...base, projects: [mutedProject], preferences: defaultPreferences() }),
+  })
+  try {
+    await page.viewport(1280, 900)
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: { ...base, projects: [mutedProject] } })
+      fixture.root.render(
+        <MemoryRouter>
+          <SidebarProvider>
+            <WorkspaceSidebar />
+          </SidebarProvider>
+        </MemoryRouter>,
+      )
+    })
+    await act(async () => {
+      await page.getByRole('button', { name: '归档项目', exact: true }).hover()
+      await page.getByRole('button', { name: '项目设置 归档项目', exact: true }).click()
+    })
+    await settleBrowserTest()
+    await expect.element(page.getByRole('dialog', { name: '项目设置 · 归档项目', exact: true })).toBeVisible()
+    await expect.element(page.getByRole('button', { name: '归档项目 操作', exact: true })).toBeVisible()
+    const dialog = (): HTMLElement => document.querySelector<HTMLElement>('[role="dialog"]')!
+    expect(dialog().querySelectorAll('.project-settings-row.is-muted')).toHaveLength(1)
+    expect(dialog().querySelector('.project-settings-row.is-muted')?.textContent).toContain('old-snapshots')
+    expect(dialog().querySelector('.project-settings-row.is-muted')?.textContent).toContain('已撤销')
+    expect(dialog().querySelector('button[aria-label="old-snapshots 操作"]')).toBeNull()
+    expect(dialog().querySelector('[role="tab"]')).toBeNull()
+    expect(dialog().querySelector<HTMLTextAreaElement>('#project-muted-network-allowlist')?.value).toBe('')
+    expect(dialog().textContent).not.toContain('tokens.json')
+    expect(dialog().textContent).not.toContain('文件快照')
+    await act(async () => {
+      await page.getByRole('button', { name: '归档项目 操作', exact: true }).click()
+    })
+    await expect.element(page.getByRole('menuitem', { name: '撤销授权', exact: true })).toBeVisible()
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent?.trim())).toEqual(['撤销授权'])
+    await act(async () => {
+      await userEvent.keyboard('{Escape}')
+    })
+    await settleBrowserTest()
+    await expect.poll(() => document.querySelector('[role="menu"]')).toBeNull()
   } finally {
     await fixture.dispose()
   }
@@ -514,7 +568,7 @@ test('execution settings save failure retains draft and revision then reuses toa
     expect(saves).toHaveLength(1)
     expect(saves[0]).toMatchObject({ scopeId, expectedRevision: 3, settings: { permissionPreset: 'read-only', approvalPolicy: 'ask' } })
     await settleBrowserTest(() => pendingSave.reject(new Error('unconfirmed')))
-    expect(fixture.container.textContent).toContain('保存未确认，请重新读取设置后重试。')
+    expect(fixture.container.textContent).toContain('执行设置未保存：unconfirmed')
     expect(fixture.container.textContent).not.toContain('已保存；用于后续启动，不中断正在执行的代理。')
     expect(saveButton().disabled).toBe(false)
     await expect.element(page.getByRole('combobox', { name: '沙箱权限', exact: true })).toHaveTextContent('只读')
@@ -525,7 +579,7 @@ test('execution settings save failure retains draft and revision then reuses toa
     expect(saves[1]).toMatchObject({ scopeId, expectedRevision: 3, settings: { permissionPreset: 'read-only', approvalPolicy: 'ask' } })
     expect(saveButton().disabled).toBe(false)
     expect(fixture.container.textContent).toContain('已保存；用于后续启动，不中断正在执行的代理。')
-    await expect.poll(() => fixture.container.textContent?.includes('保存未确认，请重新读取设置后重试。')).toBe(false)
+    await expect.poll(() => fixture.container.textContent?.includes('执行设置未保存')).toBe(false)
   } finally {
     await fixture.dispose()
   }
@@ -892,5 +946,75 @@ test('settings category selection uses neutral surfaces with a neutral horizonta
   } finally {
     probe.remove()
     await fixture.dispose()
+  }
+})
+
+test('speech operation failures use toast while resource status errors stay inline', async () => {
+  const previous = useSpeechView.getState()
+  const fixture = mountBrowserTest({
+    getSpeechStatus: async () => speechStatus,
+    onSpeechChanged: () => () => {},
+    configureSpeech: async () => {
+      throw new Error('语音配置未确认。')
+    },
+    prepareSpeech: async () => speechStatus,
+    cancelSpeechPreparation: async () => speechStatus,
+  })
+  try {
+    toast.dismiss()
+    await settleBrowserTest(() => {
+      useSpeechView.setState({ status: speechStatus, error: '' })
+      useLocalView.setState({ snapshot: base })
+      fixture.root.render(
+        <>
+          <SpeechSettings />
+          <AppToaster />
+        </>,
+      )
+    })
+    await clickButton('下载并准备模型')
+    await expect.poll(() => fixture.container.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('语音配置未确认。')
+    expect(fixture.container.querySelector('.settings-status-line.is-error')).toBeNull()
+    await settleBrowserTest(() => {
+      useSpeechView.setState({ status: { ...speechStatus, phase: 'failed', error: '模型资源校验失败。' }, error: '' })
+    })
+    expect(fixture.container.querySelector('.settings-status-line.is-error')?.textContent).toContain('模型资源校验失败。')
+  } finally {
+    toast.dismiss()
+    await fixture.dispose()
+    useSpeechView.setState({ status: previous.status, error: previous.error })
+  }
+})
+
+test('speech cancel preparation failure uses sanitized toast feedback', async () => {
+  const previous = useSpeechView.getState()
+  const fixture = mountBrowserTest({
+    getSpeechStatus: async () => ({ ...speechStatus, phase: 'downloading' }),
+    onSpeechChanged: () => () => {},
+    cancelSpeechPreparation: async () => {
+      throw new Error("Error invoking remote method 'speech:cancel-preparation': Error: 取消准备未确认。")
+    },
+  })
+  try {
+    toast.dismiss()
+    await settleBrowserTest(() => {
+      useSpeechView.setState({ status: { ...speechStatus, phase: 'downloading' }, error: '' })
+      useLocalView.setState({ snapshot: base })
+      fixture.root.render(
+        <>
+          <SpeechSettings />
+          <AppToaster />
+        </>,
+      )
+    })
+    await clickButton('取消准备')
+    await expect.poll(() => fixture.container.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? '').toContain('取消准备未确认。')
+    const toastText = fixture.container.querySelector('[data-sonner-toast][data-type="error"]')?.textContent ?? ''
+    expect(toastText).not.toContain('Error invoking remote method')
+    expect(fixture.container.querySelector('.settings-status-line.is-error')).toBeNull()
+  } finally {
+    toast.dismiss()
+    await fixture.dispose()
+    useSpeechView.setState({ status: previous.status, error: previous.error })
   }
 })

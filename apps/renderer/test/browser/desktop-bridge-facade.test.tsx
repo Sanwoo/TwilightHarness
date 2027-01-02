@@ -10,7 +10,7 @@ test('desktop bridge facade reads a frozen preload bridge, preserves call semant
   const unsubscribe = (): void => {}
   let registered: (() => void) | undefined
   const storageFailure = new Error("Error invoking remote method 'local:recover': StorageRecoveryError: 本机存储写入未确认，请重新加载本机数据。")
-  const plainFailure = new Error("Error invoking remote method 'local:draft': Error: 本地操作未完成，请检查授权、文件格式、限额或磁盘后重试。")
+  const plainFailure = new Error("Error invoking remote method 'local:permissions': Error: 本地操作未完成，请检查授权、文件格式、限额或磁盘后重试。")
   const nested = Object.freeze({ enabled: true })
   const bridge = Object.freeze({
     initialTheme: 'dark',

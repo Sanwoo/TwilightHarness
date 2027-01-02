@@ -157,7 +157,6 @@ const executeCapabilityBuiltin = async (context: BuiltinContext, name: string, a
     context.role,
     context.skills,
     access.file,
-    access.browser,
     context.resources.registry,
     (toolName) => webToolAvailable(toolName, context.resources.web) && (!(toolName in teamToolSchemas) || !!teamIdentity(context.resources, context.rootState(), context.childId)),
     context.signal,

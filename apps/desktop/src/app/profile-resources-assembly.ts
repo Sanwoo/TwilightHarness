@@ -138,10 +138,10 @@ const createProfileSettingsFacet = (
   buildChatContext: (projectId, id, mode, selection): ReturnType<typeof buildChatContext> => buildChatContext(getResources(), readChatSubmission(getResources(), projectId, id), mode, selection),
   runtimeKey: async (scopeInput, projectId, selection): Promise<string> => {
     input.guard(scopeInput)
-    if (!input.readProject(projectId).permissions.modelSend) throw new Error('Model send is not authorized')
+    input.readProject(projectId)
     const key = await input.capabilities.models.readKey(selection)
     input.guard(scopeInput)
-    if (!input.readProject(projectId).permissions.modelSend) throw new Error('Model send is not authorized')
+    input.readProject(projectId)
     if (!key) throw new LocalOperationError('所选模型尚未配置 Key。')
     return key
   },

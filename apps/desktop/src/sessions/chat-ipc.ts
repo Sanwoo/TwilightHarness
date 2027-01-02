@@ -9,7 +9,7 @@ import type { ProfileScopeResources, WorkspaceResources } from '../kernel/contra
 import type { ChatServiceResources } from './chat-service.ts'
 import { createIpcRegistration } from '../platform/ipc/ipc-registration.ts'
 import { ImageAttachmentError } from '../resources/attachments/chat-image.ts'
-import { localErrorMessage } from '../storage/local-error.ts'
+import { LocalOperationError, localErrorMessage } from '../storage/local-error.ts'
 import { checkChatProjectScope, checkChatScope, loadChatDraft, prepareChatInput, queryChatReferences, readChatSubmission, validateChatDraft } from './chat-service.ts'
 import { readConversationTask } from './history-pin.ts'
 
@@ -88,20 +88,22 @@ const chooseChatFilesAction = async (use: ChatUse, window: BrowserWindow, input:
     return resources.revision()
   })
   const result = await dialog.showOpenDialog(window, {
-    title: '选择已授权目录中的附件（仅本机快照）',
+    title: '选择附件',
     properties: ['openFile', 'multiSelections', 'dontAddToRecent'],
   })
   return use((resources) => {
     checkChatScope(resources, input)
-    if (resources.revision() !== revision) throw new Error('项目状态已改变，请重新选择附件。')
-    if (result.filePaths.length > imageAdmissionLimits.count) throw new Error('最多选择 20 个附件。')
+    if (resources.revision() !== revision) throw new LocalOperationError('项目状态已改变，请重新选择附件。')
+    if (result.filePaths.length > imageAdmissionLimits.count) throw new LocalOperationError('最多选择 20 个附件。')
     return result.canceled ? [] : importChatPaths(resources, input, result.filePaths)
   })
 }
 
 export const registerChatIpc = (controller: ProfileController, window: BrowserWindow, url: string): (() => void) => {
+  const fallback = '输入操作未完成，请检查会话、引用授权、限额或本机存储后重试。'
   const registration = createIpcRegistration(ipcMain, window, url, {
-    fallback: '输入操作未完成。请核验Profile、会话、引用授权、限额或本机存储后重试。',
+    fallback,
+    message: (error) => localErrorMessage(error, fallback),
     preserveCause: true,
   })
   /** Sanitize storage causes and native paths at the process boundary. */

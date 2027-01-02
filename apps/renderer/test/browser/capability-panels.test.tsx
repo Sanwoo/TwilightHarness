@@ -139,7 +139,7 @@ test('Job output retries the failed page and rejects output from retired authori
     await act(async () => {
       await page.getByRole('button', { name: '下一页输出', exact: true }).click()
     })
-    expect(fixture.container.textContent).toContain('输出读取失败，请重试')
+    expect(fixture.container.textContent).toContain('Job 输出读取失败：temporary IPC error')
     expect(fixture.container.textContent).not.toContain('权限或 Job 已失效')
     await act(async () => {
       await page.getByRole('button', { name: '重试读取输出', exact: true }).click()

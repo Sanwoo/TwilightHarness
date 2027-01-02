@@ -19,6 +19,7 @@ export const createBrowserImporter =
     signal.throwIfAborted()
     const live = services.readTask(task.taskId)
     const child = childId ? live.children.find((child) => child.id === childId) : undefined
+    const authorization = child?.work?.subagent?.authorization ?? live.authorization ?? task.authorization
     const row = services.readProject(task.projectId)
     const source = new URL(input.source)
     const sourceProtocol = source.protocol === 'blob:' ? new URL(source.origin).protocol : source.protocol
@@ -39,7 +40,7 @@ export const createBrowserImporter =
       live.phase === 'cancelled' ||
       (childId && (!child?.work || child.attempt !== task.children.find((child) => child.id === childId)?.attempt || child.phase === 'cancelled')) ||
       !row.permissions.fileAccess ||
-      !row.permissions.browserAccess
+      authorization?.fileAccess === false
     )
       throw new Error('Browser download authorization changed')
     const sessionId = child?.work?.agent.sessionId ?? services.conversations.find(task.taskId)?.id ?? live.agent!.sessionId

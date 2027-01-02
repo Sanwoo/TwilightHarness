@@ -151,14 +151,6 @@ test('chat confirmation and model context use Host-normalized reference and atta
       { id: randomUUID(), name: 'benign-image-attachment.png', state: 'ready', file: forgedImage },
     ],
   }
-  const snapshot = f.resources.snapshot()
-  const project = snapshot.projects.find((row) => row.id === f.scope.projectId)!
-  await f.resources.permissions({
-    ...f.resources.scope,
-    projectId: f.scope.projectId,
-    expectedRevision: snapshot.revision,
-    permissions: { ...project.permissions, modelSend: true },
-  })
   await f.resources.models.save({
     ...f.resources.scope,
     provider: {
@@ -238,7 +230,7 @@ test('retrying a prepared chat submission keeps its identity when mutable labels
   assert.equal(retried.text, first.text, 'retry returns the stored immutable submission text')
   await assert.rejects(
     prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id, document: { ...document, parts: [{ kind: 'text', text: 'Changed' }, attachment.file] } }),
-    /Submission identity changed/,
+    /提交内容已变化/,
   )
 })
 
@@ -250,7 +242,7 @@ test('structured submission retries ignore legacy execution-mode fields and neve
   const prepared = await prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id, document: legacy })
   assert.equal('mode' in readChatSubmission(f.resources, f.scope.projectId, id).document, false)
   assert.deepEqual(await prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id, document }), prepared)
-  await assert.rejects(prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id, document: { ...document, parts: [{ kind: 'text', text: 'Changed' }] } }), /Submission identity changed/)
+  await assert.rejects(prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id, document: { ...document, parts: [{ kind: 'text', text: 'Changed' }] } }), /提交内容已变化/)
 })
 
 test('revoked attachment revalidation reports the revocation instead of an unfinished attachment', async (context): Promise<void> => {

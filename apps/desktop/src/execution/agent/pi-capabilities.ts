@@ -10,10 +10,10 @@ export type ToolName = string
 const management = ['read_skill', 'discover_tools', 'enable_tools']
 
 /** Registry declarations intersect code-owned roles with live project authority. */
-export const allowedTools = (role: CapabilityRole, fileAccess: boolean, browserAccess: boolean, registry: ToolRegistry): string[] =>
+export const allowedTools = (role: CapabilityRole, fileAccess: boolean, registry: ToolRegistry): string[] =>
   registry
     .list()
-    .filter((tool) => tool.roles.includes(role) && (tool.permission !== 'file' || fileAccess) && (tool.permission !== 'browser' || browserAccess))
+    .filter((tool) => tool.roles.includes(role) && (tool.permission !== 'file' || fileAccess))
     .map((tool) => tool.name)
 
 export const toolPin = (name: string, registry: ToolRegistry): CapabilityState['tools'][number] => {
@@ -23,8 +23,8 @@ export const toolPin = (name: string, registry: ToolRegistry): CapabilityState['
 }
 
 /** Start with compact summaries; small role tool sets need no ceremonial discovery calls. */
-export const initialCapabilities = (role: CapabilityRole, fileAccess: boolean, skills: SkillProvider, browserAccess: boolean, registry: ToolRegistry): CapabilityState => {
-  const names = allowedTools(role, fileAccess, browserAccess, registry).filter((name) => name !== 'exit_plan_mode')
+export const initialCapabilities = (role: CapabilityRole, fileAccess: boolean, skills: SkillProvider, registry: ToolRegistry): CapabilityState => {
+  const names = allowedTools(role, fileAccess, registry).filter((name) => name !== 'exit_plan_mode')
   const small = names.filter((name): boolean => !management.includes(name)).length <= 5
   return {
     skills: skills.summaries(role),
@@ -40,10 +40,10 @@ export const initialCapabilities = (role: CapabilityRole, fileAccess: boolean, s
 }
 
 /** Keep historical pins, accepting disappearance only with an exact Host-owned withdrawal. */
-export const verifyCapabilities = (state: CapabilityState, role: CapabilityRole, fileAccess: boolean, skills: SkillProvider, browserAccess: boolean, registry: ToolRegistry): void => {
+export const verifyCapabilities = (state: CapabilityState, role: CapabilityRole, fileAccess: boolean, skills: SkillProvider, registry: ToolRegistry): void => {
   const liveSkills = skills.summaries(role)
   const liveSkillKeys = new Set(liveSkills.map((live): string => JSON.stringify(live)))
-  const permitted = new Set(allowedTools(role, fileAccess, browserAccess, registry))
+  const permitted = new Set(allowedTools(role, fileAccess, registry))
   const toolNames = new Set(state.tools.map((pin): string => pin.name))
   if (
     state.skills.filter((pin) => !pin.source).some((pin): boolean => !skills.isWithdrawn?.(pin) && !liveSkillKeys.has(JSON.stringify(pin))) ||
@@ -102,7 +102,6 @@ export const executeCapabilityTool = async (
   role: CapabilityRole,
   skills: SkillProvider,
   fileAccess: boolean,
-  browserAccess: boolean,
   registry: ToolRegistry,
   available: (name: string) => boolean = (): boolean => true,
   signal?: AbortSignal,
@@ -128,13 +127,12 @@ export const executeCapabilityTool = async (
       if (name === 'discover_tools') {
         const { query } = parseDto(piToolSchemas.discover_tools, args)
         value = todoCapabilities(current).tools.filter(
-          (tool): boolean =>
-            allowedTools(role, fileAccess, browserAccess, registry).includes(tool.name) && available(tool.name) && `${tool.name} ${tool.description}`.toLowerCase().includes(query.toLowerCase()),
+          (tool): boolean => allowedTools(role, fileAccess, registry).includes(tool.name) && available(tool.name) && `${tool.name} ${tool.description}`.toLowerCase().includes(query.toLowerCase()),
         )
         text = JSON.stringify(value)
       } else {
         const { names } = parseDto(piToolSchemas.enable_tools, args)
-        if (names.some((name): boolean => !available(name) || !current.tools.some((tool): boolean => tool.name === name) || !allowedTools(role, fileAccess, browserAccess, registry).includes(name)))
+        if (names.some((name): boolean => !available(name) || !current.tools.some((tool): boolean => tool.name === name) || !allowedTools(role, fileAccess, registry).includes(name)))
           throw new Error('Tool exceeds role or project permissions')
         const pending = [...new Set([...current.pending, ...names.filter((name): boolean => !current.enabled.includes(name))])]
         value = { pending, effective: 'next_model_request' }
@@ -161,18 +159,8 @@ export const refreshCapabilityCatalog = (pinned: CapabilityState, role: Capabili
 }
 
 /** Activate pending and newly available tools at the accepted Step boundary. */
-export const activateStepCapabilities = (
-  current: CapabilityState,
-  role: CapabilityRole,
-  fileAccess: boolean,
-  browserAccess: boolean,
-  registry: ToolRegistry,
-  delegated: boolean,
-  planEntered: boolean,
-): CapabilityState => {
-  const added = delegated
-    ? []
-    : allowedTools(role, fileAccess, browserAccess, registry).filter((name) => (name !== 'exit_plan_mode' || planEntered) && !current.tools.some((tool) => tool.name === name))
+export const activateStepCapabilities = (current: CapabilityState, role: CapabilityRole, fileAccess: boolean, registry: ToolRegistry, delegated: boolean, planEntered: boolean): CapabilityState => {
+  const added = delegated ? [] : allowedTools(role, fileAccess, registry).filter((name) => (name !== 'exit_plan_mode' || planEntered) && !current.tools.some((tool) => tool.name === name))
   const next: CapabilityState = {
     ...current,
     tools: [...current.tools, ...added.map((name) => toolPin(name, registry))],

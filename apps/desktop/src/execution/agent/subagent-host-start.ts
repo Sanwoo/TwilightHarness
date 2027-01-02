@@ -20,11 +20,7 @@ const resolveStartDepth = (context: SubagentHostContext, parentChild: ChildState
 
 const resolveStartAuthorization = (task: TaskState, parentChild: ChildState | undefined, project: ProjectSnapshot) => {
   const inherited = parentChild?.work?.subagent?.authorization ?? task.authorization ?? project.permissions
-  return {
-    fileAccess: inherited.fileAccess && project.permissions.fileAccess,
-    modelSend: inherited.modelSend && project.permissions.modelSend,
-    browserAccess: inherited.browserAccess && project.permissions.browserAccess,
-  }
+  return { fileAccess: inherited.fileAccess && project.permissions.fileAccess }
 }
 
 const resolveStartPreset = (context: SubagentHostContext, task: TaskState, parent: SubagentParent, parentChild: ChildState | undefined) => {
@@ -32,10 +28,10 @@ const resolveStartPreset = (context: SubagentHostContext, task: TaskState, paren
   return parentPolicy?.preset ?? parentChild?.work?.subagent?.preset ?? context.settings().permissionPreset ?? 'workspace-write'
 }
 
-const resolveStartModel = (context: SubagentHostContext, parentAgent: NonNullable<TaskState['agent']>, input: SubagentStart, authorization: ReturnType<typeof resolveStartAuthorization>) => {
+const resolveStartModel = (context: SubagentHostContext, parentAgent: NonNullable<TaskState['agent']>, input: SubagentStart) => {
   const model = structuredClone(input.model ?? parentAgent.model)
   const modelRoute = parentAgent.mode === 'real' ? context.resources.models?.resolve(model).model : undefined
-  if (parentAgent.mode === 'real' && (!model || !modelRoute || !authorization.modelSend)) fail('CONFIGURATION_UNAVAILABLE', 'A permitted explicit model configuration is required')
+  if (parentAgent.mode === 'real' && (!model || !modelRoute)) fail('CONFIGURATION_UNAVAILABLE', 'A permitted explicit model configuration is required')
   return { model, modelRoute }
 }
 
@@ -51,8 +47,8 @@ const buildStartPlan = (
   const project = context.resources.projectSnapshot(task.projectId)!
   const authorization = resolveStartAuthorization(task, parentChild, project)
   const preset = resolveStartPreset(context, task, parent, parentChild)
-  const model = resolveStartModel(context, parentAgent, input, authorization)
-  const capabilities = initialCapabilities('agent', authorization.fileAccess, context.resources.trustedSkills, false, context.resources.registry)
+  const model = resolveStartModel(context, parentAgent, input)
+  const capabilities = initialCapabilities('agent', authorization.fileAccess, context.resources.trustedSkills, context.resources.registry)
   // Nested delegation must use this Host so descendants retain the captured authority.
   capabilities.tools = capabilities.tools.filter((tool) => tool.name !== 'delegate_batch')
   capabilities.enabled = capabilities.enabled.filter((name) => name !== 'delegate_batch')

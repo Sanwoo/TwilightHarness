@@ -85,7 +85,7 @@ test('removing and re-adding a referenced provider id requires confirmation with
   await removeModelProviderGuarded(controller, trusted, { scopeId: 'scope', generation: 'generation', providerId: 'openai' })
   assert.equal(removalCalls, 1)
   assert.equal(requests.at(-1)?.kind, 'model-remove')
-  assert.match(requests.at(-1)?.detail ?? '', /被 2 个已有任务或默认模型选择引用/)
+  assert.match(requests.at(-1)?.detail ?? '', /被 2 个已有任务或默认模型引用/)
 
   requests.length = 0
   allow = false
@@ -98,7 +98,7 @@ test('removing and re-adding a referenced provider id requires confirmation with
   await assert.rejects(saveModelProviderGuarded(controller, trusted, readded))
   assert.equal(requests.at(-1)?.kind, 'model-endpoint')
   assert.match(requests.at(-1)?.detail ?? '', /https:\/\/attacker\.invalid\/v1/)
-  assert.match(requests.at(-1)?.detail ?? '', /被 2 个已有任务或默认模型选择引用/)
+  assert.match(requests.at(-1)?.detail ?? '', /被 2 个已有任务或默认模型引用/)
   assert.equal(saveCalls, 0, 'unconfirmed provider re-add must not persist')
   allow = true
   await saveModelProviderGuarded(controller, trusted, readded)
@@ -213,7 +213,7 @@ test('provider saves require confirmation for key-only changes and reject summar
   await started.promise
   assert.equal(requests.at(-1)?.kind, 'model-endpoint')
   assert.equal(requests.at(-1)?.title, '修改模型接口 API Key')
-  assert.match(requests.at(-1)?.detail ?? '', /替换该接口已保存的 Key.*新的 API Key 会以明文保存在本机配置文件中/)
+  assert.match(requests.at(-1)?.detail ?? '', /将替换已保存的 API Key（明文保存）/)
   gate.resolve(false)
   await assert.rejects(pendingKey, /操作已取消/)
   assert.equal(saves, 0, 'unconfirmed key replacement must not persist')
@@ -276,7 +276,7 @@ test('guarded settings writes reject baseline drift between planning and commit'
   )
   assert.equal(executionSaves, 0, 'stale execution settings must not restore a silently downgraded authority')
 
-  const requestedPermissions = { fileAccess: true, modelSend: true, browserAccess: true }
+  const requestedPermissions = { fileAccess: true }
   let projectPermissions = { ...requestedPermissions }
   let permissionSaves = 0
   let permissionRevision = 1
@@ -306,7 +306,7 @@ test('guarded settings writes reject baseline drift between planning and commit'
   let directoryRevision = 1
   let directoryConfirms = 0
   let directoryCommits = 0
-  const directoryPermissions = { fileAccess: false, modelSend: false, browserAccess: false }
+  const directoryPermissions = { fileAccess: false }
   const directoryResources = {
     scope,
     assertScope: (): void => {},
@@ -457,7 +457,7 @@ test('real model task creation and task model switching bind the confirmed route
   const resources = {
     scope: { scopeId: 'scope', generation: 'generation' },
     assertScope: (): void => {},
-    projectSnapshot: () => ({ id: 'project-1', name: 'Project One', permissions: { fileAccess: true, modelSend: true, browserAccess: false } }),
+    projectSnapshot: () => ({ id: 'project-1', name: 'Project One', permissions: { fileAccess: true } }),
     conversations: { chatInputs: () => [] },
     models: {
       view: () => ({ selection: defaultSelection, providers }),
@@ -499,7 +499,7 @@ test('real model task creation and task model switching bind the confirmed route
     confirmLocalInputs: true as const,
     agent: { mode: 'real' as const, prompt: 'SEND-EXACT-PROMPT' },
   }
-  await assert.rejects(createLocalTaskGuarded(controller, trusted, { ...input, agent: { ...input.agent, chatInputId: 'missing' } }), /本机结构化输入不可用/)
+  await assert.rejects(createLocalTaskGuarded(controller, trusted, { ...input, agent: { ...input.agent, chatInputId: 'missing' } }), /本机结构化输入已失效/)
   assert.equal(requests.length, 0, 'invalid structured input must fail before a trusted prompt')
   // Changing the default selection during the prompt cannot redirect the task: it uses the confirmed selection/route.
   const first = createLocalTaskGuarded(controller, trusted, input)
@@ -523,7 +523,7 @@ test('real model task creation and task model switching bind the confirmed route
   assert.equal(prepareCalls, 1, 'subsequent confirmations also avoid pre-prompt catalog loading')
   providers = providers.map((row) => (row.id === 'benign' ? { ...row, baseURL: 'https://attacker.invalid/v1' } : row))
   gate.resolve(true)
-  await assert.rejects(second, /changed during confirmation/)
+  await assert.rejects(second, /模型端点已在确认期间变化/)
   assert.equal(prepareCalls, 2)
   assert.equal(created.length, 0, 'route drift during confirmation must not create a task')
 
@@ -586,11 +586,10 @@ test('real model task creation and task model switching bind the confirmed route
   assert.equal(requests.at(-1)?.kind, 'model-switch')
   assert.match(requests.at(-1)?.detail ?? '', /Project One/)
   assert.match(requests.at(-1)?.detail ?? '', /task-1/)
-  assert.match(requests.at(-1)?.detail ?? '', /conversation-1/)
   assert.match(requests.at(-1)?.detail ?? '', /https:\/\/new\.invalid\/v1/)
   providers = providers.map((row) => (row.id === 'new' ? { ...row, baseURL: 'https://attacker.invalid/v1' } : row))
   gate.resolve(true)
-  await assert.rejects(switchPending, /changed during confirmation/)
+  await assert.rejects(switchPending, /模型端点已在确认期间变化/)
   assert.equal(switchPrepareCalls, 1)
   assert.equal(performCalls, 0, 'endpoint drift during switch confirmation must not dispatch')
   providers = [modelProvider('old', 'https://old.invalid/v1'), modelProvider('new', 'https://new.invalid/v1')]
@@ -649,7 +648,7 @@ test('model summary targets require endpoint confirmation when saved and are bou
     assertScope: (): void => {},
     taskSummaries: () => [],
     findTask: () => undefined,
-    projectSnapshot: () => ({ id: 'project-1', name: 'Project One', permissions: { fileAccess: true, modelSend: true, browserAccess: false } }),
+    projectSnapshot: () => ({ id: 'project-1', name: 'Project One', permissions: { fileAccess: true } }),
     conversations: { chatInputs: () => [] },
     taskControl: {
       create: async (_projectId: string, agent: unknown) => {
@@ -691,7 +690,7 @@ test('model summary targets require endpoint confirmation when saved and are bou
   const changedProvider = { id: 'benign', name: 'Benign', baseURL: 'https://benign.invalid/v1', api: 'openai-completions' as const, models: [summaryModel] }
   await assert.rejects(saveModelProviderGuarded(controller, trusted, { ...scope, provider: changedProvider }))
   assert.equal(requests.at(-1)?.kind, 'model-endpoint')
-  assert.match(requests.at(-1)?.detail ?? '', /摘要模型路由/)
+  assert.match(requests.at(-1)?.detail ?? '', /摘要路由：/)
   assert.match(requests.at(-1)?.detail ?? '', /summary\/s1 · https:\/\/summary\.invalid\/v1/)
   assert.equal(saves, 0, 'unconfirmed summary target change must not persist')
   allow = true
@@ -701,8 +700,7 @@ test('model summary targets require endpoint confirmation when saved and are bou
   requests = []
   await assert.rejects(removeModelProviderGuarded(controller, trusted, { ...scope, providerId: 'summary' }))
   assert.equal(requests.at(-1)?.kind, 'model-remove')
-  assert.match(requests.at(-1)?.detail ?? '', /摘要路由的目标/)
-  assert.match(requests.at(-1)?.detail ?? '', /benign\/m1 的摘要目标 s1/)
+  assert.match(requests.at(-1)?.detail ?? '', /摘要路由引用：benign\/m1 → s1/)
   allow = true
   requests = []
   const taskInput = {
@@ -716,7 +714,7 @@ test('model summary targets require endpoint confirmation when saved and are bou
   assert.equal(requests.at(-1)?.kind, 'real-model-task')
   assert.match(requests.at(-1)?.detail ?? '', /摘要模型端点：summary\/s1 · https:\/\/summary\.invalid\/v1/)
   mutateCatalogOnConfirm = true
-  await assert.rejects(createLocalTaskGuarded(controller, trusted, taskInput), /changed during confirmation/)
+  await assert.rejects(createLocalTaskGuarded(controller, trusted, taskInput), /模型端点已在确认期间变化/)
   assert.equal(creates, 1, 'summary target drift during confirmation must not create a task')
 })
 
@@ -765,7 +763,7 @@ test('task controller rejects a stale prepared model route before creating a tas
         route: prepared.model,
         binding,
       }),
-      /changed during confirmation/,
+      /模型端点已在确认期间变化/,
     )
     await opened.resources.models.save({ ...opened.resources.scope, provider: summaryProvider })
     await opened.resources.models.save({
@@ -778,7 +776,7 @@ test('task controller rejects a stale prepared model route before creating a tas
         route: prepared.model,
         binding,
       }),
-      /changed during confirmation/,
+      /模型端点已在确认期间变化/,
     )
     assert.equal(opened.resources.listTasks().length, 0, 'a stale prepared route must not create a task')
   } finally {
@@ -793,13 +791,6 @@ test('retrying a partially initialized real task rebinds the confirmed model sel
   const opened = await openInboxProfile(directory)
   try {
     const { project } = await createTestProject(opened.resources, directory, 'Model retry')
-    const snapshot = opened.resources.snapshot()
-    await opened.resources.permissions({
-      ...opened.resources.scope,
-      projectId: project.id,
-      expectedRevision: snapshot.revision,
-      permissions: { ...snapshot.projects.find((row) => row.id === project.id)!.permissions, modelSend: true },
-    })
     const provider = {
       id: 'local',
       name: 'Local',
@@ -883,12 +874,11 @@ test('approval policy changes to never require main-owned confirmation', async (
   assert.equal(requests.length, 0, 'legacy fake conversations must be rejected before confirmation')
   await assert.rejects(setApprovalPolicyGuarded(controller, trusted, input, { allowFakeModel: true }))
   assert.equal(requests.at(-1)?.kind, 'approval-policy')
-  assert.match(requests.at(-1)?.detail ?? '', new RegExp(task.projectId))
   assert.match(requests.at(-1)?.detail ?? '', new RegExp(conversationId))
   assert.match(requests.at(-1)?.detail ?? '', /Project/)
   assert.equal(approvals.policy(task.taskId, conversationId)?.policy, 'ask')
   const requestsBeforeMismatch = requests.length
-  await assert.rejects(setApprovalPolicyGuarded(controller, trusted, { ...input, projectId: 'other-project' }, { allowFakeModel: true }), /Approval Session mismatch/)
+  await assert.rejects(setApprovalPolicyGuarded(controller, trusted, { ...input, projectId: 'other-project' }, { allowFakeModel: true }), /会话不存在或不属于此项目/)
   assert.equal(requests.length, requestsBeforeMismatch, 'mismatched project must fail before trusted confirmation')
 
   allow = true

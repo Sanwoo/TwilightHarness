@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, symlink, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { ScheduleHistoryRecord } from '@workspace/shared/schedules'
 import type { JobView } from '@workspace/shared/capabilities'
@@ -115,15 +115,12 @@ test('removing a project cleans sessions, tombstones, tasks, jobs/workflows, sch
     entries: catalog.entries.map((row) => (row.id === sessionA3.id ? { ...row, deleting: true as const } : row)),
   }))
 
-  // Artifacts/drafts and an orphan file under the project artifact namespace.
+  // Artifacts and an orphan file under the project artifact namespace.
   resources.writeArtifact(scopeA, Buffer.from('artifact A'))
   const artifactB = resources.writeArtifact(scopeB, Buffer.from('artifact B'))
   const orphanA = join(first.profileDirectory, 'artifacts', projectA.id, 'orphan.tmp')
   await mkdir(dirname(orphanA), { recursive: true })
   await writeFile(orphanA, 'orphan')
-  const savedA = await resources.saveDraft({ ...scopeA, expectedRevision: resources.revision(), text: 'draft A' })
-  assert.ok(savedA.projects.find((row) => row.id === projectA.id)?.draftId)
-  await resources.saveDraft({ ...scopeB, expectedRevision: resources.revision(), text: 'draft B' })
 
   const initialPrefs = resources.loadPreferences(resources.scope)
   const anchor = (projectId: string, conversationId: string) => ({ projectId, conversationId, taskId: 'task', messageId: 'm', offset: 0, following: false })
@@ -270,10 +267,11 @@ test('removing a project cleans sessions, tombstones, tasks, jobs/workflows, sch
   assert.equal(requests.length, 1)
   assert.equal(requests[0]!.kind, 'project-removal')
   assert.match(requests[0]!.detail, /ProjectA/)
-  assert.ok(requests[0]!.detail.includes(detailFolderA.replaceAll('\\', '\\\\')))
+  assert.ok(requests[0]!.detail.includes(`文件夹：${basename(detailFolderA)}（保留）`))
+  assert.equal(requests[0]!.detail.includes(detailFolderA), false)
   assert.match(requests[0]!.detail, /将删除 4 个会话、4 个定时日程、3 个事件触发器。/)
-  assert.match(requests[0]!.detail, /定时日程/)
-  assert.match(requests[0]!.detail, /项目目录磁盘上的文件不受影响/)
+  assert.match(requests[0]!.detail, /同时删除任务输入、Job\/Workflow 历史、运行记录、项目文件引用与偏好。/)
+  assert.match(requests[0]!.detail, /不可恢复；磁盘上的文件夹不受影响。/)
   assert.equal(removed.revision, before.revision + 1)
   assert.deepEqual(
     removed.projects.map((row) => row.id),
@@ -284,7 +282,6 @@ test('removing a project cleans sessions, tombstones, tasks, jobs/workflows, sch
   assert.equal(existsSync(join(first.profileDirectory, 'artifacts', projectA.id)), false)
   assert.equal(existsSync(join(first.profileDirectory, 'artifacts', projectB.id, artifactB.id)), true)
   assert.equal(existsSync(orphanA), false)
-  assert.equal(resources.loadDraft(scopeB).text, 'draft B')
 
   const catalog = resources.conversations.catalog()
   assert.equal(
@@ -448,14 +445,19 @@ test('project removal requires native confirmation, rejects revision mismatch an
   assert.ok(resources.snapshot().projects.some((row) => row.id === project.id))
 
   // Project metadata/revision drift during confirmation rejects before cleanup.
-  const beforeDraft = resources.snapshot()
+  const beforeRevision = resources.snapshot()
   const revisionDrift: TrustedConfirmation = {
     confirm: async (): Promise<boolean> => {
-      await resources.saveDraft({ ...scope, expectedRevision: resources.revision(), text: 'changed during prompt' })
+      await resources.permissions({
+        ...scope,
+        projectId: project.id,
+        expectedRevision: resources.revision(),
+        permissions: { ...resources.projectSnapshot(project.id)!.permissions },
+      })
       return true
     },
   }
-  await assert.rejects(removeProjectGuarded(controllerFor(resources) as never, revisionDrift, removalInput(resources, project.id, beforeDraft.revision)), /已变化|刷新/)
+  await assert.rejects(removeProjectGuarded(controllerFor(resources) as never, revisionDrift, removalInput(resources, project.id, beforeRevision.revision)), /已变化|刷新/)
   assert.ok(resources.snapshot().projects.some((row) => row.id === project.id))
   assert.ok(resources.conversations.findById(session.id))
   assert.ok(resources.readArtifact(project.id, { id: artifact.id, bytes: artifact.bytes, hash: artifact.hash }))

@@ -43,7 +43,7 @@ export const verifyConversationHistory = (
 const conversationTaskBase = (resources: ConversationExecutionResources, conversation: ConversationState, turn: ConversationTurn, previous: TaskState, root: TaskState): TaskState => {
   const history = [...(previous.conversation?.history ?? []), { taskId: previous.taskId, version: previous.version }]
   return {
-    authorization: root.authorization ?? { fileAccess: !!root.agent!.inputIds?.length, browserAccess: false, modelSend: root.agent!.mode === 'real' },
+    authorization: root.authorization ?? { fileAccess: !!root.agent!.inputIds?.length },
     conversation: { id: conversation.id, turnId: turn.id, history },
     revision: 0,
     sequence: 0,

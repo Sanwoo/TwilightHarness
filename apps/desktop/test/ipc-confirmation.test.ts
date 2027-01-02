@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { realpathSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { builtinMethods, forgeMethods, mcpMethods, modelMethods, pluginMethods, webMethods } from '@workspace/shared/capabilities'
@@ -58,7 +58,7 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
   const taskResources = {
     scope,
     assertScope: (): void => {},
-    projectSnapshot: () => ({ id: 'project-1', name: 'Project One', permissions: { fileAccess: true, modelSend: true, browserAccess: false } }),
+    projectSnapshot: () => ({ id: 'project-1', name: 'Project One', permissions: { fileAccess: true } }),
     findTask: (id: string) => (id === 'task-1' ? taskState : undefined),
     conversations: {
       findById: (id: string) => (id === 'conversation-1' ? taskConversation : undefined),
@@ -237,10 +237,9 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
     assert.ok(pluginConfirmSignals.at(-1) instanceof AbortSignal, 'plugin confirmation must receive the lifecycle signal')
     assert.equal(pluginConfirmSignals.at(-1)?.aborted, false)
     const installationDetail = pluginConfirmations.at(-1)?.detail ?? ''
-    assert.match(installationDetail, /插件 ID：inspected-plugin/)
-    assert.match(installationDetail, /目标包名：inspected-package/)
-    assert.match(installationDetail, /目标版本：1\.2\.3/)
-    assert.match(installationDetail, /来源：file:\/canonical\/inspected-plugin/)
+    assert.match(installationDetail, /动作：install · 插件：inspected-plugin/)
+    assert.match(installationDetail, /目标：inspected-package 1\.2\.3/)
+    assert.match(installationDetail, /来源：inspected-plugin/)
     assert.equal(installationDetail.includes('benign'), false)
     assert.equal(installationDetail.includes('/tmp/evil-plugin'), false)
     pluginAllow = true
@@ -273,7 +272,7 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
     assert.equal(pluginSettingWrites, 3)
     assert.equal(pluginConfirmations.at(-1)?.kind, 'plugin-settings')
     const skillDetail = pluginConfirmations.at(-1)?.detail ?? ''
-    assert.ok(skillDetail.includes(escapedText(canonicalNewSkillPath)))
+    assert.ok(skillDetail.includes(`：${basename(canonicalNewSkillPath)}`))
     assert.equal(skillDetail.includes(`${newSkillPath}/../packages`), false)
     assert.equal(skillDetail.includes(escapedText(realpathSync.native(existingSkillPath))), false)
     pluginAllow = true
@@ -291,8 +290,8 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
     assert.equal(pluginSettingWrites, 4, 'stale plugin setting writes must not overwrite a concurrent change')
     pluginController.builtin.readSetting = originalRead
     const confirmationsBeforeMissing = pluginConfirmations.length
-    await assert.rejects(handler(pluginWindow.event, { ...scope, operationId: crypto.randomUUID(), action: 'enable', pluginId: 'missing' }), /Installed plugin required/)
-    await assert.rejects(handler(pluginWindow.event, { ...scope, operationId: crypto.randomUUID(), action: 'update', pluginId: 'missing', source: 'file:/tmp/evil' }), /Installed plugin required/)
+    await assert.rejects(handler(pluginWindow.event, { ...scope, operationId: crypto.randomUUID(), action: 'enable', pluginId: 'missing' }), /未找到要操作的已安装插件/)
+    await assert.rejects(handler(pluginWindow.event, { ...scope, operationId: crypto.randomUUID(), action: 'update', pluginId: 'missing', source: 'file:/tmp/evil' }), /未找到要操作的已安装插件/)
     assert.equal(pluginConfirmations.length, confirmationsBeforeMissing, 'missing plugin enable/update must fail before a fabricated prompt')
     const retargetDirectory = await mkdtemp(join(tmpdir(), 'TwilightHarness-skill-retarget-'))
     const retargetPath = join(retargetDirectory, 'skills')
@@ -306,7 +305,7 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
       await assert.rejects(settingHandler(pluginWindow.event, skillSetting([...skillRoots])), /操作已取消/)
       assert.equal(pluginSettingWrites, 4, 'retargeted skill root must be confirmed before writing')
       assert.equal(pluginConfirmations.at(-1)?.kind, 'plugin-settings')
-      assert.ok((pluginConfirmations.at(-1)?.detail ?? '').includes(escapedText(realpathSync.native(join(repoRoot, 'packages')))))
+      assert.ok((pluginConfirmations.at(-1)?.detail ?? '').includes(`：${basename(realpathSync.native(join(repoRoot, 'packages')))}`))
     } finally {
       await rm(retargetDirectory, { recursive: true, force: true })
     }
@@ -408,7 +407,7 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
     webAllow = false
     webRequests.length = 0
     await assert.rejects(handler(webWindow.event, webInput({ ...defaultWebConfig, baseURL: 'https://changed.invalid/v1' })))
-    assert.match(webRequests.at(-1)?.detail ?? '', /当前无已保存的 Key 可清除/)
+    assert.match(webRequests.at(-1)?.detail ?? '', /无已保存 Key，保存后需填写/)
     assert.equal(webSaves, 1)
     webRequests.length = 0
     await assert.rejects(handler(webWindow.event, webInput({ ...defaultWebConfig, baseURL: 'not-a-url' })), /有效的搜索/)
@@ -496,7 +495,7 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
     },
     taskSummaries: () => modelTasks.map((task) => ({ taskId: task.taskId })),
     findTask: (id: string) => modelTasks.find((task) => task.taskId === id),
-    projectSnapshot: () => ({ id: 'project-1', name: 'Project One', permissions: { fileAccess: true, modelSend: true, browserAccess: false } }),
+    projectSnapshot: () => ({ id: 'project-1', name: 'Project One', permissions: { fileAccess: true } }),
     conversations: { find: () => ({ id: 'conversation-1' }) },
     taskControl: {
       maintain: async () => {
@@ -592,7 +591,6 @@ test('actual main IPC handlers enforce trusted confirmation and reject route dri
     await modelStarted.promise
     assert.equal(modelRequests.at(-1)?.kind, 'model-switch')
     assert.match(modelRequests.at(-1)?.detail ?? '', /Project One/)
-    assert.match(modelRequests.at(-1)?.detail ?? '', /conversation-1/)
     modelProviders = modelProviders.map((row) => (row.id === 'new' ? { ...row, baseURL: 'https://attacker.invalid/v1' } : row))
     modelGate.resolve(true)
     await assert.rejects(switching)

@@ -17,7 +17,6 @@ export const registerBrowserTools = (registry: Pick<ToolRegistry, 'register'>): 
       version: '1.0.0',
       parameters: browserToolSchemas.browser,
       roles: ['main', 'agent', 'browser'],
-      permission: 'browser',
       initial: true,
       approval: (input, context): OperationApprovalScope | undefined => {
         if (context.permissionPreset === 'danger-full-access' || ['observe', 'tabs', 'wait', 'screenshot', 'takeover', 'select_tab'].includes(input.action)) return undefined

@@ -1,5 +1,5 @@
 import { type ChildSessionRef, ChildSessionRefSchema } from '@workspace/shared/sessions'
-import { type ChildState, type TaskState, TaskStateSchema, ChildStateSchema } from '@workspace/shared/tasks'
+import { type ChildState, type TaskState, TaskStateSchema, ChildStateSchema, parseTaskState } from '@workspace/shared/tasks'
 import { type BlobRef, createSerialQueue, parseDto } from '@workspace/shared/common'
 import { Type, type Static } from 'typebox'
 
@@ -91,7 +91,7 @@ const readSessionTask = (ctx: SessionTaskStoreContext): TaskState => {
   // Published revisions pin immutable actor/blob references; commits and actual blob reads still verify integrity.
   const validating = ctx.state.validatedRevision !== value.revision
   const checked = validating ? new Map(ctx.state.verified) : ctx.state.verified
-  const task = hydrateSessionTask(ctx.journal, value, (candidate) => (validating ? ctx.options.validate(candidate, checked) : parseDto(TaskStateSchema, candidate)))
+  const task = hydrateSessionTask(ctx.journal, value, (candidate) => (validating ? ctx.options.validate(candidate, checked) : parseTaskState(candidate)))
   if (validating) ctx.state.verified = checked
   ctx.state.validatedRevision = value.revision
   return task

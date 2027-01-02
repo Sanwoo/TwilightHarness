@@ -224,22 +224,22 @@ test('automation API settings confirmation shows security boundaries, cancels wi
   assert.equal(denied.requests[0]!.kind, 'automation-api')
   const detail = denied.requests[0]!.detail
   for (const expected of [
-    '启用状态：已停用 → 已启用',
-    `监听端口：${port}`,
-    '127.0.0.1',
-    'Bearer token',
-    '不能创建、修改或删除日程',
-    '不能触发事件触发器',
+    '状态：已停用 → 已启用',
+    `端口：${port}（仅 127.0.0.1）`,
+    '仅运行已启用日程',
+    'POST /v1/projects/<projectId>/schedules/<scheduleId>/run',
+    '不可管理配置，不授予工具或审批',
+    '仅接受 Bearer token',
+    '拒绝带 Origin 的请求',
     '轮换令牌：否',
-    '一次性显示',
-    '旧令牌轮换或停用后立即失效',
-    '系统受保护存储不可用',
-    '当前 Profile 生命周期内存',
-    '不进入本地备份',
+    '旧令牌轮换或停用后立即失效且不可恢复；新令牌仅显示一次',
+    '受保护存储不可用',
+    '本次会话内存',
+    '不进入备份',
   ]) {
     assert.ok(detail.includes(expected), `confirmation missing: ${expected}`)
   }
-  assert.equal(detail.includes('本机触发接口'), true)
+  assert.equal(denied.requests[0]!.message.includes('本机触发接口'), true)
   assert.equal(detail.includes('日程管理'), false)
   assert.deepEqual(resources.automationApi.view(resources.scope), initial)
 
@@ -309,7 +309,7 @@ test('automation API settings confirmation shows security boundaries, cancels wi
   assert.equal(stopRotateTrusted.requests[0]!.title, '轮换令牌并保持停用')
   assert.equal(stopRotateTrusted.requests[0]!.message, '轮换本机触发接口令牌并保持停用？')
   assert.equal(stopRotateTrusted.requests[0]!.confirmLabel, '轮换令牌并保持停用')
-  assert.ok(stopRotateTrusted.requests[0]!.detail.includes('轮换后服务状态：保持停用，不启动监听'))
+  assert.ok(stopRotateTrusted.requests[0]!.detail.includes('轮换后服务保持停用，不启动监听。'))
   assert.ok(stopRotated.token && stopRotated.token !== rotated.token)
   assert.deepEqual(
     {
@@ -1669,7 +1669,7 @@ test('automation HTTP API rejects input for command and script schedules while e
   assert.equal(emptyTask.runs.length, 1)
 })
 
-test('automation HTTP API input does not grant permissions or bypass model-send preflight', async (context: TestContext): Promise<void> => {
+test('automation HTTP API input runs model schedules without retired project permissions and keeps payload untrusted', async (context: TestContext): Promise<void> => {
   const fixture = await openHostHttpApiFixture(context)
   const { f, base, token, directory } = fixture
   const auth = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
@@ -1678,12 +1678,6 @@ test('automation HTTP API input does not grant permissions or bypass model-send 
     { projectId: f.project.id, target: { kind: 'new-session', model: f.model, route: f.route() } },
     { title: 'Input permission', prompt: 'Prompt', every_seconds: 3600 },
   )
-  await f.resources.permissions({
-    ...f.resources.scope,
-    projectId: f.project.id,
-    expectedRevision: f.resources.revision(),
-    permissions: { fileAccess: true, modelSend: false, browserAccess: false },
-  })
   const response = await fetch(`${base}/v1/projects/${f.project.id}/schedules/${schedule.id}/run`, {
     method: 'POST',
     headers: auth,
@@ -1691,13 +1685,13 @@ test('automation HTTP API input does not grant permissions or bypass model-send 
   })
   const text = await response.text()
   assert.equal(response.status, 200, text)
-  const body = JSON.parse(text) as { ok: boolean; run: { source: string; status: string; reason?: string } }
+  const body = JSON.parse(text) as { ok: boolean; run: { source: string; status: string; taskId?: string; reason?: string } }
   assert.equal(body.ok, true)
   assert.equal(body.run.source, 'api')
-  assert.equal(body.run.status, 'failed')
-  assert.equal(body.run.reason, '模型发送权限未授权')
+  assert.equal(body.run.status, 'launched')
+  assert.ok(body.run.taskId)
   const task = f.schedules.list({ projectId: f.project.id }).tasks.find((row) => row.record.id === schedule.id)!
-  assert.equal(task.status, 'inactive')
+  assert.equal(task.status, 'active')
   assert.equal(task.record.prompt, 'Prompt')
   assert.equal(f.resources.scheduleHistoryStore.read().records.find((record): boolean => record.scheduleId === schedule.id)?.source, 'api')
   for (const secret of [token, directory, f.directory, marker, ' at ']) assert.equal(text.includes(secret), false)

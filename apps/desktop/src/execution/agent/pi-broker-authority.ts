@@ -22,13 +22,7 @@ export const brokerPermissions = (ctx: PiBrokerContext): { file: boolean; browse
   const authorization = ctx.initialChild?.work?.subagent?.authorization ?? ctx.task.authorization
   return {
     file: permission?.fileAccess === true && authorization?.fileAccess !== false,
-    browser:
-      !!ctx.browserFactory &&
-      ctx.resources.executionSettings().settings.browserEnabled === true &&
-      permission?.browserAccess === true &&
-      permission.fileAccess &&
-      authorization?.browserAccess !== false &&
-      authorization?.fileAccess !== false,
+    browser: !!ctx.browserFactory && ctx.resources.executionSettings().settings.browserEnabled === true && permission?.fileAccess === true && authorization?.fileAccess !== false,
   }
 }
 
@@ -42,12 +36,12 @@ export const brokerCapabilities = async (ctx: PiBrokerContext): Promise<Capabili
     if (!current) {
       if (saved.context.length) throw new Error('旧检查点没有能力版本；请保留记录并创建新任务。')
       const access = brokerPermissions(ctx)
-      current = initialCapabilities(ctx.role, access.file, ctx.skills, access.browser, ctx.registry)
+      current = initialCapabilities(ctx.role, access.file, ctx.skills, ctx.registry)
       const initial = current
       await saveBrokerState(ctx, (value): PiActorState => ({ ...value, agent: { ...value.agent!, capabilities: initial } }))
     }
     const access = brokerPermissions(ctx)
-    verifyCapabilities(current, ctx.role, access.file, ctx.builtinSkills, access.browser, ctx.registry)
+    verifyCapabilities(current, ctx.role, access.file, ctx.builtinSkills, ctx.registry)
     return current
   } catch {
     ctx.signal.throwIfAborted()
@@ -63,7 +57,7 @@ export const brokerCapabilities = async (ctx: PiBrokerContext): Promise<Capabili
 /** Check role, current project permissions and the acknowledged request tool set independently. */
 export const brokerPermits = (ctx: PiBrokerContext, name: ToolName): boolean => {
   const access = brokerPermissions(ctx)
-  return webToolAvailable(name, ctx.resources.web) && allowedTools(ctx.role, access.file, access.browser, ctx.registry).includes(name) && !!brokerState(ctx).agent!.capabilities?.enabled.includes(name)
+  return webToolAvailable(name, ctx.resources.web) && allowedTools(ctx.role, access.file, ctx.registry).includes(name) && !!brokerState(ctx).agent!.capabilities?.enabled.includes(name)
 }
 
 /** Recheck all pinned turns at admission and completion, including sources revoked during a model stream. */
@@ -74,7 +68,6 @@ export const brokerVerifyHistory = (ctx: PiBrokerContext, root: TaskState): void
 }
 
 const verifyInheritedChild = (ctx: PiBrokerContext, inherited: InheritedSubagent): void => {
-  if (!inherited.authorization.modelSend) throw new Error('Child model authority not inherited')
   if (!ctx.resources.models || !sameModelRoute(ctx.resources.models.resolve(brokerState(ctx).agent.model).model, inherited.modelRoute)) throw new Error('Saved child model configuration unavailable')
 }
 

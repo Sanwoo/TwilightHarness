@@ -4,6 +4,7 @@ import { ipcMain, type BrowserWindow } from 'electron'
 import type { ProfileController } from '../../kernel/contracts/controller.ts'
 import type { CapabilityResources, PluginRuntime, ProfileScopeResources } from '../../kernel/contracts/profile.ts'
 import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
+import { LocalOperationError } from '../../storage/local-error.ts'
 
 export const registerSkillIpc = (controller: ProfileController, window: BrowserWindow, url: string): (() => void) => {
   const registration = createIpcRegistration(ipcMain, window, url)
@@ -22,7 +23,7 @@ export const registerSkillIpc = (controller: ProfileController, window: BrowserW
     input: LocalScopeInput & { projectId?: string },
   ): ReturnType<CapabilityResources['skills']['filesystem']['provider']> => {
     if (input.scopeId !== resources.scope.scopeId || input.generation !== resources.scope.generation || (input.projectId && !resources.projectSnapshot(input.projectId)))
-      throw new Error('Skill scope expired')
+      throw new LocalOperationError('Skill 设置对应的工作区已变化，请刷新后重试。')
     return resources.skills.filesystem.provider(input.projectId ?? '', resources.trustedSkills)
   }
   registration.method(skillMethods.getSkillCatalog, (input) =>

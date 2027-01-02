@@ -415,13 +415,6 @@ const runB05 = async (): Promise<void> => {
     const attempted = await page.evaluate(async () => {
       const snapshot = await window.harness.getLocalSnapshot()
       const project = snapshot.projects[0]!
-      await window.harness.setLocalPermissions({
-        scopeId: snapshot.scopeId,
-        generation: snapshot.generation,
-        expectedRevision: snapshot.revision,
-        projectId: project.id,
-        permissions: { ...project.permissions, modelSend: true },
-      })
       let rejection = ''
       try {
         await window.harness.createLocalTask({

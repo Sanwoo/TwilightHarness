@@ -6,7 +6,7 @@
 import { exact, type BlobRef, BlobRefSchema, matchesSchema, parseDto } from '@workspace/shared/common'
 import { type ImageAttachmentRef, ImageAttachmentRefSchema } from '@workspace/shared/capabilities'
 import { ChatFileSchema, parseChatDocument } from '@workspace/shared/sessions'
-import { TaskStateSchema } from '@workspace/shared/tasks'
+import { parseTaskState } from '@workspace/shared/tasks'
 import { ScheduleDiskStateSchema, ScheduleHistoryStateSchema } from '@workspace/shared/schedules'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -17,11 +17,11 @@ import { validateScheduleHistory } from '../automation/schedules/schedule-histor
 import { createImageAttachments } from '../resources/attachments/image-attachments.ts'
 import { ConversationStateSchema, SavedChatDraftSchema, SavedChatInputSchema } from '../sessions/conversation-schema.ts'
 import { ActorCheckpointSchema, PersistedTaskSchema } from '../sessions/session-task-store.ts'
-import { ForkRecordSchema, ForkSeedSchema } from '../sessions/history-pin.ts'
+import { parseForkRecord, parseForkSeed } from '../sessions/history-pin.ts'
 import { openSessionJournal } from '../sessions/session-journal.ts'
 import { parseEnvelopeState, parseSnapshotState } from './envelope.ts'
 import { checkedPath, readBlob, readBounded } from './local-files.ts'
-import { normalizeExecutionSettingsState, normalizePreferencesState, ProjectsStateSchema, type ProjectsState } from './profile-storage-schema.ts'
+import { normalizeExecutionSettingsState, normalizePreferencesState, normalizeProjectsState, type ProjectsState } from './profile-storage-schema.ts'
 
 type FileDigest = { bytes: number; sha256: string }
 
@@ -65,14 +65,6 @@ const retainBackupFile = (ctx: BackupCollectContext, path: string, bytes: Buffer
   if (ctx.total > maxBackupBytes || ctx.files.size >= maxBackupFiles) throw new Error('Backup exceeds bounded export size')
   ctx.files.set(path, digest)
   ctx.visit(path, bytes)
-}
-
-/** Retain exact bytes after bounded envelope validation. */
-const storeBackupFile = (ctx: BackupCollectContext, name: string, schema: TSchema, version = 1): unknown => {
-  const bytes = readBounded(ctx.directory, name, 1024 * 1024)
-  const value = backupState(bytes, schema, version)
-  retainBackupFile(ctx, name, bytes)
-  return value
 }
 
 /** Retain exact bytes after validating with a domain normalizer that ignores retired fields. */
@@ -164,7 +156,8 @@ const inspectSnapshotEntry = (ctx: BackupCollectContext, project: string, key: s
   const identity = `${project}/${entry.id}`
   if (!ctx.inspected.has(identity)) {
     ctx.inspected.add(identity)
-    const snapshot = parseDto(key === 'snapshot' ? TaskStateSchema : ForkSeedSchema, JSON.parse(readBackupBlob(ctx, project, entry).toString('utf8')) as unknown)
+    const raw = JSON.parse(readBackupBlob(ctx, project, entry).toString('utf8')) as unknown
+    const snapshot = key === 'snapshot' ? parseTaskState(raw) : parseForkSeed(raw)
     collectBackupValue(ctx, project, snapshot)
   }
   return true
@@ -198,10 +191,9 @@ const collectBackupValue = (ctx: BackupCollectContext, project: string, value: u
 }
 
 const collectProfileStores = (ctx: BackupCollectContext): ProjectsState => {
-  const projects = parseDto(
-    ProjectsStateSchema,
-    existsSync(join(ctx.directory, 'projects.json')) ? storeBackupFile(ctx, 'projects.json', ProjectsStateSchema, 2) : { revision: 0, sequence: 0, projects: [] },
-  )
+  const projects = existsSync(join(ctx.directory, 'projects.json'))
+    ? (storeValidatedBackupFile(ctx, 'projects.json', 2, normalizeProjectsState) as ProjectsState)
+    : { revision: 0, sequence: 0, projects: [] }
   if (existsSync(join(ctx.directory, 'schedules.json'))) {
     const bytes = readBounded(ctx.directory, 'schedules.json', 16 * 1024 * 1024)
     validateSchedules(backupState(bytes, ScheduleDiskStateSchema, 1))
@@ -228,7 +220,7 @@ const collectJournalFiles = (ctx: BackupCollectContext, projects: ProjectsState,
   const projectIds = new Set(projects.projects.map((project) => project.id))
   journal.visit((key, value): void => {
     if (key === 'fork:seed') {
-      const fork = parseDto(ForkRecordSchema, value)
+      const fork = parseForkRecord(value)
       collectBackupValue(ctx, fork.task.projectId, fork)
     } else if (key.startsWith('task:')) {
       const task = parseDto(PersistedTaskSchema, value)
