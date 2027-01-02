@@ -6,6 +6,9 @@ settings:
 
 catalogs:
   default:
+    '@anthropic-ai/sandbox-runtime':
+      specifier: 0.0.84
+      version: 0.0.84
     '@babel/core':
       specifier: ^8.1.5
       version: 8.1.5
@@ -18,12 +21,6 @@ catalogs:
     '@crowecawcaw/xa11y':
       specifier: 0.17.0
       version: 0.17.0
-    '@deepseek-ai/dsh-sandbox-windows-acl':
-      specifier: 0.0.1-rc.1
-      version: 0.0.1-rc.1
-    '@deepseek-ai/node-addon-system':
-      specifier: 0.1.2
-      version: 0.1.2
     '@earendil-works/pi-agent-core':
       specifier: 1.8.0
       version: 1.8.0
@@ -351,15 +348,12 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@anthropic-ai/sandbox-runtime':
+        specifier: 'catalog:'
+        version: 0.0.84
       '@crowecawcaw/xa11y':
         specifier: 'catalog:'
         version: 0.17.0
-      '@deepseek-ai/dsh-sandbox-windows-acl':
-        specifier: 'catalog:'
-        version: 0.0.1-rc.1(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-invariants@0.0.1-rc.1(@deepseek-ai/cordis@4.2.1))
-      '@deepseek-ai/node-addon-system':
-        specifier: 'catalog:'
-        version: 0.1.2
       '@earendil-works/pi-agent-core':
         specifier: 'catalog:'
         version: 1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@7.30.5)(ws@8.23.1)(zod@4.6.7)
@@ -710,6 +704,16 @@ importers:
         version: 6.0.3
 
 packages:
+
+  '@anthropic-ai/sandbox-runtime@0.0.84':
+    resolution: {integrity: sha512-uwaZWMpoaZ8mqIsbCRwtsTMFi1eXcuKSZryjijvej63jb8y934KE3B9VMIAUZkpQOV2YECVjeJWNJccd5yz0Og==}
+    engines: {node: '>=22.12.0'}
+    hasBin: true
+    peerDependencies:
+      '@microsoft/mxc-sdk': ^1.0.1
+    peerDependenciesMeta:
+      '@microsoft/mxc-sdk':
+        optional: true
 
   '@anthropic-ai/sdk@0.129.0':
     resolution: {integrity: sha512-MH7LB20kNpGLUpPTe2OG5XvL/KhX8HUO9XyBaFjgFk6TLS4Xjt0VPIuMKywe7POKKPslX+QxSlVok9e+8kG5Nw==}
@@ -1250,63 +1254,6 @@ packages:
     resolution: {integrity: sha512-X2rcrWjb+jcd2sFoayXLk4aZeTnISr/QfcAcVKFJdDT6zl+5nL1VXXEuTMRoD0TPgrhpq9JUeS3REZhZPNTbFQ==}
     engines: {node: '>=18'}
     hasBin: true
-
-  '@deepseek-ai/cordis@4.2.1':
-    resolution: {integrity: sha512-Rjk4v00CUpqyKhH9jdvK+Y8nPLQs249EiCz363d+rApBuGsPGTreV6zP3UAsS+7D2MAmwhT4S6kk20S2Pv8Irw==}
-    hasBin: true
-    peerDependencies:
-      '@deepseek-ai/cordis-plugin-include': ~1.2.1
-      '@deepseek-ai/cordis-plugin-loader': ~1.2.1
-    peerDependenciesMeta:
-      '@deepseek-ai/cordis-plugin-include':
-        optional: true
-      '@deepseek-ai/cordis-plugin-loader':
-        optional: true
-
-  '@deepseek-ai/cosmokit@1.10.1':
-    resolution: {integrity: sha512-Bt+qKeTm3T+07KAgycJ4CovtSOBeb3XVxqDGa6tKj/UR7qaw2qFeXvGEzdfziQ2pBNSEO21myoREMI6Yy4XyxA==}
-
-  '@deepseek-ai/dsh-invariants@0.0.1-rc.1':
-    resolution: {integrity: sha512-ZoGCGColviu3Tkdnv9hMkgBE4eg0hAz5GXR/knqRf7mJUeBlTCya2dIckYlqekYmp5L+1AeWxf9j+Lv1YRcvXw==}
-    peerDependencies:
-      '@deepseek-ai/cordis': ^4.0.1-rc.1
-
-  '@deepseek-ai/dsh-sandbox-windows-acl@0.0.1-rc.1':
-    resolution: {integrity: sha512-32n/h/w2L8FwC3XL0IJ++TxYboCPVRib8xO1eTsl0PY2Szp8rt6wuFvalCrai4aKkKEoL1o+Zu61areJrJUySQ==}
-    peerDependencies:
-      '@deepseek-ai/cordis': ^4.0.1-rc.1
-      '@deepseek-ai/dsh-invariants': ^0.0.1-rc.1
-
-  '@deepseek-ai/node-addon-system-darwin-arm64@0.1.2':
-    resolution: {integrity: sha512-IR0cx8um19mLCZaJ+H5PLblKr6Eg3PWvVo8eTQBr/SwH2nh5tM9CD9/5fHweNS9Pjt15UdFlGqnvLSd/w+O6Rw==}
-    engines: {node: '>=20'}
-    cpu: [arm64]
-    os: [darwin]
-
-  '@deepseek-ai/node-addon-system-darwin-x64@0.1.2':
-    resolution: {integrity: sha512-XDbmquNapk9aT28y4EKn9lbONVr9YNs1NM/GKH1Gi5gUhjOT9wgRaTv72FJdNaVIInbPAYbPoyn7/y+MzQMNNg==}
-    engines: {node: '>=20'}
-    cpu: [x64]
-    os: [darwin]
-
-  '@deepseek-ai/node-addon-system-linux-arm64@0.1.2':
-    resolution: {integrity: sha512-Z/DQtqgEYzjBzb2ocHGjMzx51W7xDILkJKKj89nyErr8gZMNiLs+JNL1uKzJqc3VLZB+vYCPaHGyQ3oX6EzEmA==}
-    engines: {node: '>=20'}
-    cpu: [arm64]
-    os: [linux]
-
-  '@deepseek-ai/node-addon-system-linux-x64@0.1.2':
-    resolution: {integrity: sha512-S2aPVHvYCpNCppCFyNlooMYuTB7ucK5lvD9oXQQ42v5Z2s5AoaiCdjz9r2l+ED2rI5oS1x0cUZmKjJH2dxV0pg==}
-    engines: {node: '>=20'}
-    cpu: [x64]
-    os: [linux]
-
-  '@deepseek-ai/node-addon-system@0.1.2':
-    resolution: {integrity: sha512-EFn8K+mXIXiw6s3rxX+cgp2hZTEAQdVIsURhrXnBxycSXvtQ1EQpsSVzoNKtKAQI0I0VqkEcVEjHzS/PeaGsvw==}
-    engines: {node: '>=20'}
-
-  '@deepseek-ai/schemastery@3.20.1':
-    resolution: {integrity: sha512-VO/7ZNkNYFUgyZu/ncJBvBmSI6K9WIdUbPByaFxHHANPS+89XTOYBNffU3MWJv6V9ZT0LfmaQDHzW8G8zrxZOQ==}
 
   '@earendil-works/pi-agent-core@1.8.0':
     resolution: {integrity: sha512-IPhSF+FRO3aM8A2ClvPeCI69Ysdws9LjZGPSlE6ynn4wFpuovaxT2ANZtELUffpAUn6eOrBT9YOioLiW73I0OQ==}
@@ -2678,6 +2625,9 @@ packages:
 
   '@polka/url@1.0.0-next.29':
     resolution: {integrity: sha512-wwQAWhWSuHaag8c4q/KN/vCoeOJYshAIvMQwD4GpSb3OiZklFfvAgmj0VCBBImRpuF/aFgIRzllXlVX93Jevww==}
+
+  '@pondwader/socks5-server@1.0.10':
+    resolution: {integrity: sha512-bQY06wzzR8D2+vVCUoBsr5QS2U6UgPUQRmErNwtsuI6vLcyRKkafjkr3KxbtGFf9aBBIV2mcvlsKD1UYaIV+sg==}
 
   '@preact/signals-core@1.14.4':
     resolution: {integrity: sha512-HNB6HYeYKhQbJ1aKl+YRjrS4+QWHLKX6qKoUsfS/m0vqzsVaEBiZiaKbG/e+NKk2ch5ALQr/ihWaMHxiCuuWHA==}
@@ -4356,6 +4306,10 @@ packages:
   comma-separated-tokens@2.0.3:
     resolution: {integrity: sha512-Fu4hJdvzeylCfQPp9SGWidpzrMs7tTrlu6Vb8XGaRGck8QSNZJJp538Wrb60Lax4fPwR64ViY468OIUTbRlGZg==}
 
+  commander@12.1.0:
+    resolution: {integrity: sha512-Vw8qHK3bZM9y/P10u3Vib8o/DdkvA2OtPtZvD871QKjy74Wj1WSKFILMPRPSdUSx5RFK1arlJzEtA4PkFgnbuA==}
+    engines: {node: '>=18'}
+
   commander@14.0.3:
     resolution: {integrity: sha512-H+y0Jo/T1RZ9qPP4Eh1pkcQcLRglraJaSLoyOtHxu6AapkjWVCy2Sit1QQ4x3Dng8qDlSsZEet7g5Pq06MvTgw==}
     engines: {node: '>=20'}
@@ -5633,6 +5587,10 @@ packages:
     resolution: {integrity: sha512-dRB78srN/l6gqWulah9SrxeYnxeddIG30+GOqK/9OlLVyLg3HPnr6SqOWTWOXKRwC2eGYCkZ59NNuSgvSrpgOA==}
     engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
 
+  node-forge@1.7.0:
+    resolution: {integrity: sha512-eE8X2Vwr9PRJiSjqY5fNwHJDOd5YWiCYv9x72Ur0NnK5NtqfMdgoKePqTZLgz59fOwdEzM/a/S9IK83AXN08XQ==}
+    engines: {node: '>= 6.13.0'}
+
   node-gyp@12.4.0:
     resolution: {integrity: sha512-OMcPNvqTCFUnNaBlmdgq+lfNqY7gTiSmNRDjY3uAXRyudeKZEZxu3CLtjMQrx4zZxCX2b/mpNqTtwuCJgXhHkw==}
     engines: {node: ^20.17.0 || >=22.9.0}
@@ -6816,6 +6774,9 @@ packages:
     peerDependencies:
       zod: ^3.25.0 || ^4.0.0
 
+  zod@3.25.76:
+    resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
+
   zod@4.6.7:
     resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
@@ -6841,6 +6802,13 @@ packages:
     resolution: {integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==}
 
 snapshots:
+
+  '@anthropic-ai/sandbox-runtime@0.0.84':
+    dependencies:
+      '@pondwader/socks5-server': 1.0.10
+      commander: 12.1.0
+      node-forge: 1.7.0
+      zod: 3.25.76
 
   '@anthropic-ai/sdk@0.129.0(zod@4.6.7)':
     dependencies:
@@ -7614,48 +7582,6 @@ snapshots:
       '@crowecawcaw/xa11y-linux-x64-gnu': 0.17.0
       '@crowecawcaw/xa11y-win32-arm64-msvc': 0.17.0
       '@crowecawcaw/xa11y-win32-x64-msvc': 0.17.0
-
-  '@deepseek-ai/cordis@4.2.1':
-    dependencies:
-      '@deepseek-ai/cosmokit': 1.10.1
-      '@standard-schema/spec': 1.1.0
-
-  '@deepseek-ai/cosmokit@1.10.1': {}
-
-  '@deepseek-ai/dsh-invariants@0.0.1-rc.1(@deepseek-ai/cordis@4.2.1)':
-    dependencies:
-      '@deepseek-ai/cordis': 4.2.1
-      '@deepseek-ai/schemastery': 3.20.1
-
-  '@deepseek-ai/dsh-sandbox-windows-acl@0.0.1-rc.1(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-invariants@0.0.1-rc.1(@deepseek-ai/cordis@4.2.1))':
-    dependencies:
-      '@deepseek-ai/cordis': 4.2.1
-      '@deepseek-ai/dsh-invariants': 0.0.1-rc.1(@deepseek-ai/cordis@4.2.1)
-      koffi: 3.4.1
-
-  '@deepseek-ai/node-addon-system-darwin-arm64@0.1.2':
-    optional: true
-
-  '@deepseek-ai/node-addon-system-darwin-x64@0.1.2':
-    optional: true
-
-  '@deepseek-ai/node-addon-system-linux-arm64@0.1.2':
-    optional: true
-
-  '@deepseek-ai/node-addon-system-linux-x64@0.1.2':
-    optional: true
-
-  '@deepseek-ai/node-addon-system@0.1.2':
-    optionalDependencies:
-      '@deepseek-ai/node-addon-system-darwin-arm64': 0.1.2
-      '@deepseek-ai/node-addon-system-darwin-x64': 0.1.2
-      '@deepseek-ai/node-addon-system-linux-arm64': 0.1.2
-      '@deepseek-ai/node-addon-system-linux-x64': 0.1.2
-
-  '@deepseek-ai/schemastery@3.20.1':
-    dependencies:
-      '@deepseek-ai/cosmokit': 1.10.1
-      '@standard-schema/spec': 1.1.0
 
   '@earendil-works/pi-agent-core@1.8.0(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1)(undici@7.30.5)(ws@8.23.1)(zod@4.6.7)':
     dependencies:
@@ -8865,6 +8791,8 @@ snapshots:
       playwright: 1.65.2
 
   '@polka/url@1.0.0-next.29': {}
+
+  '@pondwader/socks5-server@1.0.10': {}
 
   '@preact/signals-core@1.14.4': {}
 
@@ -10605,6 +10533,8 @@ snapshots:
 
   comma-separated-tokens@2.0.3: {}
 
+  commander@12.1.0: {}
+
   commander@14.0.3: {}
 
   commander@15.1.0: {}
@@ -12210,6 +12140,8 @@ snapshots:
       fetch-blob: 3.2.0
       formdata-polyfill: 4.0.10
 
+  node-forge@1.7.0: {}
+
   node-gyp@12.4.0:
     dependencies:
       env-paths: 2.2.1
@@ -13378,6 +13310,8 @@ snapshots:
   zod-validation-error@4.0.2(zod@4.6.7):
     dependencies:
       zod: 4.6.7
+
+  zod@3.25.76: {}
 
   zod@4.6.7: {}
 

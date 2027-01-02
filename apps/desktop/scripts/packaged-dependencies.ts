@@ -44,9 +44,6 @@ export const packagedTarget = (platform: NodeJS.Platform, arch: string): Package
     nativeExtensions: platform === 'darwin' ? ['dylib'] : platform === 'win32' ? ['dll'] : ['so'],
     allowedAddons: [
       new RegExp(`^node_modules/@koromix/koffi-${target}/[^/]+/koffi\\.node$`),
-      platform === 'linux'
-        ? new RegExp(`^node_modules/@deepseek-ai/node-addon-system-${target}/bin/(?:glibc|musl)/system\\.node$`)
-        : new RegExp(`^node_modules/@deepseek-ai/node-addon-system-${target}/[^/]+/[^/]+\\.node$`),
       new RegExp(`^${RegExp.escape(imageNativeFile)}$`),
       new RegExp(`^node_modules/${speechPackage}/sherpa-onnx\\.node$`),
       new RegExp(`^node_modules/@crowecawcaw/xa11y-${xa11yTarget}/[^/]+\\.node$`),

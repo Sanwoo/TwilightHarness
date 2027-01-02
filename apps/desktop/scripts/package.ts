@@ -51,7 +51,8 @@ await cp(payload.root, join(stage, 'primary-runtime'), { recursive: true, verbat
 await writeFile(join(stage, 'dist/primary-runtime.sha256'), `${payload.sha256}\n`)
 const configuration = JSON.parse(await readFile(join(root, 'apps/desktop/electron-builder.json'), 'utf8')) as { asarUnpack: string[] }
 const configPath = join(stage, 'electron-builder.json')
-await writeFile(configPath, JSON.stringify({ ...configuration, asarUnpack: [...configuration.asarUnpack, ...executionUnpack] }))
+const hookPath = fileURLToPath(new URL('./electron-builder-hooks.ts', import.meta.url))
+await writeFile(configPath, JSON.stringify({ ...configuration, asarUnpack: [...configuration.asarUnpack, ...executionUnpack], onNodeModuleFile: hookPath }))
 await run(
   'pnpm',
   ['exec', 'electron-builder', ...(process.argv.includes('--installer') ? [] : ['--dir']), '--publish', 'never', '--projectDir', root, '--config', configPath, `-c.electronVersion=${electronVersion}`],

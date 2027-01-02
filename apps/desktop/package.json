@@ -24,9 +24,8 @@
     "build:harness": "node scripts/build-harness.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sandbox-runtime": "catalog:",
     "@crowecawcaw/xa11y": "catalog:",
-    "@deepseek-ai/dsh-sandbox-windows-acl": "catalog:",
-    "@deepseek-ai/node-addon-system": "catalog:",
     "@earendil-works/pi-agent-core": "catalog:",
     "@earendil-works/pi-ai": "catalog:",
     "@earendil-works/pi-codemode": "catalog:",

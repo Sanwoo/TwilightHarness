@@ -67,6 +67,8 @@ jobs:
       # Keep chromiumSandbox:true; this adjustment applies only to the disposable CI host.
       - if: runner.os == 'Linux'
         run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap socat ripgrep
           pnpm --filter @workspace/renderer exec playwright install-deps chromium
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - if: runner.os == 'Linux'
@@ -115,12 +117,26 @@ jobs:
           format: cyclonedx-json
           output-file: sbom-${{ matrix.os }}.cdx.json
           upload-artifact: false
+      - name: Extend SBOM with pinned srt vendor components
+        run: |
+          node apps/desktop/scripts/srt-vendor-sbom.ts sbom-${{ matrix.os }}.cdx.json
+          node apps/desktop/scripts/srt-vendor-sbom.ts --check sbom-${{ matrix.os }}.cdx.json
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @workspace/desktop exec playwright install chromium
       - if: runner.os == 'Linux'
         run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap socat ripgrep
           pnpm --filter @workspace/desktop exec playwright install-deps chromium
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Packaged PTY audit requires the Windows sandbox component; the test job does not
+      # perform this machine-level UAC install. This step is not yet verified on a real Windows CI runner.
+      - if: runner.os == 'Windows'
+        timeout-minutes: 10
+        working-directory: apps/desktop
+        shell: pwsh
+        run: |
+          node --input-type=module -e "import { checkWindowsSandboxStatusAsync, installWindowsSandboxAsync, VENDORED_SRT_WIN_EXE } from '@anthropic-ai/sandbox-runtime'; const srtWin = { exe: VENDORED_SRT_WIN_EXE, prependArgs: [] }; const installed = await installWindowsSandboxAsync({ srtWin, skipProfileGrant: true, allowLoopback: false }); if (installed.cancelled) { console.error('Windows sandbox install cancelled by UAC; packaged PTY audit requires the sandbox component'); process.exit(1) }; const status = await checkWindowsSandboxStatusAsync({ srtWin }); const versionMatches = status.user.setupVersion === undefined || status.user.markerVersion === status.user.setupVersion; const rulesInstalled = status.wfp.state === 'installed' || status.wfp.state === 'cannot-read'; const seclogonAvailable = status.user.seclogon !== 'disabled' && status.user.seclogon !== 'missing'; const installedReady = status.user.provisioned && status.user.credPresent && rulesInstalled && seclogonAvailable; console.log(JSON.stringify({ required: true, installed: installedReady, versionMatches, wfp: status.wfp.state, seclogon: status.user.seclogon ?? 'ok' })); if (!installedReady || !versionMatches) { console.error('Windows sandbox verification failed after install: required=true installed=' + installedReady + ' versionMatches=' + versionMatches + ' provisioned=' + status.user.provisioned + ' credPresent=' + status.user.credPresent + ' wfp=' + status.wfp.state + ' seclogon=' + (status.user.seclogon ?? 'ok')); process.exit(1) }; console.log('Windows sandbox component installed and verified for packaged PTY audit')"
       - if: runner.os != 'Linux'
         run: pnpm package:installer
       - if: runner.os == 'Linux'
