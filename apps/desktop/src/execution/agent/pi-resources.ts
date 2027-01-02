@@ -2,6 +2,7 @@ import type {
   CapabilityResources,
   ConfirmationResources,
   ConversationResources,
+  ExecutionPolicyResources,
   ExecutionResources,
   ModelChatResources,
   PluginRuntime,
@@ -13,6 +14,7 @@ import type {
 /** Required execution primitives plus independently optional Host modules. */
 export type PiResources = Pick<PluginRuntime, 'registry' | 'trustedSkills'> &
   Pick<ProfileScopeResources, 'scope' | 'projectSnapshot' | 'revision'> &
+  Pick<ExecutionPolicyResources, 'executionPolicy'> &
   Pick<TaskApi, 'readTask' | 'updateTask' | 'readTaskVersion' | 'findTask'> &
   Pick<WorkspaceResources, 'writeArtifact' | 'readArtifact' | 'readText' | 'readImageAttachment' | 'requestImageAttachment'> &
   Pick<ConversationResources, 'conversations'> &

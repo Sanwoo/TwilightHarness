@@ -2,10 +2,9 @@
 import { type TaskCommand, type TaskReceipt, type TaskState, type TaskView, type CreatedTask, type PiCreate, isTaskCommandRetry, safeCommandText } from '@workspace/shared/tasks'
 import { type CreateWorktree, type InboxReceipt, isConversationAction } from '@workspace/shared/sessions'
 import { admitChatInput, readChatSubmission } from '../../sessions/chat-service.ts'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 import { actorActivations } from '../agent/actor-activations.ts'
 import { subagentHost } from '../agent/subagent-host.ts'
-import { isReadOnlyFakeSession } from './legacy-fake.ts'
 import { userQuestions } from './user-questions.ts'
 import type { TaskCreateOptions } from './task-controller-create-options.ts'
 import { createTaskSubmission, type TaskCreateContext } from './task-controller-create.ts'
@@ -28,17 +27,13 @@ const receiveContextFor = (context: TaskControllerContext): TaskReceiveContext =
 const createContextFor = (context: TaskControllerContext): TaskCreateContext => ({
   resources: context.resources,
   deviceId: context.deviceId,
-  allowFakeModel: context.options.allowFakeModel,
   wake: (): void => wakeTaskControl(context),
 })
 
 const assertTaskWritable = (context: TaskControllerContext, taskId: string): void => {
-  if (context.options.allowFakeModel === true) return
+  if (context.resources.executionPolicy.allowFakeModel) return
   const conversation = context.resources.conversations.find(taskId)
-  if (
-    context.resources.findTask(taskId)?.agent?.mode === 'fake' ||
-    (conversation && isReadOnlyFakeSession(context.resources, { rootTaskId: conversation.rootTaskId, latestTaskId: conversation.latestTaskId }, context.options.allowFakeModel))
-  )
+  if ([taskId, conversation?.rootTaskId, conversation?.latestTaskId].some((id) => !!id && context.resources.findTask(id)?.agent?.mode === 'fake'))
     throw new LocalOperationError('演示会话仅用于开发与测试，不能继续执行。')
 }
 
@@ -110,11 +105,7 @@ const confirmSubmissionFor = (context: TaskControllerContext, commandId: string,
   })
 
 const cancelQuestions = async (context: TaskControllerContext): Promise<void> => {
-  const questions = userQuestions(context.resources)
-  const identities = context.resources.conversations.identities()
-  const remaining = identities.filter((identity) => !isReadOnlyFakeSession(context.resources, identity, context.options.allowFakeModel))
-  if (remaining.length === identities.length) return questions.cancel()
-  for (const identity of remaining) await questions.cancel(identity.id)
+  await userQuestions(context.resources).cancel()
 }
 
 const disconnectTaskControl = (context: TaskControllerContext, mode: 'pause' | 'recover'): Promise<void> => {

@@ -14,8 +14,8 @@ import { createProjectOperations } from '../storage/project-state.ts'
 import { createAttachmentOperations } from '../resources/attachments/attachment-operations.ts'
 import { createBrowserImporter } from '../capabilities/browser/browser-import.ts'
 import { buildChatContext, readChatSubmission, verifyChatInput } from '../sessions/chat-service.ts'
-import { LocalOperationError } from '../storage/local-error.ts'
-import { normalizeExecutionSettings } from '@workspace/shared/tasks'
+import { LocalOperationError } from '../kernel/errors/domain-error.ts'
+import { parseExecutionSettings } from '@workspace/shared/tasks'
 import type { ProjectsState, ProjectState } from '../storage/profile-storage-schema.ts'
 import type { PluginRuntime } from './plugin-runtime.ts'
 import { createProfileWorkspaceBundle, type ProfileWorkspaceBundle } from './profile-resources-workspace.ts'
@@ -71,6 +71,7 @@ type ProfileBaseFacet = PluginRuntime &
     | 'webSettings'
     | 'web'
     | 'historyRoot'
+    | 'executionPolicy'
   >
 
 const createProfileBaseFacet = (input: Pick<BuildProfileResourcesInput, 'host' | 'capabilities' | 'history' | 'modelTransactions'>, bundle: ProfileWorkspaceBundle): ProfileBaseFacet => ({
@@ -95,6 +96,7 @@ const createProfileBaseFacet = (input: Pick<BuildProfileResourcesInput, 'host' |
   webSettings: input.capabilities.webSettings,
   web: input.capabilities.web,
   historyRoot: input.history.historyRoot,
+  executionPolicy: { allowFakeModel: input.host.allowFakeModel },
 })
 
 const createProfileScopeFacet = (
@@ -123,7 +125,7 @@ const createProfileSettingsFacet = (
     return input.execution.read()
   },
   saveExecutionSettings: async (settingsInput) => {
-    const nextSettings = normalizeExecutionSettings(settingsInput.settings)
+    const nextSettings = parseExecutionSettings(settingsInput.settings)
     if (nextSettings.ptc) validatePtcSettings(resolvePtcSettings(nextSettings.ptc))
     const previous = resolvePtcSettings(input.execution.read().settings.ptc)
     const saved = await input.execution.commit(

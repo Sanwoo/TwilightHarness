@@ -10,7 +10,7 @@ import { test, type TestContext } from 'node:test'
 import { loadChatDraft, prepareChatInput, readChatSubmission } from '../src/sessions/chat-service.ts'
 import { createLocalTaskGuarded } from '../src/app/privileged-actions/index.ts'
 import { prepareInboxDelivery } from '../src/sessions/inbox-execution.ts'
-import { LocalOperationError } from '../src/storage/local-error.ts'
+import { LocalOperationError } from '../src/kernel/errors/domain-error.ts'
 import { openInboxProfile } from './fixtures/inbox.ts'
 import { createTestProject } from './fixtures/projects.ts'
 import { createTrustedRecorder } from './fixtures/authorization.ts'
@@ -234,12 +234,13 @@ test('retrying a prepared chat submission keeps its identity when mutable labels
   )
 })
 
-test('structured submission retries ignore legacy execution-mode fields and never persist a mode', async (context): Promise<void> => {
+test('structured submission rejects legacy execution-mode fields and never persists a mode', async (context): Promise<void> => {
   const f = await fixture(context)
   const id = randomUUID()
   const document: ChatDocument = { version: 1, submissionId: id, parts: [{ kind: 'text', text: 'Mode identity' }], attachments: [] }
-  const legacy: ChatDocument = { ...document, mode: 'fake' }
-  const prepared = await prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id, document: legacy })
+  const legacy = { ...document, mode: 'fake' } as unknown as ChatDocument
+  await assert.rejects(prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id, document: legacy }), /无效的输入格式/)
+  const prepared = await prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id, document })
   assert.equal('mode' in readChatSubmission(f.resources, f.scope.projectId, id).document, false)
   assert.deepEqual(await prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id, document }), prepared)
   await assert.rejects(prepareChatInput(f.resources, { ...f.scope, conversationId: 'new', id, document: { ...document, parts: [{ kind: 'text', text: 'Changed' }] } }), /提交内容已变化/)

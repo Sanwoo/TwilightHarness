@@ -15,6 +15,7 @@ import { useSpeechView } from '../../src/workbench/conversation/speech/speech-st
 import { hasPendingNativeSelection } from '../../src/workbench/conversation/editor/chat-attachment-state.ts'
 import { ChatAttachmentList } from '../../src/workbench/conversation/editor/chat-attachments.tsx'
 import { ConversationComposer } from '../../src/workbench/conversation/conversation-composer.tsx'
+import { TaskModelModeContext } from '../../src/workbench/conversation/task-conversation-state.ts'
 import { NewTask } from '../../src/workbench/conversation/new-task.tsx'
 import { TaskComposer } from '../../src/workbench/conversation/task-composer.tsx'
 import { HomeComposerSkeleton } from '../../src/workbench/workbench-skeletons.tsx'
@@ -306,24 +307,28 @@ const ConversationLayout = ({
   height,
   send = async () => true,
   chatScope = conversationScope,
+  modelMode = 'real',
 }: {
   width: number
   busy?: boolean
   height?: number
   send?: (action: TaskCommand['action']) => Promise<boolean>
   chatScope?: typeof conversationScope
+  modelMode?: 'real' | 'fake' | 'unknown'
 }): ReactElement => (
   <MemoryRouter>
-    <div
-      data-layout-frame="true"
-      style={{
-        width: `${width}px`,
-        maxWidth: '100%',
-        ...(height ? { height: `${height}px`, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' } : {}),
-      }}
-    >
-      <ConversationComposer row={conversationRow()} archived={false} disabled={false} readOnly={false} status="running" submission={{ chatScope, busy, send }} />
-    </div>
+    <TaskModelModeContext.Provider value={modelMode === 'unknown' ? undefined : modelMode}>
+      <div
+        data-layout-frame="true"
+        style={{
+          width: `${width}px`,
+          maxWidth: '100%',
+          ...(height ? { height: `${height}px`, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' } : {}),
+        }}
+      >
+        <ConversationComposer row={conversationRow()} archived={false} disabled={false} readOnly={false} status="running" submission={{ chatScope, busy, send }} />
+      </div>
+    </TaskModelModeContext.Provider>
   </MemoryRouter>
 )
 
@@ -1390,6 +1395,34 @@ test('320px and narrower containers keep model, reasoning, running and speech ac
     expect(page.getByRole('button', { name: '语音输入', exact: true }).element().getBoundingClientRect().width).toBeGreaterThan(0)
     expectReadableModelControls(card)
     expectSingleLineToolbar(toolbar, card)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('unknown task execution mode hides real-model picker and catalog controls', async () => {
+  const base = readyLocal(conversationScope)
+  const alertLocal: LocalSnapshot = {
+    ...base,
+    models: {
+      ...base.models!,
+      providers: base.models!.providers.map((provider) => ({ ...provider, catalog: { ...provider.catalog, status: 'error' as const, error: '目录刷新失败' } })),
+    },
+  }
+  const fixture = mountConversation(conversationDocument('已有草稿', 0))
+  try {
+    await page.viewport(1024, 900)
+    await settleBrowserTest(() => {
+      useLocalView.setState({ snapshot: alertLocal })
+      resetSpeech()
+      fixture.root.render(<ConversationLayout width={480} modelMode="unknown" />)
+    })
+    await expect.element(page.getByRole('textbox', { name: '后续要求', exact: true })).toBeVisible()
+    const card = fixture.container.querySelector<HTMLElement>('form.composer-card')!
+    expect(card.querySelector('.model-picker')).toBeNull()
+    expect(card.querySelector('.model-picker-chip')).toBeNull()
+    expect(card.querySelector('.model-catalog-alerts')).toBeNull()
+    expect(card.textContent).not.toContain('目录刷新失败')
   } finally {
     await fixture.dispose()
   }

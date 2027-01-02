@@ -1,6 +1,6 @@
 import type { BlobRef } from '@workspace/shared/common'
 import { type LifecycleEvent, type TaskState, type ToolRecovery, projectTurnExecution, TOOL_OUTCOME_UNKNOWN } from '@workspace/shared/tasks'
-import type { ConversationResources, ProfileScopeResources, TaskApi, WorkspaceResources } from '../../kernel/contracts/profile.ts'
+import type { ConversationResources, ExecutionPolicyResources, ProfileScopeResources, TaskApi, WorkspaceResources } from '../../kernel/contracts/profile.ts'
 import { applyPiActorChange, projectPiActor, type PiActor, type PiActorState } from './pi-actor.ts'
 import { materializePiTailResults, planPiTailRepair } from './pi-tail-plan.ts'
 
@@ -63,11 +63,10 @@ export const repairPiTail = async (resources: Resources, task: TaskState, actor:
 
 /** Repair under the existing writer leases before reopening execution admission. Inbox rows retain their claims. */
 export const repairInterruptedTasks = async (
-  resources: Resources & Pick<TaskApi, 'listTasks'> & Pick<ConversationResources, 'conversations'>,
-  options: { allowFakeModel?: boolean | undefined } = {},
+  resources: Resources & Pick<TaskApi, 'listTasks'> & Pick<ConversationResources, 'conversations'> & Pick<ExecutionPolicyResources, 'executionPolicy'>,
 ): Promise<void> => {
   for (const task of resources.listTasks()) {
-    if (!task.agent || (task.agent.mode === 'fake' && options.allowFakeModel !== true)) continue
+    if (!task.agent || (task.agent.mode === 'fake' && !resources.executionPolicy.allowFakeModel)) continue
     const actors: PiActor[] = [
       { kind: 'main' },
       ...task.children.filter((child) => !!child.work).map((child): PiActor => ({ kind: 'child', id: child.id, attempt: child.attempt, role: child.work!.role })),

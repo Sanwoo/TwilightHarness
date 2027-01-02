@@ -36,7 +36,6 @@ export interface MainWindowOptions {
   preloadPath: string
   profileId: string
   trustedConfirmation: ReturnType<typeof createTrustedConfirmation>
-  allowFakeModel: boolean
   registerHarnessIpc?: MainWindowHarnessIpc | undefined
 }
 
@@ -129,9 +128,8 @@ const registerWindowDomains = (
     (taskId, version, attempt) => state.runtime?.taskStream(taskId, version, attempt) ?? null,
     (listener): (() => void) => state.runtime?.onTaskStream(listener) ?? ((): void => {}),
     options.trustedConfirmation,
-    { allowFakeModel: options.allowFakeModel },
   ),
-  registerTaskIpc(local, window, options.documentUrl, options.trustedConfirmation, { allowFakeModel: options.allowFakeModel }),
+  registerTaskIpc(local, window, options.documentUrl, options.trustedConfirmation),
   ...(options.registerHarnessIpc ? [options.registerHarnessIpc({ controller: local, window, documentUrl: options.documentUrl, trustedConfirmation: options.trustedConfirmation })] : []),
 ]
 

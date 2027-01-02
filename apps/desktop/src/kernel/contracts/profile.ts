@@ -133,6 +133,14 @@ export interface ModelChatResources {
   runtimeKey: (input: LocalScopeInput, projectId: string, selection?: ModelSelection) => Promise<string>
 }
 
+/** Composition-root execution policy fixed for the lifetime of one profile. */
+export interface ExecutionPolicyResources {
+  /** Test-only opt-in for fake-model tasks; absent in packaged production composition. */
+  executionPolicy: {
+    readonly allowFakeModel: boolean
+  }
+}
+
 /** Execution settings, task control and the Pi lifecycle hooks. */
 export interface ExecutionResources {
   executionSettings: () => ExecutionSettingsState
@@ -193,6 +201,7 @@ export interface ProfileResourceSet
     ConversationResources,
     ModelChatResources,
     ExecutionResources,
+    ExecutionPolicyResources,
     ConfirmationResources,
     AutomationApiResources,
     CapabilityResources {}

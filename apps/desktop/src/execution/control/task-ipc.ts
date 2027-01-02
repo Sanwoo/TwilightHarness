@@ -4,7 +4,7 @@ import type { TrustedConfirmation } from '../../kernel/policy/index.ts'
 import { isTrustedDocument } from '../../platform/electron/window-policy.ts'
 import type { ProfileController } from '../../kernel/contracts/controller.ts'
 import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
-import { LocalOperationError, localErrorMessage } from '../../storage/local-error.ts'
+import { LocalOperationError, localErrorMessage } from '../../kernel/errors/domain-error.ts'
 import { createLocalTaskGuarded, sendTaskCommandGuarded } from '../../app/privileged-actions/index.ts'
 import type { TaskController } from './task-controller.ts'
 import { userQuestions } from './user-questions.ts'
@@ -34,7 +34,7 @@ const attachTaskReview = (controller: ProfileController, window: BrowserWindow, 
 }
 
 /** Admit fixed commands and local opt-ins only from the authenticated main frame. */
-export const registerTaskIpc = (controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation, options: { allowFakeModel: boolean }): (() => void) => {
+export const registerTaskIpc = (controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation): (() => void) => {
   const fallback = '任务操作未完成，请检查项目权限、模型配置或本机存储后重试。'
   const registration = createIpcRegistration(ipcMain, window, url, {
     fallback,
@@ -62,7 +62,7 @@ export const registerTaskIpc = (controller: ProfileController, window: BrowserWi
   }
   /** Real-model sends bind the confirmed selection/route in main before and after the trusted prompt. */
   registration.method(taskMethods.createLocalTask, (input) => createLocalTaskGuarded(controller, trusted, input))
-  registration.method(taskMethods.sendTaskCommand, (input) => sendTaskCommandGuarded(controller, trusted, input, options))
+  registration.method(taskMethods.sendTaskCommand, (input) => sendTaskCommandGuarded(controller, trusted, input))
   bind('confirmTaskSubmission', (control, input) => control.confirmSubmission(input.commandId, input.rejected))
   bind('getTaskView', (control, input) => control.view(input.taskId))
   return (): void => {

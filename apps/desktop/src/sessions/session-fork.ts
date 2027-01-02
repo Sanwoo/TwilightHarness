@@ -2,7 +2,7 @@ import type { BlobRef } from '@workspace/shared/common'
 import type { ForkSessionRequest, SessionEvent } from '@workspace/shared/sessions'
 import { type HistoryPin, type PiCreate, type TaskState, projectTurnExecution } from '@workspace/shared/tasks'
 import { randomUUID } from 'node:crypto'
-import type { ConversationResources, ModelChatResources, PluginRuntime, ProfileScopeResources, TaskApi, WorkspaceResources } from '../kernel/contracts/profile.ts'
+import type { ConversationResources, ExecutionPolicyResources, ModelChatResources, PluginRuntime, ProfileScopeResources, TaskApi, WorkspaceResources } from '../kernel/contracts/profile.ts'
 import { captureInputs } from '../execution/agent/input-dependencies.ts'
 import { projectPiActor } from '../execution/agent/pi-actor.ts'
 import { initialCapabilities } from '../execution/agent/pi-capabilities.ts'
@@ -11,11 +11,12 @@ import { materializePiTailResults, planPiTailRepair } from '../execution/agent/p
 import { verifyPiInputs } from '../execution/agent/pi-verifier.ts'
 import { verifyConversationHistory } from '../execution/control/conversation-execution.ts'
 import { transcriptHasImages } from '../execution/agent/context-compaction.ts'
-import { LocalOperationError } from '../storage/local-error.ts'
+import { LocalOperationError } from '../kernel/errors/domain-error.ts'
 import { parseForkSeed, readHistoryPin } from './history-pin.ts'
 import { readForkPrefix, type ForkPrefixResources } from './session-fork-prefix.ts'
 
 export type CreateForkTaskResources = Pick<ProfileScopeResources, 'scope' | 'projectSnapshot'> &
+  Pick<ExecutionPolicyResources, 'executionPolicy'> &
   Pick<TaskApi, 'createTurnTask' | 'findTask' | 'readTaskVersion'> &
   Pick<ConversationResources, 'conversations'> &
   Pick<WorkspaceResources, 'readArtifact' | 'writeArtifact' | 'readText'> &
@@ -174,17 +175,9 @@ const buildForkCandidate = (
 })
 
 /** Materialize an explicitly submitted branch with fresh authority and usage counters; no old executor state is copied. */
-export const createForkTask = async (
-  resources: CreateForkTaskResources,
-  projectId: string,
-  id: string,
-  agent: PiCreate,
-  projectVersion: number,
-  chat: ForkChat,
-  options: { allowFakeModel?: boolean | undefined } = {},
-): Promise<TaskState> => {
+export const createForkTask = async (resources: CreateForkTaskResources, projectId: string, id: string, agent: PiCreate, projectVersion: number, chat: ForkChat): Promise<TaskState> => {
   const { entry, conversation, seed, source } = resolveForkTarget(resources, projectId, id)
-  if (source.agent?.mode === 'fake' && options.allowFakeModel !== true) throw new LocalOperationError('演示会话仅用于开发与测试，不能作为分支来源。')
+  if (source.agent?.mode === 'fake' && !resources.executionPolicy.allowFakeModel) throw new LocalOperationError('演示会话仅用于开发与测试，不能作为分支来源。')
   const previous = await reuseSubmittedFork(resources, entry, conversation, agent, projectId)
   if (previous) return previous
   const project = resources.projectSnapshot(projectId)
@@ -203,11 +196,10 @@ export const createForkTask = async (
 export const buildForkSeed = (
   resources: BuildForkSeedResources,
   input: ForkSessionRequest,
-  options: { allowFakeModel?: boolean } = {},
 ): { source: TaskState; boundary: number; seed: BlobRef; log: SessionEvent[]; workspace: ReturnType<typeof readForkPrefix>['workspace'] } => {
   const prefix = readForkPrefix(resources, input)
   const source = prefix.source
-  if (source.agent?.mode === 'fake' && options.allowFakeModel !== true) throw new LocalOperationError('演示会话仅用于开发与测试，不能作为分支来源。')
+  if (source.agent?.mode === 'fake' && !resources.executionPolicy.allowFakeModel) throw new LocalOperationError('演示会话仅用于开发与测试，不能作为分支来源。')
   verifyPiInputs(resources.registry, source, source.agent!, resources.projectSnapshot(source.projectId))
   const write = (text: string): BlobRef => resources.writeArtifact({ ...resources.scope, projectId: source.projectId }, Buffer.from(text))
   const pins: HistoryPin[] = []

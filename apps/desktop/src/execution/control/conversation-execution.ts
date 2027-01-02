@@ -1,12 +1,13 @@
 /** Conversation execution public surface: bounded view projection and turn lifecycle delegation. */
 import type { ConversationView } from '@workspace/shared/sessions'
 import type { goalHost } from '../../automation/goals/goal-host.ts'
-import type { ModelChatResources, PluginRuntime, ProfileScopeResources, TaskApi } from '../../kernel/contracts/profile.ts'
+import type { ExecutionPolicyResources, ModelChatResources, PluginRuntime, ProfileScopeResources, TaskApi } from '../../kernel/contracts/profile.ts'
 import type { ChatServiceResources } from '../../sessions/chat-service.ts'
 import type { ConversationState } from '../../sessions/conversation-store.ts'
 
 export type ConversationExecutionResources = ChatServiceResources &
   Pick<ProfileScopeResources, 'revision'> &
+  Pick<ExecutionPolicyResources, 'executionPolicy'> &
   Pick<TaskApi, 'readTask' | 'createTurnTask' | 'updateTask'> &
   Pick<ModelChatResources, 'buildChatContext' | 'runtimeKey' | 'verifyChatInput'> &
   Pick<PluginRuntime, 'trustedSkills'>

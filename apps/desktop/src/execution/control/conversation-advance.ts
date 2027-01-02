@@ -3,7 +3,7 @@ import type { ConversationTurn } from '@workspace/shared/sessions'
 import { type TaskState, taskTerminal } from '@workspace/shared/tasks'
 import { goalHost } from '../../automation/goals/goal-host.ts'
 import type { ConversationState } from '../../sessions/conversation-store.ts'
-import { ModelUnavailableError } from '../../storage/local-error.ts'
+import { ModelUnavailableError } from '../../kernel/errors/domain-error.ts'
 import type { ConversationExecutionResources } from './conversation-execution.ts'
 import { buildConversationTask, claimConversationTurn, hasReviewWake } from './conversation-turns.ts'
 
@@ -153,13 +153,13 @@ const startTurnTask = async (resources: ConversationExecutionResources, conversa
 export const advanceConversation = async (
   resources: ConversationExecutionResources,
   root: TaskState,
-  { isTurnIdle, verify, wake, allowFakeModel }: { isTurnIdle: (taskId: string) => boolean; verify: () => Promise<void>; wake: () => void; allowFakeModel?: boolean | undefined },
+  { isTurnIdle, verify, wake }: { isTurnIdle: (taskId: string) => boolean; verify: () => Promise<void>; wake: () => void },
 ): Promise<void> => {
-  if (root.agent?.mode === 'fake' && allowFakeModel !== true) return
+  if (root.agent?.mode === 'fake' && !resources.executionPolicy.allowFakeModel) return
   const goals = goalHost(resources.conversations)
   let conversation = resources.conversations.find(root.taskId)
   if (!conversation || conversation.rootTaskId !== root.taskId) return
-  if (resources.readTask(conversation.latestTaskId).agent?.mode === 'fake' && allowFakeModel !== true) return
+  if (resources.readTask(conversation.latestTaskId).agent?.mode === 'fake' && !resources.executionPolicy.allowFakeModel) return
   conversation = await reconcileStaleTurns(resources, conversation)
   conversation = await finishProcessingTurn(resources, conversation, isTurnIdle)
   if (!readyConversationTask(resources, conversation, root, isTurnIdle)) return

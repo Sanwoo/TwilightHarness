@@ -1,9 +1,8 @@
 import type { ModelInput, ModelProvider, ModelProviderView, ModelRoute, ModelSettings } from '@workspace/shared/capabilities'
 import { canonicalJson } from '@workspace/shared/common'
 import type { TaskInput, TaskReceipt } from '@workspace/shared/tasks'
-import { inspectRealModelCommand } from '../../execution/control/real-model-command-guard.ts'
-import { isReadOnlyFakeSession } from '../../execution/control/legacy-fake.ts'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { inspectRealModelCommand } from '../../execution/control/real-model-guard/index.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 import {
   modelProviderConfirmation,
   modelRemoveConfirmation,
@@ -193,12 +192,7 @@ export const confirmRealModelTask = async (trusted: TrustedConfirmation, input: 
   await requireConfirmation(trusted, realModelTaskConfirmation(input))
 }
 
-export const sendTaskCommandGuarded = async (
-  controller: Pick<ProfileController, 'use'>,
-  trusted: TrustedConfirmation,
-  input: TaskInput<'sendTaskCommand'>,
-  options: { allowFakeModel?: boolean } = {},
-): Promise<TaskReceipt> =>
+export const sendTaskCommandGuarded = async (controller: Pick<ProfileController, 'use'>, trusted: TrustedConfirmation, input: TaskInput<'sendTaskCommand'>): Promise<TaskReceipt> =>
   guardedProfileOperation({
     controller,
     trusted,
@@ -206,11 +200,8 @@ export const sendTaskCommandGuarded = async (
       resources.assertScope(input)
       if (!resources.taskControl) throw new LocalOperationError('当前任务会话已失效，请刷新工作区后重试。')
       const conversation = resources.conversations.find(input.command.task_id)
-      if (
-        options.allowFakeModel !== true &&
-        (resources.findTask(input.command.task_id)?.agent?.mode === 'fake' ||
-          (conversation && isReadOnlyFakeSession(resources, { rootTaskId: conversation.rootTaskId, latestTaskId: conversation.latestTaskId }, options.allowFakeModel)))
-      )
+      const fakeTask = (taskId: string | undefined): boolean => !!taskId && resources.findTask(taskId)?.agent?.mode === 'fake'
+      if (!resources.executionPolicy.allowFakeModel && (fakeTask(input.command.task_id) || fakeTask(conversation?.rootTaskId) || fakeTask(conversation?.latestTaskId)))
         throw new LocalOperationError('演示会话仅用于开发与测试，不能继续执行。')
       const planned = inspectRealModelCommand(resources, input)
       return {

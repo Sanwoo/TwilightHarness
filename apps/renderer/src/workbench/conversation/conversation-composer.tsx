@@ -135,7 +135,7 @@ interface ComposerFormProps {
   setPreview: (reference: ChatReference | null) => void
   send: Pick<TaskSubmission, 'send'>['send']
   readOnly: boolean
-  modelMode: 'real' | 'fake'
+  modelMode: 'real' | 'fake' | undefined
   modelPicker: ReturnType<typeof useModelPicker>
 }
 

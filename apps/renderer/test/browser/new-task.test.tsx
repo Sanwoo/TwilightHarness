@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router'
 import { expect, test } from 'vitest'
 import { toast } from 'sonner'
 import { page, userEvent } from 'vitest/browser'
-import { chatDocument, type ChatAttachment, type ChatDocument, type ProjectWorktreeOptions, type SessionEntry } from '@workspace/shared/sessions'
+import { chatDocument, type ChatAttachment, type ProjectWorktreeOptions, type SessionEntry } from '@workspace/shared/sessions'
 import type { ModelSelection, SpeechStatus } from '@workspace/shared/capabilities'
 import { defaultPreferences, type DesktopBridge, type LocalSnapshot } from '@workspace/shared/shell'
 import { useLocalView } from '../../src/app/local-state.ts'
@@ -561,18 +561,14 @@ test('not-applicable worktree options clear a persisted worktree draft without b
   }
 })
 
-test('missing usable model guides configuration and blocks creation while legacy draft modes are cleared', async () => {
+test('missing usable model guides configuration and blocks creation', async () => {
   const created: Parameters<DesktopBridge['createLocalTask']>[0][] = []
-  const saved: ChatDocument[] = []
   const fixture = mountBrowserTest({
     getModelCatalog: async (): Promise<never> => {
       throw new Error('not used')
     },
-    loadChatDraft: async () => ({ revision: 1, document: { ...chatDocument('保留的输入'), mode: 'fake' }, issues: [] }),
-    saveChatDraft: async ({ document, expectedRevision }) => {
-      saved.push(document)
-      return { revision: expectedRevision + 1, document, issues: [] }
-    },
+    loadChatDraft: async () => ({ revision: 1, document: chatDocument('保留的输入'), issues: [] }),
+    saveChatDraft: async ({ document, expectedRevision }) => ({ revision: expectedRevision + 1, document, issues: [] }),
     prepareChatInput: async ({ id, document }) => ({ id, text: document.parts.map((part) => (part.kind === 'text' ? part.text : `@${part.label}`)).join('') }),
     createLocalTask: async (input) => {
       created.push(input)
@@ -589,7 +585,6 @@ test('missing usable model guides configuration and blocks creation while legacy
     await expect.element(page.getByRole('heading', { name: '配置模型后开始任务', exact: true })).toBeVisible()
     await expect.element(page.getByRole('link', { name: '配置模型', exact: true })).toBeVisible()
     expect(fixture.container.querySelector('[aria-label="任务要求"]')).toBeNull()
-    expect(currentStructuredDraft({ ...scope, conversationId: scope.conversationId })?.mode).toBeUndefined()
     expect(created).toHaveLength(0)
     await settleBrowserTest(() => {
       useLocalView.setState({
@@ -643,8 +638,6 @@ test('missing usable model guides configuration and blocks creation while legacy
     await settleBrowserTest()
     expect(created).toHaveLength(1)
     expect(created[0]!.agent).toEqual({ prompt: '保留的输入', chatInputId: expect.any(String) as string })
-    expect('mode' in created[0]!.agent).toBe(false)
-    expect(saved.every((document) => document.mode === undefined)).toBe(true)
   } finally {
     await fixture.dispose()
   }
@@ -1004,7 +997,7 @@ test('new task errors surface the specific main-process reason as a toast and ke
   }
 })
 
-test('harness sessions, including legacy fake branches, create tasks through the narrow test harness channel with no model configured', async () => {
+test('harness sessions, including fake branches, create tasks through the narrow test harness channel with no model configured', async () => {
   const harnessCreated: { projectId: string; sessionId?: string; confirmLocalInputs: true; agent: { prompt: string; chatInputId?: string; mode?: string } }[] = []
   let productCreates = 0
   const fixture = mountBrowserTest({
@@ -1051,7 +1044,7 @@ test('harness sessions, including legacy fake branches, create tasks through the
   try {
     await settleBrowserTest(() => {
       useLocalView.setState({ snapshot: local })
-      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', entries: [branch] } } })
+      useWorkbench.setState({ snapshot: { ...workbenchSnapshot(scope, 1), sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [branch] } } })
       useWorkspaceShell.setState({ sessionId: scope.conversationId })
       fixture.root.render(<NewTaskView />)
     })

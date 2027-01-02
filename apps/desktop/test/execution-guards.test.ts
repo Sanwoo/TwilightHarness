@@ -152,7 +152,6 @@ test('real-model follow-up, child, answer and wake commands bind route through t
     version: 1,
     callId: 'call-1',
     tool: 'ask_user_question',
-    mode: 'legacy',
     status: 'open',
     questions: [{ id: 'item-1', question: 'Choose option', options: [{ label: 'ok' }] }],
     createdAt: 1,
@@ -210,6 +209,7 @@ test('real-model follow-up, child, answer and wake commands bind route through t
   const resources = {
     scope,
     assertScope: (): void => {},
+    executionPolicy: { allowFakeModel: false },
     taskControl: {
       submit: async (command: unknown, retain: boolean) => {
         submits.push({ command, retain })
@@ -382,24 +382,7 @@ test('real-model follow-up, child, answer and wake commands bind route through t
   await acceptedAnswer
   assert.equal(submits.length, 4)
 
-  question.status = 'pending'
   task.phase = 'completed'
-  resetGate()
-  const acceptedPendingAnswer = sendTaskCommandGuarded(
-    controller,
-    trusted,
-    command(
-      { kind: 'submit_form', task: 'task-1', version: 1, form: 'question-1', sessionId: 'conversation-1', values: { answers: [{ id: 'item-1', selected: [], custom: 'late instruction' }] } },
-      'cmd-form-3',
-    ),
-  )
-  await started.promise
-  assert.equal(requests.at(-1)?.kind, 'real-model-answer')
-  assert.match(requests.at(-1)?.detail ?? '', /回答将作为后续消息发送到上述端点/)
-  assert.match(requests.at(-1)?.detail ?? '', /late instruction/)
-  gate.resolve(true)
-  await acceptedPendingAnswer
-  assert.equal(submits.length, 5)
 
   const acceptConfirmed = async (action: Record<string, unknown>, id: string, kind: string, title: RegExp, detail: RegExp[]): Promise<void> => {
     const before = submits.length
@@ -447,11 +430,11 @@ test('real-model follow-up, child, answer and wake commands bind route through t
   await started.promise
   assert.equal(requests.at(-1)?.kind, 'real-model-turn')
   assert.match(requests.at(-1)?.detail ?? '', /old\.txt/)
-  assert.equal(submits.length, 9, 'chat follow-up must not reach control.submit before confirmation')
+  assert.equal(submits.length, 8, 'chat follow-up must not reach control.submit before confirmation')
   project.files[0]!.name = 'new.txt'
   gate.resolve(true)
   await assert.rejects(pendingChatTurn, /会话或模型端点已变化/)
-  assert.equal(submits.length, 9, 'context summary drift during confirmation must not dispatch')
+  assert.equal(submits.length, 8, 'context summary drift during confirmation must not dispatch')
 
   project.files[0]!.name = 'old.txt'
   resetGate()
@@ -481,7 +464,7 @@ test('real-model follow-up, child, answer and wake commands bind route through t
     },
   } as never
   await assert.rejects(sendTaskCommandGuarded(raceController, trusted, command({ kind: 'resume_queue', project_version: 1, confirm: 'inherit_authority' }, 'cmd-resume-race')), /会话或模型端点已变化/)
-  assert.equal(submits.length, 9, 'state becoming model-send eligible between transactions must require a new confirmation')
+  assert.equal(submits.length, 8, 'state becoming model-send eligible between transactions must require a new confirmation')
   task.phase = 'running'
 
   task.agent.mode = 'fake'
@@ -501,11 +484,12 @@ test('real-model follow-up, child, answer and wake commands bind route through t
   ]
   for (const action of fakeActions) await assert.rejects(sendTaskCommandGuarded(controller, trusted, action), /演示会话仅用于开发与测试/)
   assert.equal(requests.length, beforeFake, 'legacy fake conversations must be rejected before any real-model confirmation')
-  assert.equal(submits.length, 9)
+  assert.equal(submits.length, 8)
   question.status = 'open'
-  for (const action of fakeActions) await sendTaskCommandGuarded(controller, trusted, action, { allowFakeModel: true })
+  resources.executionPolicy.allowFakeModel = true
+  for (const action of fakeActions) await sendTaskCommandGuarded(controller, trusted, action)
   assert.equal(requests.length, beforeFake, 'the test harness permits fake execution without real-model confirmation')
-  assert.equal(submits.length, 13)
+  assert.equal(submits.length, 12)
 })
 
 test('real-model goal and schedule automation require trusted confirmation and reject drift during the prompt', async (): Promise<void> => {
@@ -549,6 +533,7 @@ test('real-model goal and schedule automation require trusted confirmation and r
     scope,
     revision: (): number => 1,
     assertScope: (): void => {},
+    executionPolicy: { allowFakeModel: false },
     projectSnapshot: (id: string) => (id === project.id ? project : undefined),
     findTask: (id: string) => (id === task.taskId ? task : undefined),
     sessionHeader: () => ({}),
@@ -703,8 +688,9 @@ test('real-model goal and schedule automation require trusted confirmation and r
   assert.equal(submits.length, 2)
   assert.equal(createdSchedules.length, 1)
   assert.equal(updatedSchedules.length, 2)
-  await sendTaskCommandGuarded(controller, trusted, fakeGoal, { allowFakeModel: true })
-  await createScheduleGuarded(controller, trusted, fakeSchedule, { allowFakeModel: true })
+  resources.executionPolicy.allowFakeModel = true
+  await sendTaskCommandGuarded(controller, trusted, fakeGoal)
+  await createScheduleGuarded(controller, trusted, fakeSchedule)
   assert.equal(requests.length, beforeFake, 'the test harness permits fake automation without real-model confirmation')
   assert.equal(submits.length, 3)
   assert.equal(createdSchedules.length, 2)

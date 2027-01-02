@@ -855,6 +855,7 @@ test('approval policy changes to never require main-owned confirmation', async (
   const { requests, trusted } = createTrustedRecorder(() => allow)
   const scopedResources = {
     ...fixture.resources,
+    executionPolicy: { allowFakeModel: false },
     projectSnapshot: (id: string) =>
       id === 'other-project' ? { ...fixture.resources.projectSnapshot(task.projectId)!, id: 'other-project', name: 'Other Project' } : fixture.resources.projectSnapshot(id),
     assertScope: (candidate: { scopeId: string; generation: string }): void => {
@@ -862,6 +863,8 @@ test('approval policy changes to never require main-owned confirmation', async (
     },
   }
   const controller = { use: <T>(operation: (value: typeof scopedResources) => T | Promise<T>): Promise<T> => Promise.resolve(operation(scopedResources)) } as never
+  const allowed = { ...scopedResources, executionPolicy: { allowFakeModel: true } }
+  const allowedController = { use: <T>(operation: (value: typeof allowed) => T | Promise<T>): Promise<T> => Promise.resolve(operation(allowed)) } as never
   const input = {
     ...fixture.resources.scope,
     projectId: task.projectId,
@@ -872,23 +875,23 @@ test('approval policy changes to never require main-owned confirmation', async (
   }
   await assert.rejects(setApprovalPolicyGuarded(controller, trusted, input), /演示会话仅用于开发与测试/)
   assert.equal(requests.length, 0, 'legacy fake conversations must be rejected before confirmation')
-  await assert.rejects(setApprovalPolicyGuarded(controller, trusted, input, { allowFakeModel: true }))
+  await assert.rejects(setApprovalPolicyGuarded(allowedController, trusted, input))
   assert.equal(requests.at(-1)?.kind, 'approval-policy')
   assert.match(requests.at(-1)?.detail ?? '', new RegExp(conversationId))
   assert.match(requests.at(-1)?.detail ?? '', /Project/)
   assert.equal(approvals.policy(task.taskId, conversationId)?.policy, 'ask')
   const requestsBeforeMismatch = requests.length
-  await assert.rejects(setApprovalPolicyGuarded(controller, trusted, { ...input, projectId: 'other-project' }, { allowFakeModel: true }), /会话不存在或不属于此项目/)
+  await assert.rejects(setApprovalPolicyGuarded(allowedController, trusted, { ...input, projectId: 'other-project' }), /会话不存在或不属于此项目/)
   assert.equal(requests.length, requestsBeforeMismatch, 'mismatched project must fail before trusted confirmation')
 
   allow = true
-  const next = await setApprovalPolicyGuarded(controller, trusted, input, { allowFakeModel: true })
+  const next = await setApprovalPolicyGuarded(allowedController, trusted, input)
   assert.equal(next.policy, 'never')
   assert.equal(approvals.policy(task.taskId, conversationId)?.policy, 'never')
 
   requests.length = 0
   allow = false
-  const restored = await setApprovalPolicyGuarded(controller, trusted, { ...input, expectedPolicyId: next.id, policy: 'ask' }, { allowFakeModel: true })
+  const restored = await setApprovalPolicyGuarded(allowedController, trusted, { ...input, expectedPolicyId: next.id, policy: 'ask' })
   assert.equal(restored.policy, 'ask')
   assert.equal(requests.length, 0, 'returning to ask is not an escalation')
 })

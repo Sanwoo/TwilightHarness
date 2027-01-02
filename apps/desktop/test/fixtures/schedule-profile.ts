@@ -10,9 +10,9 @@ import type { ScheduleNotificationSource } from '../../src/automation/schedules/
 import { openInboxProfile } from './inbox.ts'
 import { createTestProject } from './projects.ts'
 
-export const openScheduleProfileFixture = async (context: TestContext, options: { allowFakeModel?: boolean; notifications?: ScheduleNotificationSource; processHost?: ProcessHost } = {}) => {
+export const openScheduleProfileFixture = async (context: TestContext, options: { notifications?: ScheduleNotificationSource; processHost?: ProcessHost; allowFakeModel?: boolean } = {}) => {
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-schedule-profile-'))
-  const opened = await openInboxProfile(directory)
+  const opened = await openInboxProfile(directory, { allowFakeModel: options.allowFakeModel ?? true })
   context.after(async () => {
     await opened.close()
     await rm(directory, { recursive: true, force: true })
@@ -52,7 +52,6 @@ export const openScheduleProfileFixture = async (context: TestContext, options: 
   if (options.processHost) resources.processHost = options.processHost
   const schedules = createSchedules(resources, {
     clock,
-    allowFakeModel: options.allowFakeModel ?? true,
     maintenance: { disabled: true },
     ...(options.notifications ? { notifications: options.notifications } : {}),
     ...(options.processHost ? { processHost: options.processHost } : {}),

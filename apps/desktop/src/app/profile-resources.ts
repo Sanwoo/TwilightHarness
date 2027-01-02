@@ -32,6 +32,7 @@ export type {
   AutomationApiResources,
   CapabilityResources,
   ConversationResources,
+  ExecutionPolicyResources,
   ExecutionResources,
   ModelChatResources,
   PluginRuntime,
@@ -134,10 +135,9 @@ export const openProfileResources = async (
       projects,
       artifacts,
       resources,
-      allowFakeModel: host.allowFakeModel,
     })
     resources.workspaceChanges = createWorkspaceChanges(resources)
-    await repairProfileExecution(resources, { allowFakeModel: host.allowFakeModel })
+    await repairProfileExecution(resources)
     return { resources, storage }
   } catch (error: unknown) {
     await closeProfileHandles(handles)

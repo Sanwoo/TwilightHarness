@@ -65,16 +65,16 @@ const ConversationTurnNavigation = ({ controller }: { controller: TaskConversati
 
 /** Single compact toolbar plus conditional notices above the timeline. */
 export const ConversationHeader = ({ controller }: { controller: TaskConversationController }): ReactElement => {
-  const { scope, task, session, groups, conversation, busy, connected, historyInput, send, outline, legacyFakeReadOnly, branchSource } = controller
-  const locked = busy || !!session?.archived || !connected || legacyFakeReadOnly
+  const { scope, task, session, groups, conversation, busy, connected, historyInput, send, outline, branchSource } = controller
+  const locked = busy || !!session?.archived || !connected
   return (
     <header className="conversation-header">
       <div className="conversation-toolbar">
-        {!legacyFakeReadOnly && groups.length && task.conversation && !conversation?.unavailable ? (
+        {groups.length && task.conversation && !conversation?.unavailable ? (
           <ForkSessionButton scope={scope} projectId={task.project_id} conversationId={task.conversation.id} turn={groups.at(-1)!.turn} label="从最近完成轮次分支" />
         ) : null}
         <GoalControls scope={scope} sessionId={historyInput.conversationId} goal={task.conversation?.goal} disabled={locked} send={send} />
-        {legacyFakeReadOnly ? null : <SchedulesButton scope={scope} sessionId={historyInput.conversationId} />}
+        <SchedulesButton scope={scope} sessionId={historyInput.conversationId} />
         {outline && outline.length > 1 ? <ConversationTurnNavigation controller={controller} /> : null}
       </div>
       <div className="conversation-notices">
@@ -82,17 +82,8 @@ export const ConversationHeader = ({ controller }: { controller: TaskConversatio
           key={`workflow/${scope.scopeId}/${task.project_id}/${historyInput.conversationId}`}
           input={{ ...scope, projectId: task.project_id, conversationId: historyInput.conversationId }}
         />
-        <JobsPanel
-          key={`${scope.scopeId}/${task.project_id}/${historyInput.conversationId}`}
-          input={{ ...scope, projectId: task.project_id, conversationId: historyInput.conversationId }}
-          readOnly={legacyFakeReadOnly}
-        />
+        <JobsPanel key={`${scope.scopeId}/${task.project_id}/${historyInput.conversationId}`} input={{ ...scope, projectId: task.project_id, conversationId: historyInput.conversationId }} />
         <CompactionStatus event={task.compaction} />
-        {legacyFakeReadOnly ? (
-          <p className="conversation-note" role="status">
-            此会话仅保留历史记录，不能继续执行、重试或创建分支。
-          </p>
-        ) : null}
         {session?.archived ? (
           <p className="conversation-note" role="status">
             此会话已归档，历史仍保留。请在会话菜单取消归档后继续交流。

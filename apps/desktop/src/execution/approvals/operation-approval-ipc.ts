@@ -9,15 +9,8 @@ import { setApprovalPolicyGuarded } from '../../app/privileged-actions/index.ts'
 import { operationApprovals } from './operation-approvals.ts'
 
 /** Main-owned confirmation answers approval requests; the renderer can only request safe policy changes. */
-export const registerOperationApprovalIpc = (
-  controller: ProfileController,
-  window: BrowserWindow,
-  url: string,
-  trusted: TrustedConfirmation,
-  options: { allowFakeModel?: boolean } = {},
-): (() => Promise<void>) => {
+export const registerOperationApprovalIpc = (controller: ProfileController, window: BrowserWindow, url: string, trusted: TrustedConfirmation): (() => Promise<void>) => {
   const registration = createIpcRegistration(ipcMain, window, url)
-  const allowFakeModel = options.allowFakeModel === true
   let ready = isTrustedDocument(window.webContents.getURL(), url)
   const available = (): boolean => ready && !window.isDestroyed() && !window.webContents.isDestroyed() && isTrustedDocument(window.webContents.getURL(), url)
   const attached = controller.use((resources) =>
@@ -30,13 +23,13 @@ export const registerOperationApprovalIpc = (
           return approved ? 'allowed-once' : available() ? 'rejected' : 'unavailable'
         },
       },
-      () => cancelProfileApprovals(resources, allowFakeModel, 'unavailable'),
+      () => cancelProfileApprovals(resources, 'unavailable'),
     ),
   )
-  registration.method(operationApprovalMethods.setApprovalPolicy, (input) => setApprovalPolicyGuarded(controller, trusted, input, { allowFakeModel }))
+  registration.method(operationApprovalMethods.setApprovalPolicy, (input) => setApprovalPolicyGuarded(controller, trusted, input))
   const unavailable = (): void => {
     ready = false
-    void controller.use((resources) => cancelProfileApprovals(resources, allowFakeModel, 'unavailable')).catch((): void => {})
+    void controller.use((resources) => cancelProfileApprovals(resources, 'unavailable')).catch((): void => {})
   }
   const loaded = (): void => {
     ready = isTrustedDocument(window.webContents.getURL(), url)

@@ -2,13 +2,14 @@ import { type JobListRequest, type JobView, jobMethods, jobTerminal } from '@wor
 import { ipcMain, type BrowserWindow } from 'electron'
 
 import type { ProfileController } from '../../kernel/contracts/controller.ts'
-import type { CapabilityResources, ConversationResources, PluginRuntime, ProfileScopeResources, TaskApi } from '../../kernel/contracts/profile.ts'
+import type { CapabilityResources, ConversationResources, ExecutionPolicyResources, PluginRuntime, ProfileScopeResources, TaskApi } from '../../kernel/contracts/profile.ts'
 import { verifyPiInputs } from '../../execution/agent/pi-verifier.ts'
 import { createIpcRegistration } from '../../platform/ipc/ipc-registration.ts'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 
 /** Reauthorize the exact local conversation and current file permission on every output read and control. */
 type JobIpcResources = Pick<ProfileScopeResources, 'assertScope' | 'projectSnapshot'> &
+  Pick<ExecutionPolicyResources, 'executionPolicy'> &
   Pick<ConversationResources, 'conversations'> &
   Pick<CapabilityResources, 'jobs' | 'jobHistory' | 'workflowHistory'> &
   Pick<TaskApi, 'findTask' | 'readTaskVersion'> &
@@ -25,7 +26,7 @@ const addressed = (resources: JobIpcResources, input: JobListRequest & { jobId: 
   return job
 }
 
-export const registerJobIpc = (controller: ProfileController, window: BrowserWindow, url: string, options: { allowFakeModel?: boolean } = {}): (() => void) => {
+export const registerJobIpc = (controller: ProfileController, window: BrowserWindow, url: string): (() => void) => {
   const registration = createIpcRegistration(ipcMain, window, url)
   registration.method(jobMethods.getActivitySummary, (input) =>
     controller.use((resources) => {
@@ -65,7 +66,7 @@ export const registerJobIpc = (controller: ProfileController, window: BrowserWin
       const job = addressed(resources, input)
       const task = resources.findTask(job.source.taskId)
       const child = job.source.childId ? task?.children.find((entry) => entry.id === job.source.childId) : undefined
-      if ((child?.work?.agent.mode ?? task?.agent?.mode) === 'fake' && options.allowFakeModel !== true) throw new LocalOperationError('演示会话仅用于开发与测试，不能继续执行。')
+      if ((child?.work?.agent?.mode ?? task?.agent?.mode) === 'fake' && !resources.executionPolicy.allowFakeModel) throw new LocalOperationError('演示会话仅用于开发与测试，不能继续执行。')
       const outcome = await resources.jobs!.cancel(job.id, job.owner, '用户请求取消', 'user')
       return { outcome, job: resources.jobs!.get(job.id, job.owner) }
     }),

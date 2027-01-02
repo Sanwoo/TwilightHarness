@@ -58,8 +58,6 @@ export const loadStructuredDraft = async (scope: ChatScope, retry = false): Prom
     const result = await desktopClient.loadChatDraft(scope)
     if (current !== epoch) return
     const document = { ...result.document, submissionId: result.document.submissionId ?? crypto.randomUUID() }
-    // Legacy drafts may remember a removed execution-mode choice; product drafts always run the selected real model.
-    delete document.mode
     patch(key, {
       ...result,
       document,

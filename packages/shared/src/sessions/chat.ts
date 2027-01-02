@@ -46,7 +46,6 @@ export const ChatDocumentSchema = Type.Object(
   {
     version: Type.Literal(1),
     submissionId: Type.Optional(LocalId),
-    mode: Type.Optional(Type.Union([Type.Literal('fake'), Type.Literal('real')])),
     parts: Type.Array(Type.Union([Type.Object({ kind: Type.Literal('text'), text: Type.String({ maxLength: 8000 }) }, exact), ChatReferenceSchema]), { maxItems: chatInputItemLimit }),
     // Keep the serialization bound stable when new-upload admission limits tighten.
     attachments: Type.Array(ChatAttachmentSchema, { maxItems: 20 }),
@@ -80,10 +79,7 @@ export type ChatDraft = Static<typeof ChatDraftSchema>
 export const ChatSaveInput = Type.Object({ ...ChatScopeSchema.properties, expectedRevision: Revision, document: ChatDocumentSchema }, exact)
 export const ChatQueryInput = Type.Object({ ...ChatScopeSchema.properties, query: Type.String({ maxLength: 160 }) }, exact)
 export const ChatCandidatesSchema = Type.Array(ChatReferenceSchema, { maxItems: 30 })
-export const ChatPrepareInput = Type.Object(
-  { ...ChatScopeSchema.properties, id: LocalId, document: ChatDocumentSchema, mode: Type.Optional(Type.Union([Type.Literal('fake'), Type.Literal('real')])) },
-  exact,
-)
+export const ChatPrepareInput = Type.Object({ ...ChatScopeSchema.properties, id: LocalId, document: ChatDocumentSchema }, exact)
 export const ChatPreparedSchema = Type.Object({ id: LocalId, text: Type.String({ maxLength: 8000 }) }, exact)
 export const ChatReadInput = Type.Object({ ...ChatScopeSchema.properties, taskId: LocalId, taskVersion: Revision }, exact)
 export const ChatRestoreInput = Type.Object({ ...ChatScopeSchema.properties, id: LocalId }, exact)
