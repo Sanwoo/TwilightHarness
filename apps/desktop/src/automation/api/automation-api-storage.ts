@@ -42,17 +42,6 @@ export interface AutomationApiStorage {
 /** Masked hint that never exposes more than the last four token characters. */
 export const automationApiTokenHint = (token: string): string => `••••${token.slice(-4)}`
 
-const normalizeAutomationApiState = (value: unknown): unknown => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
-  const record = value as Record<string, unknown>
-  const settings = record.settings
-  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return value
-  const settingsRecord = settings as Record<string, unknown>
-  if (!('manageSchedules' in settingsRecord)) return value
-  const { manageSchedules: _removed, ...cleaned } = settingsRecord
-  return { ...record, settings: cleaned }
-}
-
 /** Open the profile-local automation API store and memory/ciphertext token cache. */
 export const openAutomationApiStorage = async (directory: string, crypto: SecretCrypto, platform: string, freeze: () => void): Promise<AutomationApiStorage> => {
   const credentials = await createCredentials(crypto, platform)
@@ -66,7 +55,7 @@ export const openAutomationApiStorage = async (directory: string, crypto: Secret
       tokenEncrypted: null,
       tokenHint: null,
     },
-    validate: (value: unknown): AutomationApiState => parseDto(AutomationApiStateSchema, normalizeAutomationApiState(value)),
+    validate: (value: unknown): AutomationApiState => parseDto(AutomationApiStateSchema, value),
     onWriteFailure: freeze,
   })
   let token: string | null = null
