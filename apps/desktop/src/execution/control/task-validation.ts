@@ -16,7 +16,6 @@ export const validateTaskState = (value: unknown, artifacts: string, project: (i
   const owner = project(state.projectId)
   validateTaskIdentity(state)
   validateTaskControl(state)
-  validateTaskMailbox(state)
   validateTaskChildren(state)
   validateTaskReservations(state)
   verifyTaskRefs(state, collectTaskRefs(state), artifacts, owner, verified)
@@ -37,12 +36,6 @@ const validateTaskControl = (state: TaskState): void => {
       state.control.receipts.some((row): boolean => row.command.task_id !== state.taskId || row.result.command_id !== row.command.command_id || row.result.revision > state.revision))
   )
     throw new Error('Invalid remote inbox ownership or receipt')
-}
-
-const validateTaskMailbox = (state: TaskState): void => {
-  for (const rows of [state.inbox ?? [], state.outbox ?? []]) {
-    if (new Set(rows.map((row): string => row.id)).size !== rows.length || rows.some((row): boolean => row.sequence > state.sequence)) throw new Error('Invalid inbox/outbox sequence')
-  }
 }
 
 const childAuthorityValid = (state: TaskState, child: TaskState['children'][number], work: NonNullable<TaskState['children'][number]['work']>): boolean =>
@@ -98,8 +91,6 @@ const collectTaskRefs = (state: TaskState): BlobRef[] => [
   ...(state.agent?.contextResources?.flatMap((entry) => entry.content) ?? []),
   ...state.messages,
   ...state.tools.flatMap((tool): BlobRef[] => [tool.intent, ...(tool.result ? [tool.result] : []), ...(tool.artifacts ?? [])]),
-  ...(state.inbox?.map((row): BlobRef => row.payload) ?? []),
-  ...(state.outbox?.map((row): BlobRef => row.payload) ?? []),
 ]
 
 const verifyTaskRefs = (state: TaskState, refs: BlobRef[], artifacts: string, owner: ProjectState, verified: Map<string, BlobRef>): void => {

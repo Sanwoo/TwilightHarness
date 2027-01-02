@@ -151,7 +151,7 @@ const SessionProjectItem = ({ controller, project }: { controller: SessionSideba
       </SidebarMenuButton>
       <ProjectRowActions
         project={project}
-        sort={sessionSortFor(directory, project.id)}
+        sort={directory ? sessionSortFor(directory, project.id) : 'recent'}
         sortDisabled={!directory}
         creatingSession={creatingSession}
         onNew={(): void => {

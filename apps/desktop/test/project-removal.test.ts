@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm, symlink, unlink, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import type { ScheduleHistoryRecord } from '@workspace/shared/schedules'
+import type { ScheduleEventTrigger, ScheduleHistoryRecord } from '@workspace/shared/schedules'
 import type { JobView } from '@workspace/shared/capabilities'
 import { localMethods } from '@workspace/shared/shell'
 import { createSchedules } from '../src/automation/schedules/schedule-host.ts'
@@ -22,7 +22,7 @@ import { scheduleNewSessionTarget } from './fixtures/schedule-service.ts'
 
 const openRemovalProfile = async (directory: string) => {
   const opened = await openInboxProfile(directory)
-  const schedules = createSchedules(opened.resources, { allowFakeModel: true, maintenance: { disabled: true } })
+  const schedules = createSchedules(opened.resources, { maintenance: { disabled: true } })
   opened.resources.schedules = schedules
   return {
     ...opened,
@@ -82,7 +82,7 @@ test('removing a project cleans sessions, tombstones, tasks, jobs/workflows, sch
   // Remove A4's catalog row only so its orphan identity must be cleaned by project deletion.
   await resources.conversations.editCatalog((catalog) => ({
     ...catalog,
-    projectSorts: { ...(catalog.projectSorts ?? {}), [projectA.id]: 'manual', [projectB.id]: 'recent' },
+    projectSorts: { ...catalog.projectSorts, [projectA.id]: 'manual', [projectB.id]: 'recent' },
     entries: catalog.entries.filter((row) => row.id !== sessionA4.id).map((row) => (row.id === sessionA2.id ? { ...row, archived: true } : row)),
   }))
   assert.ok(resources.conversations.identities().some((row) => row.id === sessionA4.id && row.projectId === projectA.id))
@@ -300,8 +300,8 @@ test('removing a project cleans sessions, tombstones, tasks, jobs/workflows, sch
     resources.conversations.identities().some((row) => row.id === sessionB.id),
     true,
   )
-  assert.equal(Object.hasOwn(catalog.projectSorts ?? {}, projectA.id), false)
-  assert.equal(catalog.projectSorts?.[projectB.id], 'recent')
+  assert.equal(Object.hasOwn(catalog.projectSorts, projectA.id), false)
+  assert.equal(catalog.projectSorts[projectB.id], 'recent')
   assert.equal(resources.findTask(sessionA1.rootTaskId), undefined)
   assert.equal(
     resources.journal.entries('task:').some((entry) => (entry.metadata as { projectId?: string }).projectId === projectA.id),
@@ -338,7 +338,7 @@ test('removing a project cleans sessions, tombstones, tasks, jobs/workflows, sch
     false,
   )
   assert.equal(
-    (scheduleState.eventTriggers ?? []).some((row) => row.projectId === projectA.id),
+    scheduleState.eventTriggers.some((row) => row.projectId === projectA.id),
     false,
   )
   assert.ok(scheduleState.tasks.some((row) => row.record.id === sessionScheduleB.id))
@@ -435,7 +435,7 @@ test('project removal requires native confirmation, rejects revision mismatch an
   assert.ok(resources.conversations.findById(session.id))
   assert.ok(resources.readArtifact(project.id, { id: artifact.id, bytes: artifact.bytes, hash: artifact.hash }))
 
-  const { LocalOperationError } = await import('../src/storage/local-error.ts')
+  const { LocalOperationError } = await import('../src/kernel/errors/domain-error.ts')
   const suspendedController = {
     use: async (): Promise<never> => {
       throw new LocalOperationError('Profile lifecycle requires recovery or shutdown retry')
@@ -758,21 +758,21 @@ test('project removal precheck rejects pendingLaunch, in-flight delivery and act
     (state) => ({
       ...state,
       revision: state.revision + 1,
-      eventTriggers: (state.eventTriggers ?? []).map((row) => (row.id === eventTrigger.id ? { ...row, pendingLaunch: pendingEvent } : row)),
+      eventTriggers: state.eventTriggers.map((row) => (row.id === eventTrigger.id ? { ...row, pendingLaunch: pendingEvent } : row)),
     }),
   )
   const beforeEventPending = resources.snapshot()
   await assert.rejects(removeProjectGuarded(controller as never, trusted, removalInput(resources, project.id)), /启动中的日程|启动中/)
   assert.equal(requests.length, 0)
   assert.deepEqual(resources.snapshot(), beforeEventPending)
-  assert.ok((resources.scheduleStore.read().eventTriggers ?? []).some((row) => row.id === eventTrigger.id))
+  assert.ok(resources.scheduleStore.read().eventTriggers.some((row) => row.id === eventTrigger.id))
   await resources.scheduleStore.commit(
     resources.scheduleStore.revision(),
     () => resources.assertScope(resources.scope),
     (state) => ({
       ...state,
       revision: state.revision + 1,
-      eventTriggers: (state.eventTriggers ?? []).map((row): NonNullable<typeof state.eventTriggers>[number] => {
+      eventTriggers: state.eventTriggers.map((row): ScheduleEventTrigger => {
         if (row.id !== eventTrigger.id) return row
         const { pendingLaunch: _pending, ...rest } = row
         return rest
@@ -790,7 +790,7 @@ test('project removal precheck rejects pendingLaunch, in-flight delivery and act
   assert.ok(resources.readArtifact(project.id, { id: artifact.id, bytes: artifact.bytes, hash: artifact.hash }))
   assert.ok(resources.conversations.findById(session.id))
   assert.ok(resources.scheduleStore.read().tasks.some((row) => row.record.id === schedule.id))
-  assert.ok((resources.scheduleStore.read().eventTriggers ?? []).some((row) => row.id === eventTrigger.id))
+  assert.ok(resources.scheduleStore.read().eventTriggers.some((row) => row.id === eventTrigger.id))
 })
 
 test('project removal clears schedule stores and history when Schedule service is unavailable', async (context: TestContext): Promise<void> => {
@@ -856,7 +856,7 @@ test('project removal clears schedule stores and history when Schedule service i
     false,
   )
   assert.equal(
-    (scheduleState.eventTriggers ?? []).some((row) => row.projectId === projectA.id || row.id === triggerA.id),
+    scheduleState.eventTriggers.some((row) => row.projectId === projectA.id || row.id === triggerA.id),
     false,
   )
   assert.ok(scheduleState.tasks.some((row) => row.record.id === scheduleB.id))
@@ -1192,7 +1192,6 @@ test('local IPC registers removeProject through the confirmed guarded action wit
     readStream: () => unknown,
     watchStream: () => () => void,
     trusted: TrustedConfirmation,
-    options: { allowFakeModel?: boolean },
   ) => () => Promise<void>
   const dispose = registerLocalIpc(
     controller as never,
@@ -1201,7 +1200,6 @@ test('local IPC registers removeProject through the confirmed guarded action wit
     () => null,
     () => () => {},
     trusted,
-    { allowFakeModel: true },
   )
   const channel = profileConfirmation(opened.resources)
   try {

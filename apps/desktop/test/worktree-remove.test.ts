@@ -2270,7 +2270,7 @@ test('worktree removal IPC blocks pending inputs and active newer heads before c
   }
 })
 
-test('worktreeBindings reads legacy metadata-free bindings and skips corrupted metadata records', async (context) => {
+test('worktreeBindings reads only committed metadata worktree bindings and skips malformed metadata records', async (context) => {
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-worktree-bindings-'))
   context.after(async (): Promise<void> => {
     await rm(directory, { recursive: true, force: true })
@@ -2362,10 +2362,7 @@ test('worktreeBindings reads legacy metadata-free bindings and skips corrupted m
   const journal = openSessionJournal(directory, (): void => {}, { compression: 'none' })
   const store = await openConversationStore(journal, (): void => {})
   try {
-    assert.deepEqual(store.worktreeBindings(), [
-      { id: 'legacy', worktree: binding },
-      { id: 'metadata-binding', worktree: { path: '/repo/.agents/worktrees/meta', repositoryRoot: '/repo', branch: 'meta' } },
-    ])
+    assert.deepEqual(store.worktreeBindings(), [{ id: 'metadata-binding', worktree: { path: '/repo/.agents/worktrees/meta', repositoryRoot: '/repo', branch: 'meta' } }])
     const identities = store.identities()
     const metadataIdentity = identities.find((row) => row.id === 'metadata-binding')
     assert.deepEqual(metadataIdentity, {

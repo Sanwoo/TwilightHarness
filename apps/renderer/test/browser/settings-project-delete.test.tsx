@@ -36,7 +36,7 @@ const workbenchWith = (snapshot: LocalSnapshot): WorkbenchSnapshot => ({
   generation: scope.generation,
   revision: snapshot.revision,
   connected: true,
-  sessions: { revision: 1, sort: 'recent', entries: [] },
+  sessions: { revision: 1, sort: 'recent', projectSorts: {}, entries: [] },
   projects: snapshot.projects.map((project) => ({ id: project.id, name: project.name })),
   projectAccess: Object.fromEntries(snapshot.projects.map((project) => [project.id, 'a'.repeat(64)])),
   control: null,

@@ -245,14 +245,14 @@ test('project rows expose hover actions and sort only the selected project', asy
       created++
       return session('created', input.projectId, '新会话')
     },
-    listSessions: async () => ({ revision: 1, sort: 'recent', entries: [] }),
+    listSessions: async () => ({ revision: 1, sort: 'recent', projectSorts: {}, entries: [] }),
     manageSession: async (input) => {
       calls.push(input)
       if (input.action.kind === 'sort')
         return {
           ...useWorkbench.getState().snapshot!.sessions,
           revision: 2,
-          projectSorts: { ...(useWorkbench.getState().snapshot!.sessions.projectSorts ?? {}), [input.action.projectId]: input.action.value },
+          projectSorts: { ...useWorkbench.getState().snapshot!.sessions.projectSorts, [input.action.projectId]: input.action.value },
         }
       return useWorkbench.getState().snapshot!.sessions
     },
@@ -323,7 +323,7 @@ test('project rows expose hover actions and sort only the selected project', asy
 
 test('project sort failures use toast feedback without an inline sidebar hint', async (): Promise<void> => {
   const fixture = mountBrowserTest({
-    listSessions: async () => ({ revision: 1, sort: 'recent', entries: [] }),
+    listSessions: async () => ({ revision: 1, sort: 'recent', projectSorts: {}, entries: [] }),
     manageSession: async () => {
       throw new Error('排序未保存')
     },

@@ -24,7 +24,7 @@ export const PiMetricsSchema = Type.Object(
           runId: Type.Union([LocalId, Type.Null()]),
           name: Type.String({ maxLength: 64 }),
           status: Type.Enum(['pending', 'preparing', 'running', 'unknown', 'not_started', 'error', 'completed']),
-          parameters: Type.Optional(Type.String({ maxLength: 1000 })),
+          parameters: Type.String({ maxLength: 1000 }),
           elapsedMs: Type.Union([Revision, Type.Null()]),
           result: Type.String({ maxLength: 1000 }),
           structured: Type.Optional(ToolResultSchema),

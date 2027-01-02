@@ -26,7 +26,7 @@ export const SessionSourceSchema = Type.Object(
     revision: Type.Optional(Revision),
     seed: Type.Optional(BlobRefSchema),
     selection: Type.Optional(ForkSelectionSchema),
-    mode: Type.Optional(PiModeSchema),
+    mode: PiModeSchema,
   },
   exact,
 )
@@ -51,10 +51,7 @@ export const SessionMetadataSchema = Type.Object(
   exact,
 )
 export type SessionMetadata = Static<typeof SessionMetadataSchema>
-export const SessionCatalogSchema = Type.Object(
-  { revision: Revision, sort: SessionSortSchema, projectSorts: Type.Optional(SessionProjectSortsSchema), entries: Type.Array(SessionMetadataSchema) },
-  exact,
-)
+export const SessionCatalogSchema = Type.Object({ revision: Revision, sort: SessionSortSchema, projectSorts: SessionProjectSortsSchema, entries: Type.Array(SessionMetadataSchema) }, exact)
 export type SessionCatalog = Static<typeof SessionCatalogSchema>
 export const SessionEntrySchema = Type.Object(
   {
@@ -76,7 +73,7 @@ export const SessionDirectorySchema = Type.Object(
   {
     revision: Revision,
     sort: SessionSortSchema,
-    projectSorts: Type.Optional(SessionProjectSortsSchema),
+    projectSorts: SessionProjectSortsSchema,
     entries: Type.Array(SessionEntrySchema),
   },
   exact,
@@ -127,9 +124,8 @@ export type SessionBridge = IpcMethodsBridge<typeof sessionMethods>
 export const sortSessions = <T extends SessionMetadata>(entries: T[], sort: SessionSort): T[] =>
   entries.toSorted((a, b): number => Number(b.pinned) - Number(a.pinned) || (sort === 'recent' ? b.updatedAt - a.updatedAt : a.order - b.order) || a.id.localeCompare(b.id))
 
-/** Read one project's ordering while older catalogs fall back to their single default sort. */
-export const sessionSortFor = (directory: Pick<SessionDirectory, 'sort' | 'projectSorts'> | undefined, projectId: string): SessionSort =>
-  directory?.projectSorts?.[projectId] ?? directory?.sort ?? 'recent'
+/** Read one project's ordering or inherit the directory's default sort. */
+export const sessionSortFor = (directory: Pick<SessionDirectory, 'sort' | 'projectSorts'>, projectId: string): SessionSort => directory.projectSorts[projectId] ?? directory.sort
 
 /** Sort each project's rows with its own mode while preserving first-seen project group order. */
 export const sortSessionsByProject = <T extends SessionMetadata>(entries: T[], sortForProject: (projectId: string) => SessionSort): T[] => {

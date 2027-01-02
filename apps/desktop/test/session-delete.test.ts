@@ -169,7 +169,7 @@ test('deleting a source session preserves an independent fork and its inherited 
       id: forkId,
       rootTaskId: randomUUID(),
       title: '分支',
-      source: { requestId: randomUUID(), conversationId: source.id, taskId: source.rootTaskId, version: 1, attempt: 1 },
+      source: { requestId: randomUUID(), conversationId: source.id, taskId: source.rootTaskId, version: 1, attempt: 1, mode: 'real' },
     },
     resources.deviceId,
     { events: seedEvents, inheritedEventCount: seedEvents.length },

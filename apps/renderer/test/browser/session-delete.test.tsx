@@ -55,7 +55,7 @@ const entries = [session('session-one', 'task-one', '第一个会话'), session(
 const snapshot = (revision = 1, rows: SessionEntry[] = entries) => ({
   ...workbenchSnapshot(scope, revision),
   projects: [{ id: scope.projectId, name: '示例项目' }],
-  sessions: { revision, sort: 'recent' as const, entries: rows },
+  sessions: { revision, sort: 'recent' as const, projectSorts: {}, entries: rows },
   control: {
     tasks: rows.map((row) => ({
       task: {
@@ -108,7 +108,7 @@ test('deleting a session hides it immediately, offers eight-second undo and only
     manageSession: async (input) => {
       calls.push(input)
       deleted = true
-      return { revision: 2, sort: 'recent', entries: [entries[1]!] }
+      return { revision: 2, sort: 'recent', projectSorts: {}, entries: [entries[1]!] }
     },
     searchSessions,
     getWorkbenchSnapshot: async () => (deleted ? snapshot(2, [entries[1]!]) : snapshot()),
@@ -241,7 +241,7 @@ test('a pending delete is dropped without IPC after the profile scope changes', 
   const fixture = mountBrowserTest({
     manageSession: async (input) => {
       calls.push(input)
-      return { revision: 2, sort: 'recent', entries: [entries[1]!] }
+      return { revision: 2, sort: 'recent', projectSorts: {}, entries: [entries[1]!] }
     },
     getWorkbenchSnapshot: async () => snapshot(),
   })
@@ -278,7 +278,7 @@ test('flushing multiple deletes serializes them with the latest catalog revision
       if (input.revision !== revision) throw new Error(`stale revision ${input.revision}`)
       revision++
       if (input.action.kind === 'delete') deleted.add(input.action.id)
-      return { revision, sort: 'recent', entries: remaining() }
+      return { revision, sort: 'recent', projectSorts: {}, entries: remaining() }
     },
     getWorkbenchSnapshot: async () => snapshot(revision, remaining()),
   })
@@ -320,7 +320,7 @@ test('quit flushing also waits for an in-flight session deletion', async (): Pro
     })
     await Promise.resolve()
     expect(secondSettled).toBe(false)
-    gate.resolve({ revision: 2, sort: 'recent', entries: [entries[1]!] })
+    gate.resolve({ revision: 2, sort: 'recent', projectSorts: {}, entries: [entries[1]!] })
     await Promise.all([first, second])
     expect(secondSettled).toBe(true)
     expect(calls).toBe(1)

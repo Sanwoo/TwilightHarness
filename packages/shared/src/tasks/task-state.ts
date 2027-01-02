@@ -214,11 +214,6 @@ export const TaskStateSchema = Type.Object(
     ),
     messages: Type.Array(BlobRefSchema),
     sequence: Revision,
-    // Legacy delivery records remain readable; current child delivery lives in work.inputs and delegation.
-    inbox: Type.Optional(Type.Array(Type.Object({ id: LocalId, sequence: Revision, payload: BlobRefSchema }, exact))),
-    outbox: Type.Optional(
-      Type.Array(Type.Object({ id: LocalId, sequence: Revision, payload: BlobRefSchema, state: Type.Union([Type.Literal('pending'), Type.Literal('sealed'), Type.Literal('sent')]) }, exact)),
-    ),
   },
   exact,
 )

@@ -1,4 +1,5 @@
 import { parseDto } from '@workspace/shared/common'
+import { SessionEventSchema } from '@workspace/shared/sessions'
 import assert from 'node:assert/strict'
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -47,6 +48,20 @@ test('session transactions append, replay atomically and recover an unfinished f
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
+})
+
+test('session events reject retired delivery operations at the schema boundary', (): void => {
+  const event = (operation: { type: string; data: unknown }) => ({
+    type: 'session/commit',
+    seq: 1,
+    time: 1,
+    key: 'conversation:session',
+    revision: 1,
+    operations: [operation],
+    metadata: {},
+  })
+  assert.throws(() => parseDto(SessionEventSchema, event({ type: 'delivery/record', data: {} })), /Invalid request or response/)
+  assert.doesNotThrow(() => parseDto(SessionEventSchema, event({ type: 'record/created', data: {} })))
 })
 
 test('session operations replay messages resets/appends and preserve own __proto__ properties', (): void => {

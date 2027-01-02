@@ -12,7 +12,7 @@ import {
 } from '@workspace/shared/tasks'
 import { canonicalJson } from '@workspace/shared/common'
 import { randomUUID } from 'node:crypto'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
 import { createApprovalRequester, type ApprovalConfirmation, type ApprovalRequest, type ApprovalResources, type ApprovalWait } from './operation-approvals-request.ts'
 
 /** Initial policy override for a new unattended session; `never` rejects protected operations rather than approving them. */
@@ -34,40 +34,22 @@ export interface OperationApprovals {
   cancelConversation: (conversationId: string, outcome?: 'cancelled' | 'unavailable' | 'rejected') => Promise<void>
 }
 
-interface PolicyConversationState {
-  rootTaskId: string
-  approvalPolicies?: readonly ApprovalPolicyFact[] | undefined
-}
-
 interface DelegatedPolicyFact {
   sessionId: string
   parentSessionId: string
   fact: ApprovalPolicyFact
 }
 
-/** Resolve live delegated descendants through fact links, inferring legacy links from the task child graph. */
-const delegatedDescendants = (resources: ApprovalResources, state: PolicyConversationState, parentSessionId: string): DelegatedPolicyFact[] => {
+/** Resolve live delegated descendants through explicit parent links in current policy facts. */
+const delegatedDescendants = (policies: readonly ApprovalPolicyFact[], parentSessionId: string): DelegatedPolicyFact[] => {
   const latest = new Map<string, ApprovalPolicyFact>()
-  for (const row of state.approvalPolicies ?? []) latest.set(row.sessionId, row)
-  const inferredParents = new Map<string, string>()
-  try {
-    const task = resources.readTask(state.rootTaskId)
-    for (const child of task.children) {
-      const childSessionId = child.work?.agent.sessionId
-      const parent = child.work?.subagent?.parentSessionId
-      if (childSessionId && parent) inferredParents.set(childSessionId, parent)
-    }
-  } catch {
-    // Legacy conversations may not have a readable task checkpoint; explicit fact links still apply.
-  }
+  for (const row of policies) latest.set(row.sessionId, row)
   const children = new Map<string, DelegatedPolicyFact[]>()
   for (const fact of latest.values()) {
-    if (fact.sessionId === parentSessionId) continue
-    const parent = fact.parentSessionId ?? inferredParents.get(fact.sessionId)
-    if (!parent) continue
-    const rows = children.get(parent) ?? []
-    rows.push({ sessionId: fact.sessionId, parentSessionId: parent, fact })
-    children.set(parent, rows)
+    if (fact.sessionId === parentSessionId || fact.parentSessionId === null) continue
+    const rows = children.get(fact.parentSessionId) ?? []
+    rows.push({ sessionId: fact.sessionId, parentSessionId: fact.parentSessionId, fact })
+    children.set(fact.parentSessionId, rows)
   }
   const result: DelegatedPolicyFact[] = []
   const visited = new Set<string>([parentSessionId])
@@ -132,11 +114,10 @@ const createOperationApprovals = (resources: ApprovalResources): OperationApprov
           nextPolicies = [...nextPolicies, fact]
           changed = true
         }
-        for (const child of delegatedDescendants(resources, { ...state, approvalPolicies: nextPolicies }, input.sessionId)) {
+        for (const child of delegatedDescendants(nextPolicies, input.sessionId)) {
           const sameAllowlist =
             allowlist === undefined ? child.fact.networkAllowlist === undefined : child.fact.networkAllowlist !== undefined && canonicalJson(child.fact.networkAllowlist) === canonicalJson(allowlist)
-          const needsLink = child.fact.parentSessionId === undefined
-          if (sameAllowlist && !needsLink) continue
+          if (sameAllowlist) continue
           const { networkAllowlist: _childAllowlist, ...base } = child.fact
           const nextChild: ApprovalPolicyFact = {
             ...base,
@@ -146,7 +127,7 @@ const createOperationApprovals = (resources: ApprovalResources): OperationApprov
             at: now,
           }
           nextPolicies = [...nextPolicies, nextChild]
-          if (!sameAllowlist) cascadedSessions.push(child.sessionId)
+          cascadedSessions.push(child.sessionId)
           changed = true
         }
         return changed ? { ...state, approvalPolicies: nextPolicies } : state
@@ -199,7 +180,7 @@ const initializeApprovalPolicy = async (
   const parentFact = delegated && child?.parentSessionId ? resources.conversations.find(task.taskId)?.approvalPolicies?.findLast((row) => row.sessionId === child.parentSessionId) : undefined
   const inheritedAllowlist = delegated ? parentFact?.networkAllowlist : override?.networkAllowlist
   const networkAllowlist = inheritedAllowlist === undefined ? undefined : normalizeNetworkAllowlist(inheritedAllowlist)
-  const parentSessionId = delegated ? child?.parentSessionId : undefined
+  const parentSessionId = delegated ? (child?.parentSessionId ?? null) : null
   await resources.conversations.update(session.id, (state) => ({
     ...state,
     approvalPolicies: state.approvalPolicies?.some((row) => row.sessionId === sessionId)
@@ -213,8 +194,8 @@ const initializeApprovalPolicy = async (
             preset,
             source: delegated ? 'delegation' : 'profile',
             at: Date.now(),
+            parentSessionId,
             ...(networkAllowlist !== undefined ? { networkAllowlist } : {}),
-            ...(parentSessionId !== undefined ? { parentSessionId } : {}),
           },
         ],
   }))
