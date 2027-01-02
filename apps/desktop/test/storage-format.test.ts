@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Type } from 'typebox'
 import { parseEnvelopeState, parseSnapshotState, snapshotEnvelope } from '../src/storage/envelope.ts'
-import { BACKUP_FORMAT, DURABLE_STORE_VERSION, PROFILE_FORMAT, RETIRED_PROFILE_FORMATS } from '../src/storage/storage-format.ts'
+import { BACKUP_FORMAT, DURABLE_STORE_VERSION, PROFILE_FORMAT } from '../src/storage/storage-format.ts'
 
 const StateSchema = Type.Object({ revision: Type.Integer({ minimum: 0 }), label: Type.String() }, { additionalProperties: false })
 
@@ -10,7 +10,6 @@ test('storage format constants are a stable golden contract', () => {
   assert.equal(PROFILE_FORMAT, 'conversation-v2\n')
   assert.equal(BACKUP_FORMAT, 5)
   assert.equal(DURABLE_STORE_VERSION, 1)
-  assert.deepEqual([...RETIRED_PROFILE_FORMATS], ['conversation-v1\n'])
 })
 
 test('snapshot envelope keeps version/state key order and decodes only matching versions', () => {

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, realpathSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { containsPath } from './path-containment.ts'
-import { LocalOperationError } from './local-error.ts'
+import { LocalOperationError } from '../kernel/errors/domain-error.ts'
 import type { CapabilityResources, ConversationResources, ExecutionResources, ProfileScopeResources, ProjectResources, TaskApi, WorkspaceResources } from '../kernel/contracts/profile.ts'
 import { operationApprovals } from '../execution/approvals/operation-approvals.ts'
 import type { WorkflowHost } from '../automation/workflows/workflow-host.ts'
@@ -136,7 +136,7 @@ const setProjectPermissions = async (ctx: ProjectOperationsContext, input: Local
 /** Persist a normalized project allowlist and stop running project processes whose sandbox no longer matches. */
 const setProjectNetworkAllowlist = async (ctx: ProjectOperationsContext, input: LocalInput<'setProjectNetworkAllowlist'>): Promise<LocalSnapshot> => {
   const next = normalizeNetworkAllowlist(input.allowlist)
-  const previous = normalizeNetworkAllowlist(ctx.readProject(input.projectId).networkAllowlist ?? [])
+  const previous = normalizeNetworkAllowlist(ctx.readProject(input.projectId).networkAllowlist)
   const snapshot = await ctx.change(input, (state: ProjectsState): void => {
     ctx.project(state, input.projectId).networkAllowlist = next
   })
@@ -214,7 +214,7 @@ export const projectSnapshot = (row: ReadonlyState<ProjectState>): LocalProject 
     name: row.name,
     folder: folder ? { grantId: folder.id, name: folder.name, path: folder.root } : null,
     permissions: row.permissions,
-    networkAllowlist: [...(row.networkAllowlist ?? [])],
+    networkAllowlist: [...row.networkAllowlist],
     grants: row.grants.map((grant): LocalProject['grants'][number] => ({ id: grant.id, name: grant.name, active: grant.active })),
     files: row.files.map((file): LocalFile => ({
       id: file.id,

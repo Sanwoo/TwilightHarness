@@ -9,7 +9,7 @@ import { readdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { openDurableStore, type DurableStore } from '../storage/durable-store.ts'
 import { importLimits, readBlob } from '../storage/local-files.ts'
-import { normalizeExecutionSettingsState, normalizePreferencesState, normalizeProjectsState, type PreferencesState, type ProjectState, type ProjectsState } from '../storage/profile-storage-schema.ts'
+import { parseExecutionSettingsState, parsePreferencesState, parseProjectsState, type PreferencesState, type ProjectState, type ProjectsState } from '../storage/profile-storage-schema.ts'
 import { openModelRegistry } from '../execution/models/model-registry.ts'
 import { openMcpCatalog } from '../capabilities/mcp/mcp-catalog.ts'
 import { openMcpSettings } from '../capabilities/mcp/mcp-settings.ts'
@@ -77,7 +77,7 @@ export const openProfileProjectStore = async (directory: string, artifacts: stri
     version: 2,
     limit: 1024 * 1024,
     initial: { revision: 0, sequence: 0, projects: [] } as ProjectsState,
-    validate: normalizeProjectsState,
+    validate: parseProjectsState,
   })
   handles.push(projects)
   for (const row of projects.read().projects) {
@@ -96,7 +96,7 @@ export const openProfilePreferenceStores = async (directory: string, freeze: () 
     name: 'ui-preferences',
     limit: 512 * 1024,
     initial: { revision: 0, preferences: defaultPreferences() },
-    validate: normalizePreferencesState,
+    validate: parsePreferencesState,
   })
   handles.push(preferences)
   const execution = await openDurableStore({
@@ -104,7 +104,7 @@ export const openProfilePreferenceStores = async (directory: string, freeze: () 
     name: 'execution-settings',
     limit: 16384,
     initial: { revision: 0, settings: defaultExecutionSettings() },
-    validate: normalizeExecutionSettingsState,
+    validate: parseExecutionSettingsState,
     onWriteFailure: freeze,
   })
   handles.push(execution)

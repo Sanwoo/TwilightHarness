@@ -5,14 +5,7 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { ProcessLaunch, ProcessResult } from '@workspace/shared/capabilities'
 import type { ManagedProcess, ProcessHost } from '../src/platform/process/process-host.ts'
-import {
-  createScheduleGuarded,
-  reconfirmScheduleGuarded,
-  runScheduleGuarded,
-  setApprovalPolicyGuarded,
-  setProjectNetworkAllowlistGuarded,
-  updateScheduleGuarded,
-} from '../src/app/privileged-actions/index.ts'
+import { createScheduleGuarded, setApprovalPolicyGuarded, setProjectNetworkAllowlistGuarded, updateScheduleGuarded } from '../src/app/privileged-actions/index.ts'
 import { createWorkflowHost } from '../src/automation/workflows/workflow-host.ts'
 import { operationApprovals } from '../src/execution/approvals/operation-approvals.ts'
 import { networkAllowlistConfirmation, requiresNetworkAllowlistConfirmation } from '../src/kernel/policy/execution.ts'
@@ -20,7 +13,7 @@ import { initializeProfile } from '../src/profile/directory.ts'
 import { createWorkspaceFiles } from '../src/resources/workspace/workspace-tools.ts'
 import { collectBackup } from '../src/storage/local-backup-collect.ts'
 import { snapshotEnvelope } from '../src/storage/envelope.ts'
-import { normalizeProjectsState } from '../src/storage/profile-storage-schema.ts'
+import { parseProjectsState } from '../src/storage/profile-storage-schema.ts'
 import { newLocalProject, projectSnapshot } from '../src/storage/project-state.ts'
 import { createTrustedRecorder } from './fixtures/authorization.ts'
 import { createPiFixture } from './fixtures/pi.ts'
@@ -136,30 +129,23 @@ test('network allowlist confirmation covers expansion semantics, project/task/se
   }
 })
 
-test('project state defaults and normalizes network allowlists for legacy snapshots and backups', async (context) => {
+test('project state requires explicit networkAllowlist and rejects legacy snapshots and backups', async (context) => {
   const legacy = { revision: 1, sequence: 1, projects: [{ id: 'p', name: 'Legacy', permissions: { fileAccess: false }, grants: [], files: [] }] }
-  const normalized = normalizeProjectsState(legacy)
-  assert.deepEqual(normalized.projects[0]!.networkAllowlist, [])
-  assert.deepEqual(projectSnapshot(normalized.projects[0]!).networkAllowlist, [])
+  assert.throws(() => parseProjectsState(legacy), /Invalid request/)
   assert.deepEqual(newLocalProject('Fresh', 'fresh').networkAllowlist, [])
-  const withAllowlist = normalizeProjectsState({
+  const withAllowlist = parseProjectsState({
     ...legacy,
-    projects: [{ ...legacy.projects[0]!, networkAllowlist: [' API.example.com ', 'api.example.com'] }],
+    projects: [{ ...legacy.projects[0]!, networkAllowlist: ['api.example.com'] }],
   })
   assert.deepEqual(withAllowlist.projects[0]!.networkAllowlist, ['api.example.com'])
-  assert.throws(() => normalizeProjectsState({ ...legacy, projects: [{ ...legacy.projects[0]!, networkAllowlist: ['https://example.com'] }] }), /Invalid network allowlist/)
+  assert.deepEqual(projectSnapshot(withAllowlist.projects[0]!).networkAllowlist, ['api.example.com'])
 
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-legacy-network-'))
   context.after(() => rm(directory, { recursive: true, force: true }))
   const profileDirectory = initializeProfile(directory, { profileId: 'inbox', deviceId: 'device' })
-  await writeFile(join(profileDirectory, 'projects.json'), JSON.stringify(snapshotEnvelope(2, { revision: 1, sequence: 1, projects: legacy.projects })))
-  assert.equal(collectBackup(profileDirectory).has('projects.json'), true)
-  const opened = await openInboxProfile(directory)
-  try {
-    assert.deepEqual(opened.resources.snapshot().projects[0]!.networkAllowlist, [])
-  } finally {
-    await opened.close()
-  }
+  await writeFile(join(profileDirectory, 'projects.json'), JSON.stringify(snapshotEnvelope(2, legacy)))
+  assert.throws(() => collectBackup(profileDirectory), /Invalid request/)
+  await assert.rejects(openInboxProfile(directory), /Invalid request/)
 })
 
 test('setProjectNetworkAllowlistGuarded confirms expansion, normalizes, cancels processes and allows tightening silently', async (context) => {
@@ -264,7 +250,7 @@ test('setApprovalPolicyGuarded confirms effective session allowlist expansion, a
     policy: 'ask' as const,
     networkAllowlist: ['base.example.com', 'api.example.com'],
   }
-  await assert.rejects(setApprovalPolicyGuarded(controller, trusted, input, { allowFakeModel: true }), /操作已取消/)
+  await assert.rejects(setApprovalPolicyGuarded(controller, trusted, input), /操作已取消/)
   assert.equal(requests.at(-1)?.kind, 'network-allowlist')
   const detail = requests.at(-1)?.detail ?? ''
   for (const expected of ['base.example.com、api.example.com', '任务：', `会话：${conversationId}`, '受限模式默认断网', '项目内文件', '主进程']) {
@@ -273,19 +259,19 @@ test('setApprovalPolicyGuarded confirms effective session allowlist expansion, a
   assert.equal(approvals.policy(task.taskId, conversationId)?.networkAllowlist, undefined)
 
   allow = true
-  const expanded = await setApprovalPolicyGuarded(controller, trusted, input, { allowFakeModel: true })
+  const expanded = await setApprovalPolicyGuarded(controller, trusted, input)
   assert.deepEqual(expanded.networkAllowlist, ['base.example.com', 'api.example.com'])
   assert.equal(approvals.policy(task.taskId, conversationId)?.networkAllowlist?.length, 2)
 
   const beforeTighten = requests.length
-  const tightened = await setApprovalPolicyGuarded(controller, trusted, { ...input, expectedPolicyId: expanded.id, networkAllowlist: ['api.example.com'] }, { allowFakeModel: true })
+  const tightened = await setApprovalPolicyGuarded(controller, trusted, { ...input, expectedPolicyId: expanded.id, networkAllowlist: ['api.example.com'] })
   assert.equal(requests.length, beforeTighten)
   assert.deepEqual(tightened.networkAllowlist, ['api.example.com'])
 
   allow = false
   const beforePolicyEscalation = requests.length
   const { networkAllowlist: _removedAllowlist, ...policyOnlyInput } = input
-  await assert.rejects(setApprovalPolicyGuarded(controller, trusted, { ...policyOnlyInput, expectedPolicyId: tightened.id, policy: 'never' }, { allowFakeModel: true }), /操作已取消/)
+  await assert.rejects(setApprovalPolicyGuarded(controller, trusted, { ...policyOnlyInput, expectedPolicyId: tightened.id, policy: 'never' }), /操作已取消/)
   assert.equal(requests.length, beforePolicyEscalation + 1)
   assert.equal(requests.at(-1)?.kind, 'approval-policy', 'policy escalation keeps its own confirmation when allowlist is not expanded')
 })
@@ -302,17 +288,12 @@ test('schedule command snapshots project allowlist, honors explicit override on 
     allowlist: ['api.example.com'],
   })
 
-  const periodic = await createScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      target: { kind: 'command', timeoutSeconds: 20, permissionPreset: 'read-only' },
-      request: { title: 'Network snapshot', prompt: 'echo net', every_seconds: 60 },
-    },
-    { allowFakeModel: true },
-  )
+  const periodic = await createScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    target: { kind: 'command', timeoutSeconds: 20, permissionPreset: 'read-only' },
+    request: { title: 'Network snapshot', prompt: 'echo net', every_seconds: 60 },
+  })
   assert.match(requests.at(-1)?.detail ?? '', /网络白名单快照：api\.example\.com/)
   const stored = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === periodic.id)!
   assert.equal(stored.target.kind, 'command')
@@ -334,17 +315,12 @@ test('schedule command snapshots project allowlist, honors explicit override on 
   await settle(() => f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === periodic.id)?.runs.length === 2)
   assert.deepEqual(fake.starts.at(-1)!.launch.policy.networkAllowlist, ['api.example.com'], 'existing schedule keeps its creation snapshot')
 
-  const explicit = await createScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      target: { kind: 'command', timeoutSeconds: 20, permissionPreset: 'read-only', networkAllowlist: ['127.0.0.1:8080'] },
-      request: { title: 'Explicit network', prompt: 'echo explicit', after_seconds: 1 },
-    },
-    { allowFakeModel: true },
-  )
+  const explicit = await createScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    target: { kind: 'command', timeoutSeconds: 20, permissionPreset: 'read-only', networkAllowlist: ['127.0.0.1:8080'] },
+    request: { title: 'Explicit network', prompt: 'echo explicit', after_seconds: 1 },
+  })
   assert.match(requests.at(-1)?.detail ?? '', /网络白名单快照：127\.0\.0\.1:8080/)
   const explicitTask = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === explicit.id)!
   assert.equal(explicitTask.target.kind, 'command')
@@ -360,34 +336,24 @@ test('schedule script update shows network allowlist diff and persists normalize
   const f = await openScheduleProfileFixture(context, { processHost: fake.host })
   const controller = { use: async <T>(operation: (value: typeof f.resources) => T | Promise<T>): Promise<T> => operation(f.resources) } as never
   const { requests, trusted } = createTrustedRecorder(() => true)
-  const created = await createScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      target: { kind: 'script', timeoutSeconds: 15, permissionPreset: 'workspace-write', networkAllowlist: ['CDN.example.com'] },
-      request: { title: 'Script net', prompt: 'console.log("net")', every_seconds: 60 },
-    },
-    { allowFakeModel: true },
-  )
+  const created = await createScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    target: { kind: 'script', timeoutSeconds: 15, permissionPreset: 'workspace-write', networkAllowlist: ['CDN.example.com'] },
+    request: { title: 'Script net', prompt: 'console.log("net")', every_seconds: 60 },
+  })
   const stored = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!
   assert.equal(stored.target.kind, 'script')
   assert.deepEqual(stored.target.networkAllowlist, ['cdn.example.com'])
-  await updateScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      request: {
-        id: created.id,
-        expected: { record: stored.record, target: stored.target },
-        target: { kind: 'script', timeoutSeconds: 25, permissionPreset: 'workspace-write', networkAllowlist: ['cdn.example.com', 'new.example.com'] },
-      },
+  await updateScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    request: {
+      id: created.id,
+      expected: { record: stored.record, target: stored.target },
+      target: { kind: 'script', timeoutSeconds: 25, permissionPreset: 'workspace-write', networkAllowlist: ['cdn.example.com', 'new.example.com'] },
     },
-    { allowFakeModel: true },
-  )
+  })
   const detail = requests.at(-1)?.detail ?? ''
   assert.match(detail, /网络白名单：cdn\.example\.com → cdn\.example\.com、new\.example\.com/)
   const updated = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!
@@ -399,21 +365,16 @@ test('schedule new-session propagates execution policy allowlist to session poli
   const f = await openScheduleProfileFixture(context)
   const controller = { use: async <T>(operation: (value: typeof f.resources) => T | Promise<T>): Promise<T> => operation(f.resources) } as never
   const { requests, trusted } = createTrustedRecorder(() => true)
-  const created = await createScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      target: {
-        kind: 'new-session',
-        model: f.model,
-        executionPolicy: { permissionPreset: 'workspace-write', approvalPolicy: 'never', networkAllowlist: ['API.example.com'] },
-      },
-      request: { title: 'New session net', prompt: 'Check network', after_seconds: 5 },
+  const created = await createScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    target: {
+      kind: 'new-session',
+      model: f.model,
+      executionPolicy: { permissionPreset: 'workspace-write', approvalPolicy: 'never', networkAllowlist: ['API.example.com'] },
     },
-    { allowFakeModel: true },
-  )
+    request: { title: 'New session net', prompt: 'Check network', after_seconds: 5 },
+  })
   assert.match(requests.at(-1)?.detail ?? '', /网络白名单快照：api\.example\.com/)
   const stored = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!
   assert.equal(stored.target.kind, 'new-session')
@@ -431,7 +392,8 @@ test('schedule new-session propagates execution policy allowlist to session poli
   assert.ok((policy.policy.readDenyPaths?.length ?? 0) > 0)
 })
 
-const stripLegacyAllowlist = (target: import('@workspace/shared/schedules').ScheduleTarget) => {
+/** Deliberately build invalid legacy disk data without allowlists for schema-rejection tests. */
+const stripLegacyAllowlist = (target: import('@workspace/shared/schedules').ScheduleTarget): unknown => {
   if (target.kind === 'command')
     return { kind: 'command' as const, ...(target.cwd !== undefined ? { cwd: target.cwd } : {}), timeoutSeconds: target.timeoutSeconds, permissionPreset: target.permissionPreset }
   if (target.kind === 'script') return { kind: 'script' as const, timeoutSeconds: target.timeoutSeconds, permissionPreset: target.permissionPreset }
@@ -453,80 +415,31 @@ const stripStoredAllowlist = async (f: Awaited<ReturnType<typeof openSchedulePro
     (state) => ({
       ...state,
       revision: state.revision + 1,
-      tasks: state.tasks.map((task) => (task.record.id === id ? { ...task, target: stripLegacyAllowlist(task.target) } : task)),
+      tasks: state.tasks.map((task) => (task.record.id === id ? { ...task, target: stripLegacyAllowlist(task.target) as never } : task)),
     }),
   )
 }
 
-test('legacy schedules without networkAllowlist normalize to deny-all on update, reconfirm and run instead of snapshotting the project list', async (context) => {
+test('schedules with missing stored networkAllowlist are rejected instead of normalized or falling back to the project list', async (context) => {
   const fake = createFakeProcessHost()
   const f = await openScheduleProfileFixture(context, { processHost: fake.host })
   const controller = { use: async <T>(operation: (value: typeof f.resources) => T | Promise<T>): Promise<T> => operation(f.resources) } as never
-  const projectAllowlist = ['project.example.com']
-  const { requests, trusted } = createTrustedRecorder(() => true)
+  const { trusted } = createTrustedRecorder(() => true)
   await setProjectNetworkAllowlistGuarded(controller, trusted, {
     ...f.resources.scope,
     projectId: f.project.id,
     expectedRevision: f.resources.revision(),
-    allowlist: projectAllowlist,
+    allowlist: ['project.example.com'],
   })
 
   const command = await f.schedules.create(
     { projectId: f.project.id, target: { kind: 'command', timeoutSeconds: 20, permissionPreset: 'read-only' } },
-    { title: 'Legacy command', prompt: 'echo legacy', every_seconds: 60 },
+    { title: 'Current command', prompt: 'echo current', every_seconds: 60 },
   )
-  await stripStoredAllowlist(f, command.id)
-  const currentCommand = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === command.id)!
-  await updateScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      request: {
-        id: command.id,
-        expected: { record: currentCommand.record, target: currentCommand.target },
-        title: 'Legacy command updated',
-        target: { kind: 'command', timeoutSeconds: 20, permissionPreset: 'read-only' },
-      },
-    },
-    { allowFakeModel: true },
-  )
-  const commandDetail = requests.at(-1)?.detail ?? ''
-  assert.match(commandDetail, /未指定（旧数据按空列表，默认断网；不回退项目白名单）/)
-  assert.equal(commandDetail.includes('project.example.com'), false)
-  assert.equal(commandDetail.includes('保存时绑定当前项目白名单'), false)
-  const updatedCommand = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === command.id)!
-  assert.equal(updatedCommand.target.kind, 'command')
-  assert.deepEqual(updatedCommand.target.networkAllowlist, [])
-
   const script = await f.schedules.create(
     { projectId: f.project.id, target: { kind: 'script', timeoutSeconds: 15, permissionPreset: 'workspace-write' } },
-    { title: 'Legacy script', prompt: 'console.log(1)', after_seconds: 3600 },
+    { title: 'Current script', prompt: 'console.log(1)', after_seconds: 3600 },
   )
-  await stripStoredAllowlist(f, script.id)
-  const currentScript = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === script.id)!
-  await updateScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      request: {
-        id: script.id,
-        expected: { record: currentScript.record, target: currentScript.target },
-        target: { kind: 'script', timeoutSeconds: 15, permissionPreset: 'workspace-write' },
-      },
-    },
-    { allowFakeModel: true },
-  )
-  const scriptDetail = requests.at(-1)?.detail ?? ''
-  assert.match(scriptDetail, /未指定（旧数据按空列表，默认断网；不回退项目白名单）/)
-  assert.equal(scriptDetail.includes('project.example.com'), false)
-  const updatedScript = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === script.id)!
-  assert.equal(updatedScript.target.kind, 'script')
-  assert.deepEqual(updatedScript.target.networkAllowlist, [])
-
   const newSession = await f.schedules.create(
     {
       projectId: f.project.id,
@@ -537,73 +450,28 @@ test('legacy schedules without networkAllowlist normalize to deny-all on update,
         executionPolicy: { permissionPreset: 'workspace-write', approvalPolicy: 'never' },
       },
     },
-    { title: 'Legacy session', prompt: 'Prompt', every_seconds: 60 },
+    { title: 'Current session', prompt: 'Prompt', every_seconds: 60 },
   )
-  await stripStoredAllowlist(f, newSession.id)
-  const currentSession = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === newSession.id)!
-  await updateScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      request: {
-        id: newSession.id,
-        expected: { record: currentSession.record, target: currentSession.target },
-        target: { kind: 'new-session', model: f.model, executionPolicy: { permissionPreset: 'workspace-write', approvalPolicy: 'never' } },
-      },
-    },
-    { allowFakeModel: true },
-  )
-  const sessionDetail = requests.at(-1)?.detail ?? ''
-  assert.match(sessionDetail, /未指定（旧数据按空列表，默认断网；不回退项目白名单）/)
-  assert.equal(sessionDetail.includes('project.example.com'), false)
-  const updatedSession = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === newSession.id)!
-  assert.equal(updatedSession.target.kind, 'new-session')
-  assert.deepEqual(updatedSession.target.networkAllowlist, [])
-  assert.deepEqual(updatedSession.target.kind === 'new-session' ? updatedSession.target.executionPolicy?.networkAllowlist : undefined, [])
+  for (const created of [command, script, newSession]) {
+    const revisionBefore = f.resources.scheduleStore.revision()
+    await assert.rejects(stripStoredAllowlist(f, created.id), /Invalid request/)
+    assert.equal(f.resources.scheduleStore.revision(), revisionBefore)
+    const stored = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === created.id)!
+    assert.equal(stored.target.kind === 'session' ? undefined : stored.target.networkAllowlist.length, 0)
+    if (stored.target.kind === 'new-session') assert.deepEqual(stored.target.executionPolicy?.networkAllowlist, [])
+  }
 
-  const legacyRun = await f.schedules.create(
+  const run = await f.schedules.create(
     { projectId: f.project.id, target: { kind: 'command', timeoutSeconds: 20, permissionPreset: 'read-only' } },
-    { title: 'Legacy run', prompt: 'echo legacy run', after_seconds: 3600 },
+    { title: 'Current run', prompt: 'echo current run', after_seconds: 3600 },
   )
-  await stripStoredAllowlist(f, legacyRun.id)
-  const run = await runScheduleGuarded(controller, trusted, { ...f.resources.scope, projectId: f.project.id, id: legacyRun.id }, { allowFakeModel: true })
-  assert.equal(run.status, 'launched')
-  const runDetail = requests.at(-1)?.detail ?? ''
-  assert.match(runDetail, /未指定（旧数据按空列表，默认断网；不回退项目白名单）/)
-  assert.equal(runDetail.includes('project.example.com'), false)
-  assert.deepEqual(fake.starts.at(-1)!.launch.policy.networkAllowlist, [])
-
-  await f.schedules.pause({ projectId: f.project.id }, command.id)
-  const pausedLegacy = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === command.id)!
-  await f.resources.scheduleStore.commit(
-    f.resources.scheduleStore.revision(),
-    () => {},
-    (state) => ({
-      ...state,
-      revision: state.revision + 1,
-      tasks: state.tasks.map((task) => (task.record.id === command.id ? { ...task, target: stripLegacyAllowlist(task.target), status: 'inactive' as const } : task)),
-    }),
-  )
-  const paused = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === command.id)!
-  await reconfirmScheduleGuarded(
-    controller,
-    trusted,
-    { ...f.resources.scope, projectId: f.project.id, request: { id: command.id, expected: { record: paused.record, target: paused.target } } },
-    { allowFakeModel: true },
-  )
-  const reconfirmDetail = requests.at(-1)?.detail ?? ''
-  assert.match(reconfirmDetail, /未指定（旧数据按空列表，默认断网；不回退项目白名单）/)
-  assert.equal(reconfirmDetail.includes('project.example.com'), false)
-  const reconfirmed = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === command.id)!
-  assert.equal(reconfirmed.target.kind, 'command')
-  assert.deepEqual(reconfirmed.target.networkAllowlist, [])
-  void pausedLegacy
-  void updatedSession
+  const completion = f.schedules.runNow({ projectId: f.project.id }, run.id)
+  await settle(() => f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === run.id)?.runs.length === 1)
+  assert.equal((await completion).status, 'launched')
+  assert.deepEqual(fake.starts.at(-1)!.launch.policy.networkAllowlist, [], 'persisted empty snapshot does not inherit the project allowlist')
 })
 
-test('legacy schedules without target updates confirm deny-all copy matching persisted empty snapshots', async (context) => {
+test('schedule updates without target confirm persisted empty snapshots instead of inheriting the project allowlist', async (context) => {
   const fake = createFakeProcessHost()
   const f = await openScheduleProfileFixture(context, { processHost: fake.host })
   const controller = { use: async <T>(operation: (value: typeof f.resources) => T | Promise<T>): Promise<T> => operation(f.resources) } as never
@@ -617,23 +485,16 @@ test('legacy schedules without target updates confirm deny-all copy matching per
 
   const command = await f.schedules.create(
     { projectId: f.project.id, target: { kind: 'command', timeoutSeconds: 20, permissionPreset: 'read-only' } },
-    { title: 'Legacy no-target command', prompt: 'echo legacy', every_seconds: 60 },
+    { title: 'No-target command', prompt: 'echo current', every_seconds: 60 },
   )
-  await stripStoredAllowlist(f, command.id)
   const currentCommand = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === command.id)!
-  await updateScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      request: { id: command.id, expected: { record: currentCommand.record, target: currentCommand.target }, prompt: 'echo updated' },
-    },
-    { allowFakeModel: true },
-  )
+  await updateScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    request: { id: command.id, expected: { record: currentCommand.record, target: currentCommand.target }, prompt: 'echo updated' },
+  })
   const commandDetail = requests.at(-1)?.detail ?? ''
-  assert.match(commandDetail, /未指定（旧数据按空列表，默认断网；不回退项目白名单）/)
-  assert.match(commandDetail, /无（默认断网）/)
+  assert.match(commandDetail, /网络白名单快照：无（默认断网）/)
   assert.equal(commandDetail.includes('保存时绑定当前项目白名单'), false)
   assert.equal(commandDetail.includes('project.example.com'), false)
   const updatedCommand = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === command.id)!
@@ -642,23 +503,16 @@ test('legacy schedules without target updates confirm deny-all copy matching per
 
   const script = await f.schedules.create(
     { projectId: f.project.id, target: { kind: 'script', timeoutSeconds: 15, permissionPreset: 'workspace-write' } },
-    { title: 'Legacy no-target script', prompt: 'console.log(1)', every_seconds: 60 },
+    { title: 'No-target script', prompt: 'console.log(1)', every_seconds: 60 },
   )
-  await stripStoredAllowlist(f, script.id)
   const currentScript = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === script.id)!
-  await updateScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      request: { id: script.id, expected: { record: currentScript.record, target: currentScript.target }, prompt: 'console.log(2)' },
-    },
-    { allowFakeModel: true },
-  )
+  await updateScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    request: { id: script.id, expected: { record: currentScript.record, target: currentScript.target }, prompt: 'console.log(2)' },
+  })
   const scriptDetail = requests.at(-1)?.detail ?? ''
-  assert.match(scriptDetail, /未指定（旧数据按空列表，默认断网；不回退项目白名单）/)
-  assert.match(scriptDetail, /无（默认断网）/)
+  assert.match(scriptDetail, /网络白名单快照：无（默认断网）/)
   assert.equal(scriptDetail.includes('保存时绑定当前项目白名单'), false)
   assert.equal(scriptDetail.includes('project.example.com'), false)
   const updatedScript = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === script.id)!
@@ -675,23 +529,16 @@ test('legacy schedules without target updates confirm deny-all copy matching per
         executionPolicy: { permissionPreset: 'workspace-write', approvalPolicy: 'never' },
       },
     },
-    { title: 'Legacy no-target session', prompt: 'Prompt', every_seconds: 60 },
+    { title: 'No-target session', prompt: 'Prompt', every_seconds: 60 },
   )
-  await stripStoredAllowlist(f, newSession.id)
   const currentSession = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === newSession.id)!
-  await updateScheduleGuarded(
-    controller,
-    trusted,
-    {
-      ...f.resources.scope,
-      projectId: f.project.id,
-      request: { id: newSession.id, expected: { record: currentSession.record, target: currentSession.target }, prompt: 'Updated prompt' },
-    },
-    { allowFakeModel: true },
-  )
+  await updateScheduleGuarded(controller, trusted, {
+    ...f.resources.scope,
+    projectId: f.project.id,
+    request: { id: newSession.id, expected: { record: currentSession.record, target: currentSession.target }, prompt: 'Updated prompt' },
+  })
   const sessionDetail = requests.at(-1)?.detail ?? ''
-  assert.match(sessionDetail, /未指定（旧数据按空列表，默认断网；不回退项目白名单）/)
-  assert.match(sessionDetail, /无（默认断网）/)
+  assert.match(sessionDetail, /网络白名单快照：无（默认断网）/)
   assert.equal(sessionDetail.includes('保存时绑定当前项目白名单'), false)
   assert.equal(sessionDetail.includes('project.example.com'), false)
   const updatedSession = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === newSession.id)!
@@ -709,45 +556,30 @@ test('guarded schedule create/update/group/event reject invalid allowlists as pu
   const invalid = /networkAllowlist 必须是有效的域名或主机白名单列表/
   const before = requests.length
   await assert.rejects(
-    createScheduleGuarded(
-      controller,
-      trusted,
-      {
-        ...f.resources.scope,
-        projectId: f.project.id,
-        target: { kind: 'command', timeoutSeconds: 30, permissionPreset: 'read-only', networkAllowlist: ['https://evil.example.com'] },
-        request: { title: 'Bad command', prompt: 'echo bad', every_seconds: 60 },
-      },
-      { allowFakeModel: true },
-    ),
+    createScheduleGuarded(controller, trusted, {
+      ...f.resources.scope,
+      projectId: f.project.id,
+      target: { kind: 'command', timeoutSeconds: 30, permissionPreset: 'read-only', networkAllowlist: ['https://evil.example.com'] },
+      request: { title: 'Bad command', prompt: 'echo bad', every_seconds: 60 },
+    }),
     invalid,
   )
   await assert.rejects(
-    createScheduleGuarded(
-      controller,
-      trusted,
-      {
-        ...f.resources.scope,
-        projectId: f.project.id,
-        target: { kind: 'script', timeoutSeconds: 30, permissionPreset: 'read-only', networkAllowlist: ['*.com'] },
-        request: { title: 'Bad script', prompt: 'console.log(1)', every_seconds: 60 },
-      },
-      { allowFakeModel: true },
-    ),
+    createScheduleGuarded(controller, trusted, {
+      ...f.resources.scope,
+      projectId: f.project.id,
+      target: { kind: 'script', timeoutSeconds: 30, permissionPreset: 'read-only', networkAllowlist: ['*.com'] },
+      request: { title: 'Bad script', prompt: 'console.log(1)', every_seconds: 60 },
+    }),
     invalid,
   )
   await assert.rejects(
-    createScheduleGuarded(
-      controller,
-      trusted,
-      {
-        ...f.resources.scope,
-        projectId: f.project.id,
-        target: { kind: 'new-session', model: f.model, executionPolicy: { permissionPreset: 'workspace-write', approvalPolicy: 'never', networkAllowlist: ['https://evil.example.com'] } },
-        request: { title: 'Bad session', prompt: 'Prompt', every_seconds: 60 },
-      },
-      { allowFakeModel: true },
-    ),
+    createScheduleGuarded(controller, trusted, {
+      ...f.resources.scope,
+      projectId: f.project.id,
+      target: { kind: 'new-session', model: f.model, executionPolicy: { permissionPreset: 'workspace-write', approvalPolicy: 'never', networkAllowlist: ['https://evil.example.com'] } },
+      request: { title: 'Bad session', prompt: 'Prompt', every_seconds: 60 },
+    }),
     invalid,
   )
 
@@ -757,20 +589,15 @@ test('guarded schedule create/update/group/event reject invalid allowlists as pu
   )
   const current = f.schedules.list({ projectId: f.project.id }).tasks.find((task) => task.record.id === existing.id)!
   await assert.rejects(
-    updateScheduleGuarded(
-      controller,
-      trusted,
-      {
-        ...f.resources.scope,
-        projectId: f.project.id,
-        request: {
-          id: existing.id,
-          expected: { record: current.record, target: current.target },
-          target: { kind: 'command', timeoutSeconds: 30, permissionPreset: 'read-only', networkAllowlist: ['*.com'] },
-        },
+    updateScheduleGuarded(controller, trusted, {
+      ...f.resources.scope,
+      projectId: f.project.id,
+      request: {
+        id: existing.id,
+        expected: { record: current.record, target: current.target },
+        target: { kind: 'command', timeoutSeconds: 30, permissionPreset: 'read-only', networkAllowlist: ['*.com'] },
       },
-      { allowFakeModel: true },
-    ),
+    }),
     invalid,
   )
 
@@ -818,20 +645,15 @@ test('guarded schedule create/update/group/event reject invalid allowlists as pu
     onNotification: () => () => {},
   } as never
   await assert.rejects(
-    createScheduleEventTriggerGuarded(
-      controller,
-      trusted,
-      {
-        ...f.resources.scope,
-        projectId: f.project.id,
-        target: { kind: 'command', timeoutSeconds: 30, permissionPreset: 'read-only', networkAllowlist: ['https://evil.example.com'] },
-        title: 'Bad event',
-        prompt: 'echo bad',
-        serverName: 'mcp-a',
-        method: 'notifications/bad',
-      },
-      { allowFakeModel: true },
-    ),
+    createScheduleEventTriggerGuarded(controller, trusted, {
+      ...f.resources.scope,
+      projectId: f.project.id,
+      target: { kind: 'command', timeoutSeconds: 30, permissionPreset: 'read-only', networkAllowlist: ['https://evil.example.com'] },
+      title: 'Bad event',
+      prompt: 'echo bad',
+      serverName: 'mcp-a',
+      method: 'notifications/bad',
+    }),
     invalid,
   )
   const trigger = await f.schedules.createEventTrigger({
@@ -843,17 +665,12 @@ test('guarded schedule create/update/group/event reject invalid allowlists as pu
     method: 'notifications/valid',
   })
   await assert.rejects(
-    updateScheduleEventTriggerGuarded(
-      controller,
-      trusted,
-      {
-        ...f.resources.scope,
-        projectId: f.project.id,
-        id: trigger.id,
-        target: { kind: 'command', timeoutSeconds: 30, permissionPreset: 'read-only', networkAllowlist: ['*.com'] },
-      },
-      { allowFakeModel: true },
-    ),
+    updateScheduleEventTriggerGuarded(controller, trusted, {
+      ...f.resources.scope,
+      projectId: f.project.id,
+      id: trigger.id,
+      target: { kind: 'command', timeoutSeconds: 30, permissionPreset: 'read-only', networkAllowlist: ['*.com'] },
+    }),
     invalid,
   )
   assert.equal(requests.length, before, 'invalid allowlists fail before any native confirmation')
@@ -1021,7 +838,7 @@ test('schedule group confirms explicit allowlist or per-project inheritance', as
   assert.ok(explicitTasks.every((task) => task.target.kind === 'new-session' && task.target.networkAllowlist?.[0] === 'shared.example.com'))
 })
 
-test('schedule group update applies explicit allowlists to every replica, preserves per-replica snapshots when omitted and normalizes legacy replicas to deny-all', async (context) => {
+test('schedule group update applies explicit allowlists to every replica and preserves per-replica snapshots when omitted', async (context) => {
   const f = await openScheduleProfileFixture(context)
   const controller = { use: async <T>(operation: (value: typeof f.resources) => T | Promise<T>): Promise<T> => operation(f.resources) } as never
   const second = (await createTestProject(f.resources, f.directory, 'GroupUpdateNetwork')).project
@@ -1072,7 +889,7 @@ test('schedule group update applies explicit allowlists to every replica, preser
           if (task.groupId !== groupId || task.target.kind !== 'new-session') return task
           const next = values[task.projectId]
           if (next === undefined) return task
-          return { ...task, target: next === null ? stripLegacyAllowlist(task.target) : { ...task.target, networkAllowlist: next } }
+          return { ...task, target: next === null ? (stripLegacyAllowlist(task.target) as never) : { ...task.target, networkAllowlist: next } }
         }),
       }),
     )
@@ -1115,9 +932,9 @@ test('schedule group update applies explicit allowlists to every replica, preser
   assert.match(requests.at(-1)?.detail ?? '', /保留各副本现有网络白名单快照（不改变、不重算/)
   assert.deepEqual(await allowlists(), { [f.project.id]: ['a.example.com'], [second.id]: ['b.example.com'] })
 
-  await updateReplicas({ [second.id]: null })
-  await update({ title: 'Legacy replica normalizes to empty' })
-  assert.deepEqual(await allowlists(), { [f.project.id]: ['a.example.com'], [second.id]: [] })
+  await assert.rejects(updateReplicas({ [second.id]: null }), /Invalid request/)
+  await update({ title: 'Missing replica allowlist is rejected without changing snapshots' })
+  assert.deepEqual(await allowlists(), { [f.project.id]: ['a.example.com'], [second.id]: ['b.example.com'] })
 
   await setProjectNetworkAllowlistGuarded(controller, trusted, {
     ...f.resources.scope,
@@ -1127,5 +944,5 @@ test('schedule group update applies explicit allowlists to every replica, preser
   })
   await update({ title: 'Project widening does not affect snapshots' })
   assert.equal((requests.at(-1)?.detail ?? '').includes('later.example.com'), false)
-  assert.deepEqual(await allowlists(), { [f.project.id]: ['a.example.com'], [second.id]: [] })
+  assert.deepEqual(await allowlists(), { [f.project.id]: ['a.example.com'], [second.id]: ['b.example.com'] })
 })

@@ -16,7 +16,7 @@ import { createWorkspaceFiles, type WorkspaceFiles } from '../resources/workspac
 import type { WorkspaceHost } from '../resources/workspace/workspace-tool-context.ts'
 import { sensitiveReadPaths } from '../platform/sandbox/sensitive-paths.ts'
 import { containsPath } from '../storage/path-containment.ts'
-import { LocalOperationError } from '../storage/local-error.ts'
+import { LocalOperationError } from '../kernel/errors/domain-error.ts'
 import type { ProjectState } from '../storage/profile-storage-schema.ts'
 import type { ProfileCapabilityStores, ProfileHistoryStores } from './profile-resources-stores.ts'
 import type { ProfileResourceScope, ProfileScopeGuard, ProfileResources } from './profile-resources-types.ts'
@@ -111,7 +111,7 @@ const createProfileWorkspaceHost = (input: ProfileWorkspaceInput): WorkspaceHost
         ?.children.find((row) => row.work?.agent.sessionId === sessionId)?.work?.subagent?.grantIds,
     preset: (taskId, sessionId) => operationApprovals(input.resources()).policy(taskId, sessionId)?.preset ?? 'workspace-write',
     networkAllowlist: (projectId, taskId, sessionId) => {
-      const project = input.readProject(projectId).networkAllowlist ?? []
+      const project = input.readProject(projectId).networkAllowlist
       const override = operationApprovals(input.resources()).policy(taskId, sessionId)?.networkAllowlist
       return effectiveNetworkAllowlist(project, override)
     },
