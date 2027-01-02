@@ -13,6 +13,7 @@ import { parsePiTranscript, pendingPiCalls } from '../agent/pi-recovery.ts'
 import type { PiOperation, PiReply } from '../runtime/runtime-protocol.ts'
 import { toolReply as reply } from '../tools/pi-content-tools.ts'
 import { piModelRoute } from './pi-model.ts'
+import { snapshotModelRoute } from './model-route-snapshot.ts'
 import { createLifecycleContext } from './pi-model-requests-inputs.ts'
 import type { ModelRequestContext } from './pi-model-requests-contract.ts'
 import type { PiActorState } from '../agent/pi-actor.ts'
@@ -112,6 +113,7 @@ const projectRequestContext = async (ctx: ModelRequestContext, operation: Reques
 
 const createAdmissionState = (ctx: ModelRequestContext, value: PiActorState, operation: RequestOperation, requestCapabilities: CapabilityState, context: BlobRef[]): PiActorState => {
   const { requestModel: _requestModel, ...retainedAgent } = value.agent!
+  const recordedModel = operation.model ? snapshotModelRoute(operation.model) : undefined
   return {
     ...value,
     usage: { requests: value.usage.requests + 1, outputTokens: value.usage.outputTokens },
@@ -124,7 +126,7 @@ const createAdmissionState = (ctx: ModelRequestContext, value: PiActorState, ope
         turnId: ctx.turnId,
         stepId: operation.stepId,
         attemptId: operation.attemptId,
-        ...(operation.model ? { model: operation.model } : {}),
+        ...(recordedModel ? { model: recordedModel } : {}),
         capabilities: structuredClone(requestCapabilities),
         actorId: ctx.actorId,
         attempt: ctx.actorAttempt,
@@ -135,7 +137,7 @@ const createAdmissionState = (ctx: ModelRequestContext, value: PiActorState, ope
     agent: {
       ...retainedAgent,
       context,
-      ...(operation.model ? { requestModel: operation.model } : {}),
+      ...(recordedModel ? { requestModel: recordedModel } : {}),
       checkpointMessages: value.messages.length,
       contextVersion: value.agent!.contextVersion + 1,
       pendingInputs: value.agent!.pendingInputs.filter((ref): boolean => !ctx.selectedInputs.has(ref.id)),
@@ -201,7 +203,7 @@ export const admitRequest = async (ctx: ModelRequestContext, operation: RequestO
       admitted = update.admitted
       return update.next
     },
-    { type: 'request/prepared', stepId: operation.stepId, attemptId: operation.attemptId, ...(operation.model ? { model: operation.model } : {}) },
+    { type: 'request/prepared', stepId: operation.stepId, attemptId: operation.attemptId, ...(operation.model ? { model: snapshotModelRoute(operation.model) } : {}) },
   )
   if (!admitted) return await ctx.blocked()
   ctx.requestRoutes.set(operation.requestId, operation.model ?? piModelRoute)

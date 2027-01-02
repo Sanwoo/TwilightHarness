@@ -94,7 +94,7 @@ const ModelPickerReasoningField = ({
   onSelect: (selection: ModelSelection) => void
 }): ReactElement => {
   const id = useId()
-  const options = reasoningOptions(model, selected.reasoningEffort)
+  const options = reasoningOptions(model)
   return (
     <SelectControl
       id={`${id}-reasoning`}

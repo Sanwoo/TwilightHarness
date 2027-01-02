@@ -6,7 +6,8 @@ import type { ModelRoute } from '@workspace/shared/capabilities'
 import { canonicalJson } from '@workspace/shared/common'
 import { randomUUID } from 'node:crypto'
 import { projectRequestImages } from '../../resources/attachments/request-images.ts'
-import { LocalOperationError } from '../../storage/local-error.ts'
+import { LocalOperationError } from '../../kernel/errors/domain-error.ts'
+import { snapshotModelRoute } from '../models/model-route-snapshot.ts'
 import { runtimeModel } from '../models/pi-model.ts'
 import { readReportedUsage } from './pi-observability.ts'
 import type { CompactionExecutionContext, CompactionTransaction, ConfirmedCompactionRoute, ResolvedCompactionPolicy, SummaryPlan } from './context-compaction-contract.ts'
@@ -95,7 +96,7 @@ const reserveSummaryRequest = async (ctx: CompactionExecutionContext, tx: Compac
           turnId: ctx.turnId,
           actorId: ctx.actorId,
           attempt: current.attempt,
-          model: plan.summaryModel,
+          model: snapshotModelRoute(plan.summaryModel),
           context: plan.requestContext,
           status: 'reserved',
           timing: { runId: tx.event.id, startedAt: Date.now() },

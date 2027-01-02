@@ -284,44 +284,28 @@ test('removing a provider cancels its pending model discovery as a caller abort'
   }
 })
 
-test('legacy model providers normalize before exact state validation and discard undecryptable encrypted keys on first write', async (context): Promise<void> => {
+test('model registry rejects legacy provider fields and missing keys instead of normalizing stored state', async (context): Promise<void> => {
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-model-registry-legacy-'))
   context.after(() => rm(directory, { recursive: true, force: true }))
-  const provider = {
-    id: 'local',
-    name: 'Local',
-    baseURL: 'https://example.invalid/v1',
-    api: 'openai-completions',
-    listing: false,
-    retryPolicy: { mode: 'always' },
-    modelsMaxAgeMs: 1500,
-    encrypted: 'legacy-os-encrypted-key',
-    models: [{ id: 'model-a', name: 'Model A', contextWindow: 4096, maxTokens: 256, input: ['text' as const], reasoning: false }],
-  }
-  await writeFile(join(directory, 'models.json'), JSON.stringify(snapshotEnvelope(DURABLE_STORE_VERSION, { revision: 1, selection: null, providers: [provider] })))
-  const models = await openModelRegistry(directory, () => {})
+  const models = [{ id: 'model-a', name: 'Model A', contextWindow: 4096, maxTokens: 256, input: ['text' as const], reasoning: false }]
+  const current = { id: 'local', name: 'Local', baseURL: 'https://example.invalid/v1', api: 'openai-completions', models }
+  const legacy = { ...current, listing: false, retryPolicy: { mode: 'normal' }, modelsMaxAgeMs: 1500, encrypted: 'legacy-os-encrypted-key' }
+  await writeFile(join(directory, 'models.json'), JSON.stringify(snapshotEnvelope(DURABLE_STORE_VERSION, { revision: 1, selection: null, providers: [legacy] })))
+  await assert.rejects(
+    openModelRegistry(directory, () => {}),
+    /Invalid request or response/,
+  )
+  await writeFile(join(directory, 'models.json'), JSON.stringify(snapshotEnvelope(DURABLE_STORE_VERSION, { revision: 1, selection: null, providers: [current] })))
+  await assert.rejects(
+    openModelRegistry(directory, () => {}),
+    /Invalid request or response/,
+  )
+  await writeFile(join(directory, 'models.json'), JSON.stringify(snapshotEnvelope(DURABLE_STORE_VERSION, { revision: 1, selection: null, providers: [{ ...current, key: null }] })))
+  const opened = await openModelRegistry(directory, () => {})
   try {
-    const saved = models.view().providers[0]!
-    assert.equal('listing' in saved, false)
-    assert.equal('retryPolicy' in saved, false)
-    assert.equal('modelsMaxAgeMs' in saved, false)
-    assert.equal('encrypted' in saved, false)
-    assert.equal(saved.hasKey, false)
-    assert.equal(saved.catalog.status, 'idle')
-    await models.save({
-      scopeId: 'scope',
-      generation: 'generation',
-      provider: { id: 'local', name: 'Local', baseURL: 'https://example.invalid/v1', api: 'openai-completions', models: provider.models },
-    })
-    const raw = JSON.parse(await readFile(join(directory, 'models.json'), 'utf8')) as { snapshot: { state: { revision: number; providers: Record<string, unknown>[] } } }
-    assert.equal(raw.snapshot.state.revision, 2)
-    assert.equal(raw.snapshot.state.providers[0]?.key, null)
-    assert.equal('encrypted' in raw.snapshot.state.providers[0]!, false)
-    assert.equal('listing' in raw.snapshot.state.providers[0]!, false)
-    assert.equal('retryPolicy' in raw.snapshot.state.providers[0]!, false)
-    assert.equal('modelsMaxAgeMs' in raw.snapshot.state.providers[0]!, false)
+    assert.equal(opened.view().providers[0]?.hasKey, false)
   } finally {
-    await models.close()
+    await opened.close()
   }
 })
 
@@ -394,7 +378,7 @@ test('model listing rejects empty envelopes and tolerates malformed optional row
   await assert.rejects(loadModelListing(settings, new AbortController().signal), /数据格式无效/)
 })
 
-test('model registry rejects inconsistent reasoning capabilities and keeps legacy models readable', async (context): Promise<void> => {
+test('model registry rejects inconsistent reasoning capabilities and keeps unresolved models readable', async (context): Promise<void> => {
   const directory = await mkdtemp(join(tmpdir(), 'TwilightHarness-model-reasoning-schema-'))
   context.after(() => rm(directory, { recursive: true, force: true }))
   const scope = { scopeId: 'scope', generation: 'generation' }
@@ -411,13 +395,13 @@ test('model registry rejects inconsistent reasoning capabilities and keeps legac
       provider: {
         ...baseProvider,
         models: [
-          { id: 'legacy-reasoner', name: 'Legacy', contextWindow: 4096, maxTokens: 256, input: ['text'], reasoning: true },
+          { id: 'unresolved-reasoner', name: 'Unresolved', contextWindow: 4096, maxTokens: 256, input: ['text'], reasoning: true },
           { id: 'capable', name: 'Capable', contextWindow: 4096, maxTokens: 256, input: ['text'], reasoning: true, reasoningCapability: capability },
           { id: 'plain', name: 'Plain', contextWindow: 4096, maxTokens: 256, input: ['text'], reasoning: false },
         ],
       },
     })
-    assert.equal(models.resolve({ provider: 'local', model: 'legacy-reasoner' }).model.reasoningCapability, undefined)
+    assert.equal(models.resolve({ provider: 'local', model: 'unresolved-reasoner' }).model.reasoningCapability, undefined)
     assert.equal(models.resolve({ provider: 'local', model: 'capable' }).model.reasoningCapability?.default, 'low')
     const invalidModels = [
       { id: 'bad-default', name: 'Bad Default', contextWindow: 4096, maxTokens: 256, input: ['text'], reasoning: true, reasoningCapability: { ...capability, default: 'high' } },

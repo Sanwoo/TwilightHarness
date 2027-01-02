@@ -215,9 +215,9 @@ test('runtime model maps resolved Pi levels to Pi semantics and defaults resolve
   assert.deepEqual(savedRoute?.reasoningCapability?.map, route.reasoningCapability?.map)
   assert.equal(sameModelRoute(route, savedRoute), true)
 
-  const { reasoningCapability: _capability, ...legacyRoute } = route
-  const legacyTask = snapshotTaskModelRoutes({ children: [], agent: { requestModel: legacyRoute } } as unknown as TaskState)
-  assert.equal(sameModelRoute(route, legacyTask.agent?.requestModel), true, 'legacy route snapshots without capabilities remain compatible')
+  const { reasoningCapability: _capability, ...unresolvedRoute } = route
+  const unresolvedTask = snapshotTaskModelRoutes({ children: [], agent: { requestModel: unresolvedRoute } } as unknown as TaskState)
+  assert.equal(sameModelRoute(route, unresolvedTask.agent?.requestModel), false, 'snapshots without the resolved capability do not match a model with one')
 })
 
 test('runtime stream model keeps default selection distinct from explicit off through Pi adapters', async (): Promise<void> => {
@@ -445,7 +445,7 @@ test('non-OpenRouter openai-completions explicit off emits a closable mapping wh
   assert.equal((await capture('high')).reasoning_effort, 'high')
 })
 
-test('model reasoning capability schema enforces cross-field invariants while legacy definitions remain readable', (): void => {
+test('model reasoning capability schema enforces cross-field invariants while unresolved capability remains valid', (): void => {
   const base = { id: 'model-a', name: 'Model A', contextWindow: 4096, maxTokens: 256, input: ['text'] as const, reasoning: true }
   assert.doesNotThrow(() => parseDto(ModelDefinitionSchema, base))
   assert.doesNotThrow(() => parseDto(ModelDefinitionSchema, { ...base, reasoning: false }))

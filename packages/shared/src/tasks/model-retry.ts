@@ -2,9 +2,9 @@ import { Type, type Static } from 'typebox'
 import { exact } from '../common/identity.js'
 
 const id = Type.String({ minLength: 1, maxLength: 160 })
-export const RetryPolicySchema = Type.Object({ mode: Type.Enum(['normal', 'always']) }, exact)
+export const RetryPolicySchema = Type.Object({ mode: Type.Literal('normal') }, exact)
 export type RetryPolicy = Static<typeof RetryPolicySchema>
-/** Bounded transient retry policy; `always` remains readable only in historical events/profiles. */
+/** Bounded transient retry policy; only the current bounded `normal` policy is accepted. */
 export const boundedModelRetry = { baseDelayMs: 500, maxDelayMs: 10000, maxRetries: 5, jitter: 0.1 } as const
 export const retryableModelFailureCodes = ['EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'] as const
 export const ModelFailureSchema = Type.Object(
@@ -24,7 +24,7 @@ export const ModelRetrySchema = Type.Object(
     policy: RetryPolicySchema,
     policyKey: Type.String({ maxLength: 1000 }),
     retry: Type.Integer({ minimum: 1 }),
-    maxRetries: Type.Optional(Type.Integer({ minimum: 0 })),
+    maxRetries: Type.Integer({ minimum: 0 }),
     delayMs: Type.Number({ minimum: 0, maximum: 10000 }),
     failure: ModelFailureSchema,
   },

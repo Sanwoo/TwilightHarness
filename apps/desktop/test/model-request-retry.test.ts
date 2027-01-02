@@ -68,7 +68,7 @@ test('bounded retry emits normal policy facts and stops after five attempts', as
   assert.equal(exhausted.events.length, 0, 'the bounded retry limit must fall through without another fact')
 })
 
-test('authority and request failures never retry even with a historical always policy', async (): Promise<void> => {
+test('bounded normal policy never retries authority failures, request errors or overlong delays', async (): Promise<void> => {
   for (const failure of [
     { code: 'AUTH' as const, message: 'denied', status: 401 },
     { code: 'INVALID_REQUEST' as const, message: 'bad request', status: 400 },

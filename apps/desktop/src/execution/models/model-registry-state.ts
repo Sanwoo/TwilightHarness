@@ -19,7 +19,7 @@ import {
 } from '@workspace/shared/capabilities'
 import { Type, type Static } from 'typebox'
 import type { DurableStore } from '../../storage/durable-store.ts'
-import { LocalOperationError, ModelUnavailableError } from '../../storage/local-error.ts'
+import { LocalOperationError, ModelUnavailableError } from '../../kernel/errors/domain-error.ts'
 import { createModelListingCache, type ModelListingCache } from './model-listing-cache.ts'
 import { modelEndpoint } from './model-listing.ts'
 import type { ModelSelectionPlan } from './model-registry.ts'
@@ -36,25 +36,6 @@ export const StateSchema = Type.Object(
 
 /** Validated persisted profile model settings snapshot. */
 export type ModelRegistrySnapshot = Static<typeof StateSchema>
-
-const normalizeStoredProvider = (value: unknown): unknown => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
-  const provider = { ...(value as Record<string, unknown>) }
-  delete provider.listing
-  delete provider.retryPolicy
-  delete provider.modelsMaxAgeMs
-  if ('encrypted' in provider) delete provider.encrypted
-  if (!Object.hasOwn(provider, 'key')) provider.key = null
-  return provider
-}
-
-/** Normalize retired provider options and undecryptable legacy encrypted keys before exact validation. */
-export const normalizeModelRegistryState = (value: unknown): unknown => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
-  const state = value as Record<string, unknown>
-  if (!Array.isArray(state.providers)) return value
-  return { ...state, providers: state.providers.map(normalizeStoredProvider) }
-}
 
 /** Mutable state owned by one profile model registry instance. */
 export interface ModelRegistryContext {

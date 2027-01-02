@@ -4,7 +4,7 @@ import type { PiState, TaskState } from '@workspace/shared/tasks'
 import { canonicalJson } from '@workspace/shared/common'
 
 /** Bind all route configuration, including the Host-only endpoint, without recording that endpoint. */
-const snapshotModelRoute = (route: RecordedModelRoute): ModelRouteSnapshot => {
+export const snapshotModelRoute = (route: ModelRoute | ModelRouteSnapshot): ModelRouteSnapshot => {
   if ('routeHash' in route) return route
   const { baseURL, ...facts } = route
   return {
@@ -15,16 +15,9 @@ const snapshotModelRoute = (route: RecordedModelRoute): ModelRouteSnapshot => {
   }
 }
 
-const routeFacts = (route: RecordedModelRoute): string => canonicalJson(snapshotModelRoute(route))
+const routeFacts = (route: ModelRoute | RecordedModelRoute): string => canonicalJson(snapshotModelRoute(route))
 
-export const sameModelRoute = (route: ModelRoute, recorded: RecordedModelRoute | undefined): boolean => {
-  if (!recorded) return false
-  if (!('reasoningCapability' in recorded) && route.reasoningCapability) {
-    const { reasoningCapability: _capability, ...legacyFacts } = route
-    return routeFacts(legacyFacts) === routeFacts(recorded)
-  }
-  return routeFacts(route) === routeFacts(recorded)
-}
+export const sameModelRoute = (route: ModelRoute, recorded: RecordedModelRoute | undefined): boolean => recorded !== undefined && routeFacts(route) === routeFacts(recorded)
 
 /** Project only application-owned model facts; messages, programs and tool artifacts retain their actual content. */
 export const snapshotTaskModelRoutes = (task: TaskState): TaskState => ({
